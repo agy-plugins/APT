@@ -30,6 +30,7 @@ import {
   executeTaskDossierAction,
   getTaskDossierForScope,
   getThreadDetail,
+  hasPostArchiveUserTurnEvidence,
   initCoordinator,
   loadRegistry,
   manageTasks,
@@ -801,8 +802,12 @@ test('Phase 1 Main Channel: PreInvocation and Stop hooks auto-revive archived AG
     ANTIGRAVITY_AGENTAPI_EXE: agentApi.exePath,
   };
 
-  // 1. PreInvocation revives archived AGY worker thr-001 cleanly preserving lastSyncedStepIndex watermark
-  const preRes = await runHook(hookEnv, 'PreInvocation', { conversationId: workerConv1 });
+  // 1. PreInvocation revives archived AGY worker thr-001 when new user turn signal exists, preserving lastSyncedStepIndex watermark
+  const preRes = await runHook(hookEnv, 'PreInvocation', {
+    conversationId: workerConv1,
+    lastUserInput: 'Resume thr-001 with follow-up prompt',
+    initialNumSteps: 3,
+  });
   assert.equal(preRes.status, 0);
   const thr1After = queryThreadById(openStoreDb(), 'thr-001');
   assert.equal(thr1After.archived, false);
@@ -1873,12 +1878,42 @@ test('Review P1-1 regression: running-when-archived AGY thread continuing curren
     { step_index: 4, type: 'PLANNER_RESPONSE', content: '### Thread Summary\nFinished same pre-archive turn.', tool_calls: [], created_at: tailReplyIso },
   ]);
 
-  // Case B: Thread archived within 8s grace also writes a step within 2s clock-skew tolerance and triggers Stop
+  // Case B: Thread archived within 8s grace finishes pre-archive running turn (no post-archive USER_INPUT) -> stays archived;
+  // plus pre-#86 legacy archive (!hasArchivedMaxStep) inside +2s tolerance window also stays archived.
   const withinClockSkewIso = new Date(graceArchivedAtMs + 1_000).toISOString();
   writeTranscript(appDataDir, runningConvLiveGrace, [
-    { step_index: 0, type: 'USER_INPUT', content: 'Running turn before archive', created_at: new Date(nowMs - 2_000).toISOString() },
-    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Calling tools', tool_calls: [{ name: 'read_file' }], created_at: new Date(nowMs - 1_000).toISOString() },
-    { step_index: 2, type: 'USER_INPUT', content: 'Near-archive boundary skew', created_at: withinClockSkewIso },
+    { step_index: 0, type: 'USER_INPUT', content: 'Running turn before archive', created_at: new Date(graceArchivedAtMs - 2_000).toISOString() },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Calling tools', tool_calls: [{ name: 'read_file' }], created_at: new Date(graceArchivedAtMs - 1_000).toISOString() },
+    { step_index: 2, type: 'PLANNER_RESPONSE', content: '### Thread Summary\nTail completion of pre-archive turn.', tool_calls: [], created_at: withinClockSkewIso },
+  ]);
+
+  const legacySkewConv = 'conv-run-legacy-skew';
+  convMap.set(legacySkewConv, { id: legacySkewConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: true } });
+  const regSkew = loadRegistry();
+  regSkew.threads['thr-p11-legacy-skew'] = {
+    threadId: 'thr-p11-legacy-skew',
+    projectSeq: 3,
+    localId: 'thr-003',
+    displayId: 'thr-003',
+    conversationId: legacySkewConv,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'Legacy Archive Within 2s Clock Skew',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'archived',
+    archived: true,
+    archivedAt: archLiveRes.thread.archivedAt,
+    lastSyncedStepIndex: 1,
+    createdAt: new Date(graceArchivedAtMs - 10_000).toISOString(),
+    updatedAt: archLiveRes.thread.archivedAt,
+  };
+  saveRegistry(regSkew);
+  writeTranscript(appDataDir, legacySkewConv, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Old turn', created_at: new Date(graceArchivedAtMs - 5_000).toISOString() },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Synced 1', tool_calls: [], created_at: new Date(graceArchivedAtMs - 4_000).toISOString() },
+    { step_index: 2, type: 'USER_INPUT', content: 'Within +2s skew without archivedMaxStepIndex', created_at: withinClockSkewIso },
     { step_index: 3, type: 'PLANNER_RESPONSE', content: '### Thread Summary\nShould stay archived.', tool_calls: [], created_at: new Date(graceArchivedAtMs + 1_200).toISOString() },
   ]);
 
@@ -1896,7 +1931,15 @@ test('Review P1-1 regression: running-when-archived AGY thread continuing curren
 
   const stopGrace = await runHook(hookEnv, 'Stop', { conversationId: runningConvLiveGrace });
   assert.equal(stopGrace.status, 0);
-  assert.equal(queryThreadById(openStoreDb(), 'thr-p11-grace').archived, true, 'Within 8s grace / 2s skew MUST NOT revive');
+  assert.equal(queryThreadById(openStoreDb(), 'thr-p11-grace').archived, true, 'Within 8s grace without new user turn MUST NOT revive');
+
+  const stopLegacySkew = await runHook(hookEnv, 'Stop', { conversationId: legacySkewConv });
+  assert.equal(stopLegacySkew.status, 0);
+  assert.equal(
+    queryThreadById(openStoreDb(), 'thr-p11-legacy-skew').archived,
+    true,
+    'Without archivedMaxStepIndex, +1s inside 2s clock skew MUST NOT revive',
+  );
   assert.equal(agentApi.readCalls().length, 0, 'Zero [THREAD_COMPLETION_SYNC] callbacks allowed');
 });
 
@@ -2031,7 +2074,11 @@ test('Review P2-1 regression: Hook revival triggers best-effort LS unarchive so 
       ANTIGRAVITY_CSRF_TOKEN: 'csrf-revive-test',
     },
     'PreInvocation',
-    { conversationId: hookConv },
+    {
+      conversationId: hookConv,
+      lastUserInput: 'Resume after archive',
+      initialNumSteps: 2,
+    },
   );
   assert.equal(preRes.status, 0);
   assert.ok(
@@ -2351,4 +2398,233 @@ test('Review P2-3 & Hook immunity regression: active coordinator / Codex / inter
     'Changing conv.state.updateTime must invalidate negative cache and re-check transcript',
   );
   assert.equal(queryThreadById(db, 'thr-neg').archived, true);
+});
+
+test('Review Round 2 (thr-728) P2 & P3-1/P3-2 regression: PreInvocation post-archive user-turn gate, hasPostArchiveUserTurnEvidence tolerance matrix, and immediate <8s Stop re-run delivery', async (t) => {
+  const baseMs = Date.now();
+  const iso = (deltaMs) => new Date(baseMs + deltaMs).toISOString();
+
+  // 1. Pure unit matrix for hasPostArchiveUserTurnEvidence (P3-2 tolerance window & boundaries)
+  const archIso = iso(0);
+  const thrWithBaseline = { archived: true, archivedAt: archIso, archivedMaxStepIndex: 2, lastSyncedStepIndex: 1 };
+  const thrLegacyNoArchMax = { archived: true, archivedAt: archIso, lastSyncedStepIndex: 2 };
+
+  // Pre-archive user turn (userMs < archivedAtMs) MUST always return false even with higher user index
+  assert.equal(
+    hasPostArchiveUserTurnEvidence(thrWithBaseline, { latestUserStepIndex: 5, latestUserStepAt: iso(-1) }),
+    false,
+    'userMs < archivedAtMs must strictly return false',
+  );
+  // Within [archivedAtMs, archivedAtMs + 2000ms] tolerance window:
+  assert.equal(
+    hasPostArchiveUserTurnEvidence(thrWithBaseline, { latestUserStepIndex: 3, latestUserStepAt: iso(1_000) }),
+    true,
+    'P3-2: userMs in [0, +2000ms] WITH archivedMaxStepIndex & userIdx > baseline must revive',
+  );
+  assert.equal(
+    hasPostArchiveUserTurnEvidence(thrWithBaseline, { latestUserStepIndex: 2, latestUserStepAt: iso(1_000) }),
+    false,
+    'P3-2: userMs in [0, +2000ms] WITHOUT userIdx > archivedMaxStepIndex must stay false',
+  );
+  assert.equal(
+    hasPostArchiveUserTurnEvidence(thrLegacyNoArchMax, { latestUserStepIndex: 3, latestUserStepAt: iso(1_000) }),
+    false,
+    'P3-2: userMs in [0, +2000ms] WITHOUT archivedMaxStepIndex must stay false',
+  );
+  // Strictly past +2000ms tolerance window:
+  assert.equal(
+    hasPostArchiveUserTurnEvidence(thrWithBaseline, { latestUserStepIndex: 3, latestUserStepAt: iso(2_500) }),
+    true,
+  );
+  assert.equal(
+    hasPostArchiveUserTurnEvidence(thrWithBaseline, { latestUserStepIndex: 2, latestUserStepAt: iso(2_500) }),
+    false,
+  );
+  // Missing timestamps fallback:
+  assert.equal(
+    hasPostArchiveUserTurnEvidence(thrWithBaseline, { latestUserStepIndex: 3, latestUserStepAt: '' }),
+    true,
+  );
+  assert.equal(
+    hasPostArchiveUserTurnEvidence(thrLegacyNoArchMax, { latestUserStepIndex: 0, latestUserStepAt: '' }),
+    false,
+  );
+
+  // 2. End-to-end PreInvocation negative & positive gates + immediate <8s Stop re-run (P3-1 + P3-2)
+  const { tempRoot, geminiDir, appDataDir } = createIsolatedEnv(t, 'pt-revive-r2-');
+  const repoDir = join(tempRoot, 'repo-r2');
+  initGitRepo(repoDir, 'dev');
+  const scopeKey = normalizeKey(repoDir);
+
+  const agentApi = createCaptureAgentApi(tempRoot);
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = agentApi.exePath;
+
+  const coordConv = 'conv-coord-r2';
+  const preBgConv = 'conv-pre-bg-guard';
+  const preFlushedConv = 'conv-pre-flushed';
+  const quickStopConv = 'conv-quick-stop-under-8s';
+
+  const convMap = new Map([
+    [coordConv, { id: coordConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: false } }],
+    [preBgConv, { id: preBgConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: true } }],
+    [preFlushedConv, { id: preFlushedConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: true } }],
+    [quickStopConv, { id: quickStopConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: false } }],
+  ]);
+  const ls = await startMockLsServer(t, { convMap });
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordConv, title: '[Coordinator] R2' });
+
+  const oldTs = new Date(Date.now() - 60_000).toISOString();
+  const archPastTs = new Date(Date.now() - 30_000).toISOString();
+
+  // Transcript for preBgConv already contains pre-archive USER_INPUT(step 0) plus continuation tool steps (steps 3, 4)
+  writeTranscript(appDataDir, preBgConv, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Pre-archive running prompt', created_at: oldTs },
+    { step_index: 2, type: 'PLANNER_RESPONSE', content: 'Tool 1', tool_calls: [{ name: 'run_command' }], created_at: oldTs },
+    { step_index: 4, type: 'PLANNER_RESPONSE', content: 'Same turn continuation', tool_calls: [{ name: 'read_file' }], created_at: new Date(Date.now() - 1_000).toISOString() },
+  ]);
+  // Transcript for preFlushedConv already received a post-archive USER_INPUT step
+  writeTranscript(appDataDir, preFlushedConv, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Old turn', created_at: oldTs },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Old reply', tool_calls: [], created_at: oldTs },
+    { step_index: 3, type: 'USER_INPUT', content: 'Flushed post-archive prompt', created_at: new Date(Date.now() - 1_000).toISOString() },
+  ]);
+  // Transcript for quickStopConv starts with pre-archive turn, archived right now, then re-run 1s later
+  writeTranscript(appDataDir, quickStopConv, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Original turn', created_at: oldTs },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Original done', tool_calls: [], created_at: oldTs },
+  ]);
+
+  const reg = loadRegistry();
+  reg.threads['thr-pre-bg'] = {
+    threadId: 'thr-pre-bg',
+    projectSeq: 1,
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    conversationId: preBgConv,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'PreInvocation Guard Target',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'archived',
+    archived: true,
+    archivedAt: archPastTs,
+    archivedMaxStepIndex: 2,
+    lastSyncedStepIndex: 1,
+    createdAt: oldTs,
+    updatedAt: archPastTs,
+  };
+  reg.threads['thr-pre-flushed'] = {
+    threadId: 'thr-pre-flushed',
+    projectSeq: 2,
+    localId: 'thr-002',
+    displayId: 'thr-002',
+    conversationId: preFlushedConv,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'PreInvocation Flushed Transcript Target',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'archived',
+    archived: true,
+    archivedAt: archPastTs,
+    archivedMaxStepIndex: 1,
+    lastSyncedStepIndex: 1,
+    createdAt: oldTs,
+    updatedAt: archPastTs,
+  };
+  reg.threads['thr-quick-stop'] = {
+    threadId: 'thr-quick-stop',
+    projectSeq: 3,
+    localId: 'thr-003',
+    displayId: 'thr-003',
+    conversationId: quickStopConv,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'Quick Re-Run Under 8s Target',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+    lastSyncedStepIndex: 1,
+    createdAt: oldTs,
+    updatedAt: oldTs,
+  };
+  saveRegistry(reg);
+
+  const hookEnv = {
+    ANTIGRAVITY_GEMINI_DIR: geminiDir,
+    ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+    ANTIGRAVITY_LS_ADDRESS: ls.address,
+    ANTIGRAVITY_CSRF_TOKEN: 'csrf-revive-test',
+    ANTIGRAVITY_AGENTAPI_EXE: agentApi.exePath,
+  };
+
+  const db = openStoreDb();
+
+  // Negative 1: Empty lastUserInput (background wakeup / tool continuation) -> MUST NOT revive
+  const rEmpty = await runHook(hookEnv, 'PreInvocation', {
+    conversationId: preBgConv,
+    lastUserInput: '',
+    initialNumSteps: 10,
+  });
+  assert.equal(rEmpty.status, 0);
+  assert.equal(queryThreadById(db, 'thr-pre-bg').archived, true, 'Empty lastUserInput must NEVER revive');
+
+  // Negative 2: initialNumSteps <= archivedMaxStepIndex / transcript maxStepIndex -> MUST NOT revive
+  const rSameSteps = await runHook(hookEnv, 'PreInvocation', {
+    conversationId: preBgConv,
+    lastUserInput: 'Pre-archive running prompt',
+    initialNumSteps: 4,
+  });
+  assert.equal(rSameSteps.status, 0);
+  assert.equal(queryThreadById(db, 'thr-pre-bg').archived, true, 'initialNumSteps <= effectiveStepBaseline must NEVER revive');
+  assert.equal(ls.updateCalls.filter((c) => c.conversationId === preBgConv).length, 0);
+
+  // Positive 1: Genuine new user prompt with initialNumSteps > effectiveStepBaseline (before transcript flush) -> revives to RUNNING!
+  const rNewPrompt = await runHook(hookEnv, 'PreInvocation', {
+    conversationId: preBgConv,
+    lastUserInput: 'Brand new user request after restore',
+    initialNumSteps: 5,
+  });
+  assert.equal(rNewPrompt.status, 0);
+  const thrPreBgAfter = queryThreadById(db, 'thr-pre-bg');
+  assert.equal(thrPreBgAfter.archived, false);
+  assert.equal(thrPreBgAfter.runState, 'RUN_STATE_RUNNING');
+  assert.equal(thrPreBgAfter.bucket, 'working');
+
+  // Positive 2: Flushed post-archive USER_INPUT in transcript -> revives even if PreInvocation carries only conversationId
+  const rFlushed = await runHook(hookEnv, 'PreInvocation', { conversationId: preFlushedConv });
+  assert.equal(rFlushed.status, 0);
+  assert.equal(queryThreadById(db, 'thr-pre-flushed').archived, false);
+  assert.equal(queryThreadById(db, 'thr-pre-flushed').runState, 'RUN_STATE_RUNNING');
+
+  // Positive 3 (P3-1 + P3-2): Archive thr-quick-stop now, user restores & completes genuine new turn within 1s (<8s!) -> Stop revives & delivers [THREAD_COMPLETION_SYNC]
+  const archQuick = await archiveThread('thr-quick-stop', { workspacePath: repoDir, removeWorktree: false });
+  assert.equal(archQuick.ok, true);
+  const quickArchMs = Date.parse(archQuick.thread.archivedAt);
+  writeTranscript(appDataDir, quickStopConv, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Original turn', created_at: oldTs },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Original done', tool_calls: [], created_at: oldTs },
+    { step_index: 2, type: 'USER_INPUT', content: 'Immediate manual restore follow-up', created_at: new Date(quickArchMs + 1_000).toISOString() },
+    {
+      step_index: 3,
+      type: 'PLANNER_RESPONSE',
+      content: '### Thread Summary\nImmediate re-run within 8s completed and synced.',
+      tool_calls: [],
+      created_at: new Date(quickArchMs + 1_500).toISOString(),
+    },
+  ]);
+
+  const stopQuick = await runHook(hookEnv, 'Stop', { conversationId: quickStopConv });
+  assert.equal(stopQuick.status, 0);
+  const thrQuickAfter = queryThreadById(db, 'thr-quick-stop');
+  assert.equal(thrQuickAfter.archived, false, 'Immediate re-run <8s with strong step growth must revive on Stop');
+  assert.equal(thrQuickAfter.lastSyncedStepIndex, 3);
+  const cbCalls = agentApi.readCalls();
+  assert.equal(cbCalls.length, 1);
+  assert.match(cbCalls[0].message, /\[THREAD_COMPLETION_SYNC\].*thr-003/);
 });

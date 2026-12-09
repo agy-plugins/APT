@@ -28,7 +28,6 @@ import {
 import { getAppDataDir, resolveLsEndpoint } from '../lib/ls-client.mjs';
 import { readMigrationMarker } from '../lib/migration.mjs';
 import {
-  ARCHIVED_REVIVE_GRACE_MS,
   clearManualCancelFieldsInRecord,
   finalizeTaskDossierRefreshThread,
   findRetiredCoordinatorOwner,
@@ -900,18 +899,11 @@ async function main() {
 
           let shouldProcessStop = !thread.archived;
           if (thread.archived && !isUserCanceled && (!thread.canceledAt || resumedFromCancel)) {
-            const archivedAtMs = Date.parse(String(thread.archivedAt || '').trim());
-            const inArchiveGrace = Boolean(
-              Number.isFinite(archivedAtMs) &&
-                Date.now() - archivedAtMs < ARCHIVED_REVIVE_GRACE_MS,
-            );
+            // Revive from Stop whenever real post-archive user-turn evidence exists (including quick manual re-runs <8s).
             const hasPostArchiveUserTurn = Boolean(
               hasPostArchiveUserTurnEvidence(thread, stopCompPre),
             );
-            const hasStopNewProgress = Boolean(
-              hasPostArchiveUserTurn && !(inArchiveGrace && !hasPostArchiveUserTurn),
-            );
-            if (hasStopNewProgress) {
+            if (hasPostArchiveUserTurn) {
               try {
                 const revRes = await unarchiveThread(
                   thread.threadId,
@@ -1226,19 +1218,50 @@ async function main() {
           getThreadEngineType(workerThread) === 'antigravity'
         ) {
           try {
-            await unarchiveThread(
-              workerThread.threadId,
-              {
-                workspaceKey: workerThread.workspaceKey || '',
-                workspacePath: workerThread.workspacePath || workerThread.repoRoot || '',
-                projectId: workerThread.projectId || '',
-              },
-              {
-                source: 'hook_pre_invocation',
-                runState: 'RUN_STATE_RUNNING',
-                clearCancel: true,
-              },
+            const preComp = extractThreadCompletion(convId, input.transcriptPath || '', {
+              canceledAt: workerThread.canceledAt || '',
+              bgTasksKilledAt: workerThread.bgTasksKilledAt || '',
+            });
+            const hasTranscriptPostArchiveUserTurn = Boolean(
+              hasPostArchiveUserTurnEvidence(workerThread, preComp),
             );
+            const hasNonEmptyUserInput = String(input.lastUserInput || '').trim().length > 0;
+            const hasArchivedBaseline =
+              Number.isInteger(workerThread.archivedMaxStepIndex) &&
+              workerThread.archivedMaxStepIndex >= 0;
+            const syncedBaseline = Number.isInteger(workerThread.lastSyncedStepIndex)
+              ? workerThread.lastSyncedStepIndex
+              : -1;
+            const stepBaseline = hasArchivedBaseline
+              ? workerThread.archivedMaxStepIndex
+              : syncedBaseline >= 0
+                ? syncedBaseline
+                : -1;
+            const effectiveStepBaseline = Math.max(
+              stepBaseline,
+              Number.isInteger(preComp?.maxStepIndex) && preComp.maxStepIndex >= 0
+                ? preComp.maxStepIndex
+                : -1,
+            );
+            const hasNewUserTurnSignal = Boolean(
+              hasNonEmptyUserInput &&
+                (hasStepCount ? stepCount > effectiveStepBaseline : effectiveStepBaseline < 0),
+            );
+            if (hasTranscriptPostArchiveUserTurn || hasNewUserTurnSignal) {
+              await unarchiveThread(
+                workerThread.threadId,
+                {
+                  workspaceKey: workerThread.workspaceKey || '',
+                  workspacePath: workerThread.workspacePath || workerThread.repoRoot || '',
+                  projectId: workerThread.projectId || '',
+                },
+                {
+                  source: 'hook_pre_invocation',
+                  runState: 'RUN_STATE_RUNNING',
+                  clearCancel: true,
+                },
+              );
+            }
           } catch {
             // Non-fatal: PreInvocation must never block an incoming worker invocation
           }
