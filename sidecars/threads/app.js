@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 34;
+  const EXPECTED_SERVER_API_REVISION = 35;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -604,6 +604,23 @@
       updateToastApplied: 'Updated — toggle plugin or reload window',
       updateToastCheckErr: 'Update check failed',
       updateToastApplyErr: 'Plugin update failed',
+      hotReloadMcpBtn: 'Hot Reload MCP',
+      hotReloadMcpBusyBtn: 'Reloading MCP…',
+      hotReloadMcpTip:
+        'Restart only the APT MCP coordinator via Antigravity RefreshMcpServers without reloading the window',
+      hotReloadRefreshPanelBtn: 'Refresh Panel',
+      hotReloadRefreshPanelTip:
+        'Reload this panel UI to apply the latest sidecar and frontend updates',
+      hotReloadSuccessToast: 'MCP coordinator hot-reloaded and synced',
+      hotReloadPanelPendingToast: 'MCP is ready — click "Refresh Panel" to apply sidebar UI updates',
+      hotReloadBusyToast: 'Coordinator is executing a tool call — please retry in 1-2s',
+      hotReloadInProgressToast: 'MCP hot-reload is already in progress',
+      hotReloadFallbackToast: (reason) =>
+        reason
+          ? `MCP hot-reload unavailable (${reason}) — toggle "APT" off/on in Plugin Manager or reload the window`
+          : 'MCP hot-reload unavailable — toggle "APT" off/on in Plugin Manager or reload the window',
+      hotReloadAutoAppliedToast:
+        'Plugin updated and MCP hot-reloaded — click "Refresh Panel" to apply sidebar UI updates',
       apiTimeoutErr: (sec) => `Request timed out after ${sec}s. Please try again.`,
       apiHttpErr: (status) => `Sidecar request failed (HTTP ${status})`,
       apiInvalidJsonErr: 'Received an unexpected non-JSON response from the sidecar backend.',
@@ -2844,6 +2861,20 @@
       updateToastApplied: '已更新至新版本，请重载插件或窗口生效',
       updateToastCheckErr: '检查更新失败',
       updateToastApplyErr: '插件更新失败',
+      hotReloadMcpBtn: '一键热重载 MCP',
+      hotReloadMcpBusyBtn: '热重载 MCP 中…',
+      hotReloadMcpTip: '调用 Antigravity RefreshMcpServers 仅热重启 APT MCP 协调器，无需重载整个窗口',
+      hotReloadRefreshPanelBtn: '刷新面板',
+      hotReloadRefreshPanelTip: '刷新当前面板页面以应用最新的侧边栏与前端改动',
+      hotReloadSuccessToast: 'MCP 协调器已热重载并完成版本同步',
+      hotReloadPanelPendingToast: 'MCP 已热重载就绪，点击「刷新面板」即可生效',
+      hotReloadBusyToast: '总控正在执行工具调用，请稍候 1-2 秒后重试',
+      hotReloadInProgressToast: 'MCP 热重载正在进行中，请稍候',
+      hotReloadFallbackToast: (reason) =>
+        reason
+          ? `MCP 热重载未能完成（${reason}），请在插件管理器中关闭再开启 APT 或重载窗口`
+          : 'MCP 热重载未能完成，请在插件管理器中关闭再开启 APT 或重载窗口',
+      hotReloadAutoAppliedToast: '插件已更新且 MCP 已自动热重载，点击「刷新面板」即可生效',
       apiTimeoutErr: (sec) => `请求超时（超过 ${sec} 秒），请稍后重试。`,
       apiHttpErr: (status) => `侧边栏服务请求失败（HTTP ${status}）`,
       apiInvalidJsonErr: '侧边栏后端返回了非 JSON 响应，请稍后重试或重载插件。',
@@ -5037,6 +5068,20 @@
       updateToastApplied: '已更新至新版本，請重新載入外掛或視窗生效',
       updateToastCheckErr: '檢查更新失敗',
       updateToastApplyErr: '外掛更新失敗',
+      hotReloadMcpBtn: '一鍵熱重載 MCP',
+      hotReloadMcpBusyBtn: '熱重載 MCP 中…',
+      hotReloadMcpTip: '呼叫 Antigravity RefreshMcpServers 僅熱重啟 APT MCP 協調器，無需重新載入整個視窗',
+      hotReloadRefreshPanelBtn: '重新整理面板',
+      hotReloadRefreshPanelTip: '重新整理目前面板頁面以套用最新的側邊欄與前端改動',
+      hotReloadSuccessToast: 'MCP 協調器已熱重載並完成版本同步',
+      hotReloadPanelPendingToast: 'MCP 已熱重載就緒，點擊「重新整理面板」即可生效',
+      hotReloadBusyToast: '總控正在執行工具呼叫，請稍候 1-2 秒後重試',
+      hotReloadInProgressToast: 'MCP 熱重載正在進行中，請稍候',
+      hotReloadFallbackToast: (reason) =>
+        reason
+          ? `MCP 熱重載未能完成（${reason}），請在外掛管理器中關閉再開啟 APT 或重新載入視窗`
+          : 'MCP 熱重載未能完成，請在外掛管理器中關閉再開啟 APT 或重新載入視窗',
+      hotReloadAutoAppliedToast: '外掛已更新且 MCP 已自動熱重載，點擊「重新整理面板」即可生效',
       apiTimeoutErr: (sec) => `請求逾時（超過 ${sec} 秒），請稍後重試。`,
       apiHttpErr: (status) => `側邊欄服務請求失敗（HTTP ${status}）`,
       apiInvalidJsonErr: '側邊欄後端回傳了非 JSON 回應，請稍後重試或重新載入外掛。',
@@ -24203,6 +24248,13 @@
     );
   }
 
+  function supportsHotReloadMcp() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('hot_reload_mcp')
+    );
+  }
+
   function getThreadEngine(th) {
     if (!th || typeof th !== 'object') return 'antigravity';
     const raw = String(th.engine || '').trim().toLowerCase();
@@ -24317,6 +24369,8 @@
     const prevMergeReqCap =
       typeof supportsThreadWorktreeMergeRequest === 'function' &&
       supportsThreadWorktreeMergeRequest();
+    const prevHotReloadCap =
+      typeof supportsHotReloadMcp === 'function' && supportsHotReloadMcp();
     const prevUiLangCap =
       typeof supportsUiLanguageSetting === 'function' && supportsUiLanguageSetting();
     const prevUiLangUnsupported =
@@ -24788,6 +24842,18 @@
       typeof renderUiLanguageSettingsCard === 'function'
     ) {
       renderUiLanguageSettingsCard();
+    }
+    const nextHotReloadCap =
+      typeof supportsHotReloadMcp === 'function' && supportsHotReloadMcp();
+    if (nextHotReloadCap !== prevHotReloadCap) {
+      if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
+      if (
+        typeof settingsScreenOpen !== 'undefined' &&
+        settingsScreenOpen &&
+        typeof renderUpdateCard === 'function'
+      ) {
+        renderUpdateCard();
+      }
     }
   }
 
@@ -56059,8 +56125,22 @@
           )
             .trim()
             .replace(/^v/i, '');
-          setUpdateCardNotice(L().updateToastApplied, 'ok', 4800);
+          const autoHr = res.hotReloadResult;
+          if (autoHr?.ok && autoHr.mcpHotReloaded) {
+            if (typeof mcpHotReloadPanelRefreshPending !== 'undefined') {
+              mcpHotReloadPanelRefreshPending = true;
+            }
+            setUpdateCardNotice(L().hotReloadAutoAppliedToast, 'ok', 4800);
+          } else {
+            if (typeof mcpHotReloadPanelRefreshPending !== 'undefined') {
+              mcpHotReloadPanelRefreshPending = false;
+            }
+            setUpdateCardNotice(L().updateToastApplied, 'ok', 4800);
+          }
         } else {
+          if (typeof mcpHotReloadPanelRefreshPending !== 'undefined') {
+            mcpHotReloadPanelRefreshPending = false;
+          }
           setUpdateCardNotice(L().updateToastUpToDate, 'ok', 2800);
         }
         syncSettingsUpdateDot();
@@ -62036,6 +62116,8 @@
 
   let boardDriftCollapsed = false;
   let lastBoardDriftKey = '';
+  let mcpHotReloadInFlight = false;
+  let mcpHotReloadPanelRefreshPending = false;
 
   function getBoardDriftDom() {
     const byId = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
@@ -62050,6 +62132,8 @@
       title:
         typeof elBoardDriftTitle !== 'undefined' ? elBoardDriftTitle : byId('board-drift-title'),
       desc: typeof elBoardDriftDesc !== 'undefined' ? elBoardDriftDesc : byId('board-drift-desc'),
+      hotReloadBtn: byId('btn-board-hot-reload'),
+      refreshPanelBtn: byId('btn-board-drift-refresh'),
       detailsBtn:
         typeof elBtnBoardDriftDetails !== 'undefined'
           ? elBtnBoardDriftDetails
@@ -62059,6 +62143,164 @@
           ? elBtnBoardDriftCollapse
           : byId('btn-board-drift-collapse'),
     };
+  }
+
+  function getHotReloadMcpUiState(noticeOverride = null) {
+    const notice = noticeOverride || getActiveReloadNoticeState();
+    if (!notice) {
+      mcpHotReloadPanelRefreshPending = false;
+      return { showHotReload: false, showRefreshPanel: false, busy: mcpHotReloadInFlight };
+    }
+    const capSupported = typeof supportsHotReloadMcp === 'function' && supportsHotReloadMcp();
+    const mismatch = notice.mismatch || null;
+    const mcpDrifted = Boolean(
+      mismatch?.mcpDrift?.drifted || (Number(mismatch?.mcpDrift?.staleCount) || 0) > 0,
+    );
+    const pendingMcpDone = Boolean(mismatch?.pendingReload?.mcpHotReloaded) && !mcpDrifted;
+    const isFrontendStale = mismatch?.kind === 'stale_frontend';
+    const isBackendStale = mismatch?.kind === 'stale_backend';
+    const showRefreshPanel = Boolean(
+      (mcpHotReloadPanelRefreshPending || pendingMcpDone || (isFrontendStale && !mcpDrifted)) &&
+        !isBackendStale,
+    );
+    if (!capSupported || isBackendStale) {
+      return { showHotReload: false, showRefreshPanel, busy: mcpHotReloadInFlight };
+    }
+    const driftSource = String(mismatch?.driftSource || '').trim();
+    const hasMcpNeed = Boolean(
+      mcpDrifted ||
+        driftSource === 'mcp' ||
+        driftSource === 'both' ||
+        driftSource === 'pending_reload' ||
+        (Boolean(notice.appliedVer) && !pendingMcpDone && !mcpHotReloadPanelRefreshPending),
+    );
+    const showHotReload = Boolean(hasMcpNeed && !mcpHotReloadPanelRefreshPending && !pendingMcpDone);
+    return {
+      showHotReload,
+      showRefreshPanel,
+      busy: mcpHotReloadInFlight,
+    };
+  }
+
+  function triggerPanelRefreshForHotReload() {
+    if (typeof window !== 'undefined' && window?.location && typeof window.location.reload === 'function') {
+      window.location.reload();
+      return true;
+    }
+    if (typeof location !== 'undefined' && location && typeof location.reload === 'function') {
+      location.reload();
+      return true;
+    }
+    return false;
+  }
+
+  async function triggerMcpHotReload() {
+    if (mcpHotReloadInFlight) return null;
+    const t = L();
+    if (typeof supportsHotReloadMcp === 'function' && !supportsHotReloadMcp()) {
+      const msg = t.hotReloadFallbackToast('');
+      if (typeof flashToast === 'function') flashToast(msg, 'warn', 4200);
+      if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+        setUpdateCardNotice(msg, 'warn', 4200);
+      }
+      return null;
+    }
+    mcpHotReloadInFlight = true;
+    renderBoardDriftNotice();
+    if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+      renderUpdateCard();
+    }
+    try {
+      const res = await postApi(
+        '/api/hot_reload',
+        null,
+        {},
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      mcpHotReloadInFlight = false;
+      if (res?.ok) {
+        const panelNeedsRefresh = Boolean(
+          res.sidecarDrifted ||
+            res.versionDrifted ||
+            backendVersionMismatch?.kind === 'stale_frontend',
+        );
+        if (!panelNeedsRefresh) {
+          mcpHotReloadPanelRefreshPending = false;
+          if (typeof pluginUpdateAppliedVersion !== 'undefined') {
+            pluginUpdateAppliedVersion = '';
+          }
+          if (typeof flashToast === 'function') {
+            flashToast(t.hotReloadSuccessToast, 'ok', 3600);
+          }
+          if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+            setUpdateCardNotice(t.hotReloadSuccessToast, 'ok', 3600);
+          }
+        } else {
+          mcpHotReloadPanelRefreshPending = true;
+          if (typeof flashToast === 'function') {
+            flashToast(t.hotReloadPanelPendingToast, 'warn', 4800);
+          }
+          if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+            setUpdateCardNotice(t.hotReloadPanelPendingToast, 'warn', 4800);
+          }
+        }
+        return res;
+      }
+
+      mcpHotReloadPanelRefreshPending = false;
+      const errCode = String(res?.errorCode || '').trim();
+      if (errCode === 'mcp_busy_inflight') {
+        if (typeof flashToast === 'function') flashToast(t.hotReloadBusyToast, 'warn', 3600);
+        if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+          setUpdateCardNotice(t.hotReloadBusyToast, 'warn', 3600);
+        }
+      } else if (errCode === 'hot_reload_in_progress') {
+        if (typeof flashToast === 'function') flashToast(t.hotReloadInProgressToast, 'warn', 3000);
+        if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+          setUpdateCardNotice(t.hotReloadInProgressToast, 'warn', 3000);
+        }
+      } else {
+        const fallbackMsg = t.hotReloadFallbackToast(String(res?.message || res?.error || '').trim());
+        if (typeof flashToast === 'function') flashToast(fallbackMsg, 'err', 4800);
+        if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+          setUpdateCardNotice(fallbackMsg, 'err');
+        }
+      }
+      return res;
+    } catch (err) {
+      mcpHotReloadInFlight = false;
+      mcpHotReloadPanelRefreshPending = false;
+      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+        markStaleBackendMismatch(err.code || 'route_not_found');
+      }
+      const errCode = String(err?.errorCode || err?.data?.errorCode || '').trim();
+      if (errCode === 'mcp_busy_inflight') {
+        if (typeof flashToast === 'function') flashToast(t.hotReloadBusyToast, 'warn', 3600);
+        if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+          setUpdateCardNotice(t.hotReloadBusyToast, 'warn', 3600);
+        }
+      } else if (errCode === 'hot_reload_in_progress') {
+        if (typeof flashToast === 'function') flashToast(t.hotReloadInProgressToast, 'warn', 3000);
+        if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+          setUpdateCardNotice(t.hotReloadInProgressToast, 'warn', 3000);
+        }
+      } else {
+        const reason = String(err?.data?.message || err?.message || '').trim();
+        const fallbackMsg = t.hotReloadFallbackToast(reason);
+        if (typeof flashToast === 'function') flashToast(fallbackMsg, 'err', 4800);
+        if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+          setUpdateCardNotice(fallbackMsg, 'err');
+        }
+      }
+      return null;
+    } finally {
+      mcpHotReloadInFlight = false;
+      syncSettingsUpdateDot();
+      renderBoardDriftNotice();
+      if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+        renderUpdateCard();
+      }
+    }
   }
 
   function getActiveReloadNoticeState() {
@@ -62088,6 +62330,9 @@
     if (!notice) {
       lastBoardDriftKey = '';
       boardDriftCollapsed = false;
+      if (typeof mcpHotReloadPanelRefreshPending !== 'undefined') {
+        mcpHotReloadPanelRefreshPending = false;
+      }
       if (dom.banner) {
         dom.banner.hidden = true;
         dom.banner.classList?.remove?.('is-applied');
@@ -62098,6 +62343,14 @@
       }
       if (dom.title) dom.title.textContent = '';
       if (dom.desc) dom.desc.textContent = '';
+      if (dom.hotReloadBtn) {
+        dom.hotReloadBtn.hidden = true;
+        dom.hotReloadBtn.disabled = false;
+      }
+      if (dom.refreshPanelBtn) {
+        dom.refreshPanelBtn.hidden = true;
+        dom.refreshPanelBtn.disabled = false;
+      }
       return;
     }
 
@@ -62108,6 +62361,10 @@
 
     const titleText = t.boardDriftBannerTitle(notice.mismatch, notice.appliedVer);
     const descText = t.boardDriftBannerDesc(notice.mismatch, notice.appliedVer);
+    const hrUi =
+      typeof getHotReloadMcpUiState === 'function'
+        ? getHotReloadMcpUiState(notice)
+        : { showHotReload: false, showRefreshPanel: false, busy: false };
 
     if (dom.pillLabel) dom.pillLabel.textContent = t.boardDriftPillLabel;
     if (dom.pill) {
@@ -62120,6 +62377,20 @@
 
     if (dom.title) dom.title.textContent = titleText;
     if (dom.desc) dom.desc.textContent = descText;
+    if (dom.hotReloadBtn) {
+      dom.hotReloadBtn.hidden = !hrUi.showHotReload;
+      dom.hotReloadBtn.disabled = Boolean(hrUi.busy);
+      dom.hotReloadBtn.textContent = hrUi.busy ? t.hotReloadMcpBusyBtn : t.hotReloadMcpBtn;
+      dom.hotReloadBtn.title = t.hotReloadMcpTip;
+      dom.hotReloadBtn.setAttribute?.('aria-label', t.hotReloadMcpTip);
+    }
+    if (dom.refreshPanelBtn) {
+      dom.refreshPanelBtn.hidden = !hrUi.showRefreshPanel;
+      dom.refreshPanelBtn.disabled = Boolean(hrUi.busy);
+      dom.refreshPanelBtn.textContent = t.hotReloadRefreshPanelBtn;
+      dom.refreshPanelBtn.title = t.hotReloadRefreshPanelTip;
+      dom.refreshPanelBtn.setAttribute?.('aria-label', t.hotReloadRefreshPanelTip);
+    }
     if (dom.detailsBtn) dom.detailsBtn.textContent = t.boardDriftDetailsBtn;
     if (dom.collapseBtn) {
       dom.collapseBtn.title = t.boardDriftCollapseTip;
@@ -62535,6 +62806,35 @@
         elUpdateReloadBanner.hidden = true;
         elUpdateReloadBanner.classList.remove('warn');
         elUpdateReloadBanner.textContent = '';
+      }
+    }
+
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const hrRowEl = document.getElementById('update-hot-reload-row');
+      const hrBtnEl = document.getElementById('btn-update-hot-reload');
+      const hrRefreshBtnEl = document.getElementById('btn-update-refresh-panel');
+      const hrUi =
+        typeof getHotReloadMcpUiState === 'function'
+          ? getHotReloadMcpUiState()
+          : { showHotReload: false, showRefreshPanel: false, busy: false };
+      const hasReloadPrompt = Boolean(pluginUpdateAppliedVersion || mismatch);
+      const showHotReloadRow = Boolean(hasReloadPrompt && (hrUi.showHotReload || hrUi.showRefreshPanel));
+      if (hrBtnEl) {
+        hrBtnEl.hidden = !(hasReloadPrompt && hrUi.showHotReload);
+        hrBtnEl.disabled = Boolean(hrUi.busy);
+        hrBtnEl.textContent = hrUi.busy ? t.hotReloadMcpBusyBtn : t.hotReloadMcpBtn;
+        hrBtnEl.title = t.hotReloadMcpTip;
+        hrBtnEl.setAttribute?.('aria-label', t.hotReloadMcpTip);
+      }
+      if (hrRefreshBtnEl) {
+        hrRefreshBtnEl.hidden = !(hasReloadPrompt && hrUi.showRefreshPanel);
+        hrRefreshBtnEl.disabled = Boolean(hrUi.busy);
+        hrRefreshBtnEl.textContent = t.hotReloadRefreshPanelBtn;
+        hrRefreshBtnEl.title = t.hotReloadRefreshPanelTip;
+        hrRefreshBtnEl.setAttribute?.('aria-label', t.hotReloadRefreshPanelTip);
+      }
+      if (hrRowEl) {
+        hrRowEl.hidden = !showHotReloadRow;
       }
     }
 
@@ -63121,6 +63421,34 @@
     boardDriftDomInit.detailsBtn.addEventListener('click', () => {
       if (typeof openSettingsScreen === 'function') openSettingsScreen();
       elUpdateCard?.scrollIntoView?.({ block: 'end', behavior: 'smooth' });
+    });
+  }
+  if (boardDriftDomInit.hotReloadBtn) {
+    boardDriftDomInit.hotReloadBtn.addEventListener('click', () => {
+      if (typeof triggerMcpHotReload === 'function') triggerMcpHotReload();
+    });
+  }
+  if (boardDriftDomInit.refreshPanelBtn) {
+    boardDriftDomInit.refreshPanelBtn.addEventListener('click', () => {
+      if (typeof triggerPanelRefreshForHotReload === 'function') triggerPanelRefreshForHotReload();
+    });
+  }
+  const updateHotReloadBtnInit =
+    typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById('btn-update-hot-reload')
+      : null;
+  if (updateHotReloadBtnInit) {
+    updateHotReloadBtnInit.addEventListener('click', () => {
+      if (typeof triggerMcpHotReload === 'function') triggerMcpHotReload();
+    });
+  }
+  const updateRefreshPanelBtnInit =
+    typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById('btn-update-refresh-panel')
+      : null;
+  if (updateRefreshPanelBtnInit) {
+    updateRefreshPanelBtnInit.addEventListener('click', () => {
+      if (typeof triggerPanelRefreshForHotReload === 'function') triggerPanelRefreshForHotReload();
     });
   }
 

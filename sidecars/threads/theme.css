@@ -10485,8 +10485,34 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   background: color-mix(in srgb, var(--pt-bg) 82%, transparent);
   border-color: color-mix(in srgb, currentColor 45%, var(--pt-line));
 }
+.board-drift-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.board-drift-btn[hidden] {
+  display: none;
+}
 .board-drift-btn.is-primary {
   font-weight: 600;
+}
+.board-drift-btn.is-hot-reload {
+  font-weight: 600;
+  border-color: color-mix(in srgb, currentColor 42%, var(--pt-line));
+  background: color-mix(in srgb, currentColor 14%, var(--pt-bg));
+}
+.board-drift-btn.is-hot-reload:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 22%, var(--pt-bg));
+  border-color: color-mix(in srgb, currentColor 60%, var(--pt-line));
+}
+.board-drift-btn.is-refresh-panel {
+  font-weight: 600;
+  border-color: color-mix(in srgb, var(--pt-accent) 44%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-accent) 14%, var(--pt-bg));
+  color: var(--pt-accent);
+}
+.board-drift-btn.is-refresh-panel:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-accent) 22%, var(--pt-bg));
+  border-color: color-mix(in srgb, var(--pt-accent) 60%, var(--pt-line));
 }
 .board-drift-collapse {
   display: inline-flex;
@@ -10506,6 +10532,20 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   color: #2f6b24;
   background: color-mix(in srgb, var(--pt-ok) 13%, #ffffff);
   border-color: color-mix(in srgb, var(--pt-ok) 40%, transparent);
+}
+:root[data-theme="light"] .board-drift-btn.is-hot-reload {
+  background: color-mix(in srgb, currentColor 10%, #ffffff);
+}
+:root[data-theme="light"] .board-drift-btn.is-hot-reload:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 18%, #ffffff);
+}
+:root[data-theme="light"] .board-drift-btn.is-refresh-panel {
+  color: #1d4ed8;
+  background: color-mix(in srgb, var(--pt-accent) 10%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-accent) 42%, transparent);
+}
+:root[data-theme="light"] .board-drift-btn.is-refresh-panel:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-accent) 18%, #ffffff);
 }
 @media (max-width: 360px) {
   .board-drift-banner {
@@ -10825,6 +10865,18 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   background: var(--pt-warn-soft);
   border-color: color-mix(in srgb, var(--pt-warn) 40%, transparent);
   color: var(--pt-warn);
+}
+
+.update-hot-reload-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.update-hot-reload-row[hidden],
+.update-hot-reload-row > button[hidden] {
+  display: none;
 }
 
 .update-err {
@@ -18115,6 +18167,22 @@ button.row-act.act-warn:hover:not(:disabled) {
 :root[data-status-tint="off"] .settings-model-group + .claude-ssh-exempt-danger-box.settings-model-group {
   border-top: 1px solid color-mix(in srgb, var(--pt-danger) 44%, var(--pt-line));
 }
+:root[data-status-tint="off"] .board-drift-btn.is-hot-reload {
+  border-color: color-mix(in srgb, currentColor 38%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-surface-2) 72%, var(--pt-bg));
+}
+:root[data-status-tint="off"] .board-drift-btn.is-hot-reload:hover:not(:disabled) {
+  background: var(--pt-surface-2);
+  border-color: color-mix(in srgb, currentColor 54%, var(--pt-line));
+}
+:root[data-status-tint="off"] .board-drift-btn.is-refresh-panel {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg);
+}
+:root[data-status-tint="off"] .board-drift-btn.is-refresh-panel:hover:not(:disabled) {
+  background: var(--pt-surface-3);
+}
 :root[data-theme="light"][data-status-tint="off"] .o2-engine-badge.is-claude,
 :root[data-theme="light"][data-status-tint="off"] .o2-ssh-pill,
 :root[data-theme="light"][data-status-tint="off"] .o2-ssh-pill.is-mirror,
@@ -18138,6 +18206,21 @@ button.row-act.act-warn:hover:not(:disabled) {
 }
 :root[data-theme="light"][data-status-tint="off"] .settings-model-group + .claude-ssh-exempt-danger-box.settings-model-group {
   border-top: 1px solid color-mix(in srgb, var(--pt-danger) 42%, var(--pt-line));
+}
+:root[data-theme="light"][data-status-tint="off"] .board-drift-btn.is-hot-reload {
+  border-color: color-mix(in srgb, currentColor 36%, var(--pt-line));
+  background: #ffffff;
+}
+:root[data-theme="light"][data-status-tint="off"] .board-drift-btn.is-hot-reload:hover:not(:disabled) {
+  background: var(--pt-surface-1);
+}
+:root[data-theme="light"][data-status-tint="off"] .board-drift-btn.is-refresh-panel {
+  border-color: var(--pt-line-strong);
+  background: #ffffff;
+  color: var(--pt-fg);
+}
+:root[data-theme="light"][data-status-tint="off"] .board-drift-btn.is-refresh-panel:hover:not(:disabled) {
+  background: var(--pt-surface-1);
 }
 
 /* #42: Pause infinite GPU animations when panel is hidden or unfocused, and stop live ping halo when all threads are idle */

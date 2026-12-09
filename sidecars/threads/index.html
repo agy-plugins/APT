@@ -58,6 +58,8 @@
           </div>
         </div>
         <div class="board-drift-actions">
+          <button type="button" id="btn-board-hot-reload" class="board-drift-btn is-hot-reload" hidden>Hot Reload MCP</button>
+          <button type="button" id="btn-board-drift-refresh" class="board-drift-btn is-refresh-panel" hidden>Refresh Panel</button>
           <button type="button" id="btn-board-drift-details" class="board-drift-btn is-primary">Details</button>
           <button type="button" id="btn-board-drift-collapse" class="board-drift-btn board-drift-collapse" title="Collapse" aria-label="Collapse">
             <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
@@ -1158,6 +1160,10 @@
         <div id="update-dirty-warn" class="pt-modal-warn update-dirty-warn" hidden></div>
         <div id="update-nongit-hint" class="settings-field-hint update-nongit-hint" hidden></div>
         <div id="update-reload-banner" class="update-reload-banner" hidden></div>
+        <div id="update-hot-reload-row" class="update-hot-reload-row" hidden>
+          <button type="button" id="btn-update-hot-reload" class="btn-solid" hidden>Hot Reload MCP</button>
+          <button type="button" id="btn-update-refresh-panel" class="btn-secondary" hidden>Refresh Panel</button>
+        </div>
         <div id="update-err" class="err update-err" hidden></div>
 
         <div class="update-actions">
