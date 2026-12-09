@@ -26,7 +26,9 @@ import {
 import {
   createDriftMonitor,
   formatChangedFilesPreview,
+  removeMcpInflightState,
   removeMcpRuntimeSnapshot,
+  writeMcpInflightState,
   writeMcpRuntimeSnapshot,
 } from '../lib/version-drift.mjs';
 
@@ -68,6 +70,13 @@ function cleanupMcpRuntimeSnapshot() {
   }
   try {
     if (mcpRuntimeStateDir) {
+      removeMcpInflightState(mcpRuntimeStateDir, process.pid);
+    }
+  } catch {
+    // Never throw or block shutdown during inflight cleanup
+  }
+  try {
+    if (mcpRuntimeStateDir) {
       removeMcpRuntimeSnapshot({
         stateDir: mcpRuntimeStateDir,
         pid: process.pid,
@@ -75,6 +84,49 @@ function cleanupMcpRuntimeSnapshot() {
     }
   } catch {
     // Never throw or block shutdown during snapshot cleanup
+  }
+}
+
+let inFlightToolCalls = 0;
+const inFlightToolNames = [];
+let inFlightStartedAt = '';
+
+function syncMcpInflightStateFile() {
+  if (!mcpRuntimeStateDir) return;
+  try {
+    if (inFlightToolCalls <= 0) {
+      inFlightStartedAt = '';
+      removeMcpInflightState(mcpRuntimeStateDir, process.pid);
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    if (!inFlightStartedAt) inFlightStartedAt = nowIso;
+    writeMcpInflightState(mcpRuntimeStateDir, process.pid, {
+      inFlightCount: inFlightToolCalls,
+      startedAt: inFlightStartedAt,
+      updatedAt: nowIso,
+      tools: inFlightToolNames,
+      pluginRoot: PLUGIN_ROOT,
+    });
+  } catch {
+    // Never fail MCP tool execution on inflight state persistence errors
+  }
+}
+
+async function executeTrackedToolCall(toolName, args) {
+  const label = String(toolName || '').trim();
+  inFlightToolCalls += 1;
+  if (label) inFlightToolNames.push(label);
+  syncMcpInflightStateFile();
+  try {
+    return await handleToolCall(toolName, args);
+  } finally {
+    if (label) {
+      const idx = inFlightToolNames.lastIndexOf(label);
+      if (idx !== -1) inFlightToolNames.splice(idx, 1);
+    }
+    inFlightToolCalls = Math.max(0, inFlightToolCalls - 1);
+    syncMcpInflightStateFile();
   }
 }
 
@@ -1775,7 +1827,7 @@ async function dispatchRpc(msg) {
     }
 
     if (method === 'tools/call') {
-      const rawResult = await handleToolCall(params?.name, params?.arguments || {});
+      const rawResult = await executeTrackedToolCall(params?.name, params?.arguments || {});
       const withDrift = maybeAttachDriftNotice(params?.name, rawResult);
       const toolResult = maybeAttachInstallConflictNotice(params?.name, withDrift);
       sendJson({ jsonrpc: '2.0', id, result: toolResult });

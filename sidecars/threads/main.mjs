@@ -29,6 +29,7 @@ import {
   applyPluginUpdate,
   checkPluginUpdate,
   getPluginUpdateStatus,
+  hotReloadAptMcp,
 } from '../../lib/updater.mjs';
 import { createDriftMonitor, evaluatePluginDriftState } from '../../lib/version-drift.mjs';
 import {
@@ -116,13 +117,14 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 34;
+const SERVER_API_REVISION = 35;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
   'update_status',
   'update_check',
   'update_apply',
+  'hot_reload_mcp',
   'decisions',
   'decision_custom_reply',
   'rebind_coordinator',
@@ -2984,6 +2986,42 @@ async function handleUpdateApply(data = {}) {
   }
 }
 registerDualApi('/api/update_apply', handleUpdateApply);
+
+async function handleHotReload(data = {}) {
+  try {
+    const res = await hotReloadAptMcp({
+      pluginRoot: PLUGIN_ROOT,
+      stateDir: getStateDir(),
+      driftMonitor,
+      ...(data?.serverName ? { serverName: String(data.serverName) } : {}),
+    });
+    if (res?.ok && res.mcpHotReloaded) {
+      cachedAggregateDrift = null;
+      if (!res.sidecarDrifted && !res.versionDrifted) {
+        appliedPluginUpdate = null;
+      }
+    }
+    return {
+      ...res,
+      action: 'hot_reload',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo({ force: true }),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'hot_reload',
+      statusCode: 500,
+      errorCode: 'hot_reload_failed',
+      fallbackManual: true,
+      message: err?.message || 'MCP hot-reload failed.',
+      error: err?.message || 'MCP hot-reload failed.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo({ force: true }),
+    };
+  }
+}
+app.api('/api/hot_reload', handleHotReload, 'POST');
 
 // Background watcher: ensures thread completions sync back to Coordinator even when side panel is collapsed
 let completionSyncInFlight = false;
