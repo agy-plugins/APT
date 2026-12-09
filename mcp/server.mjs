@@ -25,6 +25,7 @@ import {
 } from '../lib/store.mjs';
 import {
   createDriftMonitor,
+  DEFAULT_MCP_INFLIGHT_STALE_TTL_MS,
   formatChangedFilesPreview,
   removeMcpInflightState,
   removeMcpRuntimeSnapshot,
@@ -88,10 +89,14 @@ function cleanupMcpRuntimeSnapshot() {
   }
 }
 
+const MAX_INFLIGHT_HEARTBEAT_MS = Math.max(
+  25,
+  Math.floor(DEFAULT_MCP_INFLIGHT_STALE_TTL_MS / 2),
+);
 const rawInflightHeartbeatMs = Number(process.env.APT_MCP_INFLIGHT_HEARTBEAT_MS);
 const INFLIGHT_HEARTBEAT_MS =
-  Number.isFinite(rawInflightHeartbeatMs) && rawInflightHeartbeatMs >= 25
-    ? Math.floor(rawInflightHeartbeatMs)
+  Number.isFinite(rawInflightHeartbeatMs) && rawInflightHeartbeatMs > 0
+    ? Math.min(MAX_INFLIGHT_HEARTBEAT_MS, Math.max(25, Math.floor(rawInflightHeartbeatMs)))
     : 30_000;
 
 let inFlightToolCalls = 0;

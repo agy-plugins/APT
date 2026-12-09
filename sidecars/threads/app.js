@@ -8792,6 +8792,7 @@
     if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
     if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
     if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
+    if (typeof clearHotReloadRefreshConfirm === 'function') clearHotReloadRefreshConfirm();
     clearToast();
     return true;
   }
@@ -8910,6 +8911,7 @@
           dossierReviewDiffExpandedSet.clear();
         }
         if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
+        if (typeof clearHotReloadRefreshConfirm === 'function') clearHotReloadRefreshConfirm();
         clearToast({ onlyTone: 'err' });
       } else if (openThreadId && lastRenderedItems === null && !threadRefreshInFlight) {
         Promise.resolve().then(() => {

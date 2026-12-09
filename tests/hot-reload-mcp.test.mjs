@@ -993,6 +993,26 @@ test('hotReloadAptMcp + POST /api/hot_reload: test-isolation skip, 409 busy/conc
   assert.equal(crashDriftRes.ok, false);
   assert.equal(crashDriftRes.errorCode, 'mcp_states_failed');
 
+  // 4b-2. thr-701 P2: Outer catch MUST never throw ReferenceError and returns hot_reload_error safely
+  writeMcpInflightState(stateDir, oldPid, {
+    inFlightCount: 1,
+    tools: ['list_threads'],
+    pluginRoot: pluginDir,
+  });
+  const outerCatchRes = await hotReloadAptMcp({
+    pluginRoot: pluginDir,
+    stateDir,
+    isProcessAlive: () => {
+      throw new Error('simulated isProcessAlive probe explosion');
+    },
+    endpoint: failLs.endpoint,
+  });
+  assert.equal(outerCatchRes.ok, false);
+  assert.equal(outerCatchRes.errorCode, 'hot_reload_error');
+  assert.equal(outerCatchRes.fallbackManual, true);
+  assert.equal(outerCatchRes.serverName, '');
+  removeMcpInflightState(stateDir, oldPid);
+
   // 4c. P3-1: TOCTOU inflight emerging during GetMcpServerStates MUST abort before RefreshMcpServers (409)
   let toctouRefreshCalls = 0;
   const toctouRes = await hotReloadAptMcp({
