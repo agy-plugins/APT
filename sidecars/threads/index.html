@@ -519,14 +519,35 @@
     <div class="settings-body">
       <div id="settings-install-guard-card" class="pt-card install-guard-card" hidden></div>
 
+      <div id="settings-tabs" class="settings-tabs" role="tablist" aria-label="Settings categories">
+        <button type="button" role="tab" class="settings-tab-btn active" id="tab-settings-models" data-settings-tab="models" aria-selected="true" aria-controls="settings-panel-models" tabindex="0">
+          <span id="lbl-tab-settings-models" class="settings-tab-lbl">Models</span>
+          <span id="dot-tab-settings-models" class="settings-tab-dot" aria-hidden="true" hidden></span>
+        </button>
+        <button type="button" role="tab" class="settings-tab-btn" id="tab-settings-engines" data-settings-tab="engines" aria-selected="false" aria-controls="settings-panel-engines" tabindex="-1">
+          <span id="lbl-tab-settings-engines" class="settings-tab-lbl">Engines</span>
+          <span id="dot-tab-settings-engines" class="settings-tab-dot" aria-hidden="true" hidden></span>
+        </button>
+        <button type="button" role="tab" class="settings-tab-btn" id="tab-settings-automation" data-settings-tab="automation" aria-selected="false" aria-controls="settings-panel-automation" tabindex="-1">
+          <span id="lbl-tab-settings-automation" class="settings-tab-lbl">Automation</span>
+          <span id="dot-tab-settings-automation" class="settings-tab-dot" aria-hidden="true" hidden></span>
+        </button>
+        <button type="button" role="tab" class="settings-tab-btn" id="tab-settings-general" data-settings-tab="general" aria-selected="false" aria-controls="settings-panel-general" tabindex="-1">
+          <span id="lbl-tab-settings-general" class="settings-tab-lbl">General</span>
+          <span id="dot-tab-settings-general" class="settings-tab-dot" aria-hidden="true" hidden></span>
+        </button>
+      </div>
+
       <div class="pt-card settings-scope-card">
         <div class="goal-kicker">
           <span id="lbl-settings-scope-kicker">GLOBAL DEFAULTS</span>
           <span id="settings-scope-pill" class="lib-path-pill" hidden></span>
         </div>
         <p id="lbl-settings-scope-desc" class="settings-desc"></p>
+        <p id="settings-scope-general-note" class="settings-scope-general-note" role="note" hidden></p>
       </div>
 
+      <div id="settings-panel-models" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-settings-models">
       <div class="pt-card settings-card">
         <div class="settings-card-hdr">
           <span id="lbl-settings-models-hdr" class="settings-card-title">Default Worker Thread Models &amp; Engines</span>
@@ -601,115 +622,9 @@
         </div>
         <div id="settings-err" class="err" hidden></div>
       </div>
-
-      <div id="settings-watchdog-card" class="pt-card wd-card">
-        <div class="settings-card-hdr">
-          <span id="lbl-wd-hdr" class="settings-card-title">Background Watchdog Patrol</span>
-          <span id="wd-status-badge" class="update-badge" hidden></span>
-        </div>
-
-        <div class="field wd-toggle-field">
-          <div id="lbl-wd-enabled" class="settings-group-label">Automatic Stall Detection</div>
-          <div id="wd-enabled-seg" class="seg-group wd-enabled-seg" role="tablist">
-            <button type="button" role="tab" class="seg-btn" data-wd-enabled="inherit" id="btn-wd-enabled-inherit" aria-selected="false" hidden>Follow Global</button>
-            <button type="button" role="tab" class="seg-btn active" data-wd-enabled="true" id="btn-wd-enabled-on" aria-selected="true">Enabled</button>
-            <button type="button" role="tab" class="seg-btn" data-wd-enabled="false" id="btn-wd-enabled-off" aria-selected="false">Disabled</button>
-          </div>
-          <div id="desc-wd-enabled" class="settings-field-hint"></div>
-        </div>
-
-        <div class="wd-grid">
-          <div class="field wd-field">
-            <label id="lbl-wd-interval" for="set-wd-interval" class="settings-sublabel">Patrol interval (sec)</label>
-            <input id="set-wd-interval" class="wd-num-input" type="number" min="10" max="300" step="5" inputmode="numeric">
-          </div>
-          <div class="field wd-field">
-            <label id="lbl-wd-stall" for="set-wd-stall" class="settings-sublabel">Stall threshold (min)</label>
-            <input id="set-wd-stall" class="wd-num-input" type="number" min="2" max="120" step="1" inputmode="numeric">
-          </div>
-          <div class="field wd-field">
-            <label id="lbl-wd-bgtask" for="set-wd-bgtask" class="settings-sublabel">Bg task threshold (min)</label>
-            <input id="set-wd-bgtask" class="wd-num-input" type="number" min="5" max="240" step="1" inputmode="numeric">
-          </div>
-          <div class="field wd-field">
-            <label id="lbl-wd-mismatch" for="set-wd-mismatch" class="settings-sublabel">Mismatch grace (min)</label>
-            <input id="set-wd-mismatch" class="wd-num-input" type="number" min="1" max="30" step="1" inputmode="numeric">
-          </div>
-          <div class="field wd-field">
-            <label id="lbl-wd-cooldown" for="set-wd-cooldown" class="settings-sublabel">Alert cooldown (min)</label>
-            <input id="set-wd-cooldown" class="wd-num-input" type="number" min="2" max="120" step="1" inputmode="numeric">
-          </div>
-          <div class="field wd-field">
-            <label id="lbl-wd-escalated" for="set-wd-escalated" class="settings-sublabel">Escalated cooldown (min)</label>
-            <input id="set-wd-escalated" class="wd-num-input" type="number" min="5" max="360" step="1" inputmode="numeric">
-          </div>
-        </div>
-
-        <div id="wd-settings-meta" class="wd-status-meta"></div>
-        <div id="wd-unsupported-hint" class="settings-field-hint" hidden></div>
-
-        <div class="settings-actions">
-          <button type="button" id="btn-wd-save" class="btn-solid">Save Watchdog</button>
-          <button type="button" id="btn-wd-reset" class="btn-secondary">Reset</button>
-          <button type="button" id="btn-wd-patrol-now" class="btn-secondary">Patrol Now</button>
-          <span id="wd-settings-toast" class="toast" role="status" aria-live="polite"></span>
-        </div>
-        <div id="wd-settings-err" class="err" hidden></div>
       </div>
 
-      <div id="settings-codex-card" class="pt-card codex-card">
-        <div class="settings-card-hdr">
-          <span id="lbl-codex-hdr" class="settings-card-title">Codex CLI Execution Engine</span>
-          <div class="codex-hdr-right">
-            <span id="codex-status-badge" class="update-badge" hidden></span>
-            <button type="button" id="btn-codex-refresh" class="icon-ghost-btn" title="Refresh Codex environment probe">
-              <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-            </button>
-          </div>
-        </div>
-
-        <div id="codex-probe-box" class="codex-probe-box">
-          <div class="codex-probe-row">
-            <span id="lbl-codex-bin-status" class="update-meta-key">CLI</span>
-            <span id="val-codex-bin-status" class="update-meta-val mono"></span>
-          </div>
-          <div class="codex-probe-row">
-            <span id="lbl-codex-auth-status" class="update-meta-key">Auth</span>
-            <span id="val-codex-auth-status" class="update-meta-val"></span>
-          </div>
-          <div id="codex-login-hint-row" class="codex-login-hint-row" hidden>
-            <code id="codex-login-cmd-code" class="codex-login-cmd">codex login</code>
-            <button type="button" id="btn-codex-copy-login" class="row-act">Copy</button>
-          </div>
-        </div>
-
-        <div class="field settings-model-group">
-          <label id="lbl-set-codex-binary" for="set-codex-binary" class="settings-sublabel">Binary path override (optional)</label>
-          <input id="set-codex-binary" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="Auto-detect codex / PATH / npm shim">
-          <div id="desc-set-codex-binary" class="settings-field-hint"></div>
-        </div>
-
-        <div class="field settings-model-group">
-          <div id="lbl-codex-sandbox-grp" class="settings-group-label">Worktree Sandbox Policy</div>
-          <div id="set-codex-sandbox-seg" class="seg-group codex-sandbox-seg" role="tablist">
-            <button type="button" role="tab" class="seg-btn" data-sandbox="follow" id="btn-codex-sb-follow" aria-selected="false" hidden>Follow Global</button>
-            <button type="button" role="tab" class="seg-btn active" data-sandbox="workspace-write" id="btn-codex-sb-workspace" aria-selected="true">workspace-write</button>
-            <button type="button" role="tab" class="seg-btn" data-sandbox="danger-full-access" id="btn-codex-sb-danger" aria-selected="false">danger-full-access</button>
-          </div>
-          <div id="desc-codex-sandbox" class="settings-field-hint"></div>
-        </div>
-
-        <div id="codex-unsupported-hint" class="settings-field-hint" hidden></div>
-
-        <div class="settings-actions">
-          <button type="button" id="btn-codex-save" class="btn-solid">Save Codex Settings</button>
-          <button type="button" id="btn-codex-reset" class="btn-secondary">Reset</button>
-          <button type="button" id="btn-codex-install" class="btn-secondary" hidden>One-Click Install</button>
-          <span id="codex-settings-toast" class="toast" role="status" aria-live="polite"></span>
-        </div>
-        <div id="codex-settings-err" class="err" hidden></div>
-      </div>
-
+      <div id="settings-panel-engines" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-settings-engines" hidden>
       <div id="settings-claude-card" class="pt-card codex-card claude-card">
         <div class="settings-card-hdr">
           <span id="lbl-claude-hdr" class="settings-card-title">Claude Code Execution Engine</span>
@@ -990,6 +905,116 @@
         <div id="claude-settings-err" class="err" hidden></div>
       </div>
 
+      <div id="settings-codex-card" class="pt-card codex-card">
+        <div class="settings-card-hdr">
+          <span id="lbl-codex-hdr" class="settings-card-title">Codex CLI Execution Engine</span>
+          <div class="codex-hdr-right">
+            <span id="codex-status-badge" class="update-badge" hidden></span>
+            <button type="button" id="btn-codex-refresh" class="icon-ghost-btn" title="Refresh Codex environment probe">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="codex-probe-box" class="codex-probe-box">
+          <div class="codex-probe-row">
+            <span id="lbl-codex-bin-status" class="update-meta-key">CLI</span>
+            <span id="val-codex-bin-status" class="update-meta-val mono"></span>
+          </div>
+          <div class="codex-probe-row">
+            <span id="lbl-codex-auth-status" class="update-meta-key">Auth</span>
+            <span id="val-codex-auth-status" class="update-meta-val"></span>
+          </div>
+          <div id="codex-login-hint-row" class="codex-login-hint-row" hidden>
+            <code id="codex-login-cmd-code" class="codex-login-cmd">codex login</code>
+            <button type="button" id="btn-codex-copy-login" class="row-act">Copy</button>
+          </div>
+        </div>
+
+        <div class="field settings-model-group">
+          <label id="lbl-set-codex-binary" for="set-codex-binary" class="settings-sublabel">Binary path override (optional)</label>
+          <input id="set-codex-binary" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="Auto-detect codex / PATH / npm shim">
+          <div id="desc-set-codex-binary" class="settings-field-hint"></div>
+        </div>
+
+        <div class="field settings-model-group">
+          <div id="lbl-codex-sandbox-grp" class="settings-group-label">Worktree Sandbox Policy</div>
+          <div id="set-codex-sandbox-seg" class="seg-group codex-sandbox-seg" role="tablist">
+            <button type="button" role="tab" class="seg-btn" data-sandbox="follow" id="btn-codex-sb-follow" aria-selected="false" hidden>Follow Global</button>
+            <button type="button" role="tab" class="seg-btn active" data-sandbox="workspace-write" id="btn-codex-sb-workspace" aria-selected="true">workspace-write</button>
+            <button type="button" role="tab" class="seg-btn" data-sandbox="danger-full-access" id="btn-codex-sb-danger" aria-selected="false">danger-full-access</button>
+          </div>
+          <div id="desc-codex-sandbox" class="settings-field-hint"></div>
+        </div>
+
+        <div id="codex-unsupported-hint" class="settings-field-hint" hidden></div>
+
+        <div class="settings-actions">
+          <button type="button" id="btn-codex-save" class="btn-solid">Save Codex Settings</button>
+          <button type="button" id="btn-codex-reset" class="btn-secondary">Reset</button>
+          <button type="button" id="btn-codex-install" class="btn-secondary" hidden>One-Click Install</button>
+          <span id="codex-settings-toast" class="toast" role="status" aria-live="polite"></span>
+        </div>
+        <div id="codex-settings-err" class="err" hidden></div>
+      </div>
+      </div>
+
+      <div id="settings-panel-automation" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-settings-automation" hidden>
+      <div id="settings-watchdog-card" class="pt-card wd-card">
+        <div class="settings-card-hdr">
+          <span id="lbl-wd-hdr" class="settings-card-title">Background Watchdog Patrol</span>
+          <span id="wd-status-badge" class="update-badge" hidden></span>
+        </div>
+
+        <div class="field wd-toggle-field">
+          <div id="lbl-wd-enabled" class="settings-group-label">Automatic Stall Detection</div>
+          <div id="wd-enabled-seg" class="seg-group wd-enabled-seg" role="tablist">
+            <button type="button" role="tab" class="seg-btn" data-wd-enabled="inherit" id="btn-wd-enabled-inherit" aria-selected="false" hidden>Follow Global</button>
+            <button type="button" role="tab" class="seg-btn active" data-wd-enabled="true" id="btn-wd-enabled-on" aria-selected="true">Enabled</button>
+            <button type="button" role="tab" class="seg-btn" data-wd-enabled="false" id="btn-wd-enabled-off" aria-selected="false">Disabled</button>
+          </div>
+          <div id="desc-wd-enabled" class="settings-field-hint"></div>
+        </div>
+
+        <div class="wd-grid">
+          <div class="field wd-field">
+            <label id="lbl-wd-interval" for="set-wd-interval" class="settings-sublabel">Patrol interval (sec)</label>
+            <input id="set-wd-interval" class="wd-num-input" type="number" min="10" max="300" step="5" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-stall" for="set-wd-stall" class="settings-sublabel">Stall threshold (min)</label>
+            <input id="set-wd-stall" class="wd-num-input" type="number" min="2" max="120" step="1" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-bgtask" for="set-wd-bgtask" class="settings-sublabel">Bg task threshold (min)</label>
+            <input id="set-wd-bgtask" class="wd-num-input" type="number" min="5" max="240" step="1" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-mismatch" for="set-wd-mismatch" class="settings-sublabel">Mismatch grace (min)</label>
+            <input id="set-wd-mismatch" class="wd-num-input" type="number" min="1" max="30" step="1" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-cooldown" for="set-wd-cooldown" class="settings-sublabel">Alert cooldown (min)</label>
+            <input id="set-wd-cooldown" class="wd-num-input" type="number" min="2" max="120" step="1" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-escalated" for="set-wd-escalated" class="settings-sublabel">Escalated cooldown (min)</label>
+            <input id="set-wd-escalated" class="wd-num-input" type="number" min="5" max="360" step="1" inputmode="numeric">
+          </div>
+        </div>
+
+        <div id="wd-settings-meta" class="wd-status-meta"></div>
+        <div id="wd-unsupported-hint" class="settings-field-hint" hidden></div>
+
+        <div class="settings-actions">
+          <button type="button" id="btn-wd-save" class="btn-solid">Save Watchdog</button>
+          <button type="button" id="btn-wd-reset" class="btn-secondary">Reset</button>
+          <button type="button" id="btn-wd-patrol-now" class="btn-secondary">Patrol Now</button>
+          <span id="wd-settings-toast" class="toast" role="status" aria-live="polite"></span>
+        </div>
+        <div id="wd-settings-err" class="err" hidden></div>
+      </div>
+
       <div id="settings-dossier-auto-card" class="pt-card dossier-auto-card">
         <div class="settings-card-hdr">
           <span id="lbl-dossier-auto-hdr" class="settings-card-title">Task Dossier Auto-Update</span>
@@ -1052,7 +1077,9 @@
         </div>
         <div id="dossier-auto-settings-err" class="err" hidden></div>
       </div>
+      </div>
 
+      <div id="settings-panel-general" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-settings-general" hidden>
       <div id="settings-ui-language-card" class="pt-card ui-language-card">
         <div class="settings-card-hdr ui-language-card-hdr">
           <span id="lbl-ui-language-hdr" class="settings-card-title">Interface Language</span>
@@ -1172,6 +1199,7 @@
           <a id="btn-update-release" class="btn-link-secondary" href="https://github.com/agy-plugins/APT/releases" target="_blank" rel="noopener noreferrer" hidden>Open GitHub Releases ↗</a>
           <span id="update-status-msg" class="toast update-toast" role="status" aria-live="polite"></span>
         </div>
+      </div>
       </div>
     </div>
   </section>

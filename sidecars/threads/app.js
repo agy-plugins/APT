@@ -2386,6 +2386,19 @@
         timeline_sync:
           'The dossier updated via automatic timeline sync. Latest state was reloaded while preserving your draft.',
       },
+      settingsTabs: {
+        models: 'Models',
+        engines: 'Engines',
+        automation: 'Automation',
+        general: 'General',
+      },
+      settingsTabsAriaLabel: 'Settings categories',
+      settingsTabDirtyTip: 'Unsaved changes',
+      settingsTabUpdateTip: (ver) => (ver ? `Update available: v${ver}` : 'Update available'),
+      settingsTabReloadTip: 'Reload required',
+      settingsTabDriftTip: 'Reload or MCP sync required',
+      settingsGeneralGlobalNote:
+        'Appearance, language, and plugin update settings always apply globally.',
     },
 
     'zh-CN': {
@@ -4597,6 +4610,18 @@
         timeline_sync:
           '任务档案因自动时间线同步而更新，已为您刷新最新内容并保留当前草稿。',
       },
+      settingsTabs: {
+        models: '模型',
+        engines: '外部引擎',
+        automation: '自动化',
+        general: '通用',
+      },
+      settingsTabsAriaLabel: '设置分类',
+      settingsTabDirtyTip: '有未保存改动',
+      settingsTabUpdateTip: (ver) => (ver ? `发现新版本: v${ver}` : '发现新版本'),
+      settingsTabReloadTip: '需要重载生效',
+      settingsTabDriftTip: '检测到漂移，需重载或热重载 MCP',
+      settingsGeneralGlobalNote: '外观、语言与插件更新配置始终全局生效。',
     },
 
     'zh-TW': {
@@ -6808,6 +6833,18 @@
         timeline_sync:
           '任務檔案因自動時間線同步而更新，已為您重新整理最新內容並保留目前草稿。',
       },
+      settingsTabs: {
+        models: '模型',
+        engines: '外部引擎',
+        automation: '自動化',
+        general: '通用',
+      },
+      settingsTabsAriaLabel: '設定分類',
+      settingsTabDirtyTip: '有未儲存變更',
+      settingsTabUpdateTip: (ver) => (ver ? `發現新版本: v${ver}` : '發現新版本'),
+      settingsTabReloadTip: '需要重新載入生效',
+      settingsTabDriftTip: '偵測到漂移，需重新載入或熱重載 MCP',
+      settingsGeneralGlobalNote: '外觀、語言與外掛更新設定始終全域生效。',
     },
   };
 
@@ -8134,6 +8171,46 @@
   let dossierAutoDraftCooldownMin = '';
   let dossierAutoDraftRequireReview = '';
   let dossierAutoToastTimer = null;
+  const SETTINGS_TAB_STORAGE_KEY = 'apt.settingsActiveTab';
+  const SETTINGS_TABS = Object.freeze(['models', 'engines', 'automation', 'general']);
+  function normalizeSettingsTab(raw) {
+    const val = String(raw || '').trim().toLowerCase();
+    return SETTINGS_TABS.includes(val) ? val : 'models';
+  }
+  function readSavedSettingsTab({ fallback = 'models' } = {}) {
+    const fb = normalizeSettingsTab(fallback);
+    try {
+      const storage =
+        typeof getSafeLocalStorage === 'function'
+          ? getSafeLocalStorage()
+          : typeof localStorage !== 'undefined'
+            ? localStorage
+            : null;
+      if (!storage || typeof storage.getItem !== 'function') return fb;
+      const raw = storage.getItem(SETTINGS_TAB_STORAGE_KEY);
+      if (raw === null || raw === undefined || String(raw).trim() === '') return fb;
+      return normalizeSettingsTab(raw);
+    } catch {
+      return fb;
+    }
+  }
+  function writeSavedSettingsTab(tab) {
+    const normalized = normalizeSettingsTab(tab);
+    try {
+      const storage =
+        typeof getSafeLocalStorage === 'function'
+          ? getSafeLocalStorage()
+          : typeof localStorage !== 'undefined'
+            ? localStorage
+            : null;
+      if (!storage || typeof storage.setItem !== 'function') return false;
+      storage.setItem(SETTINGS_TAB_STORAGE_KEY, normalized);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  let activeSettingsTab = readSavedSettingsTab();
   let externalCodexExpanded = false;
   let externalCodexLoading = false;
   let externalCodexLoaded = false;
@@ -8793,6 +8870,7 @@
     if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
     if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
     if (typeof clearHotReloadRefreshConfirm === 'function') clearHotReloadRefreshConfirm();
+    if (typeof syncSettingsTabIndicators === 'function') syncSettingsTabIndicators();
     clearToast();
     return true;
   }
@@ -8912,6 +8990,7 @@
         }
         if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
         if (typeof clearHotReloadRefreshConfirm === 'function') clearHotReloadRefreshConfirm();
+        if (typeof syncSettingsTabIndicators === 'function') syncSettingsTabIndicators();
         clearToast({ onlyTone: 'err' });
       } else if (openThreadId && lastRenderedItems === null && !threadRefreshInFlight) {
         Promise.resolve().then(() => {
@@ -9563,6 +9642,12 @@
     }
     if (typeof renderAppearanceSettingsCard === 'function') {
       renderAppearanceSettingsCard();
+    }
+    if (typeof syncSettingsScopeGeneralNote === 'function') {
+      syncSettingsScopeGeneralNote();
+    }
+    if (typeof syncSettingsTabIndicators === 'function') {
+      syncSettingsTabIndicators();
     }
     if (
       typeof goalCompanionSkinPopoverOpen !== 'undefined' &&
@@ -42655,6 +42740,9 @@
         settingsScope === 'project' && !hasBackendOverride && !hasDraftOverride;
     }
     syncSettingsInheritHint();
+    if (typeof syncSettingsTabIndicators === 'function') {
+      syncSettingsTabIndicators();
+    }
   }
 
   function populateSettingsEngineSelect(elEngine, kind, scope, targetVal) {
@@ -43159,6 +43247,12 @@
     if (typeof renderAppearanceSettingsCard === 'function') {
       renderAppearanceSettingsCard();
     }
+    if (typeof syncSettingsScopeGeneralNote === 'function') {
+      syncSettingsScopeGeneralNote();
+    }
+    if (typeof syncSettingsTabIndicators === 'function') {
+      syncSettingsTabIndicators();
+    }
   }
 
   async function loadSettingsData({ syncInputs = false, forceRefresh = false } = {}) {
@@ -43253,7 +43347,263 @@
     return req;
   }
 
-  function openSettingsScreen() {
+  function getSettingsTabsDom() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
+      return null;
+    }
+    const tabsList =
+      typeof SETTINGS_TABS !== 'undefined'
+        ? SETTINGS_TABS
+        : ['models', 'engines', 'automation', 'general'];
+    const tablist = document.getElementById('settings-tabs');
+    const tabs = {};
+    const panels = {};
+    const labels = {};
+    const dots = {};
+    for (const key of tabsList) {
+      tabs[key] = document.getElementById(`tab-settings-${key}`);
+      panels[key] = document.getElementById(`settings-panel-${key}`);
+      labels[key] = document.getElementById(`lbl-tab-settings-${key}`);
+      dots[key] = document.getElementById(`dot-tab-settings-${key}`);
+    }
+    return {
+      tablist,
+      tabs,
+      panels,
+      labels,
+      dots,
+      generalNote: document.getElementById('settings-scope-general-note'),
+    };
+  }
+
+  function syncSettingsScopeGeneralNote() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
+      return false;
+    }
+    const noteEl = document.getElementById('settings-scope-general-note');
+    if (!noteEl) return false;
+    const t = typeof L === 'function' ? L() : {};
+    const curTab =
+      typeof activeSettingsTab !== 'undefined' && typeof normalizeSettingsTab === 'function'
+        ? normalizeSettingsTab(activeSettingsTab)
+        : 'models';
+    const isProj = typeof settingsScope !== 'undefined' && settingsScope === 'project';
+    const show = Boolean(curTab === 'general' && isProj);
+    noteEl.hidden = !show;
+    noteEl.textContent = show
+      ? t.settingsGeneralGlobalNote ||
+        'Appearance, language, and plugin update settings always apply globally.'
+      : '';
+    return show;
+  }
+
+  function syncSettingsTabIndicators() {
+    const dom = getSettingsTabsDom();
+    if (!dom) return false;
+    const tabsList =
+      typeof SETTINGS_TABS !== 'undefined'
+        ? SETTINGS_TABS
+        : ['models', 'engines', 'automation', 'general'];
+    const t = typeof L === 'function' ? L() : {};
+    const labelsMap = t.settingsTabs || {
+      models: 'Models',
+      engines: 'Engines',
+      automation: 'Automation',
+      general: 'General',
+    };
+    if (dom.tablist && t.settingsTabsAriaLabel) {
+      dom.tablist.setAttribute?.('aria-label', t.settingsTabsAriaLabel);
+    }
+    const dirtyReason = t.settingsTabDirtyTip || 'Unsaved changes';
+    const modelsDirty = Boolean(
+      (typeof settingsDirtyByUser !== 'undefined' && settingsDirtyByUser) ||
+        (typeof isSettingsDraftDirty === 'function' && isSettingsDraftDirty()),
+    );
+    const enginesDirty = Boolean(
+      (typeof codexDirtyByUser !== 'undefined' && codexDirtyByUser) ||
+        (typeof claudeDirtyByUser !== 'undefined' && claudeDirtyByUser),
+    );
+    const automationDirty = Boolean(
+      (typeof wdDirtyByUser !== 'undefined' && wdDirtyByUser) ||
+        (typeof dossierAutoDirtyByUser !== 'undefined' && dossierAutoDirtyByUser),
+    );
+    const hasUpdate = Boolean(
+      typeof pluginUpdateState !== 'undefined' && pluginUpdateState?.hasUpdate,
+    );
+    const mismatch =
+      typeof backendVersionMismatch !== 'undefined' ? backendVersionMismatch : null;
+    const appliedVer =
+      typeof pluginUpdateAppliedVersion !== 'undefined' ? pluginUpdateAppliedVersion : '';
+    const needsReload = Boolean(appliedVer || mismatch);
+
+    let generalKind = '';
+    let generalReason = '';
+    if (needsReload) {
+      generalKind = 'warn';
+      const isDrift = Boolean(
+        mismatch &&
+          (mismatch.driftSource === 'mcp' ||
+            mismatch.driftSource === 'both' ||
+            mismatch.mcpDrift?.drifted ||
+            mismatch.kind === 'stale_backend' ||
+            mismatch.kind === 'stale_frontend'),
+      );
+      generalReason = isDrift
+        ? t.settingsTabDriftTip || t.settingsTipReloadRequired || 'Reload or MCP sync required'
+        : t.settingsTabReloadTip || t.settingsTipReloadRequired || 'Reload required';
+    } else if (hasUpdate) {
+      generalKind = 'update';
+      const ver = pluginUpdateState?.targetVersion || '';
+      generalReason =
+        typeof t.settingsTabUpdateTip === 'function'
+          ? t.settingsTabUpdateTip(ver)
+          : ver
+            ? `Update available: v${ver}`
+            : 'Update available';
+    }
+
+    const states = {
+      models: {
+        kind: modelsDirty ? 'dirty' : '',
+        reason: modelsDirty ? dirtyReason : '',
+      },
+      engines: {
+        kind: enginesDirty ? 'dirty' : '',
+        reason: enginesDirty ? dirtyReason : '',
+      },
+      automation: {
+        kind: automationDirty ? 'dirty' : '',
+        reason: automationDirty ? dirtyReason : '',
+      },
+      general: {
+        kind: generalKind,
+        reason: generalReason,
+      },
+    };
+
+    for (const key of tabsList) {
+      const st = states[key];
+      const lblText = labelsMap[key] || key;
+      const lblEl = dom.labels[key];
+      if (lblEl) lblEl.textContent = lblText;
+      const dotEl = dom.dots[key];
+      const hasDot = Boolean(st.kind);
+      if (dotEl) {
+        dotEl.hidden = !hasDot;
+        dotEl.classList?.toggle?.('is-dirty', st.kind === 'dirty');
+        dotEl.classList?.toggle?.('is-update', st.kind === 'update');
+        dotEl.classList?.toggle?.('is-warn', st.kind === 'warn');
+        if (dotEl.dataset) dotEl.dataset.indicatorKind = st.kind || '';
+        dotEl.title = st.reason || '';
+      }
+      const btn = dom.tabs[key];
+      if (btn) {
+        const fullTip = st.reason ? `${lblText} (${st.reason})` : lblText;
+        btn.title = fullTip;
+        btn.setAttribute?.('aria-label', fullTip);
+      }
+    }
+    return true;
+  }
+
+  function setActiveSettingsTab(tab, opts = {}) {
+    const persist = opts?.persist !== false;
+    const focus = Boolean(opts?.focus);
+    const tabsList =
+      typeof SETTINGS_TABS !== 'undefined'
+        ? SETTINGS_TABS
+        : ['models', 'engines', 'automation', 'general'];
+    const target =
+      typeof normalizeSettingsTab === 'function'
+        ? normalizeSettingsTab(tab)
+        : tabsList.includes(String(tab || '').trim().toLowerCase())
+          ? String(tab || '').trim().toLowerCase()
+          : 'models';
+    if (typeof activeSettingsTab !== 'undefined') {
+      activeSettingsTab = target;
+    }
+    if (persist && typeof writeSavedSettingsTab === 'function') {
+      writeSavedSettingsTab(target);
+    }
+    const dom = getSettingsTabsDom();
+    if (dom) {
+      for (const key of tabsList) {
+        const isActive = key === target;
+        const btn = dom.tabs[key];
+        if (btn) {
+          btn.classList?.toggle?.('active', isActive);
+          btn.setAttribute?.('aria-selected', isActive ? 'true' : 'false');
+          btn.setAttribute?.('tabindex', isActive ? '0' : '-1');
+        }
+        const panel = dom.panels[key];
+        if (panel) {
+          panel.hidden = !isActive;
+        }
+      }
+      if (focus && dom.tabs[target] && typeof dom.tabs[target].focus === 'function') {
+        dom.tabs[target].focus();
+      }
+    }
+    syncSettingsScopeGeneralNote();
+    syncSettingsTabIndicators();
+    return target;
+  }
+
+  function bindSettingsTabsEvents() {
+    const dom = getSettingsTabsDom();
+    if (!dom?.tablist || dom.tablist._ptSettingsTabsBound) return false;
+    dom.tablist._ptSettingsTabsBound = true;
+    const tabsList =
+      typeof SETTINGS_TABS !== 'undefined'
+        ? SETTINGS_TABS
+        : ['models', 'engines', 'automation', 'general'];
+    for (const key of tabsList) {
+      const btn = dom.tabs[key];
+      if (!btn || typeof btn.addEventListener !== 'function') continue;
+      btn.addEventListener('click', () => {
+        if (btn.disabled) return;
+        setActiveSettingsTab(key, { persist: true, focus: false });
+      });
+    }
+    dom.tablist.addEventListener('keydown', (ev) => {
+      if (ev?.altKey || ev?.ctrlKey || ev?.metaKey || ev?.shiftKey) return;
+      const key = String(ev?.key || '');
+      if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return;
+      const buttons = tabsList.map((k) => dom.tabs[k]).filter((b) => b && !b.disabled);
+      if (!buttons.length) return;
+      const directBtn =
+        ev?.target?.closest?.('[data-settings-tab]') ||
+        (ev?.target?.dataset?.settingsTab || ev?.target?.getAttribute?.('data-settings-tab')
+          ? ev.target
+          : null);
+      let curIdx = directBtn ? buttons.indexOf(directBtn) : -1;
+      if (curIdx < 0 && typeof document !== 'undefined') {
+        const curActiveTab =
+          typeof activeSettingsTab !== 'undefined' ? activeSettingsTab : 'models';
+        curIdx = buttons.findIndex(
+          (b) =>
+            b === document.activeElement ||
+            (b.dataset?.settingsTab || b.getAttribute?.('data-settings-tab')) === curActiveTab,
+        );
+      }
+      if (curIdx < 0) curIdx = 0;
+      ev.preventDefault?.();
+      let nextIdx = curIdx;
+      if (key === 'Home') nextIdx = 0;
+      else if (key === 'End') nextIdx = buttons.length - 1;
+      else if (key === 'ArrowRight') nextIdx = (curIdx + 1) % buttons.length;
+      else if (key === 'ArrowLeft') nextIdx = (curIdx - 1 + buttons.length) % buttons.length;
+      const nextBtn = buttons[nextIdx];
+      const nextTab =
+        nextBtn?.dataset?.settingsTab || nextBtn?.getAttribute?.('data-settings-tab') || '';
+      if (nextTab) {
+        setActiveSettingsTab(nextTab, { persist: true, focus: true });
+      }
+    });
+    return true;
+  }
+
+  function openSettingsScreen(opts = {}) {
     if (!elSettingsScreen) return;
     if (typeof openThreadId !== 'undefined' && openThreadId) {
       closeThreadDrawer({ refresh: false });
@@ -43347,6 +43697,49 @@
 
     renderSettingsScreen(true);
     renderUpdateCard();
+    const requestedTab =
+      opts && typeof opts === 'object' && typeof opts.tab === 'string' ? opts.tab.trim() : '';
+    const resolvedTab =
+      typeof normalizeSettingsTab === 'function'
+        ? requestedTab
+          ? normalizeSettingsTab(requestedTab)
+          : typeof readSavedSettingsTab === 'function'
+            ? readSavedSettingsTab({
+                fallback: typeof activeSettingsTab !== 'undefined' ? activeSettingsTab : 'models',
+              })
+            : 'models'
+        : 'models';
+    if (typeof setActiveSettingsTab === 'function') {
+      setActiveSettingsTab(resolvedTab, { persist: Boolean(requestedTab), focus: false });
+    } else if (typeof syncSettingsTabIndicators === 'function') {
+      syncSettingsTabIndicators();
+    }
+    const scrollKey =
+      opts && typeof opts === 'object' && typeof opts.scrollTo === 'string'
+        ? opts.scrollTo.trim().toLowerCase()
+        : '';
+    if (scrollKey === 'claude' || scrollKey === 'codex') {
+      const cardId = scrollKey === 'claude' ? 'settings-claude-card' : 'settings-codex-card';
+      document.getElementById(cardId)?.scrollIntoView?.({
+        block: 'start',
+        behavior: 'smooth',
+      });
+    } else if (scrollKey === 'install_guard' || scrollKey === 'install-guard') {
+      document.getElementById('settings-install-guard-card')?.scrollIntoView?.({
+        block: 'start',
+        behavior: 'smooth',
+      });
+    } else if (scrollKey === 'update') {
+      document.getElementById('settings-update-card')?.scrollIntoView?.({
+        block: 'end',
+        behavior: 'smooth',
+      });
+    } else if (wasSettingsHidden) {
+      const settingsBodyEl = elSettingsScreen.querySelector?.('.settings-body');
+      if (settingsBodyEl && typeof settingsBodyEl.scrollTop === 'number') {
+        settingsBodyEl.scrollTop = 0;
+      }
+    }
     loadSelectableModels(false);
     loadSettingsData({ syncInputs: true });
     loadPluginUpdateStatus({ bg: true });
@@ -55063,6 +55456,9 @@
   if (typeof bindAppearanceSettingsEvents === 'function') {
     bindAppearanceSettingsEvents();
   }
+  if (typeof bindSettingsTabsEvents === 'function') {
+    bindSettingsTabsEvents();
+  }
   bindArchivedFilterEvents(document);
   bindArchivedSubtabsEvents(document);
   if (typeof bindCoordinatorTasksEvents === 'function') {
@@ -56909,7 +57305,7 @@
   if (elBtnFClaudeSettings) {
     elBtnFClaudeSettings.addEventListener('click', () => {
       setDrawerOpen(false);
-      openSettingsScreen();
+      openSettingsScreen({ tab: 'engines', scrollTo: 'claude' });
     });
   }
   if (elBtnFCodexInstall) {
@@ -56927,7 +57323,7 @@
   if (elBtnFCodexSettings) {
     elBtnFCodexSettings.addEventListener('click', () => {
       setDrawerOpen(false);
-      openSettingsScreen();
+      openSettingsScreen({ tab: 'engines', scrollTo: 'codex' });
     });
   }
   if (elBtnModalCodexCopy) {
@@ -56965,7 +57361,9 @@
 
   // Settings slide-over controls
   if (elBtnSettings) {
-    elBtnSettings.addEventListener('click', openSettingsScreen);
+    elBtnSettings.addEventListener('click', () => {
+      openSettingsScreen();
+    });
   }
   if (elBtnSettingsBack) {
     elBtnSettingsBack.addEventListener('click', closeSettingsScreen);
@@ -57756,6 +58154,9 @@
       elBtnWdPatrolNow.disabled = !canPatrol || wdPatrolling;
       elBtnWdPatrolNow.textContent = wdPatrolling ? t.wdPatrolBusy : t.wdPatrolNowBtn;
     }
+    if (typeof syncSettingsTabIndicators === 'function') {
+      syncSettingsTabIndicators();
+    }
   }
 
   function readWatchdogSettingsDraft() {
@@ -58029,6 +58430,9 @@
       if (elBtnWdReset && !wdSaving) {
         elBtnWdReset.disabled = false;
       }
+      if (typeof syncSettingsTabIndicators === 'function') {
+        syncSettingsTabIndicators();
+      }
     });
   }
   if (elBtnWdSave) {
@@ -58227,6 +58631,9 @@
           ? Boolean(codexEff.hasRuntimeOverride)
           : Boolean(codexEff?.project?.worktreeSandboxMode);
       elBtnCodexReset.disabled = !capOk || (isProj && !hasRuntimeOverride && !codexDirtyByUser);
+    }
+    if (typeof syncSettingsTabIndicators === 'function') {
+      syncSettingsTabIndicators();
     }
   }
 
@@ -58584,6 +58991,9 @@
   if (elSetCodexBinary) {
     elSetCodexBinary.addEventListener('input', () => {
       codexDirtyByUser = true;
+      if (typeof syncSettingsTabIndicators === 'function') {
+        syncSettingsTabIndicators();
+      }
     });
   }
   if (elBtnCodexSbFollow) {
@@ -59560,6 +59970,9 @@
           localPrefix: inLocal.value,
         };
         claudeDirtyByUser = true;
+        if (typeof syncSettingsTabIndicators === 'function') {
+          syncSettingsTabIndicators();
+        }
       });
 
       const inRemote = document.createElement('input');
@@ -59576,6 +59989,9 @@
           remotePrefix: inRemote.value,
         };
         claudeDirtyByUser = true;
+        if (typeof syncSettingsTabIndicators === 'function') {
+          syncSettingsTabIndicators();
+        }
       });
 
       const delBtn = document.createElement('button');
@@ -60569,6 +60985,9 @@
       );
       elBtnClaudeReset.disabled = !capOk || (isProj && !hasProjRuntimeOrDefault && !claudeDirtyByUser);
     }
+    if (typeof syncSettingsTabIndicators === 'function') {
+      syncSettingsTabIndicators();
+    }
   }
 
   function isClaudeSshProbeProtected() {
@@ -61141,6 +61560,8 @@
         inp === elSetClaudeSshSecretExempt
       ) {
         renderClaudeSettingsCard(false);
+      } else if (typeof syncSettingsTabIndicators === 'function') {
+        syncSettingsTabIndicators();
       }
     });
   }
@@ -61240,6 +61661,9 @@
   if (elSetClaudeBinary) {
     elSetClaudeBinary.addEventListener('input', () => {
       claudeDirtyByUser = true;
+      if (typeof syncSettingsTabIndicators === 'function') {
+        syncSettingsTabIndicators();
+      }
     });
   }
   for (const [btn, modeVal] of [
@@ -61268,6 +61692,9 @@
   if (elSetClaudeCustomModel) {
     elSetClaudeCustomModel.addEventListener('input', () => {
       claudeDirtyByUser = true;
+      if (typeof syncSettingsTabIndicators === 'function') {
+        syncSettingsTabIndicators();
+      }
     });
   }
   if (elSetClaudeDefaultEffort) {
@@ -61766,6 +62193,9 @@
         controlsDisabled ||
         (isProject && !effDar.hasProjectOverride && !dossierAutoDirtyByUser);
     }
+    if (typeof syncSettingsTabIndicators === 'function') {
+      syncSettingsTabIndicators();
+    }
   }
 
   function readDossierAutoSettingsDraft(activeScope = 'global') {
@@ -62018,6 +62448,9 @@
       if (dom.resetBtn && !dossierAutoSaving) {
         dom.resetBtn.disabled = false;
       }
+      if (typeof syncSettingsTabIndicators === 'function') {
+        syncSettingsTabIndicators();
+      }
     };
     elSetDossierAutoCooldown.addEventListener('input', onDossierAutoCooldownEdit);
     elSetDossierAutoCooldown.addEventListener('change', onDossierAutoCooldownEdit);
@@ -62226,6 +62659,18 @@
       return true;
     }
     if (typeof isSettingsDraftDirty === 'function' && isSettingsDraftDirty()) {
+      return true;
+    }
+    if (typeof codexDirtyByUser !== 'undefined' && codexDirtyByUser) {
+      return true;
+    }
+    if (typeof claudeDirtyByUser !== 'undefined' && claudeDirtyByUser) {
+      return true;
+    }
+    if (typeof wdDirtyByUser !== 'undefined' && wdDirtyByUser) {
+      return true;
+    }
+    if (typeof dossierAutoDirtyByUser !== 'undefined' && dossierAutoDirtyByUser) {
       return true;
     }
 
@@ -62572,22 +63017,26 @@
   }
 
   function syncSettingsUpdateDot() {
-    if (!elBtnSettings) return;
-    const t = L();
-    const hasUpdate = Boolean(pluginUpdateState?.hasUpdate);
-    const needsReload = Boolean(pluginUpdateAppliedVersion || backendVersionMismatch);
-    const showDot = hasUpdate || needsReload;
-    if (elSettingsUpdateDot) {
-      elSettingsUpdateDot.hidden = !showDot;
-      elSettingsUpdateDot.classList?.toggle?.('is-warn', Boolean(needsReload && !hasUpdate));
+    if (elBtnSettings) {
+      const t = L();
+      const hasUpdate = Boolean(pluginUpdateState?.hasUpdate);
+      const needsReload = Boolean(pluginUpdateAppliedVersion || backendVersionMismatch);
+      const showDot = hasUpdate || needsReload;
+      if (elSettingsUpdateDot) {
+        elSettingsUpdateDot.hidden = !showDot;
+        elSettingsUpdateDot.classList?.toggle?.('is-warn', Boolean(needsReload && !hasUpdate));
+      }
+      const tip = needsReload
+        ? t.settingsTipReloadRequired
+        : hasUpdate
+          ? t.settingsTipWithUpdate(pluginUpdateState?.targetVersion || '')
+          : t.settingsTip;
+      elBtnSettings.title = tip;
+      elBtnSettings.setAttribute('aria-label', tip);
     }
-    const tip = needsReload
-      ? t.settingsTipReloadRequired
-      : hasUpdate
-        ? t.settingsTipWithUpdate(pluginUpdateState?.targetVersion || '')
-        : t.settingsTip;
-    elBtnSettings.title = tip;
-    elBtnSettings.setAttribute('aria-label', tip);
+    if (typeof syncSettingsTabIndicators === 'function') {
+      syncSettingsTabIndicators();
+    }
   }
 
   function sanitizeGithubReleaseUrl(rawUrl) {
@@ -63055,6 +63504,9 @@
         elBtnUpdateRelease.removeAttribute?.('href');
         elBtnUpdateRelease.href = '';
       }
+    }
+    if (typeof syncSettingsTabIndicators === 'function') {
+      syncSettingsTabIndicators();
     }
   }
 
@@ -63595,7 +64047,7 @@
   }
   if (boardDriftDomInit.detailsBtn) {
     boardDriftDomInit.detailsBtn.addEventListener('click', () => {
-      if (typeof openSettingsScreen === 'function') openSettingsScreen();
+      if (typeof openSettingsScreen === 'function') openSettingsScreen({ tab: 'general' });
       elUpdateCard?.scrollIntoView?.({ block: 'end', behavior: 'smooth' });
     });
   }
