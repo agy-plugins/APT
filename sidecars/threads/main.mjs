@@ -117,7 +117,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 35;
+const SERVER_API_REVISION = 36;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -145,6 +145,7 @@ const SERVER_CAPABILITIES = [
   'claude_ssh_transport',
   'claude_ssh_remote_mirror',
   'claude_ssh_mirror_filters',
+  'claude_ssh_mirror_content_scan_toggle',
   'external_codex_sessions',
   'external_codex_archive',
   'external_sessions_hub',
@@ -1913,13 +1914,14 @@ function pickProbeScopeFields(src = {}) {
   return out;
 }
 
-function hasSecretScanExemptPathsInput(data = {}) {
+function hasForbiddenGetSshFieldInput(data = {}, fieldName) {
   if (!data || typeof data !== 'object') return false;
-  if ('secretScanExemptPaths' in data && data.secretScanExemptPaths !== undefined) {
+  if (fieldName in data && data[fieldName] !== undefined) {
     return true;
   }
+  const bracketToken = `[${fieldName}]`;
   for (const key of Object.keys(data)) {
-    if (key === 'secretScanExemptPaths' || key.includes('[secretScanExemptPaths]')) {
+    if (key === fieldName || key.includes(bracketToken)) {
       return true;
     }
   }
@@ -1927,7 +1929,7 @@ function hasSecretScanExemptPathsInput(data = {}) {
     if (rawVal === undefined || rawVal === null) return false;
     let obj = rawVal;
     if (typeof obj === 'string') {
-      if (obj.includes('secretScanExemptPaths')) return true;
+      if (obj.includes(fieldName)) return true;
       try {
         obj = JSON.parse(obj);
       } catch {
@@ -1935,14 +1937,14 @@ function hasSecretScanExemptPathsInput(data = {}) {
       }
     }
     if (!obj || typeof obj !== 'object') return false;
-    if ('secretScanExemptPaths' in obj && obj.secretScanExemptPaths !== undefined) {
+    if (fieldName in obj && obj[fieldName] !== undefined) {
       return true;
     }
     if (
       obj.ssh &&
       typeof obj.ssh === 'object' &&
-      'secretScanExemptPaths' in obj.ssh &&
-      obj.ssh.secretScanExemptPaths !== undefined
+      fieldName in obj.ssh &&
+      obj.ssh[fieldName] !== undefined
     ) {
       return true;
     }
@@ -1952,14 +1954,22 @@ function hasSecretScanExemptPathsInput(data = {}) {
 }
 
 async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
-  if (method === 'GET' && hasSecretScanExemptPathsInput(data)) {
+  const forbiddenGetField =
+    method === 'GET'
+      ? hasForbiddenGetSshFieldInput(data, 'secretScanExemptPaths')
+        ? 'secretScanExemptPaths'
+        : hasForbiddenGetSshFieldInput(data, 'mirrorContentSecretScanMode')
+          ? 'mirrorContentSecretScanMode'
+          : ''
+      : '';
+  if (forbiddenGetField) {
     const localeState = resolveAppLocaleState();
     const payload = {
       ok: false,
       action: 'settings_save',
       statusCode: 405,
       errorCode: 'method_not_allowed',
-      error: 'Saving secretScanExemptPaths requires HTTP POST.',
+      error: `Saving ${forbiddenGetField} requires HTTP POST.`,
       locale: localeState.locale,
       uiLanguage: localeState.uiLanguage,
       detectedLocale: localeState.detectedLocale,
