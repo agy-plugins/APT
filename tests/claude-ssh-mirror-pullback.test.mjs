@@ -1286,7 +1286,7 @@ test('Issue #82 Windows CRLF Fidelity, autocrlf Equivalence & Real-Git End-to-En
     () =>
       executeMirrorPullbackAction(
         t1.threadId,
-        { action: 'apply_all' },
+        { action: 'apply_all', patchId: detail1.patchId },
         { workspacePath: mainRepo, coordinatorId: coordId },
         {
           fsHooks: {
@@ -1306,16 +1306,35 @@ test('Issue #82 Windows CRLF Fidelity, autocrlf Equivalence & Real-Git End-to-En
   assert.equal(existsSync(join(t1.worktreePath, 'src', 'keep-delete.txt')), true);
   assert.equal(existsSync(join(t1.worktreePath, 'docs', '中文', '新 文件.md')), false);
   assert.equal(existsSync(join(t1.worktreePath, 'docs', '中文')), false);
-  // Detail still pending_review cleanly
-  assert.equal(
-    (await getMirrorPullbackDetail(t1.threadId, { workspacePath: mainRepo, coordinatorId: coordId })).status,
-    'pending_review',
-  );
+  // Detail still pending_review cleanly (P3-2: omits internal worktreeRealPath)
+  const stillPendingDetail = await getMirrorPullbackDetail(t1.threadId, { workspacePath: mainRepo, coordinatorId: coordId });
+  assert.equal(stillPendingDetail.status, 'pending_review');
+  assert.equal('worktreeRealPath' in stillPendingDetail, false);
+
+  // P2-4: Missing or mismatched patchId MUST return 409 mirror_pullback_patch_mismatch on destructive pullback actions
+  for (const badPayload of [
+    { action: 'apply_all' },
+    { action: 'apply_all', patchId: 'stale-patch-id-x' },
+    { action: 'apply_non_conflicting' },
+    { action: 'discard' },
+    { action: 'discard', patchId: 'wrong-discard-patch' },
+  ]) {
+    await assert.rejects(
+      () =>
+        executeMirrorPullbackAction(
+          t1.threadId,
+          badPayload,
+          { workspacePath: mainRepo, coordinatorId: coordId },
+        ),
+      (err) => err?.statusCode === 409 && err?.code === 'mirror_pullback_patch_mismatch',
+      `Expected P2-4 409 patch mismatch for ${JSON.stringify(badPayload)}`,
+    );
+  }
 
   // Now real apply_all succeeds and preserves CRLF on win.txt while keeping LF on new file
   const appliedRes = await executeMirrorPullbackAction(
     t1.threadId,
-    { action: 'apply_all' },
+    { action: 'apply_all', patchId: detail1.patchId },
     { workspacePath: mainRepo, coordinatorId: coordId },
   );
   assert.equal(appliedRes.status, 'applied');
@@ -1360,10 +1379,27 @@ test('Issue #82 Windows CRLF Fidelity, autocrlf Equivalence & Real-Git End-to-En
   assert.equal(readFileSync(join(t1.worktreePath, 'src', 'app.js'), 'utf8'), `export const val = 1;${autoEol}`);
   assert.equal(readFileSync(join(t1.worktreePath, 'README.md'), 'utf8'), '# Local Edited Title\nLine 2\n');
 
+  // P3-1: empty or whitespace-only `files` array in force_apply MUST reject 400 instead of applying all files
+  for (const emptyFiles of [[], ['', '   ']]) {
+    await assert.rejects(
+      () =>
+        executeMirrorPullbackAction(
+          t1.threadId,
+          {
+            action: 'force_apply',
+            patchId: conflictDetail.patchId,
+            files: emptyFiles,
+          },
+          { workspacePath: mainRepo, coordinatorId: coordId },
+        ),
+      (err) => err?.statusCode === 400 && err?.code === 'mirror_pullback_invalid_paths',
+    );
+  }
+
   // apply_non_conflicting applies only src/app.js (preserving CRLF baseline) and keeps README.md pending_conflict
   const partialRes = await executeMirrorPullbackAction(
     t1.threadId,
-    { action: 'apply_non_conflicting' },
+    { action: 'apply_non_conflicting', patchId: conflictDetail.patchId },
     { workspacePath: mainRepo, coordinatorId: coordId },
   );
   assert.equal(partialRes.status, 'pending_conflict');
@@ -1379,6 +1415,7 @@ test('Issue #82 Windows CRLF Fidelity, autocrlf Equivalence & Real-Git End-to-En
         t1.threadId,
         {
           action: 'force_apply',
+          patchId: conflictDetail.patchId,
           paths: ['README.md'],
           expectedLocalCasSha256: { 'README.md': staleCas },
         },
@@ -1394,6 +1431,7 @@ test('Issue #82 Windows CRLF Fidelity, autocrlf Equivalence & Real-Git End-to-En
     t1.threadId,
     {
       action: 'force_apply',
+      patchId: freshDetail.patchId,
       paths: ['README.md'],
       expectedLocalCasSha256: { 'README.md': freshCas },
     },
@@ -1433,10 +1471,20 @@ test('Issue #82 Windows CRLF Fidelity, autocrlf Equivalence & Real-Git End-to-En
   await cancelThread(t1.threadId, { workspacePath: mainRepo, coordinatorId: coordId, claudeDeps });
   await new Promise((r) => setTimeout(r, 60));
 
-  // Must NOT auto-apply on cancel! And interrupted_unpulled MUST block Turn 2+ with 409 mirror_pullback_unpulled
+  // P2-4: On interrupted_unpulled (no staged patch), passing a stale patchId to discard rejects 409, while omitting it succeeds
   const canceledDetail = await getMirrorPullbackDetail(t1.threadId, { workspacePath: mainRepo, coordinatorId: coordId });
   assert.equal(canceledDetail.status, 'interrupted_unpulled');
+  assert.equal(canceledDetail.patchId, '');
   assert.equal(readFileSync(join(t1.worktreePath, 'src', 'app.js'), 'utf8'), `export const val = 123;${autoEol}`);
+  await assert.rejects(
+    () =>
+      executeMirrorPullbackAction(
+        t1.threadId,
+        { action: 'discard', patchId: 'stale-turn-patch-id' },
+        { workspacePath: mainRepo, coordinatorId: coordId },
+      ),
+    (err) => err?.statusCode === 409 && err?.code === 'mirror_pullback_patch_mismatch',
+  );
 
   await assert.rejects(
     () =>
@@ -1463,7 +1511,7 @@ test('Issue #82 Windows CRLF Fidelity, autocrlf Equivalence & Real-Git End-to-En
   // Discard clears staged patch and permits follow-up again
   const discardRes = await executeMirrorPullbackAction(
     t1.threadId,
-    { action: 'discard' },
+    { action: 'discard', patchId: manualRes.detail.patchId },
     { workspacePath: mainRepo, coordinatorId: coordId },
   );
   assert.equal(discardRes.status, 'discarded');
@@ -1644,7 +1692,7 @@ test('Issue #82 Abnormal SSH Exit, serialOnly Lock Contention on manual_pullback
   // Apply from LF baseline (autocrlf=false) -> must stay strictly LF on local disk
   const lfApply = await executeMirrorPullbackAction(
     wThread1.threadId,
-    { action: 'apply_all' },
+    { action: 'apply_all', patchId: manualAfterUnlock.detail.patchId },
     { workspacePath: mainRepo, coordinatorId: coordId },
   );
   assert.equal(lfApply.status, 'applied');
@@ -2035,7 +2083,7 @@ test('Issue #82 thr-736 Security Hardening: P1 acceptEdits lock & git flags, P1 
   assert.equal(readFileSync(join(tHard.worktreePath, 'src', 'app.js'), 'utf8'), 'export const val = 1;\n');
 
   // Discard and test P1-1 follow-up permission override reject (400) + P2-2 mode preservation + rollback mode preservation + P3-6 budget persistence
-  await executeMirrorPullbackAction(tHard.threadId, { action: 'discard' }, { workspacePath: mainRepo, coordinatorId: coordId });
+  await executeMirrorPullbackAction(tHard.threadId, { action: 'discard', patchId: hardDetail.patchId }, { workspacePath: mainRepo, coordinatorId: coordId });
 
   // Explicit follow-up permissionMode override ('auto' / 'bypassPermissions') on IDLE thread -> MUST reject 400
   await assert.rejects(
@@ -2189,12 +2237,12 @@ test('Issue #82 thr-736 Security Hardening: P1 acceptEdits lock & git flags, P1 
     () =>
       executeMirrorPullbackAction(
         tHard.threadId,
-        { action: 'apply_all' },
+        { action: 'apply_all', patchId: patchDocBudget.patchId },
         { workspacePath: mainRepo, coordinatorId: coordId },
       ),
     (err) => err?.statusCode === 422 && err?.code === 'mirror_pullback_budget_exceeded',
   );
-  await executeMirrorPullbackAction(tHard.threadId, { action: 'discard' }, { workspacePath: mainRepo, coordinatorId: coordId });
+  await executeMirrorPullbackAction(tHard.threadId, { action: 'discard', patchId: patchDocBudget.patchId }, { workspacePath: mainRepo, coordinatorId: coordId });
 
   // P2-3 + P3-8: interrupted_unpulled blocks follow-up (with custom runDir override check), discard clears it
   const adapter = await import('../lib/engines/claude-engine.mjs');
@@ -2266,8 +2314,29 @@ test('Issue #82 thr-737 Round 2 Polish: P2-A .claude/hooks 100755 exec_sensitive
   for (const extraArgs of [
     ['--permission-mode', 'acceptEdits'],
     ['--permission-mode=acceptEdits'],
+    ['--Permission-Mode', 'acceptEdits'],
+    ['--Permission-Mode=acceptEdits'],
     ['--tools', 'Read,Grep,Glob,Edit,Write'],
     ['--tools=Read'],
+    ['--Tools=Read'],
+    ['--bare'],
+    ['--BARE'],
+    ['--Bare=true'],
+    ['--input-format', 'stream-json'],
+    ['--INPUT-FORMAT=stream-json'],
+    ['--setting-sources', 'user,project,local'],
+    ['--setting-sources=user,project,local'],
+    ['--SETTING-SOURCES=local'],
+    ['--disallowedTools', 'Bash'],
+    ['--disallowedTools=Bash'],
+    ['--disallowed-tools', 'mcp__*'],
+    ['--disallowed-tools=Bash'],
+    ['--output-format', 'json'],
+    ['--output-format=json'],
+    ['--OUTPUT-FORMAT=text'],
+    ['--strict-mcp-config'],
+    ['--strict-mcp-config=false'],
+    ['--STRICT-MCP-CONFIG'],
     ['--dangerously-skip-permissions'],
     ['--allow-dangerously-skip-permissions'],
     ['--allow-dangerously-skip-permissions=true'],
@@ -2289,7 +2358,19 @@ test('Issue #82 thr-737 Round 2 Polish: P2-A .claude/hooks 100755 exec_sensitive
     assert.throws(
       () => assertValidRemoteMirrorClaudeArgs([...validEditArgs, ...extraArgs], { writable: true }),
       (err) => err?.statusCode === 400,
-      `Expected P3-4 arg rejection for ${JSON.stringify(extraArgs)}`,
+      `Expected P3-4/P2-5/P3-3 arg rejection for ${JSON.stringify(extraArgs)}`,
+    );
+    const readOnlyArgs = buildClaudeSshExecArgs({
+      sshMode: 'remote_mirror',
+      threadType: 'readonly',
+      createWorktree: false,
+      isWorktree: false,
+      mirrorWritable: false,
+    });
+    assert.throws(
+      () => assertValidRemoteMirrorClaudeArgs([...readOnlyArgs, ...extraArgs], { writable: false }),
+      (err) => err?.statusCode === 400,
+      `Expected read-only arg rejection for ${JSON.stringify(extraArgs)}`,
     );
   }
 
@@ -2412,12 +2493,12 @@ test('Issue #82 thr-737 Round 2 Polish: P2-A .claude/hooks 100755 exec_sensitive
   assert.equal(hookEntry.conflictReason, 'exec_sensitive_review');
   assert.equal(readFileSync(join(tR2.worktreePath, '.claude', 'hooks', 'pre-tool.sh'), 'utf8'), '#!/bin/sh\necho baseline-hook\n');
 
-  await executeMirrorPullbackAction(tR2.threadId, { action: 'discard' }, { workspacePath: mainRepo, coordinatorId: coordId });
+  await executeMirrorPullbackAction(tR2.threadId, { action: 'discard', patchId: detailHook.patchId }, { workspacePath: mainRepo, coordinatorId: coordId });
 
   // --- P3-6: Untrusted payload.allowBinary / payload.claudeDeps / payload.fsHooks / payload.budget MUST be ignored ---
   const binBuf = Buffer.from([0x00, 0x01, 0x02, 0x03]);
   const bigTextBuf = Buffer.from('a'.repeat(250), 'utf8');
-  stageMirrorPullbackResult({
+  const patchUntrusted1 = stageMirrorPullbackResult({
     threadId: tR2.threadId,
     turnSeq: 5,
     baseSnapshotOid: 'a'.repeat(40),
@@ -2470,6 +2551,7 @@ test('Issue #82 thr-737 Round 2 Polish: P2-A .claude/hooks 100755 exec_sensitive
         tR2.threadId,
         {
           action: 'apply_all',
+          patchId: patchUntrusted1.patchId,
           allowBinary: true,
           budget: { maxFiles: 500, maxFileBytes: 10_000_000, maxTotalBytes: 10_000_000, allowBinary: true },
           fsHooks: {
@@ -2490,7 +2572,7 @@ test('Issue #82 thr-737 Round 2 Polish: P2-A .claude/hooks 100755 exec_sensitive
   assert.equal(poisonedHookCalled, false, 'Untrusted payload.fsHooks MUST be ignored');
 
   // Even when only binary remains and budget is enlarged via poisoned payload.allowBinary=true -> STILL blocked!
-  stageMirrorPullbackResult({
+  const patchUntrusted2 = stageMirrorPullbackResult({
     threadId: tR2.threadId,
     turnSeq: 6,
     baseSnapshotOid: 'a'.repeat(40),
@@ -2524,6 +2606,7 @@ test('Issue #82 thr-737 Round 2 Polish: P2-A .claude/hooks 100755 exec_sensitive
         tR2.threadId,
         {
           action: 'apply_all',
+          patchId: patchUntrusted2.patchId,
           allowBinary: true,
           budget: { allowBinary: true },
         },
@@ -2551,6 +2634,6 @@ test('Issue #82 thr-737 Round 2 Polish: P2-A .claude/hooks 100755 exec_sensitive
   assert.equal(poisonedPullCalled, false, 'Untrusted payload.claudeDeps MUST be ignored');
   assert.equal(manualSafe.status, 'pending_conflict');
 
-  await executeMirrorPullbackAction(tR2.threadId, { action: 'discard' }, { workspacePath: mainRepo, coordinatorId: coordId });
+  await executeMirrorPullbackAction(tR2.threadId, { action: 'discard', patchId: manualSafe.detail.patchId }, { workspacePath: mainRepo, coordinatorId: coordId });
   await archiveThread(tR2.threadId, { workspacePath: mainRepo, coordinatorId: coordId, claudeDeps });
 });

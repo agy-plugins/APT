@@ -8512,6 +8512,7 @@
   let openMirrorPullbackReqSeq = 0;
   let openMirrorPullbackLoadedPatchKey = '';
   let mirrorPullbackActionBusy = false;
+  let mirrorPullbackActionSeq = 0;
   let mirrorPullbackConfirmKey = '';
   let mirrorPullbackActionError = '';
   let mirrorPullbackCasNotice = '';
@@ -8524,11 +8525,14 @@
     openMirrorPullbackReqSeq += 1;
     openMirrorPullbackLoadedPatchKey = '';
     mirrorPullbackActionBusy = false;
+    mirrorPullbackActionSeq += 1;
     mirrorPullbackConfirmKey = '';
     mirrorPullbackActionError = '';
     mirrorPullbackCasNotice = '';
     mirrorPullbackDiffExpandedSet.clear();
   }
+  let claudePermBeforeMirrorLock = '';
+  let claudePermLockedByMirrorWrite = false;
   let claudeSshPreviewBusy = false;
   let claudeSshPreviewState = null;
   let claudeSshPreviewReqSeq = 0;
@@ -42486,17 +42490,37 @@
           ? t.useSettingsDefault(effClaudePerm)
           : `${t.claudePermFollow || 'Follow settings'} (${effClaudePerm})`;
       }
+      const permLockedBefore =
+        typeof claudePermLockedByMirrorWrite !== 'undefined' ? claudePermLockedByMirrorWrite : false;
       for (const opt of elFClaudePerm.options || []) {
         opt.disabled = isMirrorWritableWt ? opt.value !== 'acceptEdits' : false;
       }
       if (!isWt) {
+        if (typeof claudePermLockedByMirrorWrite !== 'undefined') claudePermLockedByMirrorWrite = false;
+        if (typeof claudePermBeforeMirrorLock !== 'undefined') claudePermBeforeMirrorLock = '';
         elFClaudePerm.value = '';
         elFClaudePerm.disabled = true;
       } else if (isMirrorWritableWt) {
+        if (!permLockedBefore && typeof claudePermBeforeMirrorLock !== 'undefined') {
+          claudePermBeforeMirrorLock = String(elFClaudePerm.value || '');
+        }
+        if (typeof claudePermLockedByMirrorWrite !== 'undefined') {
+          claudePermLockedByMirrorWrite = true;
+        }
         elFClaudePerm.value = 'acceptEdits';
         elFClaudePerm.disabled = true;
       } else {
-        if (elFClaudePerm.disabled && elFClaudePerm.value === 'acceptEdits') {
+        if (permLockedBefore) {
+          const restoredPerm =
+            typeof claudePermBeforeMirrorLock !== 'undefined' ? claudePermBeforeMirrorLock : '';
+          if (typeof claudePermLockedByMirrorWrite !== 'undefined') {
+            claudePermLockedByMirrorWrite = false;
+          }
+          if (typeof claudePermBeforeMirrorLock !== 'undefined') {
+            claudePermBeforeMirrorLock = '';
+          }
+          elFClaudePerm.value = restoredPerm;
+        } else if (elFClaudePerm.disabled && elFClaudePerm.value === 'acceptEdits') {
           elFClaudePerm.value = '';
         }
         elFClaudePerm.disabled = false;
@@ -46654,16 +46678,20 @@
     }
     const lines = raw.split(/\r?\n/);
     const rows = [];
+    let seenHunkHeader = false;
     for (const line of lines) {
-      if (
-        line.startsWith('diff --git ') ||
-        line.startsWith('index ') ||
-        line.startsWith('--- ') ||
-        line.startsWith('+++ ')
-      ) {
-        continue;
+      if (!seenHunkHeader) {
+        if (
+          line.startsWith('diff --git ') ||
+          line.startsWith('index ') ||
+          line.startsWith('--- ') ||
+          line.startsWith('+++ ')
+        ) {
+          continue;
+        }
       }
       if (line.startsWith('@@')) {
+        seenHunkHeader = true;
         rows.push(`<div class="pt-mirror-pb-diff-hunk mono">${esc(line)}</div>`);
         continue;
       }
@@ -46983,7 +47011,7 @@
       !force &&
       openMirrorPullbackThreadId === tid &&
       openMirrorPullbackLoadedPatchKey === patchKey &&
-      (openMirrorPullbackDetail || openMirrorPullbackLoading)
+      (openMirrorPullbackDetail || openMirrorPullbackLoading || openMirrorPullbackError)
     ) {
       return openMirrorPullbackDetail;
     }
@@ -47008,6 +47036,8 @@
       );
       if (isStale()) return null;
       if (!data?.ok) {
+        openMirrorPullbackDetail = null;
+        openMirrorPullbackLoadedPatchKey = patchKey;
         openMirrorPullbackError =
           typeof formatDispatchErrorMessage === 'function'
             ? formatDispatchErrorMessage(data, L().mirrorPullbackLoadErr || 'Failed to load detail')
@@ -47028,6 +47058,8 @@
       return data;
     } catch (err) {
       if (isStale()) return null;
+      openMirrorPullbackDetail = null;
+      openMirrorPullbackLoadedPatchKey = patchKey;
       openMirrorPullbackError = String(err?.message || L().mirrorPullbackLoadErr || 'Failed');
       return null;
     } finally {
@@ -47090,11 +47122,20 @@
     const t = L();
     const tid = String(th.threadId || '').trim();
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const actSeq = typeof mirrorPullbackActionSeq !== 'undefined' ? ++mirrorPullbackActionSeq : 0;
+    const isWrongScope = () => reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0);
+    const isWrongThread = () => typeof openThreadId !== 'undefined' && openThreadId !== tid;
     const detail =
       openMirrorPullbackDetail && openMirrorPullbackDetail.threadId === tid
         ? openMirrorPullbackDetail
         : null;
-    const patchId = String(detail?.patchId || th.mirrorPullback?.patchId || '').trim();
+    const patchId = String(
+      detail
+        ? detail.hasStagedPatch === false
+          ? ''
+          : detail.patchId || ''
+        : th.mirrorPullback?.patchId || '',
+    ).trim();
     const reqPayload = {
       threadId: tid,
       action: act,
@@ -47115,16 +47156,39 @@
     mirrorPullbackActionError = '';
     mirrorPullbackCasNotice = '';
     renderMirrorPullbackPanel(th);
+    const formatDoneToastMsg = (resObj) =>
+      act === 'discard'
+        ? t.mirrorPullbackActionDoneDiscarded || 'Discarded changes'
+        : act === 'manual_pullback'
+          ? t.mirrorPullbackActionDonePulled || 'Pulled remote changes'
+          : typeof t.mirrorPullbackActionDoneApplied === 'function'
+            ? t.mirrorPullbackActionDoneApplied(Number(resObj?.appliedCount) || 0)
+            : 'Applied changes';
     try {
       await syncHostConversationScope();
-      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      if (isWrongScope() || isWrongThread()) return;
       const res = await postApi(
         '/api/mirror_pullback_action',
         '',
         buildScopePayload(reqPayload, { stripUnmatchedHostConv: true }),
         { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
       );
-      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      if (isWrongScope()) return;
+      if (isWrongThread()) {
+        if (typeof flashToast === 'function') {
+          if (res?.ok) {
+            flashToast(formatDoneToastMsg(res), 'ok', 3200);
+          } else {
+            const staleErrMsg =
+              typeof formatDispatchErrorMessage === 'function'
+                ? formatDispatchErrorMessage(res, t.mirrorPullbackActionErrFallback || 'Error', t)
+                : res?.error || t.mirrorPullbackActionErrFallback || 'Error';
+            flashToast(staleErrMsg, 'err', 3600);
+          }
+        }
+        if (typeof refreshBoard === 'function') refreshBoard(true);
+        return;
+      }
       if (!res?.ok) {
         const errCode = String(res?.errorCode || '').trim();
         const errMsg =
@@ -47160,23 +47224,25 @@
         renderComposerMirrorPullbackBanner(openThreadObj || th);
       }
       if (typeof flashToast === 'function') {
-        const doneMsg =
-          act === 'discard'
-            ? t.mirrorPullbackActionDoneDiscarded || 'Discarded changes'
-            : act === 'manual_pullback'
-              ? t.mirrorPullbackActionDonePulled || 'Pulled remote changes'
-              : typeof t.mirrorPullbackActionDoneApplied === 'function'
-                ? t.mirrorPullbackActionDoneApplied(Number(res.appliedCount) || 0)
-                : 'Applied changes';
-        flashToast(doneMsg, 'ok', 3200);
+        flashToast(formatDoneToastMsg(res), 'ok', 3200);
       }
       if (typeof refreshBoard === 'function') refreshBoard(true);
     } catch (err) {
+      if (isWrongScope()) return;
+      if (isWrongThread()) {
+        if (typeof flashToast === 'function') {
+          flashToast(String(err?.message || t.mirrorPullbackActionErrFallback || 'Error'), 'err', 3600);
+        }
+        if (typeof refreshBoard === 'function') refreshBoard(true);
+        return;
+      }
       mirrorPullbackActionError = String(err?.message || t.mirrorPullbackActionErrFallback || 'Error');
       renderMirrorPullbackPanel(openThreadObj || th);
     } finally {
-      mirrorPullbackActionBusy = false;
-      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+      if (typeof mirrorPullbackActionSeq === 'undefined' || actSeq === mirrorPullbackActionSeq) {
+        mirrorPullbackActionBusy = false;
+      }
+      if (!isWrongScope() && !isWrongThread() && (typeof mirrorPullbackActionSeq === 'undefined' || actSeq === mirrorPullbackActionSeq)) {
         renderMirrorPullbackPanel(openThreadObj || th);
       }
     }
@@ -59416,6 +59482,8 @@
         if (typeof elFTask !== 'undefined' && elFTask) {
           elFTask.value = '';
         }
+        if (typeof claudePermLockedByMirrorWrite !== 'undefined') claudePermLockedByMirrorWrite = false;
+        if (typeof claudePermBeforeMirrorLock !== 'undefined') claudePermBeforeMirrorLock = '';
         if (typeof elFClaudePerm !== 'undefined' && elFClaudePerm) {
           elFClaudePerm.value = '';
         }

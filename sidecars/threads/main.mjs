@@ -2052,49 +2052,70 @@ function pickProbeScopeFields(src = {}) {
   return out;
 }
 
+const FORBIDDEN_GET_SSH_SENSITIVE_FIELDS = [
+  'secretScanExemptPaths',
+  'mirrorContentSecretScanMode',
+  'mirrorWriteMode',
+];
+
+function containsGetFieldToken(keyStr, lowerTarget) {
+  const kLower = String(keyStr || '').trim().toLowerCase();
+  if (!kLower || !lowerTarget) return false;
+  return (
+    kLower === lowerTarget ||
+    kLower.startsWith(`${lowerTarget}.`) ||
+    kLower.startsWith(`${lowerTarget}[`) ||
+    kLower.includes(`[${lowerTarget}]`) ||
+    kLower.endsWith(`.${lowerTarget}`) ||
+    kLower.includes(`.${lowerTarget}.`) ||
+    kLower.includes(`.${lowerTarget}[`)
+  );
+}
+
 function hasForbiddenGetSshFieldInput(data = {}, fieldName) {
   if (!data || typeof data !== 'object') return false;
+  const lowerTarget = String(fieldName || '').trim().toLowerCase();
+  if (!lowerTarget) return false;
   if (fieldName in data && data[fieldName] !== undefined) {
     return true;
   }
-  const bracketToken = `[${fieldName}]`;
-  for (const key of Object.keys(data)) {
-    if (key === fieldName || key.includes(bracketToken) || key.endsWith(`.${fieldName}`)) {
+  for (const [key, val] of Object.entries(data)) {
+    if (val !== undefined && containsGetFieldToken(key, lowerTarget)) {
       return true;
     }
   }
-  const inspectLayer = (rawVal) => {
-    if (rawVal === undefined || rawVal === null) return false;
+  const inspectLayer = (rawVal, depth = 0) => {
+    if (depth > 8 || rawVal === undefined || rawVal === null) return false;
     let obj = rawVal;
     if (typeof obj === 'string') {
-      if (obj.includes(fieldName)) return true;
+      if (obj.toLowerCase().includes(lowerTarget)) return true;
       try {
         obj = JSON.parse(obj);
       } catch {
         return false;
       }
     }
+    if (Array.isArray(obj)) {
+      return obj.some((item) => inspectLayer(item, depth + 1));
+    }
     if (!obj || typeof obj !== 'object') return false;
-    if (fieldName in obj && obj[fieldName] !== undefined) {
-      return true;
-    }
-    if (
-      obj.ssh &&
-      typeof obj.ssh === 'object' &&
-      fieldName in obj.ssh &&
-      obj.ssh[fieldName] !== undefined
-    ) {
-      return true;
-    }
-    if (obj.claude && inspectLayer(obj.claude)) {
-      return true;
+    for (const [k, v] of Object.entries(obj)) {
+      if (k.toLowerCase() === lowerTarget && v !== undefined) {
+        return true;
+      }
+      if (v !== undefined && typeof v === 'object' && inspectLayer(v, depth + 1)) {
+        return true;
+      }
+      if (typeof v === 'string' && v.toLowerCase().includes(lowerTarget) && inspectLayer(v, depth + 1)) {
+        return true;
+      }
     }
     return false;
   };
   if (inspectLayer(data.claude) || inspectLayer(data.ssh)) {
     return true;
   }
-  if (typeof data.projects === 'string' && data.projects.includes(fieldName)) {
+  if (typeof data.projects === 'string' && data.projects.toLowerCase().includes(lowerTarget)) {
     return true;
   }
   if (data.projects && typeof data.projects === 'object') {
@@ -2105,17 +2126,49 @@ function hasForbiddenGetSshFieldInput(data = {}, fieldName) {
   return false;
 }
 
+function hasTruthyGetResetInput(data = {}) {
+  if (!data || typeof data !== 'object') return false;
+  const isTruthyResetVal = (val) => {
+    if (val === undefined || val === null || val === false || val === 0) return false;
+    if (val === true) return true;
+    if (typeof val === 'number') return !Number.isNaN(val) && val !== 0;
+    if (Array.isArray(val)) return val.some((item) => isTruthyResetVal(item));
+    if (typeof val === 'object') return true;
+    const norm = String(val).trim().toLowerCase();
+    if (!norm || norm === '0' || norm === 'false' || norm === 'no' || norm === 'off' || norm === 'null') {
+      return false;
+    }
+    return true;
+  };
+  for (const [k, v] of Object.entries(data)) {
+    const kl = String(k || '').trim().toLowerCase();
+    if (
+      (kl === 'reset' || kl.startsWith('reset[') || kl.startsWith('reset.')) &&
+      isTruthyResetVal(v)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findForbiddenGetSettingsField(data = {}) {
+  for (const fieldName of FORBIDDEN_GET_SSH_SENSITIVE_FIELDS) {
+    if (hasForbiddenGetSshFieldInput(data, fieldName)) {
+      return fieldName;
+    }
+  }
+  if (hasTruthyGetResetInput(data)) {
+    return 'reset';
+  }
+  if (hasForbiddenGetSshFieldInput(data, 'claude') || hasForbiddenGetSshFieldInput(data, 'ssh')) {
+    return 'claude';
+  }
+  return '';
+}
+
 async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
-  const forbiddenGetField =
-    method === 'GET'
-      ? hasForbiddenGetSshFieldInput(data, 'secretScanExemptPaths')
-        ? 'secretScanExemptPaths'
-        : hasForbiddenGetSshFieldInput(data, 'mirrorContentSecretScanMode')
-          ? 'mirrorContentSecretScanMode'
-          : hasForbiddenGetSshFieldInput(data, 'mirrorWriteMode')
-            ? 'mirrorWriteMode'
-            : ''
-      : '';
+  const forbiddenGetField = method === 'GET' ? findForbiddenGetSettingsField(data) : '';
   if (forbiddenGetField) {
     const localeState = resolveAppLocaleState();
     const payload = {

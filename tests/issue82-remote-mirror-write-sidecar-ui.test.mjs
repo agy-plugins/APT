@@ -732,7 +732,10 @@ test('Issue #82 Phase 2 static & security contracts: rev 38, 48 capabilities, PO
     /app\.api\(\s*['"]\/api\/mirror_pullback_action['"]\s*,\s*handleMirrorPullbackAction\s*,\s*['"]POST['"]\s*\)/,
   );
   assert.doesNotMatch(mainSrc, /registerDualApi\(\s*['"]\/api\/mirror_pullback_action['"]/);
-  assert.match(mainSrc, /hasForbiddenGetSshFieldInput\(data,\s*['"]mirrorWriteMode['"]\)/);
+  assert.match(mainSrc, /FORBIDDEN_GET_SSH_SENSITIVE_FIELDS\s*=\s*\[[\s\S]*?['"]mirrorWriteMode['"]/);
+  assert.match(mainSrc, /findForbiddenGetSettingsField\(data\)/);
+  assert.match(mainSrc, /hasTruthyGetResetInput\(data\)/);
+  assert.match(mainSrc, /hasForbiddenGetSshFieldInput\(data,\s*['"]claude['"]\)/);
   assert.match(
     mainSrc,
     /handleMirrorPullbackAction[\s\S]*?sanitizedPayload\s*=\s*\{[\s\S]*?action:\s*raw\.action[\s\S]*?executeMirrorPullbackAction\(threadRef,\s*sanitizedPayload,\s*scope\)/,
@@ -913,6 +916,67 @@ test('Issue #82 Phase 2 Sidecar HTTP E2E: rev 38 / 48 caps, mirrorWriteMode GET 
   assert.equal(saveProjInherit.status, 200);
   assert.equal(saveProjInherit.json.effective.claude.ssh.mirrorWriteMode, 'review_patch');
 
+  // P1-1: Global auto_apply + project 'off' MUST NOT be bypassed by indirect GET /api/settings_save(_get) claude/reset attacks
+  const setAutoGlobal = await sidecar.request('/api/settings_save', {
+    json: {
+      scope: 'global',
+      section: 'claude',
+      claude: { transport: 'ssh', ssh: { mode: 'remote_mirror', host: 'dev@work-vm', sshBinaryPath, mirrorWriteMode: 'auto_apply' } },
+    },
+  });
+  assert.equal(setAutoGlobal.status, 200);
+  const setOffProj = await sidecar.request('/api/settings_save', {
+    json: {
+      scope: 'project',
+      workspaceKey: scopeKey,
+      workspacePath: repoDir,
+      section: 'claude',
+      claude: { ssh: { mode: 'remote_mirror', host: 'dev@work-vm', mirrorWriteMode: 'off' } },
+    },
+  });
+  assert.equal(setOffProj.status, 200);
+  assert.equal(setOffProj.json.effective.claude.ssh.mirrorWriteMode, 'off');
+
+  const p1BypassPaths = [
+    `/api/settings_save_get?scope=project&workspaceKey=${encodeURIComponent(scopeKey)}&workspacePath=${encodeURIComponent(repoDir)}&claude=${encodeURIComponent(JSON.stringify({ ssh: null }))}`,
+    `/api/settings_save?scope=project&workspaceKey=${encodeURIComponent(scopeKey)}&workspacePath=${encodeURIComponent(repoDir)}&claude=${encodeURIComponent(JSON.stringify({ ssh: null }))}`,
+    `/api/settings_save_get?scope=project&workspaceKey=${encodeURIComponent(scopeKey)}&workspacePath=${encodeURIComponent(repoDir)}&claude=null`,
+    `/api/settings_save_get?reset=1&scope=project&section=claude&workspaceKey=${encodeURIComponent(scopeKey)}&workspacePath=${encodeURIComponent(repoDir)}`,
+    `/api/settings_save?reset=true&scope=project&section=all&workspaceKey=${encodeURIComponent(scopeKey)}&workspacePath=${encodeURIComponent(repoDir)}`,
+    `/api/settings_save_get?scope=project&workspaceKey=${encodeURIComponent(scopeKey)}&workspacePath=${encodeURIComponent(repoDir)}&claude=${encodeURIComponent(JSON.stringify({ transport: 'ssh', ssh: { mode: 'remote_mirror' } }))}`,
+    `/api/settings_save_get?scope=project&workspaceKey=${encodeURIComponent(scopeKey)}&workspacePath=${encodeURIComponent(repoDir)}&claude[transport]=ssh`,
+    `/api/settings_save_get?scope=project&workspaceKey=${encodeURIComponent(scopeKey)}&workspacePath=${encodeURIComponent(repoDir)}&projects=${encodeURIComponent(JSON.stringify({ [scopeKey]: { claude: null } }))}`,
+  ];
+  for (const bypassUrl of p1BypassPaths) {
+    const bypassRes = await sidecar.request(bypassUrl, { method: 'GET' });
+    assert.equal(bypassRes.status, 405, `Expected P1-1 HTTP 405 for ${bypassUrl}`);
+    assert.equal(bypassRes.json?.errorCode, 'method_not_allowed');
+  }
+  const verifyStillOff = await sidecar.request(`/api/settings?workspacePath=${encodeURIComponent(repoDir)}`);
+  assert.equal(verifyStillOff.status, 200);
+  assert.equal(verifyStillOff.json.effective.claude.ssh.mirrorWriteMode, 'off');
+
+  // Seed a non-mirror thread to verify /api/mirror_pullback_detail 400 symmetry (P3-2)
+  const regNonMirror = loadRegistry();
+  regNonMirror.threads['thr-local-002'] = {
+    threadId: 'thr-local-002',
+    projectSeq: 2,
+    localId: 'thr-local-002',
+    displayId: 'thr-local-002',
+    conversationId: 'claude:thr-local-002',
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    worktreePath: wtDir,
+    engine: 'claude',
+    threadType: 'worktree',
+    title: 'Local Claude thread',
+    runState: 'RUN_STATE_IDLE',
+    claude: { transport: 'local' },
+  };
+  saveRegistry(regNonMirror);
+
   // 3. GET /api/mirror_pullback_detail Fail-Closed scope + diff + live localCasSha256 (0 SSH dials)
   const unScopedDetail = await sidecar.request('/api/mirror_pullback_detail?threadId=thr-001');
   assert.equal(unScopedDetail.status, 403);
@@ -927,7 +991,13 @@ test('Issue #82 Phase 2 Sidecar HTTP E2E: rev 38 / 48 caps, mirrorWriteMode GET 
   assert.equal(detailRes.status, 200);
   assert.equal(detailRes.json.ok, true);
   assert.equal(detailRes.json.patchId, patchId);
+  assert.equal('worktreeRealPath' in detailRes.json, false, 'P3-2: detail must omit internal worktreeRealPath');
   assert.equal(detailRes.json.entries.length, 2);
+  const nonMirrorDetail = await sidecar.request(
+    `/api/mirror_pullback_detail?threadId=thr-local-002&workspacePath=${encodeURIComponent(repoDir)}`,
+  );
+  assert.equal(nonMirrorDetail.status, 400);
+  assert.equal(nonMirrorDetail.json.errorCode, 'mirror_pullback_unsupported_thread');
   const cleanEntry = detailRes.json.entries.find((e) => e.path === 'src/clean.js');
   const conflictEntry = detailRes.json.entries.find((e) => e.path === 'src/conflict.js');
   assert.ok(cleanEntry && conflictEntry);
@@ -959,13 +1029,16 @@ test('Issue #82 Phase 2 Sidecar HTTP E2E: rev 38 / 48 caps, mirrorWriteMode GET 
   assert.equal(unScopedAction.status, 403);
 
   // Verify forged paths/claudeDeps/fsHooks/allowBinary/budget are stripped at HTTP boundary
-  // 1) Sending `paths: ['src/clean.js']` without `files` in force_apply must ignore `paths` and try all pending entries (failing CAS on `src/conflict.js`)
+  // P2-6: Pass VALID CAS for src/clean.js + forged paths: ['src/clean.js'] (without `files`).
+  // If `paths` leaked through, force_apply would apply src/clean.js and succeed 200; since it's stripped,
+  // force_apply validates ALL pending entries and fails CAS specifically on `src/conflict.js`!
   const bypassPathsForce = await sidecar.request('/api/mirror_pullback_action', {
     json: {
       threadId: 'thr-001',
       action: 'force_apply',
       patchId,
       paths: ['src/clean.js'],
+      expectedLocalCasSha256: { 'src/clean.js': cleanEntry.localCasSha256 },
       workspacePath: repoDir,
       claudeDeps: { injected: true },
       fsHooks: { shouldBeIgnored: true },
@@ -975,7 +1048,21 @@ test('Issue #82 Phase 2 Sidecar HTTP E2E: rev 38 / 48 caps, mirrorWriteMode GET 
   });
   assert.equal(bypassPathsForce.status, 409);
   assert.equal(bypassPathsForce.json.errorCode, 'mirror_pullback_cas_mismatch');
+  assert.equal(bypassPathsForce.json.path, 'src/conflict.js');
 
+  // P2-4 & P3-1 over HTTP: missing/wrong patchId -> 409, empty files: [] -> 400
+  const missingPatchRes = await sidecar.request('/api/mirror_pullback_action', {
+    json: { threadId: 'thr-001', action: 'apply_non_conflicting', workspacePath: repoDir },
+  });
+  assert.equal(missingPatchRes.status, 409);
+  assert.equal(missingPatchRes.json.errorCode, 'mirror_pullback_patch_mismatch');
+  const emptyFilesForceRes = await sidecar.request('/api/mirror_pullback_action', {
+    json: { threadId: 'thr-001', action: 'force_apply', patchId, files: [], workspacePath: repoDir },
+  });
+  assert.equal(emptyFilesForceRes.status, 400);
+  assert.equal(emptyFilesForceRes.json.errorCode, 'mirror_pullback_invalid_paths');
+
+  // P2-6: Sending poisoned budget: { maxFiles: 0 } is stripped at HTTP boundary and does NOT trigger 422 budget_exceeded
   const applyCleanRes = await sidecar.request('/api/mirror_pullback_action', {
     json: {
       threadId: 'thr-001',
@@ -983,7 +1070,7 @@ test('Issue #82 Phase 2 Sidecar HTTP E2E: rev 38 / 48 caps, mirrorWriteMode GET 
       patchId,
       workspacePath: repoDir,
       fsHooks: { shouldBeIgnored: true },
-      budget: { maxFiles: 999999 },
+      budget: { maxFiles: 0 },
       allowBinary: true,
     },
   });
@@ -1386,7 +1473,10 @@ test('Issue #82 Phase 2 Frontend UI VM: mirrorWriteMode settings, writable dispa
     openMirrorPullbackReqSeq: 0,
     openMirrorPullbackLoadedPatchKey: '',
     mirrorPullbackActionBusy: false,
+    mirrorPullbackActionSeq: 0,
     mirrorPullbackConfirmKey: '',
+    claudePermBeforeMirrorLock: '',
+    claudePermLockedByMirrorWrite: false,
     mirrorPullbackActionError: '',
     mirrorPullbackCasNotice: '',
     mirrorPullbackDiffExpandedSet: new Set(),
@@ -1398,6 +1488,7 @@ test('Issue #82 Phase 2 Frontend UI VM: mirrorWriteMode settings, writable dispa
       this.openMirrorPullbackReqSeq += 1;
       this.openMirrorPullbackLoadedPatchKey = '';
       this.mirrorPullbackActionBusy = false;
+      this.mirrorPullbackActionSeq += 1;
       this.mirrorPullbackConfirmKey = '';
       this.mirrorPullbackActionError = '';
       this.mirrorPullbackCasNotice = '';
@@ -1528,11 +1619,25 @@ test('Issue #82 Phase 2 Frontend UI VM: mirrorWriteMode settings, writable dispa
   sandbox.serverCapabilities.add('claude_ssh_remote_mirror_write');
   sandbox.serverApiRevision = 38;
 
-  // Switching back to local Worktree restores permission dropdown options
+  // Switching back to local Worktree restores prior permission mode & unlocks options (P3-4)
   sandbox.loadedSettingsData.effective.claude.transport = 'local';
   sandbox.syncDispatchClaudePermissionUi();
   assert.equal(getEl('f-claude-perm').disabled, false);
   assert.equal(optBypass.disabled, false);
+  assert.equal(getEl('f-claude-perm').value, 'bypassPermissions');
+
+  // Verify user-chosen 'auto' permission mode is preserved across writable mirror lock -> unlock
+  getEl('f-claude-perm').value = 'auto';
+  sandbox.loadedSettingsData.effective.claude.transport = 'ssh';
+  sandbox.loadedSettingsData.effective.claude.ssh.mirrorWriteMode = 'auto_apply';
+  sandbox.syncDispatchClaudePermissionUi();
+  assert.equal(getEl('f-claude-perm').value, 'acceptEdits');
+  assert.equal(getEl('f-claude-perm').disabled, true);
+  sandbox.loadedSettingsData.effective.claude.ssh.mirrorWriteMode = 'off';
+  sandbox.loadedSettingsData.effective.claude.transport = 'local';
+  sandbox.syncDispatchClaudePermissionUi();
+  assert.equal(getEl('f-claude-perm').value, 'auto');
+  assert.equal(getEl('f-claude-perm').disabled, false);
 
   // 4. Card badges & View B Diff + conflict + CAS 409 refresh + manual pullback + composer banner
   const reviewTh = {
@@ -1639,4 +1744,209 @@ test('Issue #82 Phase 2 Frontend UI VM: mirrorWriteMode settings, writable dispa
   await sandbox.executeMirrorPullbackUiAction('manual_pullback');
   assert.equal(sandbox.openThreadObj.mirrorPullback.status, 'pending_review');
   assert.match(panelEl.innerHTML, /data-pb-act="apply_all"/);
+
+  // 5. Phase 2 Review Closures (P2-1, P2-2, P2-3, P3-5): Diff hunk `---`/`+++`, XSS escaping, detail fail anti-loop & cross-thread races
+  // P2-3: File headers before @@ are skipped, while `--- comment` & `+++ x` INSIDE hunk are rendered as real del/add lines!
+  const hunkDiffHtml = sandbox.renderMirrorPullbackDiffHtml(
+    [
+      'diff --git a/query.sql b/query.sql',
+      'index 1111111..2222222 100644',
+      '--- a/query.sql',
+      '+++ b/query.sql',
+      '@@ -1,3 +1,3 @@',
+      '--- dropped sql comment',
+      '+++ x',
+      ' SELECT 1;',
+    ].join('\n'),
+  );
+  assert.equal(hunkDiffHtml.includes('a/query.sql'), false);
+  assert.equal(hunkDiffHtml.includes('b/query.sql'), false);
+  assert.match(hunkDiffHtml, /is-del[\s\S]*?-- dropped sql comment/);
+  assert.match(hunkDiffHtml, /is-add[\s\S]*?\+\+ x/);
+
+  // P3-5 XSS escaping: hostile path and diff line MUST be escaped cleanly
+  const xssTh = {
+    ...reviewTh,
+    threadId: 'thr-xss',
+    mirrorPullback: { status: 'pending_review', patchId: 'patch-xss', turnSeq: 1, fileCount: 1, addedCount: 0, modifiedCount: 1, deletedCount: 0 },
+  };
+  sandbox.resetMirrorPullbackState();
+  sandbox.openThreadId = 'thr-xss';
+  sandbox.openThreadObj = xssTh;
+  nextDetailResponse = {
+    ok: true,
+    threadId: 'thr-xss',
+    patchId: 'patch-xss',
+    turnSeq: 1,
+    entries: [
+      {
+        path: 'src/<img src=x onerror=alert(1)>.js',
+        status: 'M',
+        addedLines: 1,
+        deletedLines: 0,
+        conflict: false,
+        rejected: false,
+        casDriftedSinceStage: false,
+        localCasSha256: 'e'.repeat(64),
+        diffPreview: '@@ -1,1 +1,1 @@\n+<img src=x onerror=alert(1)>\n',
+        diffTruncated: false,
+      },
+    ],
+  };
+  await sandbox.loadMirrorPullbackDetail(xssTh, { force: true });
+  assert.equal(panelEl.innerHTML.includes('<img src=x'), false, 'Raw <img> tag must never appear unescaped');
+  assert.equal(panelEl.innerHTML.includes('&lt;img src=x onerror=alert(1)&gt;'), true);
+
+  // P2-2: Failed detail load marks openMirrorPullbackLoadedPatchKey so syncMirrorPullbackViewForThread does not poll-loop or clear confirm state
+  const origFetchFn = sandbox.fetchJsonWithTimeout;
+  const origPostFn = sandbox.postApi;
+  let customFetchCount = 0;
+  sandbox.fetchJsonWithTimeout = async () => {
+    customFetchCount += 1;
+    return { data: { ok: false, error: 'Simulated transient load failure' } };
+  };
+  const failTh = {
+    ...reviewTh,
+    threadId: 'thr-fail',
+    mirrorPullback: { status: 'pending_review', patchId: 'patch-fail', turnSeq: 1, fileCount: 1 },
+  };
+  sandbox.resetMirrorPullbackState();
+  sandbox.openThreadId = 'thr-fail';
+  sandbox.openThreadObj = failTh;
+  await sandbox.loadMirrorPullbackDetail(failTh, { force: true });
+  assert.equal(customFetchCount, 1);
+  assert.equal(sandbox.openMirrorPullbackError, 'Simulated transient load failure');
+  assert.equal(sandbox.openMirrorPullbackLoadedPatchKey, sandbox.computeMirrorPullbackPatchKey(failTh));
+  sandbox.mirrorPullbackConfirmKey = 'discard:patch-fail';
+  sandbox.syncMirrorPullbackViewForThread(failTh);
+  sandbox.syncMirrorPullbackViewForThread(failTh);
+  assert.equal(customFetchCount, 1, 'P2-2: repeat sync poll must not spin detail requests on error');
+  assert.equal(sandbox.mirrorPullbackConfirmKey, 'discard:patch-fail', 'P2-2: repeat sync poll must preserve armed confirmKey');
+  // Explicit retry { force: true } recovers
+  sandbox.fetchJsonWithTimeout = async () => {
+    customFetchCount += 1;
+    return { data: { ok: true, threadId: 'thr-fail', patchId: 'patch-fail', turnSeq: 1, entries: [] } };
+  };
+  await sandbox.loadMirrorPullbackDetail(failTh, { force: true });
+  assert.equal(customFetchCount, 2);
+  assert.equal(sandbox.openMirrorPullbackError, '');
+
+  // P3-5 + P2-1: Out-of-order detail response + Cross-thread action resolution MUST NOT clobber active thread state
+  let resolveA;
+  const thA = {
+    ...reviewTh,
+    threadId: 'thr-race-A',
+    mirrorPullback: { status: 'pending_review', patchId: 'patch-A', turnSeq: 1, fileCount: 1 },
+  };
+  const thB = {
+    ...reviewTh,
+    threadId: 'thr-race-B',
+    mirrorPullback: { status: 'pending_review', patchId: 'patch-B', turnSeq: 2, fileCount: 1 },
+  };
+  const detailA = {
+    ok: true,
+    threadId: 'thr-race-A',
+    patchId: 'patch-A',
+    turnSeq: 1,
+    entries: [{ path: 'file-a.js', status: 'M', localCasSha256: '1'.repeat(64), diffPreview: '@@ -1 +1 @@\n+a\n' }],
+  };
+  const detailB = {
+    ok: true,
+    threadId: 'thr-race-B',
+    patchId: 'patch-B',
+    turnSeq: 2,
+    entries: [{ path: 'file-b.js', status: 'M', localCasSha256: '2'.repeat(64), diffPreview: '@@ -1 +1 @@\n+b\n' }],
+  };
+  sandbox.fetchJsonWithTimeout = (url) => {
+    const u = String(url);
+    if (u.includes('thr-race-A')) {
+      return new Promise((r) => {
+        resolveA = () => r({ data: detailA });
+      });
+    }
+    return Promise.resolve({ data: detailB });
+  };
+  sandbox.resetMirrorPullbackState();
+  sandbox.openThreadId = 'thr-race-A';
+  sandbox.openThreadObj = thA;
+  const pDetailA = sandbox.loadMirrorPullbackDetail(thA, { force: true });
+  sandbox.resetMirrorPullbackState();
+  sandbox.openThreadId = 'thr-race-B';
+  sandbox.openThreadObj = thB;
+  await sandbox.loadMirrorPullbackDetail(thB, { force: true });
+  resolveA();
+  await pDetailA;
+  assert.equal(sandbox.openMirrorPullbackThreadId, 'thr-race-B');
+  assert.equal(sandbox.openMirrorPullbackDetail?.threadId, 'thr-race-B');
+  assert.match(panelEl.innerHTML, /file-b\.js/);
+  assert.equal(panelEl.innerHTML.includes('file-a.js'), false);
+
+  // Cross-thread action race (success & 409 CAS mismatch)
+  let resolvePostA;
+  let notifyPostStarted;
+  let refreshBoardCalls = 0;
+  let detailCallsDuringAction = 0;
+  sandbox.refreshBoard = () => {
+    refreshBoardCalls += 1;
+  };
+  sandbox.fetchJsonWithTimeout = async () => {
+    detailCallsDuringAction += 1;
+    return { data: detailB };
+  };
+  sandbox.postApi = () =>
+    new Promise((r) => {
+      resolvePostA = r;
+      notifyPostStarted?.();
+    });
+  for (const raceReply of [
+    {
+      ok: true,
+      action: 'apply_all',
+      status: 'applied',
+      appliedCount: 1,
+      thread: { ...thA, mirrorPullback: { status: 'applied', patchId: 'patch-A', fileCount: 1 } },
+      detail: null,
+    },
+    {
+      ok: false,
+      statusCode: 409,
+      errorCode: 'mirror_pullback_cas_mismatch',
+      error: 'Stale CAS on thr-race-A',
+    },
+  ]) {
+    resolvePostA = null;
+    const postStarted = new Promise((r) => {
+      notifyPostStarted = r;
+    });
+    sandbox.resetMirrorPullbackState();
+    sandbox.openThreadId = 'thr-race-A';
+    sandbox.openThreadObj = thA;
+    sandbox.openMirrorPullbackThreadId = 'thr-race-A';
+    sandbox.openMirrorPullbackDetail = detailA;
+    const actionPromise = sandbox.executeMirrorPullbackUiAction('apply_all');
+    await postStarted;
+    // Switch to thr-race-B while thr-race-A postApi is in flight
+    sandbox.resetMirrorPullbackState();
+    sandbox.openThreadId = 'thr-race-B';
+    sandbox.openThreadObj = thB;
+    sandbox.openMirrorPullbackThreadId = 'thr-race-B';
+    sandbox.openMirrorPullbackDetail = detailB;
+    const expectedKeyB = sandbox.computeMirrorPullbackPatchKey(thB);
+    sandbox.openMirrorPullbackLoadedPatchKey = expectedKeyB;
+    const toastsBefore = toastLog.length;
+    const refreshesBefore = refreshBoardCalls;
+    resolvePostA(raceReply);
+    await actionPromise;
+    assert.equal(sandbox.openThreadObj.threadId, 'thr-race-B');
+    assert.equal(sandbox.openMirrorPullbackThreadId, 'thr-race-B');
+    assert.equal(sandbox.openMirrorPullbackDetail?.threadId, 'thr-race-B');
+    assert.equal(sandbox.openMirrorPullbackLoadedPatchKey, expectedKeyB);
+    assert.equal(sandbox.mirrorPullbackActionError, '');
+    assert.equal(sandbox.mirrorPullbackCasNotice, '');
+    assert.equal(detailCallsDuringAction, 0, 'P2-1: cross-thread action must NOT trigger loadMirrorPullbackDetail for new thread');
+    assert.equal(toastLog.length, toastsBefore + 1);
+    assert.equal(refreshBoardCalls, refreshesBefore + 1);
+  }
+  sandbox.fetchJsonWithTimeout = origFetchFn;
+  sandbox.postApi = origPostFn;
 });
