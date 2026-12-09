@@ -40221,9 +40221,11 @@
   }
 
   const CLAUDE_BUILTIN_MODELS_FALLBACK = [
-    { slug: 'sonnet', displayName: 'Claude Sonnet (sonnet)' },
-    { slug: 'opus', displayName: 'Claude Opus (opus)' },
-    { slug: 'haiku', displayName: 'Claude Haiku (haiku)' },
+    { slug: 'sonnet', displayName: 'Claude Sonnet' },
+    { slug: 'sonnet[1m]', displayName: 'Claude Sonnet (1M)' },
+    { slug: 'opus', displayName: 'Claude Opus' },
+    { slug: 'opus[1m]', displayName: 'Claude Opus (1M)' },
+    { slug: 'haiku', displayName: 'Claude Haiku' },
   ];
   const CLAUDE_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
   const CLAUDE_WORKTREE_PERM_MODES = ['bypassPermissions', 'acceptEdits', 'auto'];
