@@ -877,8 +877,8 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   assert.equal(appJs.includes('\u00b7'), false);
   assert.equal(/execFileSync/.test(mainMjs), false);
 
-  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (39 files)
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 39);
+  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (40 files)
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 40);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/db.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/sqlite-migration.mjs'));

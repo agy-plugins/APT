@@ -1241,7 +1241,7 @@ test('Issue #73 Phase 2 static & hygiene contracts: rev 37, 47 capabilities, ext
   }
 
   // 10 localized READMEs synchronized to rev 37, 47 capabilities, external_sessions_hub, 39 drift files, #73
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 39);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 40);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-external-sessions.mjs'), true);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror.mjs'), true);
   for (const name of README_FILES) {
