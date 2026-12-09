@@ -79,8 +79,10 @@ function makeEnv(t, prefix = 'pt-mirror-filters-') {
   const stateDir = join(appDataDir, 'apt');
   const homeDir = join(tempRoot, 'home');
   const claudeDir = join(homeDir, '.claude');
+  const tmpDir = join(tempRoot, 'tmp');
   mkdirSync(stateDir, { recursive: true });
   mkdirSync(claudeDir, { recursive: true });
+  mkdirSync(tmpDir, { recursive: true });
 
   const envKeys = [
     'ANTIGRAVITY_GEMINI_DIR',
@@ -91,6 +93,9 @@ function makeEnv(t, prefix = 'pt-mirror-filters-') {
     'CLAUDE_CONFIG_DIR',
     'HOME',
     'USERPROFILE',
+    'TEMP',
+    'TMP',
+    'TMPDIR',
   ];
   const prev = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
   process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
@@ -98,6 +103,9 @@ function makeEnv(t, prefix = 'pt-mirror-filters-') {
   process.env.CLAUDE_CONFIG_DIR = claudeDir;
   process.env.HOME = homeDir;
   process.env.USERPROFILE = homeDir;
+  process.env.TEMP = tmpDir;
+  process.env.TMP = tmpDir;
+  process.env.TMPDIR = tmpDir;
   delete process.env.ANTIGRAVITY_LS_ADDRESS;
   delete process.env.ANTIGRAVITY_CSRF_TOKEN;
   delete process.env.ANTIGRAVITY_AGENTAPI_EXE;
@@ -127,7 +135,7 @@ function makeEnv(t, prefix = 'pt-mirror-filters-') {
     removeTestTempDir(tempRoot);
   });
 
-  return { tempRoot, geminiDir, appDataDir, stateDir, homeDir, claudeDir };
+  return { tempRoot, geminiDir, appDataDir, stateDir, homeDir, claudeDir, tmpDir };
 }
 
 function initGitRepo(repoDir) {

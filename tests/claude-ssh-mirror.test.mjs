@@ -79,8 +79,10 @@ function makeEnv(t, prefix = 'pt-mirror-') {
   const stateDir = join(appDataDir, 'apt');
   const homeDir = join(tempRoot, 'home');
   const claudeDir = join(homeDir, '.claude');
+  const tmpDir = join(tempRoot, 'tmp');
   mkdirSync(stateDir, { recursive: true });
   mkdirSync(claudeDir, { recursive: true });
+  mkdirSync(tmpDir, { recursive: true });
 
   const envKeys = [
     'ANTIGRAVITY_GEMINI_DIR',
@@ -91,6 +93,9 @@ function makeEnv(t, prefix = 'pt-mirror-') {
     'CLAUDE_CONFIG_DIR',
     'HOME',
     'USERPROFILE',
+    'TEMP',
+    'TMP',
+    'TMPDIR',
   ];
   const prev = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
   process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
@@ -98,6 +103,9 @@ function makeEnv(t, prefix = 'pt-mirror-') {
   process.env.CLAUDE_CONFIG_DIR = claudeDir;
   process.env.HOME = homeDir;
   process.env.USERPROFILE = homeDir;
+  process.env.TEMP = tmpDir;
+  process.env.TMP = tmpDir;
+  process.env.TMPDIR = tmpDir;
   delete process.env.ANTIGRAVITY_LS_ADDRESS;
   delete process.env.ANTIGRAVITY_CSRF_TOKEN;
   delete process.env.ANTIGRAVITY_AGENTAPI_EXE;
@@ -127,7 +135,7 @@ function makeEnv(t, prefix = 'pt-mirror-') {
     removeTestTempDir(tempRoot);
   });
 
-  return { tempRoot, geminiDir, appDataDir, stateDir, homeDir, claudeDir };
+  return { tempRoot, geminiDir, appDataDir, stateDir, homeDir, claudeDir, tmpDir };
 }
 
 function createFakeSshExe(dir, name = process.platform === 'win32' ? 'mock-ssh.exe' : 'mock-ssh') {
@@ -673,10 +681,20 @@ test('remote_mirror zero writes to host .git/, worktree support, packer filter, 
     createdOsSymlink = false;
   }
 
-  // Snapshot host `.git/` state BEFORE preview & sync
+  // Snapshot host `.git/` state BEFORE preview & sync inside isolated per-test tmpDir
+  const resolvedOsTmp = resolve(tmpdir());
+  const resolvedEnvTmp = resolve(env.tmpDir);
+  assert.equal(
+    process.platform === 'win32' ? resolvedOsTmp.toLowerCase() : resolvedOsTmp,
+    process.platform === 'win32' ? resolvedEnvTmp.toLowerCase() : resolvedEnvTmp,
+    'os.tmpdir() must resolve to the isolated per-test tmpDir',
+  );
   const commonGitBefore = snapshotTreeState(join(mainRepo, '.git'));
   const wtPointerBefore = readFileSync(join(linkedWt, '.git'), 'utf8');
-  const tmpMirrorBefore = readdirSync(tmpdir()).filter((n) => n.startsWith('apt-claude-mirror-'));
+  const tmpMirrorBefore = new Set(
+    readdirSync(env.tmpDir).filter((n) => n.startsWith('apt-claude-mirror-')),
+  );
+  assert.equal(tmpMirrorBefore.size, 0, 'Isolated test tmpDir must start with zero apt-claude-mirror-* dirs');
 
   // 1. Dry-run preview must make ZERO SSH calls & ZERO host `.git/` mutations
   const previewRes = await previewRemoteMirrorSync({
@@ -700,24 +718,44 @@ test('remote_mirror zero writes to host .git/, worktree support, packer filter, 
   assert.equal(harness.state.queryCalls, 0);
   assert.equal(harness.state.applyCalls, 0);
 
-  // 2. Turn 1 full mirror sync from linked Git worktree
-  const sync1 = await syncRemoteMirror({
-    threadId: 'thr-101',
-    host: 'work-vm',
-    sshBinaryPath: fakeSsh,
-    mirrorRoot: harness.remotePosixRoot,
-    repoRoot: mainRepo,
-    targetDir: linkedWt,
-    execFileFn: harness.execFileShim,
-    spawnFn: harness.spawnShim,
-    skipSystemPathLookup: true,
-  });
+  // 2. Turn 1 full mirror sync from linked Git worktree (observe active staging dir inside isolated tmpDir)
+  let observedMirrorDirsDuringSync = [];
+  const prevOnApplyStart = harness.state.onApplyStart;
+  harness.state.onApplyStart = async (ctx) => {
+    if (observedMirrorDirsDuringSync.length === 0) {
+      observedMirrorDirsDuringSync = readdirSync(env.tmpDir).filter((n) =>
+        n.startsWith('apt-claude-mirror-'),
+      );
+    }
+    if (prevOnApplyStart) await prevOnApplyStart(ctx);
+  };
+  let sync1;
+  try {
+    sync1 = await syncRemoteMirror({
+      threadId: 'thr-101',
+      host: 'work-vm',
+      sshBinaryPath: fakeSsh,
+      mirrorRoot: harness.remotePosixRoot,
+      repoRoot: mainRepo,
+      targetDir: linkedWt,
+      execFileFn: harness.execFileShim,
+      spawnFn: harness.spawnShim,
+      skipSystemPathLookup: true,
+    });
+  } finally {
+    harness.state.onApplyStart = prevOnApplyStart;
+  }
   const expectedRepoHash = buildRemoteMirrorRepoHash(mainRepo);
   assert.equal(sync1.ok, true);
   assert.equal(sync1.syncMode, 'full');
   assert.equal(sync1.repoHash, expectedRepoHash);
   assert.equal(sync1.remoteWorkDir, `${harness.remotePosixRoot}/snapshots/${expectedRepoHash}/th-thr-101`);
   assert.ok(sync1.bundleBytes > 0);
+  assert.equal(
+    observedMirrorDirsDuringSync.length,
+    1,
+    'Expected syncRemoteMirror to stage its temp workspace inside isolated env.tmpDir',
+  );
 
   // Assert zero host `.git/` modifications and zero leaked temp dirs
   const commonGitAfter = snapshotTreeState(join(mainRepo, '.git'));
@@ -732,8 +770,9 @@ test('remote_mirror zero writes to host .git/, worktree support, packer filter, 
     false,
     'Host .git/refs must NEVER contain refs/apt',
   );
-  const tmpMirrorAfter = readdirSync(tmpdir()).filter((n) => n.startsWith('apt-claude-mirror-'));
-  assert.equal(tmpMirrorAfter.length, tmpMirrorBefore.length, 'No leaked apt-claude-mirror-* temp dirs');
+  const tmpMirrorAfter = readdirSync(env.tmpDir).filter((n) => n.startsWith('apt-claude-mirror-'));
+  const leakedMirrorDirs = tmpMirrorAfter.filter((n) => !tmpMirrorBefore.has(n));
+  assert.deepEqual(leakedMirrorDirs, [], 'No leaked apt-claude-mirror-* temp dirs');
 
   // Assert checked-out snapshot safety & completeness (isolated inside repoHash namespace)
   const snap1Disk = join(harness.remoteMirrorDiskRoot, 'snapshots', expectedRepoHash, 'th-thr-101');
@@ -837,6 +876,14 @@ test('remote_mirror zero writes to host .git/, worktree support, packer filter, 
   initRichGitRepo(otherRepo);
   assert.equal(buildRemoteMirrorRepoHash(mainRepo), buildRemoteMirrorRepoHash(mainRepo));
   assert.notEqual(buildRemoteMirrorRepoHash(otherRepo), buildRemoteMirrorRepoHash(mainRepo));
+
+  const tmpMirrorEnd = readdirSync(env.tmpDir).filter((n) => n.startsWith('apt-claude-mirror-'));
+  const leakedEndDirs = tmpMirrorEnd.filter((n) => !tmpMirrorBefore.has(n));
+  assert.deepEqual(
+    leakedEndDirs,
+    [],
+    'No leaked apt-claude-mirror-* temp dirs across noop/bare_cached/incremental/fallback syncs',
+  );
 });
 
 test('remote_mirror fail-closed 400 secret & bundle size guards, remote git missing, lazy GC, and safe archive cleanup', async (t) => {
