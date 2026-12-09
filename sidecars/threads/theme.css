@@ -13122,6 +13122,265 @@ button.row-act.act-legacy-split:disabled {
   line-height: 1.4;
   color: var(--pt-sub);
 }
+.claude-ssh-mirror-write-field[hidden],
+.claude-ssh-mirror-write-note[hidden],
+.claude-ssh-mirror-write-card[hidden],
+.pt-mirror-pullback-panel[hidden],
+.composer-mirror-pullback-banner[hidden] {
+  display: none !important;
+}
+.claude-ssh-mirror-write-field {
+  padding: 9px 10px;
+  border-radius: var(--pt-r-sm, 6px);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-1);
+}
+.claude-ssh-mirror-write-field.is-writable {
+  border-color: color-mix(in srgb, #10b981 36%, var(--pt-line));
+  background: color-mix(in srgb, #10b981 6%, var(--pt-surface-1));
+}
+.claude-ssh-mirror-write-note {
+  padding: 7px 9px;
+  border-radius: var(--pt-r-sm, 6px);
+  border: 1px solid color-mix(in srgb, #38bdf8 34%, transparent);
+  background: color-mix(in srgb, #0284c7 10%, var(--pt-surface-1));
+  color: var(--pt-fg-2);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.claude-ssh-mirror-write-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: var(--pt-r-sm, 6px);
+  border: 1px solid color-mix(in srgb, #10b981 36%, transparent);
+  background: color-mix(in srgb, #10b981 9%, var(--pt-surface-1));
+}
+.claude-ssh-mirror-write-card.is-auto {
+  border-color: color-mix(in srgb, #f59e0b 40%, transparent);
+  background: color-mix(in srgb, #f59e0b 9%, var(--pt-surface-1));
+}
+.claude-ssh-mirror-write-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pt-fg);
+}
+.claude-ssh-mirror-write-desc {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--pt-sub);
+}
+.o2-mirror-pullback-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  border: 1px solid color-mix(in srgb, #38bdf8 38%, transparent);
+  background: color-mix(in srgb, #38bdf8 13%, var(--pt-surface-2));
+  color: #bae6fd;
+  white-space: nowrap;
+}
+.o2-mirror-pullback-pill.is-conflict,
+.o2-mirror-pullback-pill.is-unpulled {
+  border-color: color-mix(in srgb, var(--pt-danger) 46%, transparent);
+  background: color-mix(in srgb, var(--pt-danger) 14%, var(--pt-surface-2));
+  color: #fecaca;
+}
+.o2-mirror-pullback-pill.is-pulling {
+  border-color: color-mix(in srgb, #f59e0b 44%, transparent);
+  background: color-mix(in srgb, #f59e0b 14%, var(--pt-surface-2));
+  color: #fde68a;
+}
+.o2-mirror-pullback-pill.is-applied {
+  border-color: color-mix(in srgb, #10b981 40%, transparent);
+  background: color-mix(in srgb, #10b981 12%, var(--pt-surface-2));
+  color: #a7f3d0;
+}
+.pt-mirror-pullback-panel {
+  margin: 8px 12px 0;
+  padding: 10px 12px;
+  border-radius: var(--pt-r-md, 8px);
+  border: 1px solid color-mix(in srgb, #38bdf8 34%, var(--pt-line));
+  background: color-mix(in srgb, #0284c7 8%, var(--pt-surface-1));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 44vh;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+.pt-mirror-pullback-panel.is-pending_conflict,
+.pt-mirror-pullback-panel.is-interrupted_unpulled {
+  border-color: color-mix(in srgb, var(--pt-danger) 42%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-danger) 8%, var(--pt-surface-1));
+}
+.pt-mirror-pullback-panel.is-pulling {
+  border-color: color-mix(in srgb, #f59e0b 38%, var(--pt-line));
+  background: color-mix(in srgb, #f59e0b 7%, var(--pt-surface-1));
+}
+.pt-mirror-pb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pt-mirror-pb-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.pt-mirror-pb-title {
+  font-size: 12px;
+  color: var(--pt-fg);
+}
+.pt-mirror-pb-meta {
+  font-size: 10.5px;
+  color: var(--pt-sub);
+}
+.pt-mirror-pb-desc {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--pt-fg-2);
+}
+.pt-mirror-pb-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: var(--pt-r-sm, 6px);
+  border: 1px solid color-mix(in srgb, var(--pt-danger) 46%, transparent);
+  background: color-mix(in srgb, var(--pt-danger) 11%, var(--pt-surface-1));
+  color: #fecaca;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.pt-mirror-pb-alert.is-cas {
+  border-color: color-mix(in srgb, #f59e0b 48%, transparent);
+  background: color-mix(in srgb, #f59e0b 12%, var(--pt-surface-1));
+  color: #fde68a;
+}
+.pt-mirror-pb-loading {
+  font-size: 11px;
+  color: var(--pt-sub);
+  padding: 4px 0;
+}
+.pt-mirror-pb-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pt-mirror-pb-file {
+  border: 1px solid var(--pt-line);
+  border-radius: var(--pt-r-sm, 6px);
+  background: var(--pt-surface-2);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.pt-mirror-pb-file.is-conflict {
+  border-color: color-mix(in srgb, #f59e0b 44%, var(--pt-line));
+}
+.pt-mirror-pb-file.is-rejected {
+  border-color: color-mix(in srgb, var(--pt-danger) 46%, var(--pt-line));
+}
+.pt-mirror-pb-file-hdr {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pt-mirror-pb-fstatus {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--pt-surface-3);
+  color: var(--pt-fg-2);
+}
+.pt-mirror-pb-fstatus.is-a {
+  color: #86efac;
+}
+.pt-mirror-pb-fstatus.is-d {
+  color: #fca5a5;
+}
+.pt-mirror-pb-fpath {
+  font-size: 11px;
+  color: var(--pt-fg);
+  word-break: break-all;
+  margin-right: auto;
+}
+.pt-mirror-pb-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  color: #fde68a;
+}
+.pt-mirror-pb-tag.is-rejected {
+  background: color-mix(in srgb, var(--pt-danger) 18%, transparent);
+  color: #fecaca;
+}
+.pt-mirror-pb-freason {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--pt-sub);
+}
+.pt-mirror-pb-diff-btn {
+  margin-left: auto;
+}
+.pt-mirror-pb-diff-hunk {
+  padding: 2px 8px;
+  font-size: 10.5px;
+  color: var(--pt-sub);
+  background: var(--pt-surface-1);
+  border-top: 1px solid var(--pt-line);
+}
+.pt-mirror-pb-diff-trunc {
+  margin-top: 3px;
+  font-size: 10.5px;
+  color: var(--pt-sub);
+}
+.pt-mirror-pb-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+.pt-mirror-pb-actions .btn-danger {
+  background: var(--pt-danger);
+  border-color: var(--pt-danger);
+  color: #ffffff;
+}
+.pt-mirror-pb-actions .is-warn-act {
+  border-color: color-mix(in srgb, #f59e0b 48%, var(--pt-line));
+  color: #fde68a;
+}
+.composer-mirror-pullback-banner {
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  border-radius: var(--pt-r-sm, 6px);
+  border: 1px solid color-mix(in srgb, #f59e0b 40%, var(--pt-line));
+  background: color-mix(in srgb, #f59e0b 10%, var(--pt-surface-1));
+  color: #fde68a;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.composer-mirror-pullback-banner.is-pending_conflict,
+.composer-mirror-pullback-banner.is-interrupted_unpulled {
+  border-color: color-mix(in srgb, var(--pt-danger) 44%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-danger) 10%, var(--pt-surface-1));
+  color: #fecaca;
+}
 .claude-ssh-preview-exempt-banner {
   display: flex;
   flex-direction: column;
@@ -13242,6 +13501,101 @@ button.row-act.act-legacy-split:disabled {
   background: color-mix(in srgb, #059669 8%, var(--pt-surface-1));
   border-color: color-mix(in srgb, #059669 26%, transparent);
   color: var(--pt-fg-2);
+}
+:root[data-theme="light"] .claude-ssh-mirror-write-field {
+  background: #ffffff;
+  border-color: var(--pt-line);
+}
+:root[data-theme="light"] .claude-ssh-mirror-write-field.is-writable {
+  border-color: color-mix(in srgb, #059669 36%, transparent);
+  background: color-mix(in srgb, #059669 6%, #ffffff);
+}
+:root[data-theme="light"] .claude-ssh-mirror-write-note {
+  background: color-mix(in srgb, #0284c7 8%, #ffffff);
+  border-color: color-mix(in srgb, #0284c7 28%, transparent);
+  color: var(--pt-fg-2);
+}
+:root[data-theme="light"] .claude-ssh-mirror-write-card {
+  background: color-mix(in srgb, #059669 7%, #ffffff);
+  border-color: color-mix(in srgb, #059669 32%, transparent);
+}
+:root[data-theme="light"] .claude-ssh-mirror-write-card.is-auto {
+  background: color-mix(in srgb, #d97706 8%, #ffffff);
+  border-color: color-mix(in srgb, #d97706 34%, transparent);
+}
+:root[data-theme="light"] .o2-mirror-pullback-pill {
+  background: color-mix(in srgb, #0284c7 10%, #ffffff);
+  border-color: color-mix(in srgb, #0284c7 30%, transparent);
+  color: #0369a1;
+}
+:root[data-theme="light"] .o2-mirror-pullback-pill.is-conflict,
+:root[data-theme="light"] .o2-mirror-pullback-pill.is-unpulled {
+  background: color-mix(in srgb, var(--pt-danger) 10%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-danger) 36%, transparent);
+  color: var(--pt-danger);
+}
+:root[data-theme="light"] .o2-mirror-pullback-pill.is-pulling {
+  background: color-mix(in srgb, #d97706 10%, #ffffff);
+  border-color: color-mix(in srgb, #d97706 36%, transparent);
+  color: #92400e;
+}
+:root[data-theme="light"] .o2-mirror-pullback-pill.is-applied {
+  background: color-mix(in srgb, #059669 10%, #ffffff);
+  border-color: color-mix(in srgb, #059669 32%, transparent);
+  color: #047857;
+}
+:root[data-theme="light"] .pt-mirror-pullback-panel {
+  background: color-mix(in srgb, #0284c7 6%, #ffffff);
+  border-color: color-mix(in srgb, #0284c7 30%, var(--pt-line));
+}
+:root[data-theme="light"] .pt-mirror-pullback-panel.is-pending_conflict,
+:root[data-theme="light"] .pt-mirror-pullback-panel.is-interrupted_unpulled {
+  background: color-mix(in srgb, var(--pt-danger) 6%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-danger) 36%, var(--pt-line));
+}
+:root[data-theme="light"] .pt-mirror-pullback-panel.is-pulling {
+  background: color-mix(in srgb, #d97706 6%, #ffffff);
+  border-color: color-mix(in srgb, #d97706 32%, var(--pt-line));
+}
+:root[data-theme="light"] .pt-mirror-pb-file {
+  background: #ffffff;
+}
+:root[data-theme="light"] .pt-mirror-pb-fstatus.is-a {
+  color: #047857;
+}
+:root[data-theme="light"] .pt-mirror-pb-fstatus.is-d {
+  color: var(--pt-danger);
+}
+:root[data-theme="light"] .pt-mirror-pb-alert {
+  background: color-mix(in srgb, var(--pt-danger) 8%, #ffffff);
+  color: var(--pt-danger);
+}
+:root[data-theme="light"] .pt-mirror-pb-alert.is-cas {
+  background: color-mix(in srgb, #d97706 9%, #ffffff);
+  color: #92400e;
+}
+:root[data-theme="light"] .pt-mirror-pb-tag {
+  background: color-mix(in srgb, #d97706 12%, #ffffff);
+  color: #92400e;
+}
+:root[data-theme="light"] .pt-mirror-pb-tag.is-rejected {
+  background: color-mix(in srgb, var(--pt-danger) 12%, #ffffff);
+  color: var(--pt-danger);
+}
+:root[data-theme="light"] .pt-mirror-pb-actions .is-warn-act {
+  color: #92400e;
+  border-color: color-mix(in srgb, #d97706 42%, var(--pt-line));
+}
+:root[data-theme="light"] .composer-mirror-pullback-banner {
+  background: color-mix(in srgb, #d97706 8%, #ffffff);
+  border-color: color-mix(in srgb, #d97706 34%, transparent);
+  color: #92400e;
+}
+:root[data-theme="light"] .composer-mirror-pullback-banner.is-pending_conflict,
+:root[data-theme="light"] .composer-mirror-pullback-banner.is-interrupted_unpulled {
+  background: color-mix(in srgb, var(--pt-danger) 8%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-danger) 36%, transparent);
+  color: var(--pt-danger);
 }
 @media (max-width: 360px) {
   .claude-perm-seg,
@@ -18714,6 +19068,27 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--pt-danger) 44%, var(--pt-line));
   color: var(--pt-fg);
 }
+:root[data-status-tint="off"] .claude-ssh-mirror-write-field,
+:root[data-status-tint="off"] .claude-ssh-mirror-write-field.is-writable,
+:root[data-status-tint="off"] .claude-ssh-mirror-write-note,
+:root[data-status-tint="off"] .claude-ssh-mirror-write-card,
+:root[data-status-tint="off"] .claude-ssh-mirror-write-card.is-auto,
+:root[data-status-tint="off"] .o2-mirror-pullback-pill,
+:root[data-status-tint="off"] .pt-mirror-pullback-panel,
+:root[data-status-tint="off"] .composer-mirror-pullback-banner {
+  background: var(--pt-surface-2);
+  border-color: var(--pt-line);
+  color: var(--pt-fg-2);
+}
+:root[data-status-tint="off"] .pt-mirror-pullback-panel.is-pending_conflict,
+:root[data-status-tint="off"] .pt-mirror-pullback-panel.is-interrupted_unpulled,
+:root[data-status-tint="off"] .composer-mirror-pullback-banner.is-pending_conflict,
+:root[data-status-tint="off"] .composer-mirror-pullback-banner.is-interrupted_unpulled,
+:root[data-status-tint="off"] .o2-mirror-pullback-pill.is-conflict,
+:root[data-status-tint="off"] .o2-mirror-pullback-pill.is-unpulled {
+  border-color: color-mix(in srgb, var(--pt-danger) 46%, var(--pt-line));
+  color: var(--pt-fg);
+}
 :root[data-status-tint="off"] .board-drift-btn.is-hot-reload {
   border-color: color-mix(in srgb, currentColor 38%, var(--pt-line));
   background: color-mix(in srgb, var(--pt-surface-2) 72%, var(--pt-bg));
@@ -18834,6 +19209,27 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: var(--pt-line);
   background: var(--pt-surface-1);
   color: var(--pt-fg-2);
+}
+:root[data-theme="light"][data-status-tint="off"] .claude-ssh-mirror-write-field,
+:root[data-theme="light"][data-status-tint="off"] .claude-ssh-mirror-write-field.is-writable,
+:root[data-theme="light"][data-status-tint="off"] .claude-ssh-mirror-write-note,
+:root[data-theme="light"][data-status-tint="off"] .claude-ssh-mirror-write-card,
+:root[data-theme="light"][data-status-tint="off"] .claude-ssh-mirror-write-card.is-auto,
+:root[data-theme="light"][data-status-tint="off"] .o2-mirror-pullback-pill,
+:root[data-theme="light"][data-status-tint="off"] .pt-mirror-pullback-panel,
+:root[data-theme="light"][data-status-tint="off"] .composer-mirror-pullback-banner {
+  background: var(--pt-surface-1);
+  border-color: var(--pt-line);
+  color: var(--pt-fg-2);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-mirror-pullback-panel.is-pending_conflict,
+:root[data-theme="light"][data-status-tint="off"] .pt-mirror-pullback-panel.is-interrupted_unpulled,
+:root[data-theme="light"][data-status-tint="off"] .composer-mirror-pullback-banner.is-pending_conflict,
+:root[data-theme="light"][data-status-tint="off"] .composer-mirror-pullback-banner.is-interrupted_unpulled,
+:root[data-theme="light"][data-status-tint="off"] .o2-mirror-pullback-pill.is-conflict,
+:root[data-theme="light"][data-status-tint="off"] .o2-mirror-pullback-pill.is-unpulled {
+  border-color: color-mix(in srgb, var(--pt-danger) 42%, var(--pt-line));
+  color: var(--pt-fg);
 }
 
 /* #42: Pause infinite GPU animations when panel is hidden or unfocused, and stop live ping halo when all threads are idle */

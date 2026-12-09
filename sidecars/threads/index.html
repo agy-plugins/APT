@@ -188,6 +188,10 @@
         </div>
         <div id="f-claude-ssh-block-alert" class="claude-ssh-block-alert" role="alert" hidden></div>
         <div id="f-claude-ssh-remote-hint" class="claude-ssh-remote-hint" hidden></div>
+        <div id="f-claude-ssh-mirror-write-card" class="claude-ssh-mirror-write-card" hidden>
+          <div id="f-claude-ssh-mirror-write-title" class="claude-ssh-mirror-write-title"></div>
+          <div id="f-claude-ssh-mirror-write-desc" class="claude-ssh-mirror-write-desc"></div>
+        </div>
         <div id="f-claude-ssh-context-box" class="claude-ssh-context-box" hidden>
           <div id="f-claude-ssh-mirror-target-row" class="field settings-model-group" hidden>
             <label id="lbl-f-claude-ssh-mirror-target" for="f-claude-ssh-mirror-target" class="settings-sublabel">Local Review Target</label>
@@ -468,6 +472,8 @@
       </div>
     </div>
 
+    <div id="mirror-pullback-panel" class="pt-mirror-pullback-panel" hidden></div>
+
     <div id="chat-stream" class="chat-stream"></div>
 
     <div class="composer-wrap">
@@ -481,6 +487,7 @@
       <div id="pt-composer-quote-preview" class="pt-composer-quote-preview" role="dialog" aria-label="Quote preview" hidden></div>
       <input type="file" id="pt-attach-file-input" multiple hidden />
       <div id="composer-host-cmd-banner" class="composer-host-cmd-banner" hidden></div>
+      <div id="composer-mirror-pullback-banner" class="composer-mirror-pullback-banner" role="status" aria-live="polite" hidden></div>
       <div class="composer-pill">
         <div id="composer-model-banner" class="composer-model-banner" role="status" aria-live="polite" hidden></div>
         <div id="composer-quote-bar" class="composer-quote-bar" hidden></div>
@@ -836,6 +843,20 @@
               </div>
               <div id="desc-set-claude-ssh-content-scan" class="settings-field-hint"></div>
               <div id="warn-set-claude-ssh-content-scan" class="claude-ssh-content-scan-warn" role="alert" hidden></div>
+            </div>
+            <div id="claude-ssh-mirror-write-field" class="field settings-model-group claude-ssh-mirror-write-field" hidden>
+              <div class="claude-ssh-content-scan-hdr">
+                <label id="lbl-set-claude-ssh-mirror-write" for="set-claude-ssh-mirror-write" class="settings-sublabel">Remote Mirror Code Editing (Local Worktree Pullback)</label>
+                <span id="val-claude-ssh-mirror-write-badge" class="update-badge">Read-only</span>
+              </div>
+              <select id="set-claude-ssh-mirror-write">
+                <option value="inherit" id="opt-claude-ssh-mirror-write-inherit" hidden disabled>Follow Global</option>
+                <option value="off" id="opt-claude-ssh-mirror-write-off">Off (Read-only)</option>
+                <option value="review_patch" id="opt-claude-ssh-mirror-write-review">Review Patch (Diff review before apply)</option>
+                <option value="auto_apply" id="opt-claude-ssh-mirror-write-auto">Auto Apply (Clean edits auto-applied)</option>
+              </select>
+              <div id="desc-set-claude-ssh-mirror-write" class="settings-field-hint"></div>
+              <div id="warn-set-claude-ssh-mirror-write" class="claude-ssh-mirror-write-note" role="note" hidden></div>
             </div>
             <div id="claude-ssh-mirror-lock-note" class="claude-ssh-lock-banner"></div>
           </div>

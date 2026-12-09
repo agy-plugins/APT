@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 37;
+  const EXPECTED_SERVER_API_REVISION = 38;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -1410,6 +1410,94 @@
       claudeSshPreviewContentScanOffTitle: 'HIGH RISK: Source Content Secret Scan Disabled',
       claudeSshPreviewContentScanOffDesc:
         'This remote_mirror sync skips source file regex/entropy secret scanning (built-in .env/private-key/binary path exclusions and Layer A rules still apply).',
+      claudeErrMirrorWriteModeInvalid:
+        'Invalid mirrorWriteMode: expected "off", "review_patch", or "auto_apply" (or null in project settings).',
+      claudeSshMirrorWriteLabel: 'Remote Mirror Code Editing (Controlled Worktree Pullback)',
+      claudeSshMirrorWriteOptOff: 'Off (Read-only mirror, default)',
+      claudeSshMirrorWriteOptReviewPatch: 'Review Patch (Stage diff for manual approval)',
+      claudeSshMirrorWriteOptAutoApply: 'Auto Apply (Apply clean edits automatically; stage conflicts)',
+      claudeSshMirrorWriteFollow: (stateLabel) => `Follow Global (Current: ${stateLabel})`,
+      claudeSshMirrorWriteStateOff: 'Off (Read-only)',
+      claudeSshMirrorWriteStateReviewPatch: 'Review Patch',
+      claudeSshMirrorWriteStateAutoApply: 'Auto Apply',
+      claudeSshMirrorWriteBadgeOff: 'Read-only',
+      claudeSshMirrorWriteBadgeReview: 'Writable: Review Patch',
+      claudeSshMirrorWriteBadgeAuto: 'Writable: Auto Apply',
+      claudeSshMirrorWriteDesc:
+        'Stored ONLY in local settings.json. Defaults to Off (read-only). When set to Review Patch or Auto Apply, remote_mirror unlocks Worktree code editing without remote .git.',
+      claudeSshMirrorWriteSafetyNote:
+        'Security boundary: locks remote Claude tools to Read/Grep/Glob/Edit/Write (Bash disabled) and acceptEdits; exec-sensitive paths (.claude/, .github/workflows/, executable bits) always require manual diff review.',
+      claudeSshMirrorWorktreeBlockedCap:
+        'Sidecar backend needs a reload/restart (API rev >= 38) to unlock writable remote_mirror Worktree mode.',
+      claudeSshMirrorWriteDispatchTitle: (modeLabel) => `Controlled Mirror Writeback Active (${modeLabel})`,
+      claudeSshMirrorWriteDispatchDescReview:
+        'Edits run in a clean isolated mirror (no .git), lock tools to Edit/Write (no Bash) with acceptEdits, and stage PT_PULL_V1 diffs for manual review in View B before touching your local worktree.',
+      claudeSshMirrorWriteDispatchDescAuto:
+        'Edits run in a clean isolated mirror (no .git), lock tools to Edit/Write (no Bash) with acceptEdits, and auto-apply clean diffs (conflicts or exec-sensitive files hold for manual review in View B).',
+      claudeSshMirrorWritePermLockHint:
+        'Locked to acceptEdits (Edit/Write only; Bash disabled) for controlled remote_mirror writeback.',
+      mirrorPullbackBadgePendingReview: 'Diff Review',
+      mirrorPullbackBadgePendingConflict: 'Conflict',
+      mirrorPullbackBadgeInterruptedUnpulled: 'Unpulled Edits',
+      mirrorPullbackBadgePulling: 'Pulling Diff',
+      mirrorPullbackBadgeApplied: 'Diff Applied',
+      mirrorPullbackPanelTitleReview: 'Remote Mirror Diff Pending Review',
+      mirrorPullbackPanelTitleConflict: 'Remote Mirror Pullback Conflict',
+      mirrorPullbackPanelTitleUnpulled: 'Remote Mirror Has Unpulled Changes',
+      mirrorPullbackPanelTitlePulling: 'Pulling Remote Mirror Changes...',
+      mirrorPullbackPanelDescReview: (count) =>
+        `${count} changed file(s) staged from remote_mirror. Inspect the unified diff below before applying to your local worktree.`,
+      mirrorPullbackPanelDescConflict: (conflictCount, cleanCount) =>
+        cleanCount > 0
+          ? `${conflictCount} conflicting or restricted file(s) need attention; ${cleanCount} clean file(s) can be applied directly.`
+          : `${conflictCount} conflicting or restricted file(s) require manual resolution or discard.`,
+      mirrorPullbackPanelDescUnpulled:
+        'The remote Claude turn ended abnormally before diffs were pulled back. Run Manual Pullback to retrieve staged changes or Discard to abandon them.',
+      mirrorPullbackPanelDescPulling:
+        'Synchronizing PT_PULL_V1 diff bundle from remote mirror back to local staging. Follow-up turns are paused until pullback finishes.',
+      mirrorPullbackLoading: 'Loading staged diff details...',
+      mirrorPullbackLoadErr: 'Failed to load mirror pullback detail',
+      mirrorPullbackRetryBtn: 'Retry',
+      mirrorPullbackMetaSummary: (turnSeq, fileCount, addCount, modCount, delCount) =>
+        `Turn #${turnSeq} | ${fileCount} file(s) (+${addCount} ~${modCount} -${delCount})`,
+      mirrorPullbackNoFiles: 'No staged file entries found.',
+      mirrorPullbackToggleDiff: 'Show Diff',
+      mirrorPullbackHideDiff: 'Hide Diff',
+      mirrorPullbackDiffTruncated: 'Diff preview truncated cleanly at display limit.',
+      mirrorPullbackDiffEmpty: 'No textual line diff preview available for this entry.',
+      mirrorPullbackFileStatusA: 'Added',
+      mirrorPullbackFileStatusM: 'Modified',
+      mirrorPullbackFileStatusD: 'Deleted',
+      mirrorPullbackConflictTag: 'Conflict',
+      mirrorPullbackRejectedTag: 'Security Rejected',
+      mirrorPullbackCasDriftedTag: 'Local Changed',
+      mirrorPullbackReasonExecSensitive: 'Exec-sensitive path or executable bit requires manual diff review',
+      mirrorPullbackReasonLocalModified: 'Local worktree file changed concurrently (CAS conflict)',
+      mirrorPullbackReasonGeneric: (reason) => `Needs review: ${reason}`,
+      mirrorPullbackBtnApplyAll: 'Apply All',
+      mirrorPullbackBtnApplyClean: 'Apply Non-Conflicting',
+      mirrorPullbackBtnForceApply: 'Force Overwrite',
+      mirrorPullbackBtnForceApplyConfirm: 'Confirm Force Overwrite',
+      mirrorPullbackBtnDiscard: 'Discard Patch',
+      mirrorPullbackBtnDiscardConfirm: 'Confirm Discard',
+      mirrorPullbackBtnManualPullback: 'Manual Pullback',
+      mirrorPullbackBtnCancelConfirm: 'Cancel',
+      mirrorPullbackCasConflictAlert:
+        'Local worktree files changed while this diff was open (CAS mismatch). Refreshed latest local hashes; review updated diff before retrying.',
+      mirrorPullbackPatchMismatchAlert:
+        'Staged pullback patch changed on disk. Refreshed latest diff detail.',
+      mirrorPullbackComposerPendingWarn: (statusLabel) =>
+        `Follow-up turns are paused (${statusLabel}). Resolve, apply, pull back, or discard remote edits above first.`,
+      mirrorPullbackComposerErrPending:
+        'Cannot send follow-up while remote mirror pullback changes are pending review or conflict resolution.',
+      mirrorPullbackComposerErrUnpulled:
+        'Cannot send follow-up while remote mirror has unpulled changes. Run Manual Pullback or Discard first.',
+      mirrorPullbackComposerErrInFlight:
+        'Mirror pullback is currently in progress. Wait a moment and retry.',
+      mirrorPullbackActionDoneApplied: (count) => `Applied ${count} file(s) from remote mirror`,
+      mirrorPullbackActionDoneDiscarded: 'Discarded remote mirror pullback changes',
+      mirrorPullbackActionDonePulled: 'Pulled remote mirror changes for review',
+      mirrorPullbackActionErrFallback: 'Failed to execute mirror pullback action',
       traceSubagentBadge: 'Subagent',
       extCodexSecTitle: 'External Native Codex Sessions',
       extCodexReadOnlyBadge: 'Read-only',
@@ -3702,6 +3790,94 @@
       claudeSshPreviewContentScanOffTitle: '高风险告警：源码正文密钥扫描已关闭',
       claudeSshPreviewContentScanOffDesc:
         '本次远程镜像同步已关闭源码正文密钥扫描（内置 .env / 私钥 / 二进制路径排除与 Layer A 排除规则仍强制生效）。',
+      claudeErrMirrorWriteModeInvalid:
+        '远程镜像写入模式 (mirrorWriteMode) 非法：仅支持 off、review_patch 或 auto_apply（项目级可设 null 继承）。',
+      claudeSshMirrorWriteLabel: '远端镜像代码编辑（受控 Diff 回流至本机 Worktree）',
+      claudeSshMirrorWriteOptOff: '关闭（仅只读镜像，默认）',
+      claudeSshMirrorWriteOptReviewPatch: '审阅补丁 (review_patch：人工确认 Diff 后再应用)',
+      claudeSshMirrorWriteOptAutoApply: '自动回流 (auto_apply：无冲突自动应用，冲突/敏感文件转人工)',
+      claudeSshMirrorWriteFollow: (stateLabel) => `跟随全局（当前：${stateLabel}）`,
+      claudeSshMirrorWriteStateOff: '关闭（只读）',
+      claudeSshMirrorWriteStateReviewPatch: '审阅补丁',
+      claudeSshMirrorWriteStateAutoApply: '自动回流',
+      claudeSshMirrorWriteBadgeOff: '仅只读',
+      claudeSshMirrorWriteBadgeReview: '可写：审阅补丁',
+      claudeSshMirrorWriteBadgeAuto: '可写：自动回流',
+      claudeSshMirrorWriteDesc:
+        '仅保存在本机 settings.json。默认关闭（只读）。设为审阅补丁或自动回流后，remote_mirror 将解锁 Worktree 代码编辑且远端不传输 .git。',
+      claudeSshMirrorWriteSafetyNote:
+        '安全边界：远端 Claude 工具锁定 Read/Grep/Glob/Edit/Write（禁 Bash）并强制 acceptEdits；执行敏感路径（.claude/、.github/workflows/、可执行位）始终强制人工 Diff 审阅。',
+      claudeSshMirrorWorktreeBlockedCap:
+        '需重启/重载 Sidecar 后端（API rev >= 38）后方可解锁可写 remote_mirror Worktree 模式。',
+      claudeSshMirrorWriteDispatchTitle: (modeLabel) => `已启用受控镜像代码回流（${modeLabel}）`,
+      claudeSshMirrorWriteDispatchDescReview:
+        '将在无 .git 隔离镜像中执行编辑，工具锁定 Edit/Write（禁 Bash）+ acceptEdits，并在回流后进入 View B 人工审阅 Diff 再写入本机 Worktree。',
+      claudeSshMirrorWriteDispatchDescAuto:
+        '将在无 .git 隔离镜像中执行编辑，工具锁定 Edit/Write（禁 Bash）+ acceptEdits，干净改动自动回流本机 Worktree，冲突或敏感配置将在 View B 暂停待审阅。',
+      claudeSshMirrorWritePermLockHint:
+        '已为 remote_mirror 受控回流强制锁定为 acceptEdits（仅 Edit/Write，禁用 Bash）。',
+      mirrorPullbackBadgePendingReview: 'Diff 待审阅',
+      mirrorPullbackBadgePendingConflict: '回流冲突',
+      mirrorPullbackBadgeInterruptedUnpulled: '远端待拉回',
+      mirrorPullbackBadgePulling: '正在拉回 Diff',
+      mirrorPullbackBadgeApplied: 'Diff 已应用',
+      mirrorPullbackPanelTitleReview: '远端镜像改动待审阅',
+      mirrorPullbackPanelTitleConflict: '远端镜像回流存在冲突',
+      mirrorPullbackPanelTitleUnpulled: '远端镜像存在未拉回改动',
+      mirrorPullbackPanelTitlePulling: '正在从远端镜像拉回改动…',
+      mirrorPullbackPanelDescReview: (count) =>
+        `已从 remote_mirror 暂存 ${count} 个变更文件。请检查下方行级统一 Diff 后确认应用到本机 Worktree。`,
+      mirrorPullbackPanelDescConflict: (conflictCount, cleanCount) =>
+        cleanCount > 0
+          ? `检测到 ${conflictCount} 个冲突或受限文件待处理；另有 ${cleanCount} 个无冲突文件可直接应用。`
+          : `检测到 ${conflictCount} 个冲突或受限文件，请确认处置或放弃本次补丁。`,
+      mirrorPullbackPanelDescUnpulled:
+        '远端 Claude 轮次异常中断，改动尚未完成回流。可点击「手动补拉远端改动」拉回审阅或「放弃远端改动」。',
+      mirrorPullbackPanelDescPulling:
+        '正在从远端镜像安全抽取 PT_PULL_V1 补丁包并暂存至本机，完成后将解锁后续追问。',
+      mirrorPullbackLoading: '正在加载暂存 Diff 详情…',
+      mirrorPullbackLoadErr: '加载回流 Diff 详情失败',
+      mirrorPullbackRetryBtn: '重试',
+      mirrorPullbackMetaSummary: (turnSeq, fileCount, addCount, modCount, delCount) =>
+        `第 ${turnSeq} 轮 | ${fileCount} 个文件 (+${addCount} ~${modCount} -${delCount})`,
+      mirrorPullbackNoFiles: '暂无暂存文件变更。',
+      mirrorPullbackToggleDiff: '查看 Diff',
+      mirrorPullbackHideDiff: '收起 Diff',
+      mirrorPullbackDiffTruncated: 'Diff 预览已按显示上限截断。',
+      mirrorPullbackDiffEmpty: '此文件暂无可展示的文本行级 Diff。',
+      mirrorPullbackFileStatusA: '新增',
+      mirrorPullbackFileStatusM: '修改',
+      mirrorPullbackFileStatusD: '删除',
+      mirrorPullbackConflictTag: '冲突',
+      mirrorPullbackRejectedTag: '安全拦截',
+      mirrorPullbackCasDriftedTag: '本机已变更',
+      mirrorPullbackReasonExecSensitive: '命中执行敏感配置或可执行权限位，强制人工审阅 Diff',
+      mirrorPullbackReasonLocalModified: '本机 Worktree 文件已被并发修改（CAS 校验冲突）',
+      mirrorPullbackReasonGeneric: (reason) => `需人工确认：${reason}`,
+      mirrorPullbackBtnApplyAll: '全部应用',
+      mirrorPullbackBtnApplyClean: '仅应用无冲突文件',
+      mirrorPullbackBtnForceApply: '强制覆盖',
+      mirrorPullbackBtnForceApplyConfirm: '确认强制覆盖',
+      mirrorPullbackBtnDiscard: '放弃补丁',
+      mirrorPullbackBtnDiscardConfirm: '确认放弃',
+      mirrorPullbackBtnManualPullback: '手动补拉远端改动',
+      mirrorPullbackBtnCancelConfirm: '取消',
+      mirrorPullbackCasConflictAlert:
+        '检测到本机 Worktree 文件在审阅期间发生修改（CAS 校验不匹配）。已自动刷新最新哈希与 Diff，请复核后再重试。',
+      mirrorPullbackPatchMismatchAlert:
+        '暂存补丁已发生更新，已自动刷新最新 Diff 详情。',
+      mirrorPullbackComposerPendingWarn: (statusLabel) =>
+        `当前处于「${statusLabel}」，请先在上方审阅应用、手动补拉或放弃远端改动后再发送追问。`,
+      mirrorPullbackComposerErrPending:
+        '尚有未处理的远端镜像回流补丁或冲突，请先完成审阅应用或放弃后再发送追问。',
+      mirrorPullbackComposerErrUnpulled:
+        '远端镜像存在未拉回的改动，请先点击「手动补拉远端改动」或「放弃」后再发送追问。',
+      mirrorPullbackComposerErrInFlight:
+        '正在从远端镜像拉回改动，请稍候完成后再试。',
+      mirrorPullbackActionDoneApplied: (count) => `已成功将 ${count} 个文件改动应用到本机 Worktree`,
+      mirrorPullbackActionDoneDiscarded: '已放弃远端镜像暂存改动',
+      mirrorPullbackActionDonePulled: '已从远端镜像拉回改动，请审阅下方 Diff',
+      mirrorPullbackActionErrFallback: '执行镜像回流操作失败',
       traceSubagentBadge: '子代理',
       extCodexSecTitle: '外部原生 Codex 会话',
       extCodexReadOnlyBadge: '只读',
@@ -5953,6 +6129,94 @@
       claudeSshPreviewContentScanOffTitle: '高風險告警：原始碼正文密鑰掃描已關閉',
       claudeSshPreviewContentScanOffDesc:
         '本次遠端鏡像同步已關閉原始碼正文密鑰掃描（內建 .env / 私鑰 / 二進位路徑排除與 Layer A 排除規則仍強制生效）。',
+      claudeErrMirrorWriteModeInvalid:
+        '遠端鏡像寫入模式 (mirrorWriteMode) 非法：僅支援 off、review_patch 或 auto_apply（專案級可設 null 繼承）。',
+      claudeSshMirrorWriteLabel: '遠端鏡像程式碼編輯（受控 Diff 回流至本機 Worktree）',
+      claudeSshMirrorWriteOptOff: '關閉（僅唯讀鏡像，預設）',
+      claudeSshMirrorWriteOptReviewPatch: '審閱補丁 (review_patch：人工確認 Diff 後再套用)',
+      claudeSshMirrorWriteOptAutoApply: '自動回流 (auto_apply：無衝突自動套用，衝突/敏感檔轉人工)',
+      claudeSshMirrorWriteFollow: (stateLabel) => `跟隨全域（目前：${stateLabel}）`,
+      claudeSshMirrorWriteStateOff: '關閉（唯讀）',
+      claudeSshMirrorWriteStateReviewPatch: '審閱補丁',
+      claudeSshMirrorWriteStateAutoApply: '自動回流',
+      claudeSshMirrorWriteBadgeOff: '僅唯讀',
+      claudeSshMirrorWriteBadgeReview: '可寫：審閱補丁',
+      claudeSshMirrorWriteBadgeAuto: '可寫：自動回流',
+      claudeSshMirrorWriteDesc:
+        '僅儲存於本機 settings.json。預設關閉（唯讀）。設為審閱補丁或自動回流後，remote_mirror 將解鎖 Worktree 程式碼編輯且遠端不傳輸 .git。',
+      claudeSshMirrorWriteSafetyNote:
+        '安全邊界：遠端 Claude 工具鎖定 Read/Grep/Glob/Edit/Write（禁 Bash）並強制 acceptEdits；執行敏感路徑（.claude/、.github/workflows/、可執行位元）始終強制人工 Diff 審閱。',
+      claudeSshMirrorWorktreeBlockedCap:
+        '需重啟/重新載入 Sidecar 後端（API rev >= 38）後方可解鎖可寫 remote_mirror Worktree 模式。',
+      claudeSshMirrorWriteDispatchTitle: (modeLabel) => `已啟用受控鏡像程式碼回流（${modeLabel}）`,
+      claudeSshMirrorWriteDispatchDescReview:
+        '將於無 .git 隔離鏡像中執行編輯，工具鎖定 Edit/Write（禁 Bash）+ acceptEdits，並在回流後進入 View B 人工審閱 Diff 再寫入本機 Worktree。',
+      claudeSshMirrorWriteDispatchDescAuto:
+        '將於無 .git 隔離鏡像中執行編輯，工具鎖定 Edit/Write（禁 Bash）+ acceptEdits，乾淨改動自動回流本機 Worktree，衝突或敏感設定將於 View B 暫停待審閱。',
+      claudeSshMirrorWritePermLockHint:
+        '已為 remote_mirror 受控回流強制鎖定為 acceptEdits（僅 Edit/Write，停用 Bash）。',
+      mirrorPullbackBadgePendingReview: 'Diff 待審閱',
+      mirrorPullbackBadgePendingConflict: '回流衝突',
+      mirrorPullbackBadgeInterruptedUnpulled: '遠端待拉回',
+      mirrorPullbackBadgePulling: '正在拉回 Diff',
+      mirrorPullbackBadgeApplied: 'Diff 已套用',
+      mirrorPullbackPanelTitleReview: '遠端鏡像改動待審閱',
+      mirrorPullbackPanelTitleConflict: '遠端鏡像回流存在衝突',
+      mirrorPullbackPanelTitleUnpulled: '遠端鏡像存在未拉回改動',
+      mirrorPullbackPanelTitlePulling: '正在從遠端鏡像拉回改動…',
+      mirrorPullbackPanelDescReview: (count) =>
+        `已從 remote_mirror 暫存 ${count} 個變更檔案。請檢查下方行級統一 Diff 後確認套用至本機 Worktree。`,
+      mirrorPullbackPanelDescConflict: (conflictCount, cleanCount) =>
+        cleanCount > 0
+          ? `偵測到 ${conflictCount} 個衝突或受限檔案待處理；另有 ${cleanCount} 個無衝突檔案可直接套用。`
+          : `偵測到 ${conflictCount} 個衝突或受限檔案，請確認處置或放棄本次補丁。`,
+      mirrorPullbackPanelDescUnpulled:
+        '遠端 Claude 輪次異常中斷，改動尚未完成回流。可點擊「手動補拉遠端改動」拉回審閱或「放棄遠端改動」。',
+      mirrorPullbackPanelDescPulling:
+        '正在從遠端鏡像安全抽取 PT_PULL_V1 補丁包並暫存至本機，完成後將解鎖後續追問。',
+      mirrorPullbackLoading: '正在載入暫存 Diff 詳情…',
+      mirrorPullbackLoadErr: '載入回流 Diff 詳情失敗',
+      mirrorPullbackRetryBtn: '重試',
+      mirrorPullbackMetaSummary: (turnSeq, fileCount, addCount, modCount, delCount) =>
+        `第 ${turnSeq} 輪 | ${fileCount} 個檔案 (+${addCount} ~${modCount} -${delCount})`,
+      mirrorPullbackNoFiles: '尚無暫存檔案變更。',
+      mirrorPullbackToggleDiff: '檢視 Diff',
+      mirrorPullbackHideDiff: '收合 Diff',
+      mirrorPullbackDiffTruncated: 'Diff 預覽已依顯示上限截斷。',
+      mirrorPullbackDiffEmpty: '此檔案尚無可顯示之文字行級 Diff。',
+      mirrorPullbackFileStatusA: '新增',
+      mirrorPullbackFileStatusM: '修改',
+      mirrorPullbackFileStatusD: '刪除',
+      mirrorPullbackConflictTag: '衝突',
+      mirrorPullbackRejectedTag: '安全攔截',
+      mirrorPullbackCasDriftedTag: '本機已變更',
+      mirrorPullbackReasonExecSensitive: '命中執行敏感設定或可執行權限位元，強制人工審閱 Diff',
+      mirrorPullbackReasonLocalModified: '本機 Worktree 檔案已被並行修改（CAS 校驗衝突）',
+      mirrorPullbackReasonGeneric: (reason) => `需人工確認：${reason}`,
+      mirrorPullbackBtnApplyAll: '全部套用',
+      mirrorPullbackBtnApplyClean: '僅套用無衝突檔案',
+      mirrorPullbackBtnForceApply: '強制覆寫',
+      mirrorPullbackBtnForceApplyConfirm: '確認強制覆寫',
+      mirrorPullbackBtnDiscard: '放棄補丁',
+      mirrorPullbackBtnDiscardConfirm: '確認放棄',
+      mirrorPullbackBtnManualPullback: '手動補拉遠端改動',
+      mirrorPullbackBtnCancelConfirm: '取消',
+      mirrorPullbackCasConflictAlert:
+        '偵測到本機 Worktree 檔案於審閱期間發生修改（CAS 校驗不匹配）。已自動重新整理最新雜湊與 Diff，請複核後再重試。',
+      mirrorPullbackPatchMismatchAlert:
+        '暫存補丁已發生更新，已自動重新整理最新 Diff 詳情。',
+      mirrorPullbackComposerPendingWarn: (statusLabel) =>
+        `目前處於「${statusLabel}」，請先於上方審閱套用、手動補拉或放棄遠端改動後再傳送追問。`,
+      mirrorPullbackComposerErrPending:
+        '尚有未處理的遠端鏡像回流補丁或衝突，請先完成審閱套用或放棄後再傳送追問。',
+      mirrorPullbackComposerErrUnpulled:
+        '遠端鏡像存在未拉回的改動，請先點擊「手動補拉遠端改動」或「放棄」後再傳送追問。',
+      mirrorPullbackComposerErrInFlight:
+        '正在從遠端鏡像拉回改動，請稍候完成後再試。',
+      mirrorPullbackActionDoneApplied: (count) => `已成功將 ${count} 個檔案改動套用至本機 Worktree`,
+      mirrorPullbackActionDoneDiscarded: '已放棄遠端鏡像暫存改動',
+      mirrorPullbackActionDonePulled: '已從遠端鏡像拉回改動，請審閱下方 Diff',
+      mirrorPullbackActionErrFallback: '執行鏡像回流操作失敗',
       traceSubagentBadge: '子代理',
       extCodexSecTitle: '外部原生 Codex 會話',
       extCodexReadOnlyBadge: '唯讀',
@@ -8240,6 +8504,31 @@
   let claudeDraftSshSerial = 'true'; // 'inherit' | 'true' | 'false'
   let claudeDraftSshCleanup = 'true'; // 'inherit' | 'true' | 'false'
   let claudeDraftSshContentScanMode = 'strict'; // 'inherit' | 'strict' | 'off'
+  let claudeDraftSshMirrorWriteMode = 'off'; // 'inherit' | 'off' | 'review_patch' | 'auto_apply'
+  let openMirrorPullbackDetail = null;
+  let openMirrorPullbackThreadId = '';
+  let openMirrorPullbackLoading = false;
+  let openMirrorPullbackError = '';
+  let openMirrorPullbackReqSeq = 0;
+  let openMirrorPullbackLoadedPatchKey = '';
+  let mirrorPullbackActionBusy = false;
+  let mirrorPullbackConfirmKey = '';
+  let mirrorPullbackActionError = '';
+  let mirrorPullbackCasNotice = '';
+  const mirrorPullbackDiffExpandedSet = new Set();
+  function resetMirrorPullbackState() {
+    openMirrorPullbackDetail = null;
+    openMirrorPullbackThreadId = '';
+    openMirrorPullbackLoading = false;
+    openMirrorPullbackError = '';
+    openMirrorPullbackReqSeq += 1;
+    openMirrorPullbackLoadedPatchKey = '';
+    mirrorPullbackActionBusy = false;
+    mirrorPullbackConfirmKey = '';
+    mirrorPullbackActionError = '';
+    mirrorPullbackCasNotice = '';
+    mirrorPullbackDiffExpandedSet.clear();
+  }
   let claudeSshPreviewBusy = false;
   let claudeSshPreviewState = null;
   let claudeSshPreviewReqSeq = 0;
@@ -8444,6 +8733,9 @@
   const elFClaudePermHint = document.getElementById('f-claude-perm-hint');
   const elFClaudeSshBlockAlert = document.getElementById('f-claude-ssh-block-alert');
   const elFClaudeSshRemoteHint = document.getElementById('f-claude-ssh-remote-hint');
+  const elFClaudeSshMirrorWriteCard = document.getElementById('f-claude-ssh-mirror-write-card');
+  const elFClaudeSshMirrorWriteTitle = document.getElementById('f-claude-ssh-mirror-write-title');
+  const elFClaudeSshMirrorWriteDesc = document.getElementById('f-claude-ssh-mirror-write-desc');
   const elFClaudeSshContextBox = document.getElementById('f-claude-ssh-context-box');
   const elFClaudeSshMirrorTargetRow = document.getElementById('f-claude-ssh-mirror-target-row');
   const elFClaudeSshMirrorTarget = document.getElementById('f-claude-ssh-mirror-target');
@@ -8548,6 +8840,8 @@
   const elComposerAttachBar = document.getElementById('composer-attach-bar');
   const elComposerSkillBar = document.getElementById('composer-skill-bar');
   const elComposerHostCmdBanner = document.getElementById('composer-host-cmd-banner');
+  const elMirrorPullbackPanel = document.getElementById('mirror-pullback-panel');
+  const elComposerMirrorPullbackBanner = document.getElementById('composer-mirror-pullback-banner');
   const elModalBackdrop = document.getElementById('pt-modal-backdrop');
   const elModalTitle = document.getElementById('pt-modal-title');
   const elModalClose = document.getElementById('pt-modal-close');
@@ -8939,6 +9233,7 @@
     if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
     if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
     if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
+    if (typeof resetMirrorPullbackState === 'function') resetMirrorPullbackState();
     if (typeof invalidateDispatchClaudeSshPreview === 'function') {
       invalidateDispatchClaudeSshPreview({ render: false });
     } else {
@@ -9057,6 +9352,7 @@
         if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
         if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
     if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
+    if (typeof resetMirrorPullbackState === 'function') resetMirrorPullbackState();
     if (typeof invalidateDispatchClaudeSshPreview === 'function') {
       invalidateDispatchClaudeSshPreview({ render: false });
     } else {
@@ -9724,12 +10020,18 @@
       if (typeof syncDispatchModeUi === 'function') {
         syncDispatchModeUi();
       }
+      if (typeof syncDispatchClaudePermissionUi === 'function') {
+        syncDispatchClaudePermissionUi();
+      }
     } else {
       if (typeof dispatchModelSelectDirty !== 'undefined') {
         dispatchModelSelectDirty = true;
       }
       if (typeof syncDispatchModeUi === 'function') {
         syncDispatchModeUi();
+      }
+      if (typeof syncDispatchClaudePermissionUi === 'function') {
+        syncDispatchClaudePermissionUi();
       }
     }
     if (settingsScreenOpen && elSettingsScreen) {
@@ -9920,6 +10222,12 @@
         renderExternalCodexHeader(openExternalCodexSessionObj);
       } else if (openThreadObj) {
         renderThreadHeader(openThreadObj);
+      }
+      if (typeof renderMirrorPullbackPanel === 'function' && typeof openThreadObj !== 'undefined' && openThreadObj) {
+        renderMirrorPullbackPanel(openThreadObj);
+      }
+      if (typeof renderComposerMirrorPullbackBanner === 'function' && typeof openThreadObj !== 'undefined' && openThreadObj) {
+        renderComposerMirrorPullbackBanner(openThreadObj);
       }
       if (modelMenuOpen) renderModelMenu();
       if (typeof renderComposerQuoteBar === 'function') renderComposerQuoteBar();
@@ -24593,6 +24901,27 @@
     );
   }
 
+  function supportsClaudeSshRemoteMirrorWrite() {
+    return (
+      (typeof serverCapabilities !== 'undefined' &&
+        serverCapabilities.has('claude_ssh_remote_mirror_write')) ||
+      (typeof serverApiRevision !== 'undefined' && Number(serverApiRevision) >= 38)
+    );
+  }
+
+  function resolveEffectiveClaudeSshMirrorWriteMode(effClaude = null) {
+    const src =
+      effClaude && typeof effClaude === 'object'
+        ? effClaude
+        : typeof getEffectiveClaudeSettingsSafe === 'function'
+          ? getEffectiveClaudeSettingsSafe()
+          : null;
+    const raw = String(src?.ssh?.mirrorWriteMode || '')
+      .trim()
+      .toLowerCase();
+    return raw === 'review_patch' || raw === 'auto_apply' ? raw : 'off';
+  }
+
   function supportsExternalCodexSessions() {
     return (
       typeof serverCapabilities !== 'undefined' &&
@@ -25197,6 +25526,9 @@
       if (typeof syncDispatchModeUi === 'function') {
         syncDispatchModeUi();
       }
+      if (typeof syncDispatchClaudePermissionUi === 'function') {
+        syncDispatchClaudePermissionUi();
+      }
       if (settingsScreenOpen && typeof renderCodexSettingsCard === 'function') {
         renderCodexSettingsCard(false);
       }
@@ -25211,6 +25543,9 @@
     if (nextClaudeCap !== prevClaudeCap || nextClaudeSshCap !== prevClaudeSshCap) {
       if (typeof syncDispatchModeUi === 'function') {
         syncDispatchModeUi();
+      }
+      if (typeof syncDispatchClaudePermissionUi === 'function') {
+        syncDispatchClaudePermissionUi();
       }
       if (settingsScreenOpen && typeof renderClaudeSettingsCard === 'function') {
         renderClaudeSettingsCard(false);
@@ -29058,8 +29393,13 @@
           ? `<span class="o2-ssh-pill${th?.claude?.ssh?.mode === 'remote_workspace' ? ' is-remote' : th?.claude?.ssh?.mode === 'remote_mirror' ? ' is-mirror' : th?.claude?.ssh?.mode === 'stdin_review' ? ' is-stdin' : ''}" title="${esc(th?.claude?.ssh?.host ? `SSH: ${th.claude.ssh.host}` : 'SSH')}">${esc(th?.claude?.ssh?.host ? `SSH: ${th.claude.ssh.host}` : 'SSH')}</span>`
           : ''
       : '';
+    const cardMirrorPbPill = isClaude
+      ? typeof renderMirrorPullbackCardPillHtml === 'function'
+        ? renderMirrorPullbackCardPillHtml(th, t)
+        : ''
+      : '';
     const engineBadgeHtml = isClaude
-      ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>${cardClaudeSshPill}`
+      ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>${cardClaudeSshPill}${cardMirrorPbPill}`
       : isCodex
         ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
         : '';
@@ -39852,6 +40192,13 @@
           Boolean(x.canceledAt),
           x.taskId || '',
           x.taskLocalId || '',
+          x.mirrorPullback?.status || '',
+          x.mirrorPullback?.patchId || '',
+          x.mirrorPullback?.turnSeq || 0,
+          x.mirrorPullback?.fileCount || 0,
+          x.mirrorPullback?.conflictCount || 0,
+          x.mirrorPullback?.rejectedCount || 0,
+          x.mirrorPullback?.updatedAt || '',
         ]),
       });
       const nextOverviewTopKey = JSON.stringify({
@@ -40883,6 +41230,46 @@
     return `<span class="${cls}" title="${esc(tip)}">${esc(label)}</span>`;
   }
 
+  function renderMirrorPullbackCardPillHtml(th, t = L()) {
+    const pb = th?.mirrorPullback;
+    if (!pb || typeof pb !== 'object') return '';
+    const status = String(pb.status || '').trim();
+    if (
+      status !== 'pending_review' &&
+      status !== 'pending_conflict' &&
+      status !== 'interrupted_unpulled' &&
+      status !== 'pulling' &&
+      status !== 'applied'
+    ) {
+      return '';
+    }
+    const count = Number(pb.fileCount) || 0;
+    const conflicts = Number(pb.conflictCount) || 0;
+    let cls = 'o2-mirror-pullback-pill';
+    let label = '';
+    if (status === 'pending_review') {
+      cls += ' is-review';
+      const base = t.mirrorPullbackBadgePendingReview || 'Diff Review';
+      label = count > 0 ? `${base} (${count})` : base;
+    } else if (status === 'pending_conflict') {
+      cls += ' is-conflict';
+      const base = t.mirrorPullbackBadgePendingConflict || 'Conflict';
+      label = conflicts > 0 ? `${base} (${conflicts})` : base;
+    } else if (status === 'interrupted_unpulled') {
+      cls += ' is-unpulled';
+      label = t.mirrorPullbackBadgeInterruptedUnpulled || 'Unpulled Edits';
+    } else if (status === 'pulling') {
+      cls += ' is-pulling';
+      label = t.mirrorPullbackBadgePulling || 'Pulling Diff';
+    } else if (status === 'applied') {
+      if (!(count > 0)) return '';
+      cls += ' is-applied';
+      label = t.mirrorPullbackBadgeApplied || 'Diff Applied';
+    }
+    const tip = pb.lastError ? `${label} - ${pb.lastError}` : label;
+    return `<span class="${cls}" data-pullback-status="${esc(status)}" title="${esc(tip)}">${esc(label)}</span>`;
+  }
+
   function readDispatchReviewContext() {
     const effClaude =
       typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : null;
@@ -41368,6 +41755,24 @@
       return t.claudeErrStdinWorktree || t.claudeSshStdinWorktreeBlock || 'SSH Isolated Stdin Review forbids Worktree mode.';
     }
     if (sshMode === 'remote_mirror') {
+      const writeMode =
+        typeof resolveEffectiveClaudeSshMirrorWriteMode === 'function'
+          ? resolveEffectiveClaudeSshMirrorWriteMode(effClaude)
+          : String(effClaude.ssh?.mirrorWriteMode || '').trim().toLowerCase();
+      if (writeMode === 'review_patch' || writeMode === 'auto_apply') {
+        if (
+          typeof supportsClaudeSshRemoteMirrorWrite === 'function' &&
+          !supportsClaudeSshRemoteMirrorWrite()
+        ) {
+          return (
+            t.claudeSshMirrorWorktreeBlockedCap ||
+            t.claudeErrMirrorWorktree ||
+            t.claudeSshMirrorWorktreeBlock ||
+            'Sidecar reload required (API rev >= 38) to unlock writable remote_mirror Worktree mode.'
+          );
+        }
+        return '';
+      }
       return t.claudeErrMirrorWorktree || t.claudeSshMirrorWorktreeBlock || 'SSH Incremental Mirror forbids Worktree mode.';
     }
     return '';
@@ -41419,6 +41824,32 @@
       typeof elFClaudeSshRemoteHint !== 'undefined' && elFClaudeSshRemoteHint
         ? elFClaudeSshRemoteHint
         : document.getElementById('f-claude-ssh-remote-hint');
+    const writeCardEl =
+      typeof elFClaudeSshMirrorWriteCard !== 'undefined' && elFClaudeSshMirrorWriteCard
+        ? elFClaudeSshMirrorWriteCard
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('f-claude-ssh-mirror-write-card')
+          : null;
+    const writeTitleEl =
+      typeof elFClaudeSshMirrorWriteTitle !== 'undefined' && elFClaudeSshMirrorWriteTitle
+        ? elFClaudeSshMirrorWriteTitle
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('f-claude-ssh-mirror-write-title')
+          : null;
+    const writeDescEl =
+      typeof elFClaudeSshMirrorWriteDesc !== 'undefined' && elFClaudeSshMirrorWriteDesc
+        ? elFClaudeSshMirrorWriteDesc
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('f-claude-ssh-mirror-write-desc')
+          : null;
+    const hideWriteCard = () => {
+      if (writeCardEl) {
+        writeCardEl.hidden = true;
+        writeCardEl.className = 'claude-ssh-mirror-write-card';
+      }
+      if (writeTitleEl) writeTitleEl.textContent = '';
+      if (writeDescEl) writeDescEl.textContent = '';
+    };
     const ctxBoxEl =
       typeof elFClaudeSshContextBox !== 'undefined' && elFClaudeSshContextBox
         ? elFClaudeSshContextBox
@@ -41509,6 +41940,7 @@
         remoteHintEl.className = 'claude-ssh-remote-hint';
         remoteHintEl.textContent = '';
       }
+      hideWriteCard();
       if (mirrorTargetRowEl) mirrorTargetRowEl.hidden = true;
       if (ctxBoxEl) ctxBoxEl.hidden = true;
       hidePreAlert();
@@ -41523,6 +41955,7 @@
 
     if (sshMode === 'stdin_review') {
       hidePreAlert();
+      hideWriteCard();
       if (remoteHintEl) {
         remoteHintEl.hidden = true;
         remoteHintEl.className = 'claude-ssh-remote-hint';
@@ -41581,24 +42014,87 @@
       if (ctxModeRowEl) ctxModeRowEl.hidden = true;
       if (rangeRowEl) rangeRowEl.hidden = true;
       if (filesRowEl) filesRowEl.hidden = true;
+      const effWriteMode =
+        typeof resolveEffectiveClaudeSshMirrorWriteMode === 'function'
+          ? resolveEffectiveClaudeSshMirrorWriteMode(effClaude)
+          : String(effClaude?.ssh?.mirrorWriteMode || '').trim().toLowerCase() === 'review_patch' ||
+              String(effClaude?.ssh?.mirrorWriteMode || '').trim().toLowerCase() === 'auto_apply'
+            ? String(effClaude.ssh.mirrorWriteMode).trim().toLowerCase()
+            : 'off';
+      const capWriteOk =
+        typeof supportsClaudeSshRemoteMirrorWrite === 'function'
+          ? supportsClaudeSshRemoteMirrorWrite()
+          : true;
+      const isWritableMirror =
+        capWriteOk && (effWriteMode === 'review_patch' || effWriteMode === 'auto_apply');
       if (isWt) {
+        if (!isWritableMirror) {
+          hideWriteCard();
+          if (remoteHintEl) {
+            remoteHintEl.hidden = true;
+            remoteHintEl.className = 'claude-ssh-remote-hint';
+            remoteHintEl.textContent = '';
+          }
+          if (blockAlertEl) {
+            blockAlertEl.hidden = false;
+            blockAlertEl.textContent =
+              (effWriteMode === 'review_patch' || effWriteMode === 'auto_apply') && !capWriteOk
+                ? t.claudeSshMirrorWorktreeBlockedCap ||
+                  'Sidecar reload required (API rev >= 38) to unlock writable remote_mirror Worktree mode.'
+                : t.claudeSshMirrorWorktreeBlock ||
+                  'SSH Incremental Mirror forbids creating a new Worktree.';
+          }
+          if (mirrorTargetRowEl) mirrorTargetRowEl.hidden = true;
+          if (ctxBoxEl) ctxBoxEl.hidden = true;
+          hidePreAlert();
+          applySubmitBlock(true);
+          return;
+        }
+        const hostStrWt = String(effClaude?.ssh?.host || '').trim();
+        const rootStrWt = String(effClaude?.ssh?.mirrorRoot || '~/.apt-mirrors').trim() || '~/.apt-mirrors';
         if (remoteHintEl) {
-          remoteHintEl.hidden = true;
-          remoteHintEl.className = 'claude-ssh-remote-hint';
-          remoteHintEl.textContent = '';
+          remoteHintEl.hidden = false;
+          remoteHintEl.className = 'claude-ssh-remote-hint is-mirror';
+          remoteHintEl.textContent =
+            typeof t.claudeSshMirrorHint === 'function'
+              ? t.claudeSshMirrorHint(hostStrWt, rootStrWt)
+              : `SSH Incremental Mirror: ${hostStrWt || 'SSH'} -> ${rootStrWt}`;
+        }
+        if (writeCardEl) {
+          writeCardEl.hidden = false;
+          writeCardEl.className = `claude-ssh-mirror-write-card ${
+            effWriteMode === 'auto_apply' ? 'is-auto' : 'is-review'
+          }`;
+        }
+        const writeModeLabel =
+          effWriteMode === 'auto_apply'
+            ? t.claudeSshMirrorWriteStateAutoApply || 'Auto Apply'
+            : t.claudeSshMirrorWriteStateReviewPatch || 'Review Patch';
+        if (writeTitleEl) {
+          writeTitleEl.textContent =
+            typeof t.claudeSshMirrorWriteDispatchTitle === 'function'
+              ? t.claudeSshMirrorWriteDispatchTitle(writeModeLabel)
+              : `Controlled Mirror Writeback Active (${writeModeLabel})`;
+        }
+        if (writeDescEl) {
+          writeDescEl.textContent =
+            effWriteMode === 'auto_apply'
+              ? t.claudeSshMirrorWriteDispatchDescAuto ||
+                'Edits apply automatically for clean changes; conflicts hold for View B review.'
+              : t.claudeSshMirrorWriteDispatchDescReview ||
+                'Edits stage PT_PULL_V1 diffs for manual review in View B.';
         }
         if (blockAlertEl) {
-          blockAlertEl.hidden = false;
-          blockAlertEl.textContent =
-            t.claudeSshMirrorWorktreeBlock ||
-            'SSH Incremental Mirror forbids creating a new Worktree.';
+          blockAlertEl.hidden = true;
+          blockAlertEl.textContent = '';
         }
         if (mirrorTargetRowEl) mirrorTargetRowEl.hidden = true;
         if (ctxBoxEl) ctxBoxEl.hidden = true;
         hidePreAlert();
-        applySubmitBlock(true);
+        applySubmitBlock(false);
         return;
       }
+      hideWriteCard();
       const hostStr = String(effClaude?.ssh?.host || '').trim();
       const rootStr = String(effClaude?.ssh?.mirrorRoot || '~/.apt-mirrors').trim() || '~/.apt-mirrors';
       if (remoteHintEl) {
@@ -41683,6 +42179,7 @@
     }
 
     hidePreAlert();
+    hideWriteCard();
     if (blockAlertEl) {
       blockAlertEl.hidden = true;
       blockAlertEl.textContent = '';
@@ -41741,6 +42238,13 @@
       invalid_claude_ssh_exempt_path: tUse.claudeErrExemptPathInvalid,
       claude_ssh_exempt_sensitive_path_forbidden: tUse.claudeErrExemptSensitiveForbidden,
       invalid_claude_ssh_mirror_content_scan_mode: tUse.claudeErrMirrorContentScanModeInvalid,
+      invalid_claude_ssh_mirror_write_mode: tUse.claudeErrMirrorWriteModeInvalid,
+      claude_ssh_mirror_worktree_write_disabled: tUse.claudeErrMirrorWorktree,
+      mirror_pullback_pending: tUse.mirrorPullbackComposerErrPending,
+      mirror_pullback_unpulled: tUse.mirrorPullbackComposerErrUnpulled,
+      mirror_pullback_in_flight: tUse.mirrorPullbackComposerErrInFlight,
+      mirror_pullback_cas_mismatch: tUse.mirrorPullbackCasConflictAlert,
+      mirror_pullback_patch_mismatch: tUse.mirrorPullbackPatchMismatchAlert,
       claude_ssh_secret_detected:
         res?.secretHit && typeof tUse.claudeSshPreviewSecretErr === 'function'
           ? tUse.claudeSshPreviewSecretErr(
@@ -41961,6 +42465,20 @@
     const effClaudePerm =
       String(getCurrentEffectiveSettings()?.claude?.worktreePermissionMode || 'bypassPermissions').trim() ||
       'bypassPermissions';
+    const effClaudeUi =
+      typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : null;
+    const isMirrorWritableWt = Boolean(
+      isWt &&
+        String(effClaudeUi?.transport || '').trim().toLowerCase() === 'ssh' &&
+        String(effClaudeUi?.ssh?.mode || '').trim().toLowerCase() === 'remote_mirror' &&
+        (typeof supportsClaudeSshRemoteMirrorWrite !== 'function' ||
+          supportsClaudeSshRemoteMirrorWrite()) &&
+        (typeof resolveEffectiveClaudeSshMirrorWriteMode === 'function'
+          ? resolveEffectiveClaudeSshMirrorWriteMode(effClaudeUi) !== 'off'
+          : ['review_patch', 'auto_apply'].includes(
+              String(effClaudeUi?.ssh?.mirrorWriteMode || '').trim().toLowerCase(),
+            )),
+    );
     if (typeof elFClaudePerm !== 'undefined' && elFClaudePerm) {
       const followOpt = [...(elFClaudePerm.options || [])].find((o) => o.value === '');
       if (followOpt) {
@@ -41968,17 +42486,29 @@
           ? t.useSettingsDefault(effClaudePerm)
           : `${t.claudePermFollow || 'Follow settings'} (${effClaudePerm})`;
       }
+      for (const opt of elFClaudePerm.options || []) {
+        opt.disabled = isMirrorWritableWt ? opt.value !== 'acceptEdits' : false;
+      }
       if (!isWt) {
         elFClaudePerm.value = '';
         elFClaudePerm.disabled = true;
+      } else if (isMirrorWritableWt) {
+        elFClaudePerm.value = 'acceptEdits';
+        elFClaudePerm.disabled = true;
       } else {
+        if (elFClaudePerm.disabled && elFClaudePerm.value === 'acceptEdits') {
+          elFClaudePerm.value = '';
+        }
         elFClaudePerm.disabled = false;
       }
     }
     if (typeof elFClaudePermHint !== 'undefined' && elFClaudePermHint) {
-      elFClaudePermHint.textContent = isWt
-        ? t.claudePermWorktreeHint
-        : t.claudePermReadonlyLockedHint;
+      elFClaudePermHint.textContent = isMirrorWritableWt
+        ? t.claudeSshMirrorWritePermLockHint ||
+          'Locked to acceptEdits (Edit/Write only; Bash disabled) for controlled remote_mirror writeback.'
+        : isWt
+          ? t.claudePermWorktreeHint
+          : t.claudePermReadonlyLockedHint;
     }
   }
 
@@ -42368,6 +42898,9 @@
       }
       if (typeof syncDispatchModeUi === 'function') {
         syncDispatchModeUi();
+      }
+      if (typeof syncDispatchClaudePermissionUi === 'function') {
+        syncDispatchClaudePermissionUi();
       }
     }
   }
@@ -46051,6 +46584,640 @@
     if (typeof syncThreadContextPopoverOnUpdate === 'function') {
       syncThreadContextPopoverOnUpdate();
     }
+    if (typeof syncMirrorPullbackViewForThread === 'function') {
+      syncMirrorPullbackViewForThread(th);
+    }
+    if (typeof renderComposerMirrorPullbackBanner === 'function') {
+      renderComposerMirrorPullbackBanner(th);
+    }
+  }
+
+  function isActiveMirrorPullbackStatus(status) {
+    const s = String(status || '').trim();
+    return (
+      s === 'pending_review' ||
+      s === 'pending_conflict' ||
+      s === 'interrupted_unpulled' ||
+      s === 'pulling'
+    );
+  }
+
+  function computeMirrorPullbackPatchKey(th) {
+    const pb = th?.mirrorPullback;
+    if (!pb || typeof pb !== 'object') return '';
+    return [
+      String(pb.status || ''),
+      String(pb.patchId || ''),
+      String(pb.turnSeq || ''),
+      String(pb.fileCount || 0),
+      String(pb.conflictCount || 0),
+      String(pb.rejectedCount || 0),
+      String(pb.updatedAt || ''),
+    ].join('|');
+  }
+
+  function formatMirrorPullbackReasonText(entry, t = L()) {
+    if (!entry || typeof entry !== 'object') return '';
+    if (entry.rejected) {
+      return String(
+        entry.rejectionReason || entry.rejectionCode || t.mirrorPullbackRejectedTag || 'Security Rejected',
+      );
+    }
+    const reason = String(entry.conflictReason || '').trim();
+    if (!reason) return '';
+    if (reason === 'exec_sensitive_review') {
+      return (
+        t.mirrorPullbackReasonExecSensitive ||
+        'Exec-sensitive path or executable bit requires manual diff review'
+      );
+    }
+    if (
+      reason === 'local_changed_after_stage' ||
+      reason === 'cas_mismatch' ||
+      reason === 'worktree_dirty' ||
+      reason === 'local_modified'
+    ) {
+      return (
+        t.mirrorPullbackReasonLocalModified ||
+        'Local worktree file changed concurrently (CAS conflict)'
+      );
+    }
+    return typeof t.mirrorPullbackReasonGeneric === 'function'
+      ? t.mirrorPullbackReasonGeneric(reason)
+      : reason;
+  }
+
+  function renderMirrorPullbackDiffHtml(diffPreview, truncated = false, t = L()) {
+    const raw = String(diffPreview || '');
+    if (!raw.trim()) {
+      return `<div class="pt-dossier-diff-empty">${esc(t.mirrorPullbackDiffEmpty || 'No line diff available.')}</div>`;
+    }
+    const lines = raw.split(/\r?\n/);
+    const rows = [];
+    for (const line of lines) {
+      if (
+        line.startsWith('diff --git ') ||
+        line.startsWith('index ') ||
+        line.startsWith('--- ') ||
+        line.startsWith('+++ ')
+      ) {
+        continue;
+      }
+      if (line.startsWith('@@')) {
+        rows.push(`<div class="pt-mirror-pb-diff-hunk mono">${esc(line)}</div>`);
+        continue;
+      }
+      if (line.startsWith('+')) {
+        rows.push(
+          `<div class="pt-dossier-diff-line is-add"><span class="pt-dossier-diff-sign">+</span><code class="pt-dossier-diff-code">${esc(line.slice(1))}</code></div>`,
+        );
+        continue;
+      }
+      if (line.startsWith('-')) {
+        rows.push(
+          `<div class="pt-dossier-diff-line is-del"><span class="pt-dossier-diff-sign">-</span><code class="pt-dossier-diff-code">${esc(line.slice(1))}</code></div>`,
+        );
+        continue;
+      }
+      const codeBody = line.startsWith(' ') ? line.slice(1) : line;
+      rows.push(
+        `<div class="pt-dossier-diff-line is-ctx"><span class="pt-dossier-diff-sign"> </span><code class="pt-dossier-diff-code">${esc(codeBody)}</code></div>`,
+      );
+    }
+    if (rows.length === 0) {
+      return `<div class="pt-dossier-diff-empty">${esc(t.mirrorPullbackDiffEmpty || 'No line diff available.')}</div>`;
+    }
+    const truncNote = truncated
+      ? `<div class="pt-mirror-pb-diff-trunc">${esc(t.mirrorPullbackDiffTruncated || 'Diff preview truncated.')}</div>`
+      : '';
+    return `<div class="pt-dossier-diff-box" role="region" aria-label="Diff">${rows.join('')}</div>${truncNote}`;
+  }
+
+  function renderComposerMirrorPullbackBanner(th = openThreadObj) {
+    const bannerEl =
+      typeof elComposerMirrorPullbackBanner !== 'undefined' && elComposerMirrorPullbackBanner
+        ? elComposerMirrorPullbackBanner
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('composer-mirror-pullback-banner')
+          : null;
+    if (!bannerEl) return;
+    const t = L();
+    const pb = th?.mirrorPullback;
+    const status = String(pb?.status || '').trim();
+    if (!th || th.archived || !isActiveMirrorPullbackStatus(status)) {
+      bannerEl.hidden = true;
+      bannerEl.className = 'composer-mirror-pullback-banner';
+      bannerEl.textContent = '';
+      return;
+    }
+    const statusLabel =
+      status === 'pending_conflict'
+        ? t.mirrorPullbackBadgePendingConflict || 'Conflict'
+        : status === 'interrupted_unpulled'
+          ? t.mirrorPullbackBadgeInterruptedUnpulled || 'Unpulled Edits'
+          : status === 'pulling'
+            ? t.mirrorPullbackBadgePulling || 'Pulling Diff'
+            : t.mirrorPullbackBadgePendingReview || 'Diff Review';
+    bannerEl.hidden = false;
+    bannerEl.className = `composer-mirror-pullback-banner is-${status}`;
+    bannerEl.textContent =
+      typeof t.mirrorPullbackComposerPendingWarn === 'function'
+        ? t.mirrorPullbackComposerPendingWarn(statusLabel)
+        : `Follow-up turns are paused (${statusLabel}).`;
+  }
+
+  function renderMirrorPullbackPanel(th = openThreadObj) {
+    const panelEl =
+      typeof elMirrorPullbackPanel !== 'undefined' && elMirrorPullbackPanel
+        ? elMirrorPullbackPanel
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('mirror-pullback-panel')
+          : null;
+    if (!panelEl) return;
+    const t = L();
+    const pb = th?.mirrorPullback;
+    const status = String(pb?.status || '').trim();
+    const isMirrorThread = Boolean(
+      th &&
+        !th.archived &&
+        String(th.claude?.transport || '').trim().toLowerCase() === 'ssh' &&
+        String(th.claude?.ssh?.mode || '').trim().toLowerCase() === 'remote_mirror',
+    );
+    if (!isMirrorThread || !isActiveMirrorPullbackStatus(status)) {
+      panelEl.hidden = true;
+      panelEl.innerHTML = '';
+      return;
+    }
+    const detail =
+      typeof openMirrorPullbackDetail !== 'undefined' &&
+      openMirrorPullbackDetail &&
+      openMirrorPullbackDetail.threadId === th.threadId
+        ? openMirrorPullbackDetail
+        : null;
+    const entries = Array.isArray(detail?.entries) ? detail.entries : [];
+    const patchId = String(detail?.patchId || pb?.patchId || '').trim();
+    const turnSeq = Number(detail?.turnSeq || pb?.turnSeq || 1) || 1;
+    const fileCount = Number(pb?.fileCount) || entries.length;
+    const addCount =
+      Number(pb?.addedCount) || entries.filter((e) => e.status === 'A').length;
+    const modCount =
+      Number(pb?.modifiedCount) || entries.filter((e) => e.status === 'M').length;
+    const delCount =
+      Number(pb?.deletedCount) || entries.filter((e) => e.status === 'D').length;
+    const cleanEntries = entries.filter(
+      (e) => !e.rejected && !e.conflict && !e.casDriftedSinceStage && e.resolution !== 'applied',
+    );
+    const forceEntries = entries.filter((e) => !e.rejected && e.resolution !== 'applied');
+    const cleanCount = detail
+      ? cleanEntries.length
+      : Math.max(0, fileCount - (Number(pb?.conflictCount) || 0) - (Number(pb?.rejectedCount) || 0));
+    const conflictCount = detail
+      ? entries.filter((e) => (e.conflict || e.rejected || e.casDriftedSinceStage) && e.resolution !== 'applied').length
+      : (Number(pb?.conflictCount) || 0) + (Number(pb?.rejectedCount) || 0);
+
+    const badgeText =
+      status === 'pending_conflict'
+        ? t.mirrorPullbackBadgePendingConflict || 'Conflict'
+        : status === 'interrupted_unpulled'
+          ? t.mirrorPullbackBadgeInterruptedUnpulled || 'Unpulled Edits'
+          : status === 'pulling'
+            ? t.mirrorPullbackBadgePulling || 'Pulling Diff'
+            : t.mirrorPullbackBadgePendingReview || 'Diff Review';
+    const titleText =
+      status === 'pending_conflict'
+        ? t.mirrorPullbackPanelTitleConflict || 'Remote Mirror Pullback Conflict'
+        : status === 'interrupted_unpulled'
+          ? t.mirrorPullbackPanelTitleUnpulled || 'Remote Mirror Has Unpulled Changes'
+          : status === 'pulling'
+            ? t.mirrorPullbackPanelTitlePulling || 'Pulling Remote Mirror Changes...'
+            : t.mirrorPullbackPanelTitleReview || 'Remote Mirror Diff Pending Review';
+    const descText =
+      status === 'pending_conflict'
+        ? typeof t.mirrorPullbackPanelDescConflict === 'function'
+          ? t.mirrorPullbackPanelDescConflict(conflictCount, cleanCount)
+          : `${conflictCount} conflict(s)`
+        : status === 'interrupted_unpulled'
+          ? t.mirrorPullbackPanelDescUnpulled || ''
+          : status === 'pulling'
+            ? t.mirrorPullbackPanelDescPulling || ''
+            : typeof t.mirrorPullbackPanelDescReview === 'function'
+              ? t.mirrorPullbackPanelDescReview(fileCount)
+              : `${fileCount} file(s) staged`;
+    const metaText =
+      fileCount > 0 || entries.length > 0
+        ? typeof t.mirrorPullbackMetaSummary === 'function'
+          ? t.mirrorPullbackMetaSummary(turnSeq, fileCount, addCount, modCount, delCount)
+          : `Turn #${turnSeq} | ${fileCount} file(s)`
+        : '';
+
+    const casNoticeHtml =
+      typeof mirrorPullbackCasNotice !== 'undefined' && mirrorPullbackCasNotice
+        ? `<div class="pt-mirror-pb-alert is-cas" role="alert">${esc(mirrorPullbackCasNotice)}</div>`
+        : '';
+    const errText =
+      (typeof mirrorPullbackActionError !== 'undefined' && mirrorPullbackActionError) ||
+      (typeof openMirrorPullbackError !== 'undefined' && openMirrorPullbackError) ||
+      (pb?.lastError && status === 'interrupted_unpulled' ? String(pb.lastError) : '');
+    const retryBtnHtml =
+      typeof openMirrorPullbackError !== 'undefined' && openMirrorPullbackError
+        ? `<button type="button" class="row-act" data-action="mirror-pb-retry-detail">${esc(t.mirrorPullbackRetryBtn || 'Retry')}</button>`
+        : '';
+    const errHtml = errText
+      ? `<div class="pt-mirror-pb-alert is-err" role="alert"><span>${esc(errText)}</span>${retryBtnHtml}</div>`
+      : '';
+
+    let filesHtml = '';
+    const loadingNow = typeof openMirrorPullbackLoading !== 'undefined' && openMirrorPullbackLoading;
+    if (loadingNow && !detail && status !== 'pulling' && status !== 'interrupted_unpulled') {
+      filesHtml = `<div class="pt-mirror-pb-loading">${esc(t.mirrorPullbackLoading || 'Loading diff detail...')}</div>`;
+    } else if (entries.length > 0) {
+      filesHtml = `<div class="pt-mirror-pb-files">${entries
+        .map((entry) => {
+          const eStatus = String(entry.status || 'M').toUpperCase();
+          const statusLbl =
+            eStatus === 'A'
+              ? t.mirrorPullbackFileStatusA || 'Added'
+              : eStatus === 'D'
+                ? t.mirrorPullbackFileStatusD || 'Deleted'
+                : t.mirrorPullbackFileStatusM || 'Modified';
+          const entryKey = `${patchId}:${entry.path}`;
+          const isOpen =
+            typeof mirrorPullbackDiffExpandedSet !== 'undefined' &&
+            mirrorPullbackDiffExpandedSet.has(entryKey);
+          const tags = [];
+          if (entry.rejected) {
+            tags.push(
+              `<span class="pt-mirror-pb-tag is-rejected">${esc(t.mirrorPullbackRejectedTag || 'Security Rejected')}</span>`,
+            );
+          } else if (entry.conflict) {
+            tags.push(
+              `<span class="pt-mirror-pb-tag is-conflict">${esc(t.mirrorPullbackConflictTag || 'Conflict')}</span>`,
+            );
+          }
+          if (entry.casDriftedSinceStage) {
+            tags.push(
+              `<span class="pt-mirror-pb-tag is-cas">${esc(t.mirrorPullbackCasDriftedTag || 'Local Changed')}</span>`,
+            );
+          }
+          const reasonTxt = formatMirrorPullbackReasonText(entry, t);
+          const diffBody = isOpen
+            ? `<div class="pt-mirror-pb-file-diff">${renderMirrorPullbackDiffHtml(
+                entry.diffPreview || '',
+                Boolean(entry.diffTruncated),
+                t,
+              )}</div>`
+            : '';
+          return `<div class="pt-mirror-pb-file${entry.rejected ? ' is-rejected' : entry.conflict || entry.casDriftedSinceStage ? ' is-conflict' : ''}">` +
+            `<div class="pt-mirror-pb-file-hdr">` +
+            `<span class="pt-mirror-pb-fstatus is-${esc(eStatus.toLowerCase())}">${esc(statusLbl)}</span>` +
+            `<code class="pt-mirror-pb-fpath mono">${esc(entry.path || '')}</code>` +
+            `<span class="pt-dossier-diff-stats tabular"><span class="pt-dossier-diff-stat is-add">+${Number(entry.addedLines) || 0}</span><span class="pt-dossier-diff-stat is-del">-${Number(entry.deletedLines) || 0}</span></span>` +
+            `${tags.join('')}` +
+            `<button type="button" class="row-act pt-mirror-pb-diff-btn" data-action="mirror-pb-toggle-diff" data-entry-key="${esc(entryKey)}" aria-expanded="${isOpen ? 'true' : 'false'}">${esc(isOpen ? t.mirrorPullbackHideDiff || 'Hide Diff' : t.mirrorPullbackToggleDiff || 'Show Diff')}</button>` +
+            `</div>` +
+            (reasonTxt ? `<div class="pt-mirror-pb-freason">${esc(reasonTxt)}</div>` : '') +
+            `${diffBody}</div>`;
+        })
+        .join('')}</div>`;
+    }
+
+    const busyNow = Boolean(
+      (typeof mirrorPullbackActionBusy !== 'undefined' && mirrorPullbackActionBusy) || loadingNow,
+    );
+    const disAttr = busyNow ? ' disabled' : '';
+    const confirmKeyNow =
+      typeof mirrorPullbackConfirmKey !== 'undefined' ? mirrorPullbackConfirmKey : '';
+    const forceKey = `force_apply:${patchId}`;
+    const discardKey = `discard:${patchId}`;
+    const actionBtns = [];
+
+    if (status === 'pending_review') {
+      if ((Number(pb?.rejectedCount) || 0) === 0 && (Number(pb?.conflictCount) || 0) === 0) {
+        actionBtns.push(
+          `<button type="button" class="btn-solid btn-xs" data-action="mirror-pb-action" data-pb-act="apply_all"${disAttr}>${esc(t.mirrorPullbackBtnApplyAll || 'Apply All')}</button>`,
+        );
+      }
+      if (confirmKeyNow === discardKey) {
+        actionBtns.push(
+          `<button type="button" class="btn-danger btn-xs" data-action="mirror-pb-action" data-pb-act="discard"${disAttr}>${esc(t.mirrorPullbackBtnDiscardConfirm || 'Confirm Discard')}</button>`,
+          `<button type="button" class="btn-secondary btn-xs" data-action="mirror-pb-cancel-confirm"${disAttr}>${esc(t.mirrorPullbackBtnCancelConfirm || 'Cancel')}</button>`,
+        );
+      } else {
+        actionBtns.push(
+          `<button type="button" class="btn-secondary btn-xs" data-action="mirror-pb-arm-confirm" data-confirm-key="${esc(discardKey)}"${disAttr}>${esc(t.mirrorPullbackBtnDiscard || 'Discard Patch')}</button>`,
+        );
+      }
+    } else if (status === 'pending_conflict') {
+      if (cleanCount > 0) {
+        actionBtns.push(
+          `<button type="button" class="btn-solid btn-xs" data-action="mirror-pb-action" data-pb-act="apply_non_conflicting"${disAttr}>${esc(t.mirrorPullbackBtnApplyClean || 'Apply Non-Conflicting')}</button>`,
+        );
+      }
+      const canForce = detail
+        ? forceEntries.length > 0
+        : (Number(pb?.conflictCount) || 0) > 0 && (Number(pb?.rejectedCount) || 0) < Math.max(1, fileCount);
+      if (canForce) {
+        const forceDisAttr = busyNow || !detail ? ' disabled' : '';
+        if (confirmKeyNow === forceKey) {
+          actionBtns.push(
+            `<button type="button" class="btn-danger btn-xs" data-action="mirror-pb-action" data-pb-act="force_apply"${forceDisAttr}>${esc(t.mirrorPullbackBtnForceApplyConfirm || 'Confirm Force Overwrite')}</button>`,
+            `<button type="button" class="btn-secondary btn-xs" data-action="mirror-pb-cancel-confirm"${disAttr}>${esc(t.mirrorPullbackBtnCancelConfirm || 'Cancel')}</button>`,
+          );
+        } else {
+          actionBtns.push(
+            `<button type="button" class="btn-secondary btn-xs is-warn-act" data-action="mirror-pb-arm-confirm" data-confirm-key="${esc(forceKey)}"${forceDisAttr}>${esc(t.mirrorPullbackBtnForceApply || 'Force Overwrite')}</button>`,
+          );
+        }
+      }
+      if (confirmKeyNow === discardKey) {
+        actionBtns.push(
+          `<button type="button" class="btn-danger btn-xs" data-action="mirror-pb-action" data-pb-act="discard"${disAttr}>${esc(t.mirrorPullbackBtnDiscardConfirm || 'Confirm Discard')}</button>`,
+          `<button type="button" class="btn-secondary btn-xs" data-action="mirror-pb-cancel-confirm"${disAttr}>${esc(t.mirrorPullbackBtnCancelConfirm || 'Cancel')}</button>`,
+        );
+      } else {
+        actionBtns.push(
+          `<button type="button" class="btn-secondary btn-xs" data-action="mirror-pb-arm-confirm" data-confirm-key="${esc(discardKey)}"${disAttr}>${esc(t.mirrorPullbackBtnDiscard || 'Discard Patch')}</button>`,
+        );
+      }
+    } else if (status === 'interrupted_unpulled') {
+      actionBtns.push(
+        `<button type="button" class="btn-solid btn-xs" data-action="mirror-pb-action" data-pb-act="manual_pullback"${disAttr}>${esc(t.mirrorPullbackBtnManualPullback || 'Manual Pullback')}</button>`,
+      );
+      if (confirmKeyNow === discardKey) {
+        actionBtns.push(
+          `<button type="button" class="btn-danger btn-xs" data-action="mirror-pb-action" data-pb-act="discard"${disAttr}>${esc(t.mirrorPullbackBtnDiscardConfirm || 'Confirm Discard')}</button>`,
+          `<button type="button" class="btn-secondary btn-xs" data-action="mirror-pb-cancel-confirm"${disAttr}>${esc(t.mirrorPullbackBtnCancelConfirm || 'Cancel')}</button>`,
+        );
+      } else {
+        actionBtns.push(
+          `<button type="button" class="btn-secondary btn-xs" data-action="mirror-pb-arm-confirm" data-confirm-key="${esc(discardKey)}"${disAttr}>${esc(t.mirrorPullbackBtnDiscard || 'Discard Patch')}</button>`,
+        );
+      }
+    }
+
+    const actionsHtml =
+      actionBtns.length > 0 ? `<div class="pt-mirror-pb-actions">${actionBtns.join('')}</div>` : '';
+
+    panelEl.hidden = false;
+    panelEl.className = `pt-mirror-pullback-panel is-${status}`;
+    panelEl.innerHTML =
+      `<div class="pt-mirror-pb-head">` +
+      `<div class="pt-mirror-pb-title-row"><span class="o2-mirror-pullback-pill is-${status === 'pending_review' ? 'review' : status === 'pending_conflict' ? 'conflict' : status === 'interrupted_unpulled' ? 'unpulled' : 'pulling'}">${esc(badgeText)}</span><strong class="pt-mirror-pb-title">${esc(titleText)}</strong></div>` +
+      (metaText ? `<span class="pt-mirror-pb-meta mono tabular">${esc(metaText)}</span>` : '') +
+      `</div>` +
+      (descText ? `<div class="pt-mirror-pb-desc">${esc(descText)}</div>` : '') +
+      `${casNoticeHtml}${errHtml}${filesHtml}${actionsHtml}`;
+  }
+
+  async function loadMirrorPullbackDetail(th = openThreadObj, { force = false } = {}) {
+    if (!th || !th.threadId) return null;
+    if (
+      typeof supportsClaudeSshRemoteMirrorWrite === 'function' &&
+      !supportsClaudeSshRemoteMirrorWrite()
+    ) {
+      return null;
+    }
+    const tid = String(th.threadId || '').trim();
+    const patchKey = computeMirrorPullbackPatchKey(th);
+    if (
+      !force &&
+      openMirrorPullbackThreadId === tid &&
+      openMirrorPullbackLoadedPatchKey === patchKey &&
+      (openMirrorPullbackDetail || openMirrorPullbackLoading)
+    ) {
+      return openMirrorPullbackDetail;
+    }
+    const seq = ++openMirrorPullbackReqSeq;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const isStale = () =>
+      seq !== openMirrorPullbackReqSeq ||
+      reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+      (typeof openThreadId !== 'undefined' && openThreadId !== tid);
+    openMirrorPullbackThreadId = tid;
+    openMirrorPullbackLoading = true;
+    openMirrorPullbackError = '';
+    renderMirrorPullbackPanel(th);
+    try {
+      const qs = new URLSearchParams(
+        buildScopePayload({ threadId: tid }, { stripUnmatchedHostConv: true }),
+      );
+      const { data } = await fetchJsonWithTimeout(
+        `/api/mirror_pullback_detail?${qs}`,
+        { method: 'GET' },
+        { timeoutMs: typeof API_READ_TIMEOUT_MS === 'number' ? API_READ_TIMEOUT_MS : 10000 },
+      );
+      if (isStale()) return null;
+      if (!data?.ok) {
+        openMirrorPullbackError =
+          typeof formatDispatchErrorMessage === 'function'
+            ? formatDispatchErrorMessage(data, L().mirrorPullbackLoadErr || 'Failed to load detail')
+            : data?.error || L().mirrorPullbackLoadErr || 'Failed to load detail';
+        return null;
+      }
+      openMirrorPullbackDetail = data;
+      openMirrorPullbackLoadedPatchKey = patchKey;
+      openMirrorPullbackError = '';
+      if (Array.isArray(data.entries) && mirrorPullbackDiffExpandedSet.size === 0) {
+        const pId = String(data.patchId || th?.mirrorPullback?.patchId || '').trim();
+        for (const entry of data.entries.slice(0, 3)) {
+          if (entry?.path && String(entry.diffPreview || '').trim()) {
+            mirrorPullbackDiffExpandedSet.add(`${pId}:${entry.path}`);
+          }
+        }
+      }
+      return data;
+    } catch (err) {
+      if (isStale()) return null;
+      openMirrorPullbackError = String(err?.message || L().mirrorPullbackLoadErr || 'Failed');
+      return null;
+    } finally {
+      if (seq === openMirrorPullbackReqSeq) {
+        openMirrorPullbackLoading = false;
+      }
+      if (!isStale()) {
+        renderMirrorPullbackPanel(openThreadObj || th);
+      }
+    }
+  }
+
+  function syncMirrorPullbackViewForThread(th = openThreadObj) {
+    const tid = String(th?.threadId || '').trim();
+    const pb = th?.mirrorPullback;
+    const status = String(pb?.status || '').trim();
+    const isMirrorThread = Boolean(
+      th &&
+        !th.archived &&
+        String(th.claude?.transport || '').trim().toLowerCase() === 'ssh' &&
+        String(th.claude?.ssh?.mode || '').trim().toLowerCase() === 'remote_mirror',
+    );
+    const hasLoadedTid =
+      typeof openMirrorPullbackThreadId !== 'undefined' ? openMirrorPullbackThreadId : '';
+    if (!isMirrorThread || !isActiveMirrorPullbackStatus(status)) {
+      if (hasLoadedTid && hasLoadedTid !== tid) {
+        if (typeof resetMirrorPullbackState === 'function') resetMirrorPullbackState();
+      } else {
+        if (typeof openMirrorPullbackDetail !== 'undefined') openMirrorPullbackDetail = null;
+        if (typeof openMirrorPullbackLoadedPatchKey !== 'undefined') {
+          openMirrorPullbackLoadedPatchKey = '';
+        }
+      }
+      renderMirrorPullbackPanel(th);
+      return;
+    }
+    if (hasLoadedTid && hasLoadedTid !== tid) {
+      if (typeof resetMirrorPullbackState === 'function') resetMirrorPullbackState();
+    }
+    const nextPatchKey = computeMirrorPullbackPatchKey(th);
+    const curPatchKey =
+      typeof openMirrorPullbackLoadedPatchKey !== 'undefined' ? openMirrorPullbackLoadedPatchKey : '';
+    if (status !== 'pulling' && curPatchKey !== nextPatchKey) {
+      if (typeof mirrorPullbackConfirmKey !== 'undefined') mirrorPullbackConfirmKey = '';
+      if (typeof mirrorPullbackActionError !== 'undefined') mirrorPullbackActionError = '';
+      const isLoadingNow =
+        typeof openMirrorPullbackLoading !== 'undefined' && Boolean(openMirrorPullbackLoading);
+      if (!isLoadingNow) {
+        loadMirrorPullbackDetail(th);
+        return;
+      }
+    }
+    renderMirrorPullbackPanel(th);
+  }
+
+  async function executeMirrorPullbackUiAction(actionName) {
+    const th = openThreadObj;
+    const act = String(actionName || '').trim();
+    if (!th || !th.threadId || !act || mirrorPullbackActionBusy) return;
+    const t = L();
+    const tid = String(th.threadId || '').trim();
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const detail =
+      openMirrorPullbackDetail && openMirrorPullbackDetail.threadId === tid
+        ? openMirrorPullbackDetail
+        : null;
+    const patchId = String(detail?.patchId || th.mirrorPullback?.patchId || '').trim();
+    const reqPayload = {
+      threadId: tid,
+      action: act,
+      ...(patchId ? { patchId } : {}),
+    };
+    if (act === 'force_apply') {
+      const targetEntries = Array.isArray(detail?.entries)
+        ? detail.entries.filter((e) => !e.rejected && e.resolution !== 'applied')
+        : [];
+      reqPayload.files = targetEntries.map((e) => e.path);
+      const casMap = {};
+      for (const e of targetEntries) {
+        if (e?.path) casMap[e.path] = String(e.localCasSha256 || '');
+      }
+      reqPayload.expectedLocalCasSha256 = casMap;
+    }
+    mirrorPullbackActionBusy = true;
+    mirrorPullbackActionError = '';
+    mirrorPullbackCasNotice = '';
+    renderMirrorPullbackPanel(th);
+    try {
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      const res = await postApi(
+        '/api/mirror_pullback_action',
+        '',
+        buildScopePayload(reqPayload, { stripUnmatchedHostConv: true }),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      if (!res?.ok) {
+        const errCode = String(res?.errorCode || '').trim();
+        const errMsg =
+          typeof formatDispatchErrorMessage === 'function'
+            ? formatDispatchErrorMessage(res, t.mirrorPullbackActionErrFallback || 'Error', t)
+            : res?.error || t.mirrorPullbackActionErrFallback || 'Error';
+        mirrorPullbackConfirmKey = '';
+        if (
+          errCode === 'mirror_pullback_cas_mismatch' ||
+          errCode === 'mirror_pullback_patch_mismatch'
+        ) {
+          mirrorPullbackCasNotice = errMsg;
+          await loadMirrorPullbackDetail(openThreadObj || th, { force: true });
+        } else {
+          mirrorPullbackActionError = errMsg;
+          renderMirrorPullbackPanel(openThreadObj || th);
+        }
+        return;
+      }
+      mirrorPullbackConfirmKey = '';
+      mirrorPullbackActionError = '';
+      mirrorPullbackCasNotice = '';
+      if (res.thread && openThreadId === tid) {
+        openThreadObj = res.thread;
+      }
+      openMirrorPullbackDetail = res.detail || null;
+      openMirrorPullbackThreadId = tid;
+      openMirrorPullbackLoadedPatchKey = computeMirrorPullbackPatchKey(openThreadObj || res.thread || th);
+      if (typeof renderThreadHeader === 'function' && (openThreadObj || res.thread)) {
+        renderThreadHeader(openThreadObj || res.thread);
+      } else {
+        renderMirrorPullbackPanel(openThreadObj || th);
+        renderComposerMirrorPullbackBanner(openThreadObj || th);
+      }
+      if (typeof flashToast === 'function') {
+        const doneMsg =
+          act === 'discard'
+            ? t.mirrorPullbackActionDoneDiscarded || 'Discarded changes'
+            : act === 'manual_pullback'
+              ? t.mirrorPullbackActionDonePulled || 'Pulled remote changes'
+              : typeof t.mirrorPullbackActionDoneApplied === 'function'
+                ? t.mirrorPullbackActionDoneApplied(Number(res.appliedCount) || 0)
+                : 'Applied changes';
+        flashToast(doneMsg, 'ok', 3200);
+      }
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+    } catch (err) {
+      mirrorPullbackActionError = String(err?.message || t.mirrorPullbackActionErrFallback || 'Error');
+      renderMirrorPullbackPanel(openThreadObj || th);
+    } finally {
+      mirrorPullbackActionBusy = false;
+      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        renderMirrorPullbackPanel(openThreadObj || th);
+      }
+    }
+  }
+
+  if (typeof elMirrorPullbackPanel !== 'undefined' && elMirrorPullbackPanel) {
+    elMirrorPullbackPanel.addEventListener('click', (e) => {
+      const btn = e.target?.closest?.('[data-action]');
+      if (!btn) return;
+      const actType = btn.dataset?.action || '';
+      if (actType === 'mirror-pb-toggle-diff') {
+        const entryKey = btn.dataset?.entryKey || '';
+        if (!entryKey) return;
+        if (mirrorPullbackDiffExpandedSet.has(entryKey)) {
+          mirrorPullbackDiffExpandedSet.delete(entryKey);
+        } else {
+          mirrorPullbackDiffExpandedSet.add(entryKey);
+        }
+        renderMirrorPullbackPanel(openThreadObj);
+        return;
+      }
+      if (actType === 'mirror-pb-arm-confirm') {
+        mirrorPullbackConfirmKey = String(btn.dataset?.confirmKey || '').trim();
+        mirrorPullbackActionError = '';
+        renderMirrorPullbackPanel(openThreadObj);
+        return;
+      }
+      if (actType === 'mirror-pb-cancel-confirm') {
+        mirrorPullbackConfirmKey = '';
+        renderMirrorPullbackPanel(openThreadObj);
+        return;
+      }
+      if (actType === 'mirror-pb-retry-detail') {
+        loadMirrorPullbackDetail(openThreadObj, { force: true });
+        return;
+      }
+      if (actType === 'mirror-pb-action') {
+        const pbAct = String(btn.dataset?.pbAct || '').trim();
+        if (pbAct) executeMirrorPullbackUiAction(pbAct);
+      }
+    });
   }
 
   function addExpandedUserMsgId(uid) {
@@ -46867,6 +48034,9 @@
     if (!isSameThreadReopen && typeof clearSourceLocatePulse === 'function') {
       clearSourceLocatePulse();
     }
+    if (!isSameThreadReopen && typeof resetMirrorPullbackState === 'function') {
+      resetMirrorPullbackState();
+    }
     if (!isSameThreadReopen) {
       if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
         writeComposerContent(elChatInput, '');
@@ -46910,6 +48080,15 @@
     openThreadEpochRetryCount = 0;
     lastThreadStamp = '';
     lastRenderedItems = null;
+    if (typeof resetMirrorPullbackState === 'function') {
+      resetMirrorPullbackState();
+    }
+    if (typeof renderMirrorPullbackPanel === 'function') {
+      renderMirrorPullbackPanel(null);
+    }
+    if (typeof renderComposerMirrorPullbackBanner === 'function') {
+      renderComposerMirrorPullbackBanner(null);
+    }
     openTraceIds.clear();
     closedLiveTraceIds.clear();
     openSubDetailIds.clear();
@@ -47158,6 +48337,15 @@
     openThreadEpochRetryCount = 0;
     lastThreadStamp = '';
     lastRenderedItems = null;
+    if (typeof resetMirrorPullbackState === 'function') {
+      resetMirrorPullbackState();
+    }
+    if (typeof renderMirrorPullbackPanel === 'function') {
+      renderMirrorPullbackPanel(null);
+    }
+    if (typeof renderComposerMirrorPullbackBanner === 'function') {
+      renderComposerMirrorPullbackBanner(null);
+    }
     openTraceIds.clear();
     closedLiveTraceIds.clear();
     openSubDetailIds.clear();
@@ -47729,6 +48917,15 @@
         restoreDraftOnFailure();
         if (typeof flashToast === 'function') {
           flashToast(errText, 'err', 0);
+        }
+        if (
+          res?.errorCode === 'mirror_pullback_pending' ||
+          res?.errorCode === 'mirror_pullback_unpulled' ||
+          res?.errorCode === 'mirror_pullback_in_flight'
+        ) {
+          if (typeof refreshOpenThread === 'function') {
+            refreshOpenThread(false, false);
+          }
         }
       } else {
         if (typeof clearToast === 'function') {
@@ -55444,6 +56641,7 @@
           if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
           if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
     if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
+    if (typeof resetMirrorPullbackState === 'function') resetMirrorPullbackState();
     if (typeof invalidateDispatchClaudeSshPreview === 'function') {
       invalidateDispatchClaudeSshPreview({ render: false });
     } else {
@@ -55859,6 +57057,9 @@
       }
       if (typeof syncDispatchModeUi === 'function') {
         syncDispatchModeUi();
+      }
+      if (typeof syncDispatchClaudePermissionUi === 'function') {
+        syncDispatchClaudePermissionUi();
       }
       document.getElementById('f-title').focus();
     } else {
@@ -59722,6 +60923,11 @@
   const elBtnClaudeSshContentScanOff = document.getElementById('btn-claude-ssh-content-scan-off');
   const elValClaudeSshContentScanBadge = document.getElementById('val-claude-ssh-content-scan-badge');
   const elWarnSetClaudeSshContentScan = document.getElementById('warn-set-claude-ssh-content-scan');
+  const elClaudeSshMirrorWriteField = document.getElementById('claude-ssh-mirror-write-field');
+  const elSetClaudeSshMirrorWrite = document.getElementById('set-claude-ssh-mirror-write');
+  const elOptClaudeSshMirrorWriteInherit = document.getElementById('opt-claude-ssh-mirror-write-inherit');
+  const elValClaudeSshMirrorWriteBadge = document.getElementById('val-claude-ssh-mirror-write-badge');
+  const elWarnSetClaudeSshMirrorWrite = document.getElementById('warn-set-claude-ssh-mirror-write');
   const elClaudeSshMirrorLockNote = document.getElementById('claude-ssh-mirror-lock-note');
   const elClaudeSshRemoteSection = document.getElementById('claude-ssh-remote-section');
   const elValClaudeSshMappingsCount = document.getElementById('val-claude-ssh-mappings-count');
@@ -60580,6 +61786,114 @@
     }
   }
 
+  function syncClaudeSshMirrorWriteControls() {
+    const t = L();
+    const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
+    const rawGlobalMode = String(claudeEff?.global?.ssh?.mirrorWriteMode || '')
+      .trim()
+      .toLowerCase();
+    const gWriteMode =
+      rawGlobalMode === 'review_patch' || rawGlobalMode === 'auto_apply' ? rawGlobalMode : 'off';
+    const rawDraft =
+      typeof claudeDraftSshMirrorWriteMode !== 'undefined'
+        ? String(claudeDraftSshMirrorWriteMode || '')
+            .trim()
+            .toLowerCase()
+        : '';
+    const selected =
+      rawDraft === 'off' || rawDraft === 'review_patch' || rawDraft === 'auto_apply'
+        ? rawDraft
+        : isProj
+          ? 'inherit'
+          : gWriteMode;
+    if (typeof claudeDraftSshMirrorWriteMode !== 'undefined') {
+      claudeDraftSshMirrorWriteMode = selected;
+    }
+    const effectiveMode =
+      selected === 'off' || selected === 'review_patch' || selected === 'auto_apply'
+        ? selected
+        : gWriteMode;
+    const isWritable = effectiveMode === 'review_patch' || effectiveMode === 'auto_apply';
+    const byId = (id) =>
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById(id)
+        : null;
+    const fieldEl =
+      typeof elClaudeSshMirrorWriteField !== 'undefined' && elClaudeSshMirrorWriteField
+        ? elClaudeSshMirrorWriteField
+        : byId('claude-ssh-mirror-write-field');
+    const selectEl =
+      typeof elSetClaudeSshMirrorWrite !== 'undefined' && elSetClaudeSshMirrorWrite
+        ? elSetClaudeSshMirrorWrite
+        : byId('set-claude-ssh-mirror-write');
+    const inheritOpt =
+      typeof elOptClaudeSshMirrorWriteInherit !== 'undefined' && elOptClaudeSshMirrorWriteInherit
+        ? elOptClaudeSshMirrorWriteInherit
+        : byId('opt-claude-ssh-mirror-write-inherit');
+    const badgeEl =
+      typeof elValClaudeSshMirrorWriteBadge !== 'undefined' && elValClaudeSshMirrorWriteBadge
+        ? elValClaudeSshMirrorWriteBadge
+        : byId('val-claude-ssh-mirror-write-badge');
+    const warnEl =
+      typeof elWarnSetClaudeSshMirrorWrite !== 'undefined' && elWarnSetClaudeSshMirrorWrite
+        ? elWarnSetClaudeSshMirrorWrite
+        : byId('warn-set-claude-ssh-mirror-write');
+    const lblEl = byId('lbl-set-claude-ssh-mirror-write');
+    const descEl = byId('desc-set-claude-ssh-mirror-write');
+    const savingNow = typeof claudeSaving !== 'undefined' && Boolean(claudeSaving);
+
+    if (lblEl) {
+      lblEl.textContent =
+        t.claudeSshMirrorWriteLabel || 'Remote Mirror Code Editing (Controlled Worktree Pullback)';
+    }
+    if (descEl) {
+      descEl.textContent = t.claudeSshMirrorWriteDesc || '';
+    }
+    const gStateLbl =
+      gWriteMode === 'auto_apply'
+        ? t.claudeSshMirrorWriteStateAutoApply || 'Auto Apply'
+        : gWriteMode === 'review_patch'
+          ? t.claudeSshMirrorWriteStateReviewPatch || 'Review Patch'
+          : t.claudeSshMirrorWriteStateOff || 'Off (Read-only)';
+    const followLbl =
+      typeof t.claudeSshMirrorWriteFollow === 'function'
+        ? t.claudeSshMirrorWriteFollow(gStateLbl)
+        : `Follow Global (${gStateLbl})`;
+    if (inheritOpt) {
+      inheritOpt.hidden = !isProj;
+      inheritOpt.disabled = !isProj;
+      inheritOpt.textContent = followLbl;
+    }
+    if (selectEl) {
+      const optOff = byId('opt-claude-ssh-mirror-write-off');
+      const optReview = byId('opt-claude-ssh-mirror-write-review');
+      const optAuto = byId('opt-claude-ssh-mirror-write-auto');
+      if (optOff) optOff.textContent = t.claudeSshMirrorWriteOptOff || 'Off (Read-only)';
+      if (optReview) optReview.textContent = t.claudeSshMirrorWriteOptReviewPatch || 'Review Patch';
+      if (optAuto) optAuto.textContent = t.claudeSshMirrorWriteOptAutoApply || 'Auto Apply';
+      selectEl.value = selected;
+      selectEl.disabled = savingNow;
+    }
+    if (badgeEl) {
+      badgeEl.className = isWritable ? 'update-badge ok' : 'update-badge';
+      badgeEl.textContent =
+        effectiveMode === 'auto_apply'
+          ? t.claudeSshMirrorWriteBadgeAuto || 'Writable: Auto Apply'
+          : effectiveMode === 'review_patch'
+            ? t.claudeSshMirrorWriteBadgeReview || 'Writable: Review Patch'
+            : t.claudeSshMirrorWriteBadgeOff || 'Read-only';
+    }
+    if (fieldEl && fieldEl.classList) {
+      fieldEl.classList.toggle('is-writable', isWritable);
+      fieldEl.classList.toggle('is-review', effectiveMode === 'review_patch');
+      fieldEl.classList.toggle('is-auto', effectiveMode === 'auto_apply');
+    }
+    if (warnEl) {
+      warnEl.hidden = !isWritable;
+      warnEl.textContent = isWritable ? t.claudeSshMirrorWriteSafetyNote || '' : '';
+    }
+  }
+
   function syncClaudeSshSerialControls() {
     const t = L();
     const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
@@ -60935,6 +62249,36 @@
         ? savedContentScanMode
         : null;
 
+    const mirrorWriteCapOk =
+      typeof supportsClaudeSshRemoteMirrorWrite === 'function'
+        ? supportsClaudeSshRemoteMirrorWrite()
+        : true;
+    const savedWriteMode =
+      typeof savedSsh.mirrorWriteMode === 'string'
+        ? savedSsh.mirrorWriteMode.trim().toLowerCase()
+        : '';
+    const hasSavedWriteMode =
+      savedWriteMode === 'off' ||
+      savedWriteMode === 'review_patch' ||
+      savedWriteMode === 'auto_apply';
+    const rawDraftWrite =
+      typeof claudeDraftSshMirrorWriteMode !== 'undefined'
+        ? String(claudeDraftSshMirrorWriteMode || '').trim().toLowerCase()
+        : '';
+    const mirrorWriteModeVal = mirrorWriteCapOk
+      ? isProj
+        ? rawDraftWrite === 'off' ||
+          rawDraftWrite === 'review_patch' ||
+          rawDraftWrite === 'auto_apply'
+          ? rawDraftWrite
+          : null
+        : rawDraftWrite === 'review_patch' || rawDraftWrite === 'auto_apply'
+          ? rawDraftWrite
+          : 'off'
+      : hasSavedWriteMode
+        ? savedWriteMode
+        : null;
+
     return {
       mode: claudeDraftSshMode,
       host: rawHost,
@@ -60959,6 +62303,9 @@
         : {}),
       ...(contentScanCapOk || hasSavedContentScan
         ? { mirrorContentSecretScanMode: contentScanVal }
+        : {}),
+      ...(mirrorWriteCapOk || hasSavedWriteMode
+        ? { mirrorWriteMode: mirrorWriteModeVal }
         : {}),
     };
   }
@@ -61111,6 +62458,19 @@
           : rawGlobalScan === 'off'
             ? 'off'
             : 'strict';
+      }
+      if (typeof claudeDraftSshMirrorWriteMode !== 'undefined') {
+        const rawProjWrite = String(pSsh.mirrorWriteMode || '').trim().toLowerCase();
+        const rawGlobalWrite = String(gSsh.mirrorWriteMode || '').trim().toLowerCase();
+        claudeDraftSshMirrorWriteMode = isProj
+          ? rawProjWrite === 'off' ||
+            rawProjWrite === 'review_patch' ||
+            rawProjWrite === 'auto_apply'
+            ? rawProjWrite
+            : 'inherit'
+          : rawGlobalWrite === 'review_patch' || rawGlobalWrite === 'auto_apply'
+            ? rawGlobalWrite
+            : 'off';
       }
       if (typeof claudeDraftSshMappings !== 'undefined') {
         claudeDraftSshMappings = (
@@ -61360,6 +62720,20 @@
       contentScanRowEl.hidden =
         !contentScanCapOk || !effIsSsh || effSshMode !== 'remote_mirror';
     }
+    const mirrorWriteCapOk =
+      typeof supportsClaudeSshRemoteMirrorWrite === 'function'
+        ? supportsClaudeSshRemoteMirrorWrite()
+        : true;
+    const mirrorWriteFieldEl =
+      typeof elClaudeSshMirrorWriteField !== 'undefined' && elClaudeSshMirrorWriteField
+        ? elClaudeSshMirrorWriteField
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('claude-ssh-mirror-write-field')
+          : null;
+    if (mirrorWriteFieldEl) {
+      mirrorWriteFieldEl.hidden =
+        !mirrorWriteCapOk || !effIsSsh || effSshMode !== 'remote_mirror';
+    }
     const mirrorExclValEl =
       typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
         ? elSetClaudeSshMirrorExclude
@@ -61478,6 +62852,7 @@
     if (typeof syncClaudeSshModeButtons === 'function') syncClaudeSshModeButtons();
     if (typeof syncClaudeSshCleanupControls === 'function') syncClaudeSshCleanupControls();
     if (typeof syncClaudeSshContentScanControls === 'function') syncClaudeSshContentScanControls();
+    if (typeof syncClaudeSshMirrorWriteControls === 'function') syncClaudeSshMirrorWriteControls();
     if (typeof syncClaudeSshSerialControls === 'function') syncClaudeSshSerialControls();
     if (typeof renderClaudeSshMappingsList === 'function') {
       renderClaudeSshMappingsList(isProj, claudeSaving || !sshCapOk);
@@ -62226,6 +63601,9 @@
       if (typeof syncDispatchModeUi === 'function') {
         syncDispatchModeUi();
       }
+      if (typeof syncDispatchClaudePermissionUi === 'function') {
+        syncDispatchClaudePermissionUi();
+      }
       if (typeof openThreadObj !== 'undefined' && openThreadObj) {
         if (typeof renderComposerAttachBar === 'function') {
           renderComposerAttachBar();
@@ -62400,6 +63778,16 @@
     btn.addEventListener('click', () => {
       if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
       claudeDraftSshContentScanMode = scanVal;
+      claudeDirtyByUser = true;
+      renderClaudeSettingsCard(false);
+    });
+  }
+  if (elSetClaudeSshMirrorWrite) {
+    elSetClaudeSshMirrorWrite.addEventListener('change', () => {
+      if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
+      claudeDraftSshMirrorWriteMode = String(elSetClaudeSshMirrorWrite.value || 'off')
+        .trim()
+        .toLowerCase();
       claudeDirtyByUser = true;
       renderClaudeSettingsCard(false);
     });
