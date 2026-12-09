@@ -7,6 +7,7 @@ import {
   extractClaudeDuration,
   extractClaudeThreadCompletion,
   extractClaudeUsage,
+  extractContextWindowFromModelUsage,
   getClaudeEventsCacheStats,
   loadClaudeEvents,
   parseClaudeDurationTurns,
@@ -17,6 +18,7 @@ import {
   resetClaudeEventsCache,
   setClaudeEventsCacheLimitsForTest,
 } from '../lib/engines/claude-events.mjs';
+import { createClaudeEngineAdapter } from '../lib/engines/claude-engine.mjs';
 
 function makeTempDir(t, prefix = 'pt-claude-events-') {
   const dir = makeTestTempDir(prefix);
@@ -508,4 +510,248 @@ test('claude-events isolates parent_tool_use_id subagent events into Trace and k
   assert.equal(reduced.stepsProgress.done, 10);
   assert.equal(reduced.stepsProgress.currentTitle, 'Executing main step 11');
   assert.equal(reduced.stepsList.some((s) => s.title.includes('Subagent')), false);
+});
+
+test('Issue #85: extractContextWindowFromModelUsage handles exact, relaxed, canonicalModel, family alias, and multi-model Haiku fallback', () => {
+  const multiModelUsage = {
+    'claude-haiku-4-5-20251001': { contextWindow: 200000, inputTokens: 400 },
+    'claude-opus-5-5': { contextWindow: 1000000, inputTokens: 12000 },
+  };
+
+  // Exact match
+  assert.equal(extractContextWindowFromModelUsage(multiModelUsage, 'claude-opus-5-5'), 1_000_000);
+  assert.equal(
+    extractContextWindowFromModelUsage(multiModelUsage, 'claude-haiku-4-5-20251001'),
+    200_000,
+  );
+
+  // Relaxed: alias family match (opus / opus[1m]) skips earlier Haiku subagent 200k entry
+  assert.equal(extractContextWindowFromModelUsage(multiModelUsage, 'opus'), 1_000_000);
+  assert.equal(extractContextWindowFromModelUsage(multiModelUsage, 'opus[1m]'), 1_000_000);
+  // Alias family match for haiku does not pick opus 1M
+  assert.equal(extractContextWindowFromModelUsage(multiModelUsage, 'haiku'), 200_000);
+
+  // Relaxed: strip [1m] suffix & case-insensitive match
+  assert.equal(
+    extractContextWindowFromModelUsage(
+      {
+        'claude-haiku-4-5': { contextWindow: 200000 },
+        'claude-opus-4-6': { contextWindow: 1000000 },
+      },
+      'CLAUDE-OPUS-4-6[1M]',
+    ),
+    1_000_000,
+  );
+
+  // Relaxed: entry.canonicalModel match
+  assert.equal(
+    extractContextWindowFromModelUsage(
+      {
+        'claude-haiku-4-5': { contextWindow: 200000 },
+        'custom-bedrock-endpoint': { contextWindow: 1000000, canonicalModel: 'claude-opus-5-5' },
+      },
+      'opus[1m]',
+    ),
+    1_000_000,
+  );
+
+  // Multi-model fallback when preferredModel is empty or unrecognized
+  assert.equal(extractContextWindowFromModelUsage(multiModelUsage, ''), 1_000_000);
+  assert.equal(extractContextWindowFromModelUsage(multiModelUsage, 'unknown-alias'), 1_000_000);
+
+  // Haiku-only modelUsage still returns 200_000
+  assert.equal(
+    extractContextWindowFromModelUsage({ 'claude-haiku-4-5': { contextWindow: 200000 } }, ''),
+    200_000,
+  );
+});
+
+test('Issue #85: streaming 1M detection, [1m] config preservation, non-1M boundaries, and result.modelUsage precedence', (t) => {
+  const root = makeTempDir(t, 'pt-claude-1m-stream-');
+
+  // 1. Streaming (no result event): model='opus' + resolvedModel='claude-opus-5-5' -> 1_000_000
+  //    Even when caller initially passed compactLimit=200_000 from pre-stream 'opus'.
+  for (const resolvedNative of ['claude-opus-5-5', 'claude-opus-4-7']) {
+    const events = [
+      {
+        type: 'pt.turn_input',
+        turn: 1,
+        text: 'Analyze architecture',
+        isBrief: false,
+        model: 'opus',
+      },
+      {
+        type: 'system',
+        subtype: 'init',
+        session_id: 'sess-stream-native-1m',
+        model: resolvedNative,
+      },
+      {
+        type: 'assistant',
+        message: {
+          id: 'msg-stream-1',
+          model: resolvedNative,
+          content: [{ type: 'text', text: 'Working...' }],
+          usage: { input_tokens: 1000, cache_read_input_tokens: 4000, output_tokens: 120 },
+        },
+      },
+    ];
+    const reduced = reduceClaudeEvents(events, {
+      thread: { claude: { model: 'opus' }, resolvedModel: 'opus' },
+      runState: 'RUN_STATE_RUNNING',
+      compactLimit: 200_000,
+    });
+    assert.equal(reduced.resolvedModel, resolvedNative);
+    assert.equal(reduced.usage.compactLimit, 1_000_000, `${resolvedNative} streaming must be 1M`);
+  }
+
+  // 2. Streaming (no result event): model='opus[1m]' + API model='claude-opus-4-6' (no [1m]) preserves 1_000_000
+  const streamExplicit1m = reduceClaudeEvents(
+    [
+      { type: 'pt.turn_input', turn: 1, text: 'Check logs', isBrief: false, model: 'opus[1m]' },
+      { type: 'system', subtype: 'init', session_id: 'sess-explicit-1m', model: 'claude-opus-4-6' },
+      {
+        type: 'assistant',
+        message: {
+          id: 'msg-exp-1',
+          model: 'claude-opus-4-6',
+          content: [{ type: 'text', text: 'Inspecting...' }],
+          usage: { input_tokens: 2000, cache_read_input_tokens: 3000, output_tokens: 80 },
+        },
+      },
+    ],
+    {
+      thread: { claude: { model: 'opus[1m]' }, resolvedModel: 'claude-opus-4-6' },
+      runState: 'RUN_STATE_RUNNING',
+    },
+  );
+  assert.equal(streamExplicit1m.usage.compactLimit, 1_000_000);
+
+  // 3. Streaming boundaries: haiku and normal claude-sonnet-4-6 / claude-opus-4-6 remain 200_000
+  for (const [cfgModel, apiModel] of [
+    ['haiku', 'claude-haiku-4-5'],
+    ['sonnet', 'claude-sonnet-4-6'],
+    ['opus', 'claude-opus-4-6'],
+  ]) {
+    const non1m = reduceClaudeEvents(
+      [
+        { type: 'pt.turn_input', turn: 1, text: 'Ping', isBrief: false, model: cfgModel },
+        { type: 'system', subtype: 'init', session_id: `sess-${cfgModel}`, model: apiModel },
+        {
+          type: 'assistant',
+          message: {
+            id: `msg-${cfgModel}`,
+            model: apiModel,
+            content: [{ type: 'text', text: 'Pong' }],
+            usage: { input_tokens: 100, output_tokens: 10 },
+          },
+        },
+      ],
+      {
+        thread: { claude: { model: cfgModel }, resolvedModel: apiModel },
+        runState: 'RUN_STATE_RUNNING',
+      },
+    );
+    assert.equal(non1m.usage.compactLimit, 200_000, `${cfgModel}/${apiModel} must remain 200k`);
+  }
+
+  // 4. Final result.modelUsage measured value takes highest precedence (even overriding [1m] or Haiku order)
+  const measuredOverride = reduceClaudeEvents(
+    [
+      { type: 'pt.turn_input', turn: 1, text: 'Ping', isBrief: false, model: 'opus[1m]' },
+      { type: 'system', subtype: 'init', session_id: 'sess-measured-200k', model: 'claude-opus-4-6' },
+      {
+        type: 'assistant',
+        message: {
+          id: 'msg-m1',
+          model: 'claude-opus-4-6',
+          content: [{ type: 'text', text: 'Done' }],
+          usage: { input_tokens: 500, output_tokens: 50 },
+        },
+      },
+      {
+        type: 'result',
+        subtype: 'success',
+        session_id: 'sess-measured-200k',
+        usage: { input_tokens: 500, output_tokens: 50 },
+        modelUsage: {
+          'claude-opus-4-6': { contextWindow: 200000 },
+        },
+      },
+    ],
+    {
+      thread: { claude: { model: 'opus[1m]' }, resolvedModel: 'claude-opus-4-6' },
+      runState: 'RUN_STATE_IDLE',
+      compactLimit: 1_000_000,
+    },
+  );
+  assert.equal(measuredOverride.usage.compactLimit, 200_000);
+
+  // Multi-model result.modelUsage with Haiku listed first still resolves primary Opus 1M
+  const measuredMultiModel = reduceClaudeEvents(
+    [
+      { type: 'pt.turn_input', turn: 1, text: 'Audit', isBrief: false, model: 'opus' },
+      { type: 'system', subtype: 'init', session_id: 'sess-multi-1m', model: 'opus' },
+      {
+        type: 'assistant',
+        message: {
+          id: 'msg-mm1',
+          model: 'opus',
+          content: [{ type: 'text', text: 'Complete' }],
+          usage: { input_tokens: 800, output_tokens: 90 },
+        },
+      },
+      {
+        type: 'result',
+        subtype: 'success',
+        session_id: 'sess-multi-1m',
+        usage: { input_tokens: 800, output_tokens: 90 },
+        modelUsage: {
+          'claude-haiku-4-5': { contextWindow: 200000 },
+          'claude-opus-5-5': { contextWindow: 1000000 },
+        },
+      },
+    ],
+    {
+      thread: { claude: { model: 'opus' }, resolvedModel: 'opus' },
+      runState: 'RUN_STATE_IDLE',
+    },
+  );
+  assert.equal(measuredMultiModel.usage.compactLimit, 1_000_000);
+
+  // 5. Adapter syncStatus + getMessages + extractUsage integration on streaming Turn 1
+  const eventsFile = join(root, 'adapter-stream.jsonl');
+  writeFileSync(
+    eventsFile,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Check', isBrief: false, model: 'opus' }),
+      JSON.stringify({ type: 'system', subtype: 'init', session_id: 'sess-ad-1', model: 'claude-opus-5-5' }),
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          id: 'msg-ad-1',
+          model: 'claude-opus-5-5',
+          content: [{ type: 'text', text: 'Streaming reply' }],
+          usage: { input_tokens: 3000, cache_read_input_tokens: 7000, output_tokens: 200 },
+        },
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const adapter = createClaudeEngineAdapter({ isPidAlive: () => true });
+  const threadRec = {
+    threadId: 'thr-85-ad-1',
+    engine: 'claude',
+    runState: 'RUN_STATE_RUNNING',
+    resolvedModel: 'opus',
+    modelDisplayName: 'Claude Opus (High)',
+    claude: { eventsFile, runDir: root, turnSeq: 1, pid: 12345, model: 'opus', effort: 'high' },
+  };
+  const syncRes = adapter.syncStatus(threadRec);
+  assert.equal(syncRes.dirty, true);
+  assert.equal(threadRec.resolvedModel, 'claude-opus-5-5');
+  assert.equal(threadRec.modelDisplayName, 'Claude Opus 5.5 (High)');
+  assert.equal(threadRec.usage.compactLimit, 1_000_000);
+  assert.equal(adapter.extractUsage(threadRec).compactLimit, 1_000_000);
+  assert.equal(adapter.getMessages(threadRec).reduced.usage.compactLimit, 1_000_000);
 });

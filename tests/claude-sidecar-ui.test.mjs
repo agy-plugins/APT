@@ -14,6 +14,7 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import {
+  CLAUDE_BUILTIN_MODELS,
   probeClaudeEnvironment,
   probeWindowsGitBash,
   resetClaudeProbeCache,
@@ -3257,4 +3258,136 @@ test('Issue #72 Phase 2 Frontend UI VM: dual-mode SSH settings, global sshBinary
     error: 'Raw English error',
   });
   assert.notEqual(locStdinMsg, 'Raw English error');
+});
+
+test('Issue #85: CLAUDE_BUILTIN_MODELS_FALLBACK in app.js stays synced with backend opus[1m]/sonnet[1m] and renders in all model selectors', () => {
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const fallbackMatch = appJs.match(/const\s+CLAUDE_BUILTIN_MODELS_FALLBACK\s*=\s*\[[\s\S]*?\];/);
+  assert.ok(fallbackMatch, 'app.js must define CLAUDE_BUILTIN_MODELS_FALLBACK');
+
+  const elements = new Map();
+  const getEl = (id, tagName = 'div') => {
+    if (!elements.has(id)) elements.set(id, makeFakeElement(id, tagName));
+    return elements.get(id);
+  };
+
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+  assert.notEqual(i18nStart, -1);
+  assert.notEqual(i18nEnd, -1);
+
+  const ctx = {
+    Math,
+    JSON,
+    Set,
+    Map,
+    Array,
+    String,
+    Number,
+    Boolean,
+    Object,
+    RegExp,
+    esc: (s) =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;'),
+    sanitizeModelDisplayText: (s) => String(s || '').trim(),
+    isBareCodexEffortToken: () => false,
+    formatCodexEffortDisplay: (e) => (e ? e[0].toUpperCase() + e.slice(1) : ''),
+    settingsModeToCodexKey: (m) => (m === 'readonly' ? 'readOnly' : m || 'worktree'),
+    supportsClaudeEngine: () => true,
+    getCurrentEffectiveSettings: () => ({
+      defaultEngines: { worktree: 'claude', readonly: 'claude', review: 'claude' },
+      claude: { worktreePermissionMode: 'bypassPermissions', modeModels: {} },
+    }),
+    getEffectiveDefaultEngineForMode: () => 'claude',
+    getDispatchThreadMode: () => 'worktree',
+    getDispatchEngine: () => 'claude',
+    syncDispatchModeUi: () => {},
+    syncDispatchClaudeBanner: () => {},
+    syncDispatchClaudeCustomModelVisibility: () => {},
+    syncDispatchClaudeEffortSelect: () => {},
+    getSelectRenderedEngine: (el) => el?.dataset?.renderedEngine || '',
+    setSelectRenderedEngine: (el, eng) => {
+      if (el?.dataset) el.dataset.renderedEngine = eng;
+    },
+    getEl,
+  };
+
+  vm.runInNewContext(
+    `
+    ${appJs.slice(i18nStart, i18nEnd)}
+    let curLocale = 'en';
+    const L = () => I18N[curLocale] || I18N.en;
+    ${fallbackMatch[0]}
+    const CLAUDE_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+    let lastClaudeProbe = null;
+    let lastHasGitRepo = true;
+    let dispatchModelSelectDirty = false;
+    let lastDispatchModelSelectKey = '';
+    let dispatchModelGroups = [];
+    let settingsScope = 'global';
+    let activeScopeKey = '';
+    let loadedSettingsData = { effective: { claude: { global: { defaultModel: '' } } } };
+    const elFModel = getEl('f-model', 'select');
+    const elFTier = getEl('f-tier', 'select');
+    const elSetClaudeDefaultModel = getEl('set-claude-default-model', 'select');
+    const elSetClaudeCustomWrap = getEl('set-claude-custom-wrap');
+    const elSetClaudeCustomModel = getEl('set-claude-custom-model', 'input');
+    const elSetClaudeDefaultEffort = getEl('set-claude-default-effort', 'select');
+
+    ${extractBalancedFn(appJs, 'sanitizeDraftClaudeModel')}
+    ${extractBalancedFn(appJs, 'resolveEffectiveClaudeModePair')}
+    ${extractBalancedFn(appJs, 'getClaudeCatalogModelsList')}
+    ${extractBalancedFn(appJs, 'formatClaudeModelWithEffortLabel')}
+    ${extractBalancedFn(appJs, 'formatClaudeAutoDisplayForMode')}
+    ${extractBalancedFn(appJs, 'populateDispatchModelSelect')}
+    ${extractBalancedFn(appJs, 'syncClaudeDefaultsInputs')}
+    ${extractBalancedFn(appJs, 'getClaudeComposerCatalog')}
+
+    this.api = {
+      fallbackModels: CLAUDE_BUILTIN_MODELS_FALLBACK,
+      setProbe: (p) => { lastClaudeProbe = p; },
+      getClaudeCatalogModelsList,
+      populateDispatchModelSelect,
+      syncClaudeDefaultsInputs,
+      getClaudeComposerCatalog,
+    };
+    `,
+    ctx,
+  );
+
+  // Fallback array strictly matches backend CLAUDE_BUILTIN_MODELS slugs & displayNames
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(ctx.api.fallbackModels)).map((m) => ({
+      slug: m.slug,
+      displayName: m.displayName,
+    })),
+    CLAUDE_BUILTIN_MODELS.map((m) => ({ slug: m.slug, displayName: m.displayName })),
+  );
+
+  // Without probe (fallback mode): dispatch drawer, settings card default selector, and composer catalog all include 1M models
+  ctx.api.populateDispatchModelSelect();
+  const dispatchSlugs = getEl('f-model').options.map((o) => o.value);
+  assert.ok(dispatchSlugs.includes('opus[1m]'));
+  assert.ok(dispatchSlugs.includes('sonnet[1m]'));
+
+  ctx.api.syncClaudeDefaultsInputs('opus[1m]', 'high');
+  const settingsSlugs = getEl('set-claude-default-model').options.map((o) => o.value);
+  assert.ok(settingsSlugs.includes('opus[1m]'));
+  assert.ok(settingsSlugs.includes('sonnet[1m]'));
+  assert.equal(getEl('set-claude-default-model').value, 'opus[1m]');
+
+  const composerIds = ctx.api.getClaudeComposerCatalog().map((m) => m.id);
+  assert.ok(composerIds.includes('claude:opus[1m]@high'));
+  assert.ok(composerIds.includes('claude:sonnet[1m]@high'));
+
+  // With backend probe catalog: options stay consistent and present
+  ctx.api.setProbe({ found: true, installed: true, models: CLAUDE_BUILTIN_MODELS });
+  ctx.api.populateDispatchModelSelect();
+  const probedSlugs = getEl('f-model').options.map((o) => o.value);
+  assert.ok(probedSlugs.includes('opus[1m]'));
+  assert.ok(probedSlugs.includes('sonnet[1m]'));
 });

@@ -1930,3 +1930,86 @@ test('Issue #73 [thr-588 P2-1 & P3-1 Regressions]: 2MB single-line length tracki
     removeTestTempDir(root);
   }
 });
+
+test('Issue #85 [claude-external-sessions]: streaming native 1M model and multi-model Haiku+Opus modelUsage resolve 1_000_000', () => {
+  const root = makeTestTempDir('pt-claude-ext-1m-');
+  try {
+    const projectsRoot = join(root, 'projects');
+    const repoDir = join(root, 'repo-1m');
+    mkdirSync(join(projectsRoot, '-repo-1m'), { recursive: true });
+    mkdirSync(repoDir, { recursive: true });
+
+    // 1. Streaming / incomplete external session without result event using native 1M claude-opus-5-5
+    const sidNative = '33333333-3333-4333-8333-333333333301';
+    writeFileSync(
+      join(projectsRoot, '-repo-1m', `${sidNative}.jsonl`),
+      [
+        JSON.stringify({
+          type: 'user',
+          cwd: repoDir,
+          message: { role: 'user', content: 'Review native 1M session' },
+        }),
+        JSON.stringify({
+          type: 'assistant',
+          cwd: repoDir,
+          message: {
+            id: 'msg-nat-1',
+            model: 'claude-opus-5-5',
+            content: [{ type: 'text', text: 'Inspecting...' }],
+            usage: { input_tokens: 1000, cache_read_input_tokens: 4000, output_tokens: 150 },
+          },
+        }),
+      ].join('\n') + '\n',
+      'utf8',
+    );
+    const nativeDetail = loadExternalClaudeSessionDetail({
+      sessionId: sidNative,
+      projectsDir: projectsRoot,
+      repoRoot: repoDir,
+    });
+    assert.equal(nativeDetail.ok, true);
+    assert.equal(nativeDetail.session.usage.compactLimit, 1_000_000);
+
+    // 2. Result event where Haiku subagent 200k precedes primary Opus 1M modelUsage entry
+    const sidMulti = '33333333-3333-4333-8333-333333333302';
+    writeFileSync(
+      join(projectsRoot, '-repo-1m', `${sidMulti}.jsonl`),
+      [
+        JSON.stringify({
+          type: 'user',
+          cwd: repoDir,
+          message: { role: 'user', content: 'Multi-model usage check' },
+        }),
+        JSON.stringify({
+          type: 'assistant',
+          cwd: repoDir,
+          message: {
+            id: 'msg-mul-1',
+            model: 'opus',
+            content: [{ type: 'text', text: 'Completed' }],
+            usage: { input_tokens: 500, cache_read_input_tokens: 1500, output_tokens: 80 },
+          },
+        }),
+        JSON.stringify({
+          type: 'result',
+          subtype: 'success',
+          usage: { input_tokens: 500, cache_read_input_tokens: 1500, output_tokens: 80 },
+          modelUsage: {
+            'claude-haiku-4-5-20251001': { contextWindow: 200000 },
+            'claude-opus-5-5': { contextWindow: 1000000 },
+          },
+        }),
+      ].join('\n') + '\n',
+      'utf8',
+    );
+    const multiDetail = loadExternalClaudeSessionDetail({
+      sessionId: sidMulti,
+      projectsDir: projectsRoot,
+      repoRoot: repoDir,
+    });
+    assert.equal(multiDetail.ok, true);
+    assert.equal(multiDetail.session.usage.compactLimit, 1_000_000);
+  } finally {
+    removeTestTempDir(root);
+  }
+});

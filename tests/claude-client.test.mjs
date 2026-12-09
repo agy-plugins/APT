@@ -24,6 +24,7 @@ import {
   CLAUDE_WORKTREE_PERMISSION_MODES,
   discoverClaudeCandidates,
   formatClaudeModelDisplay,
+  isNative1MClaudeModelSlug,
   killClaudeProcessTree,
   parseClaudeAuthStatusOutput,
   parseClaudeModelAndEffort,
@@ -473,4 +474,127 @@ test('spawnClaudeTurn delivers multiline UTF-8 stdin and stream-json images clea
   assert.equal(killRes.killed, true);
   assert.ok(typeof exitSignalObserved === 'boolean');
   assert.equal(existsSync(dirname(events2)), true);
+});
+
+test('Issue #85: built-in opus[1m]/sonnet[1m] catalog entries, native 1M model detection, and display formatting', (t) => {
+  const builtinSlugs = CLAUDE_BUILTIN_MODELS.map((m) => m.slug);
+  assert.deepEqual(builtinSlugs, ['sonnet', 'sonnet[1m]', 'opus', 'opus[1m]', 'haiku']);
+  const sonnet1m = CLAUDE_BUILTIN_MODELS.find((m) => m.slug === 'sonnet[1m]');
+  const opus1m = CLAUDE_BUILTIN_MODELS.find((m) => m.slug === 'opus[1m]');
+  assert.equal(sonnet1m?.contextWindow, 1_000_000);
+  assert.equal(sonnet1m?.displayName, 'Claude Sonnet (1M)');
+  assert.equal(sonnet1m?.visibility, 'list');
+  assert.equal(opus1m?.contextWindow, 1_000_000);
+  assert.equal(opus1m?.displayName, 'Claude Opus (1M)');
+  assert.equal(opus1m?.visibility, 'list');
+
+  assert.deepEqual(parseClaudeModelAndEffort('opus[1m]@max'), {
+    model: 'opus[1m]',
+    effort: 'max',
+  });
+  assert.deepEqual(parseClaudeModelAndEffort('sonnet[1m]@xhigh'), {
+    model: 'sonnet[1m]',
+    effort: 'xhigh',
+  });
+
+  // Consistent display formatting with or without catalogModels
+  assert.equal(
+    formatClaudeModelDisplay('opus[1m]', 'high', CLAUDE_BUILTIN_MODELS),
+    'Claude Opus (1M) (High)',
+  );
+  assert.equal(formatClaudeModelDisplay('opus[1m]', 'high'), 'Claude Opus (1M) (High)');
+  assert.equal(
+    formatClaudeModelDisplay('sonnet[1m]', '', CLAUDE_BUILTIN_MODELS),
+    'Claude Sonnet (1M)',
+  );
+  assert.equal(formatClaudeModelDisplay('sonnet[1m]'), 'Claude Sonnet (1M)');
+  assert.equal(formatClaudeModelDisplay('claude-opus-5-5', 'high'), 'Claude Opus 5.5 (High)');
+  assert.equal(formatClaudeModelDisplay('claude-opus-5'), 'Claude Opus 5');
+  assert.equal(formatClaudeModelDisplay('claude-opus-4-7'), 'Claude Opus 4.7');
+  assert.equal(formatClaudeModelDisplay('claude-opus-4-20250514'), 'Claude Opus 4');
+
+  // Native 1M model families (Opus 4.7+, Opus 5+, Sonnet 5+) and explicit [1m]
+  for (const slug1m of [
+    'opus[1m]',
+    'sonnet[1m]',
+    'claude-opus-4-6[1m]',
+    'claude-sonnet-4-6[1m]',
+    'claude-opus-4-7',
+    'claude-opus-4-7-20260601',
+    'claude-opus-4-8',
+    'claude-opus-4-10',
+    'claude-opus-5',
+    'claude-opus-5-0',
+    'claude-opus-5-5',
+    'claude-sonnet-5',
+    'claude-sonnet-5-0',
+    'claude-sonnet-5-5',
+    'us.anthropic.claude-opus-4-7-v1:0',
+    'claude:claude-opus-5-5',
+  ]) {
+    assert.equal(isNative1MClaudeModelSlug(slug1m), true, `${slug1m} should be detected as 1M`);
+    assert.equal(
+      resolveClaudeCompactLimit(slug1m, CLAUDE_BUILTIN_MODELS),
+      1_000_000,
+      `${slug1m} should resolve to 1_000_000`,
+    );
+  }
+
+  // Strict 200k boundaries: Haiku series, <=4.6 Opus, 4.x Sonnet without [1m], bare aliases
+  for (const slug200k of [
+    '',
+    'opus',
+    'sonnet',
+    'haiku',
+    'claude-haiku-4-5',
+    'claude-haiku-5-0',
+    'claude-opus-4-6',
+    'claude-opus-4-5',
+    'claude-opus-4-20250514',
+    'claude-sonnet-4-6',
+    'claude-sonnet-4-5',
+    'claude-3-5-sonnet-20241022',
+  ]) {
+    assert.equal(isNative1MClaudeModelSlug(slug200k), false, `${slug200k} must stay non-1M`);
+    assert.equal(
+      resolveClaudeCompactLimit(slug200k, CLAUDE_BUILTIN_MODELS),
+      200_000,
+      `${slug200k} must stay 200_000`,
+    );
+  }
+
+  // Combined candidate list: either configured [1m] or resolved native 1M promotes to 1_000_000
+  assert.equal(
+    resolveClaudeCompactLimit(['claude-opus-5-5', 'opus'], CLAUDE_BUILTIN_MODELS),
+    1_000_000,
+  );
+  assert.equal(
+    resolveClaudeCompactLimit(['claude-opus-4-6', 'opus[1m]'], CLAUDE_BUILTIN_MODELS),
+    1_000_000,
+  );
+  assert.equal(
+    resolveClaudeCompactLimit(['claude-opus-4-6', 'opus'], CLAUDE_BUILTIN_MODELS),
+    200_000,
+  );
+
+  // Settings catalog detects native 1M model without duplicating builtin [1m] entries
+  const root = makeTempDir(t, 'pt-claude-catalog-1m-');
+  const claudeDir = join(root, '.claude');
+  mkdirSync(claudeDir, { recursive: true });
+  writeFileSync(
+    join(claudeDir, 'settings.json'),
+    JSON.stringify({ model: 'claude-opus-5-5' }),
+    'utf8',
+  );
+  const nativeCatalog = resolveClaudeModelsCatalog({ claudeConfigDir: claudeDir });
+  assert.ok(
+    nativeCatalog.models.some((m) => m.slug === 'claude-opus-5-5' && m.contextWindow === 1_000_000),
+  );
+  writeFileSync(join(claudeDir, 'settings.json'), JSON.stringify({ model: 'opus[1m]' }), 'utf8');
+  const builtinMatchCatalog = resolveClaudeModelsCatalog({ claudeConfigDir: claudeDir });
+  assert.equal(
+    builtinMatchCatalog.models.filter((m) => m.slug === 'opus[1m]').length,
+    1,
+    'settings.json opus[1m] must not duplicate builtin opus[1m]',
+  );
 });
