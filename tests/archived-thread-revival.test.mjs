@@ -806,7 +806,7 @@ test('Phase 1 Main Channel: PreInvocation and Stop hooks auto-revive archived AG
   const preRes = await runHook(hookEnv, 'PreInvocation', {
     conversationId: workerConv1,
     lastUserInput: 'Resume thr-001 with follow-up prompt',
-    initialNumSteps: 3,
+    initialNumSteps: 4,
   });
   assert.equal(preRes.status, 0);
   const thr1After = queryThreadById(openStoreDb(), 'thr-001');
@@ -2077,7 +2077,7 @@ test('Review P2-1 regression: Hook revival triggers best-effort LS unarchive so 
     {
       conversationId: hookConv,
       lastUserInput: 'Resume after archive',
-      initialNumSteps: 2,
+      initialNumSteps: 3,
     },
   );
   assert.equal(preRes.status, 0);
@@ -2476,10 +2476,12 @@ test('Review Round 2 (thr-728) P2 & P3-1/P3-2 regression: PreInvocation post-arc
   const oldTs = new Date(Date.now() - 60_000).toISOString();
   const archPastTs = new Date(Date.now() - 30_000).toISOString();
 
-  // Transcript for preBgConv already contains pre-archive USER_INPUT(step 0) plus continuation tool steps (steps 3, 4)
+  // Transcript for preBgConv already contains pre-archive USER_INPUT(step 0) plus steps 1..4 (maxStepIndex=4, 5 steps)
   writeTranscript(appDataDir, preBgConv, [
     { step_index: 0, type: 'USER_INPUT', content: 'Pre-archive running prompt', created_at: oldTs },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Thinking step', tool_calls: [], created_at: oldTs },
     { step_index: 2, type: 'PLANNER_RESPONSE', content: 'Tool 1', tool_calls: [{ name: 'run_command' }], created_at: oldTs },
+    { step_index: 3, type: 'GENERIC', content: 'Tool output', created_at: oldTs },
     { step_index: 4, type: 'PLANNER_RESPONSE', content: 'Same turn continuation', tool_calls: [{ name: 'read_file' }], created_at: new Date(Date.now() - 1_000).toISOString() },
   ]);
   // Transcript for preFlushedConv already received a post-archive USER_INPUT step
@@ -2574,21 +2576,73 @@ test('Review Round 2 (thr-728) P2 & P3-1/P3-2 regression: PreInvocation post-arc
   assert.equal(rEmpty.status, 0);
   assert.equal(queryThreadById(db, 'thr-pre-bg').archived, true, 'Empty lastUserInput must NEVER revive');
 
-  // Negative 2: initialNumSteps <= archivedMaxStepIndex / transcript maxStepIndex -> MUST NOT revive
+  // Negative 2A: Same-turn re-entry (maxStepIndex=4 -> 5 steps 0..4, initialNumSteps=5 gives 5-1=4 <= 4) with pre-archive prompt -> MUST NOT revive
   const rSameSteps = await runHook(hookEnv, 'PreInvocation', {
     conversationId: preBgConv,
     lastUserInput: 'Pre-archive running prompt',
-    initialNumSteps: 4,
+    initialNumSteps: 5,
   });
   assert.equal(rSameSteps.status, 0);
-  assert.equal(queryThreadById(db, 'thr-pre-bg').archived, true, 'initialNumSteps <= effectiveStepBaseline must NEVER revive');
+  assert.equal(queryThreadById(db, 'thr-pre-bg').archived, true, 'initialNumSteps - 1 <= effectiveStepBaseline must NEVER revive');
   assert.equal(ls.updateCalls.filter((c) => c.conversationId === preBgConv).length, 0);
 
-  // Positive 1: Genuine new user prompt with initialNumSteps > effectiveStepBaseline (before transcript flush) -> revives to RUNNING!
+  // Negative 2A': Off-by-one boundary check (maxStepIndex=4, initialNumSteps=5 gives 5-1=4 <= 4) even with a distinct prompt -> MUST NOT revive
+  const rOffByOneBoundary = await runHook(hookEnv, 'PreInvocation', {
+    conversationId: preBgConv,
+    lastUserInput: 'Distinct prompt but stale 1-based step count',
+    initialNumSteps: 5,
+  });
+  assert.equal(rOffByOneBoundary.status, 0);
+  assert.equal(queryThreadById(db, 'thr-pre-bg').archived, true, 'Off-by-one initialNumSteps=5 (5-1=4 <= 4) must NEVER revive even with distinct prompt');
+  assert.equal(ls.updateCalls.filter((c) => c.conversationId === preBgConv).length, 0);
+
+  // Negative 2B: Same-turn unflushed tool step re-entry (initialNumSteps=6 gives 6-1=5 > 4, BUT same pre-archive prompt) -> MUST NOT revive
+  const rOldPromptReplay = await runHook(hookEnv, 'PreInvocation', {
+    conversationId: preBgConv,
+    lastUserInput: '  Pre-archive   running prompt\n',
+    initialNumSteps: 6,
+  });
+  assert.equal(rOldPromptReplay.status, 0);
+  assert.equal(queryThreadById(db, 'thr-pre-bg').archived, true, 'Replaying identical pre-archive prompt with new unflushed tool step must NEVER revive');
+  assert.equal(ls.updateCalls.filter((c) => c.conversationId === preBgConv).length, 0);
+
+  // Negative 3 (P3-1): Historical archive without archivedMaxStepIndex and without transcript must NOT fall back to lastSyncedStepIndex on PreInvocation
+  const legacyPreConv = 'conv-pre-legacy-no-baseline';
+  convMap.set(legacyPreConv, { id: legacyPreConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: true } });
+  const regLegacy = loadRegistry();
+  regLegacy.threads['thr-pre-legacy'] = {
+    threadId: 'thr-pre-legacy',
+    projectSeq: 4,
+    localId: 'thr-004',
+    displayId: 'thr-004',
+    conversationId: legacyPreConv,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'Legacy Archive Missing Baseline Target',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'archived',
+    archived: true,
+    archivedAt: archPastTs,
+    lastSyncedStepIndex: 1,
+    createdAt: oldTs,
+    updatedAt: archPastTs,
+  };
+  saveRegistry(regLegacy);
+  const rLegacyPre = await runHook(hookEnv, 'PreInvocation', {
+    conversationId: legacyPreConv,
+    lastUserInput: 'Legacy un-baselined prompt',
+    initialNumSteps: 5,
+  });
+  assert.equal(rLegacyPre.status, 0);
+  assert.equal(queryThreadById(db, 'thr-pre-legacy').archived, true, 'Missing archivedMaxStepIndex and transcript must not use lastSyncedStepIndex fallback');
+
+  // Positive 1: Genuine post-archive new user input (maxStepIndex=4, initialNumSteps=6 gives 6-1=5 > 4 AND distinct prompt) -> revives to RUNNING!
   const rNewPrompt = await runHook(hookEnv, 'PreInvocation', {
     conversationId: preBgConv,
     lastUserInput: 'Brand new user request after restore',
-    initialNumSteps: 5,
+    initialNumSteps: 6,
   });
   assert.equal(rNewPrompt.status, 0);
   const thrPreBgAfter = queryThreadById(db, 'thr-pre-bg');

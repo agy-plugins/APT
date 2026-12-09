@@ -1225,29 +1225,43 @@ async function main() {
             const hasTranscriptPostArchiveUserTurn = Boolean(
               hasPostArchiveUserTurnEvidence(workerThread, preComp),
             );
-            const hasNonEmptyUserInput = String(input.lastUserInput || '').trim().length > 0;
+            const normalizedHookInput = extractDirectUserMessage(input.lastUserInput || '')
+              .replace(/\s+/g, ' ')
+              .trim();
+            const hasNonEmptyUserInput = normalizedHookInput.length > 0;
             const hasArchivedBaseline =
               Number.isInteger(workerThread.archivedMaxStepIndex) &&
               workerThread.archivedMaxStepIndex >= 0;
-            const syncedBaseline = Number.isInteger(workerThread.lastSyncedStepIndex)
-              ? workerThread.lastSyncedStepIndex
-              : -1;
-            const stepBaseline = hasArchivedBaseline
-              ? workerThread.archivedMaxStepIndex
-              : syncedBaseline >= 0
-                ? syncedBaseline
-                : -1;
-            const effectiveStepBaseline = Math.max(
-              stepBaseline,
+            const transcriptMaxIdx =
               Number.isInteger(preComp?.maxStepIndex) && preComp.maxStepIndex >= 0
                 ? preComp.maxStepIndex
-                : -1,
+                : -1;
+            // P3-1 consistency: never fall back to lastSyncedStepIndex when archivedMaxStepIndex is missing
+            const hasEffectiveStepBaseline = hasArchivedBaseline || transcriptMaxIdx >= 0;
+            const effectiveStepBaseline = Math.max(
+              hasArchivedBaseline ? workerThread.archivedMaxStepIndex : -1,
+              transcriptMaxIdx,
             );
-            const hasNewUserTurnSignal = Boolean(
-              hasNonEmptyUserInput &&
-                (hasStepCount ? stepCount > effectiveStepBaseline : effectiveStepBaseline < 0),
+            const preArchiveUserText =
+              preComp?.latestUserStepIndex >= 0 &&
+              preComp.latestUserStepIndex <= effectiveStepBaseline
+                ? extractDirectUserMessage(preComp.latestUserText || '')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                : '';
+            const isDifferentFromPreArchivePrompt = Boolean(
+              !preArchiveUserText || normalizedHookInput !== preArchiveUserText,
             );
-            if (hasTranscriptPostArchiveUserTurn || hasNewUserTurnSignal) {
+            // initialNumSteps (stepCount) is 1-based step count; subtract 1 to compare with 0-based effectiveStepBaseline
+            const hasUnflushedNewUserTurn = Boolean(
+              !hasTranscriptPostArchiveUserTurn &&
+                hasNonEmptyUserInput &&
+                isDifferentFromPreArchivePrompt &&
+                hasEffectiveStepBaseline &&
+                hasStepCount &&
+                stepCount - 1 > effectiveStepBaseline,
+            );
+            if (hasTranscriptPostArchiveUserTurn || hasUnflushedNewUserTurn) {
               await unarchiveThread(
                 workerThread.threadId,
                 {
