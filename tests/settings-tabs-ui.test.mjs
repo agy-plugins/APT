@@ -920,6 +920,14 @@ test('Issue #83 static DOM, 4-tab container mapping/order, sticky tabs & CSS dar
     /\.settings-tabs\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*2;/,
   );
   assert.match(cssNoComments, /@media\s*\(max-width:\s*360px\)\s*\{[\s\S]*?\.settings-tabs\s*\{[\s\S]*?\.settings-tab-btn\s*\{/);
+  assert.match(
+    cssNoComments,
+    /\.settings-body\s*\{[^}]*padding:\s*0\s+var\(--pt-inline\)\s+32px;/,
+  );
+  assert.match(
+    cssNoComments,
+    /#settings-tabs\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;/,
+  );
 
   // 4. app.js slice anchors & syntax & zero native dialogs / U+00B7 & strict LF on this test
   new vm.Script(appJs, { filename: 'app.js' });

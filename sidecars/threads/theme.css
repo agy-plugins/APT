@@ -9957,8 +9957,8 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 12px var(--pt-inline) 32px;
-  scroll-padding-top: 64px;
+  padding: 0 var(--pt-inline) 32px;
+  scroll-padding-top: 56px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -9975,6 +9975,9 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 }
 .settings-body .pt-card {
   margin-bottom: 0;
+}
+#settings-install-guard-card:not([hidden]) {
+  margin-top: 10px;
 }
 
 .settings-tabs {
@@ -9993,17 +9996,19 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 }
 #settings-tabs {
   position: sticky;
-  top: 8px;
-  z-index: 12;
+  top: 0;
+  z-index: 5;
   isolation: isolate;
+  padding: 10px 4px 11px;
+  border: 0;
+  border-radius: 0;
   background: transparent;
-  border-color: transparent;
 }
 #settings-tabs::before {
   content: "";
   position: absolute;
-  top: -10px;
-  bottom: -10px;
+  top: -1px;
+  bottom: 0;
   left: -100vw;
   right: -100vw;
   background: var(--pt-bg);
@@ -10012,14 +10017,11 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   z-index: -2;
   pointer-events: none;
 }
-#settings-install-guard-card:not([hidden]) + #settings-tabs::before {
-  top: -8px;
-}
 #settings-tabs::after {
   content: "";
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
+  inset: 6px 0 7px;
+  border-radius: var(--pt-r-md);
   background: color-mix(in srgb, var(--pt-fg) 10%, var(--pt-bg));
   border: 1px solid var(--pt-line-strong);
   z-index: -1;
@@ -10122,7 +10124,7 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 }
 :root[data-theme="light"] #settings-tabs {
   background: transparent;
-  border-color: transparent;
+  border: 0;
 }
 :root[data-theme="light"] #settings-tabs::before {
   background: var(--pt-bg);
@@ -10277,6 +10279,13 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   .settings-tabs {
     padding: 2px;
     gap: 2px;
+  }
+  #settings-tabs {
+    padding: 8px 3px 9px;
+    gap: 2px;
+  }
+  #settings-tabs::after {
+    inset: 5px 0 6px;
   }
   .settings-tab-btn {
     height: 26px;

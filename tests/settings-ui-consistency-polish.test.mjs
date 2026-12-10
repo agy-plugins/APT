@@ -815,24 +815,48 @@ test('Static UI consistency contracts: sticky #settings-tabs mask, scroll-paddin
   assert.equal(/transition\s*:\s*[^;]*\ball\b/i.test(cssStripped), false);
   assert.equal(/--pt-surface\b(?!-)/.test(cssStripped), false);
 
-  // 1. Sticky #settings-tabs mask + scroll-padding-top
-  assert.match(cssStripped, /\.settings-body\s*\{[^}]*scroll-padding-top:\s*64px;/);
+  // 1. Sticky zero-gap #settings-tabs mask, zero .settings-body top padding & scroll-padding-top
   assert.match(
     cssStripped,
-    /#settings-tabs\s*\{[^}]*position:\s*sticky;[^}]*top:\s*8px;[^}]*z-index:\s*12;[^}]*isolation:\s*isolate;/,
+    /\.settings-body\s*\{[^}]*padding:\s*0\s+var\(--pt-inline\)\s+32px;[^}]*scroll-padding-top:\s*56px;/,
+  );
+  const responsiveSettingsBodyMatch = cssStripped.match(
+    /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.settings-body[^{]*\{([^}]*)\}/,
+  );
+  assert.ok(responsiveSettingsBodyMatch, 'Missing 760px responsive .settings-body rule');
+  assert.equal(/padding-top\s*:/.test(responsiveSettingsBodyMatch[1]), false);
+  assert.match(
+    cssStripped,
+    /#settings-install-guard-card:not\(\[hidden\]\)\s*\{\s*margin-top:\s*10px;\s*\}/,
   );
   assert.match(
     cssStripped,
-    /#settings-tabs::before\s*\{[^}]*position:\s*absolute;[^}]*top:\s*-10px;[^}]*bottom:\s*-10px;[^}]*left:\s*-100vw;[^}]*right:\s*-100vw;[^}]*background:\s*var\(--pt-bg\);[^}]*box-shadow:\s*0 6px 10px -6px rgba\(0,\s*0,\s*0,[^}]*z-index:\s*-2;/,
+    /#settings-tabs\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*5;[^}]*isolation:\s*isolate;[^}]*padding:\s*10px 4px 11px;[^}]*border:\s*0;[^}]*border-radius:\s*0;[^}]*background:\s*transparent;/,
   );
   assert.match(
     cssStripped,
-    /#settings-install-guard-card:not\(\[hidden\]\)\s*\+\s*#settings-tabs::before\s*\{\s*top:\s*-8px;\s*\}/,
+    /#settings-tabs::before\s*\{[^}]*position:\s*absolute;[^}]*top:\s*-1px;[^}]*bottom:\s*0;[^}]*left:\s*-100vw;[^}]*right:\s*-100vw;[^}]*background:\s*var\(--pt-bg\);[^}]*border-bottom:\s*1px solid var\(--pt-line\);[^}]*box-shadow:\s*0 6px 10px -6px rgba\(0,\s*0,\s*0,[^}]*z-index:\s*-2;/,
   );
-  assert.match(cssStripped, /#settings-tabs::after\s*\{[^}]*z-index:\s*-1;/);
+  assert.equal(
+    /#settings-install-guard-card:not\(\[hidden\]\)\s*\+\s*#settings-tabs::before/.test(cssStripped),
+    false,
+    'Legacy + #settings-tabs::before offset hack must stay removed when top: 0 is flush',
+  );
   assert.match(
     cssStripped,
-    /:root\[data-theme="light"\]\s*#settings-tabs::before\s*\{[^}]*box-shadow:\s*0 6px 10px -6px rgba\(15,\s*23,\s*42,/,
+    /#settings-tabs::after\s*\{[^}]*inset:\s*6px 0 7px;[^}]*border-radius:\s*var\(--pt-r-md\);[^}]*z-index:\s*-1;/,
+  );
+  assert.match(
+    cssStripped,
+    /@media\s*\(max-width:\s*360px\)\s*\{[\s\S]*?#settings-tabs\s*\{\s*padding:\s*8px 3px 9px;\s*gap:\s*2px;\s*\}[\s\S]*?#settings-tabs::after\s*\{\s*inset:\s*5px 0 6px;\s*\}/,
+  );
+  assert.match(
+    cssStripped,
+    /:root\[data-theme="light"\]\s*#settings-tabs\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0;/,
+  );
+  assert.match(
+    cssStripped,
+    /:root\[data-theme="light"\]\s*#settings-tabs::before\s*\{[^}]*background:\s*var\(--pt-bg\);[^}]*border-bottom-color:\s*var\(--pt-line\);[^}]*box-shadow:\s*0 6px 10px -6px rgba\(15,\s*23,\s*42,/,
   );
   assert.match(cssStripped, /:root\[data-theme="light"\]\s*#settings-tabs::after\s*\{/);
   assert.match(cssStripped, /:root\[data-status-tint="off"\]\s*#settings-tabs::after\s*\{/);
