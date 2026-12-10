@@ -338,3 +338,80 @@ test('tsk-068 动效零退化、9 类受护卡红线与零中间点/layoutMode �
     assert.equal(src.includes('apt.layoutMode'), false, `${label} 严禁引入 apt.layoutMode`);
   }
 });
+
+test('tsk-068 视觉精修：工作线程一体化容器与细间隔线、窄屏空间感及待决策卡片无缝融合', () => {
+  const css = stripCssComments(readLf(THEME_CSS_PATH));
+
+  // 1. 宽屏主从工作台一体化 10px 容器 + 左轨微沉竖分隔线 + 左轨行间细间隔线
+  const wide640Match = /@container\s+pt-threads\s*\(min-width:\s*640px\)\s*\{([\s\S]*?)\n\}/.exec(css);
+  assert.ok(wide640Match, '缺少 @container pt-threads (min-width: 640px) 规则块');
+  const wide640Css = wide640Match[1];
+  assert.match(wide640Css, /\.pt-threads-master-detail\s*\{[^}]*gap:\s*0;[^}]*border-radius:\s*var\(--pt-r-lg\);[^}]*border:\s*1px solid var\(--pt-line\);/s);
+  assert.match(wide640Css, /:root\[data-theme="light"\]\s+\.pt-threads-master-detail\s*\{[^}]*background:\s*#ffffff;[^}]*box-shadow:\s*0 1px 2px rgba\(15,\s*23,\s*42,\s*0\.04\);/s);
+  assert.match(wide640Css, /\.pt-threads-master\s*\{[^}]*padding:\s*10px 8px;[^}]*border:\s*0;[^}]*border-right:\s*1px solid var\(--pt-line\);[^}]*background:\s*rgba\(255,\s*255,\s*255,\s*0\.02\);[^}]*box-shadow:\s*none;/s);
+  assert.match(wide640Css, /:root\[data-theme="light"\]\s+\.pt-threads-master\s*\{[^}]*background:\s*rgba\(15,\s*23,\s*42,\s*0\.018\);[^}]*border-right-color:\s*var\(--pt-line\);[^}]*box-shadow:\s*none;/s);
+  assert.match(wide640Css, /\.pt-threads-detail\s*\{[^}]*padding:\s*14px 18px;/s);
+  assert.match(css, /@container\s+pt-threads\s*\(min-width:\s*840px\)\s*\{[^}]*\.pt-threads-master-detail\s*\{[^}]*gap:\s*0;/s);
+
+  const masterItemBlk = extractCssRuleBlock(css, 'button.pt-ctask-master-item {');
+  assert.match(masterItemBlk, /padding:\s*9px 10px;/);
+  const masterItemDivBlk = extractCssRuleBlock(css, '.pt-ctask-master-list > button.pt-ctask-master-item + button.pt-ctask-master-item::before {');
+  assert.match(masterItemDivBlk, /height:\s*1px;/);
+  assert.match(masterItemDivBlk, /color-mix\(in srgb,\s*var\(--pt-line\)\s+55%,\s*transparent\)/);
+  assert.match(css, /\.pt-ctask-master-list > button\.pt-ctask-master-item\.is-selected \+ button\.pt-ctask-master-item::before[\s\S]*?opacity:\s*0;/);
+
+  // 2. 右侧详情头部分隔留白、活跃/已归档列表行间细间隔线与窄屏方案 C 同步空间感
+  const detailHdrBlk = extractCssRuleBlock(css, '.pt-ctask-detail-hdr {');
+  assert.match(detailHdrBlk, /padding:\s*0 0 12px;/);
+  assert.match(detailHdrBlk, /margin-bottom:\s*12px;/);
+  assert.match(detailHdrBlk, /border-bottom:\s*1px solid var\(--pt-line\);/);
+  assert.match(extractCssRuleBlock(css, '.pt-ctask-detail-body > .pt-ctask-threads {'), /gap:\s*0;/);
+  assert.match(css, /\.pt-ctask-detail-arch-list\s*\{\s*display:\s*flex;\s*flex-direction:\s*column;\s*gap:\s*0;/);
+
+  const lanedCardBlk = extractCssRuleBlock(css, '.pt-ctask-groups.is-laned > .pt-ctask-card {');
+  assert.match(lanedCardBlk, /padding:\s*10px 10px;[^}]*border-radius:\s*var\(--pt-r-md\);[^}]*border-color:\s*transparent;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;/s);
+  const lanedCardDivBlk = extractCssRuleBlock(css, '.pt-ctask-groups.is-laned > .pt-ctask-card + .pt-ctask-card::before {');
+  assert.match(lanedCardDivBlk, /height:\s*1px;/);
+  assert.match(css, /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-ctask-groups\.is-laned\s*>\s*\.pt-ctask-card/);
+  assert.match(css, /#coord-tasks-detail-pane \.pt-ctask-threads > \.o2-th \+ \.o2-th::before/);
+  assert.match(css, /#coord-tasks-groups\.pt-ctask-groups\.is-laned \.pt-ctask-threads > \.o2-th \+ \.o2-th::before/);
+  assert.match(css, /#coord-tasks-detail-pane \.pt-ctask-detail-arch-list > \.qrow \+ \.qrow::before/);
+  assert.match(css, /#coord-tasks-groups\.pt-ctask-groups\.is-laned \.pt-ctask-arch-list > \.qrow \+ \.qrow::before/);
+
+  // 3. 待决策卡片与外面板无缝融合（去框中框 + 多条间横细线 + 四态覆盖 + dec-NNN/按钮协调）
+  const decListBlk = extractCssRuleBlock(css, '.decisions-list {');
+  assert.match(decListBlk, /padding:\s*0;[^}]*gap:\s*0;/s);
+  for (const fusedSel of [
+    '.decisions-list > .decision-card,\n.decisions-list > .decision-card.is-auto {',
+    ':root[data-theme="light"] .decisions-list > .decision-card,\n:root[data-theme="light"] .decisions-list > .decision-card.is-auto {',
+    ':root[data-status-tint="off"] .decisions-list > .decision-card,\n:root[data-status-tint="off"] .decisions-list > .decision-card.is-auto,\n:root[data-theme="light"][data-status-tint="off"] .decisions-list > .decision-card,\n:root[data-theme="light"][data-status-tint="off"] .decisions-list > .decision-card.is-auto {',
+  ]) {
+    const blk = extractCssRuleBlock(css, fusedSel);
+    assert.match(blk, /border:\s*0;/);
+    assert.match(blk, /border-color:\s*transparent;/);
+    assert.match(blk, /border-radius:\s*0;/);
+    assert.match(blk, /background:\s*transparent;/);
+    assert.match(blk, /box-shadow:\s*none;/);
+  }
+  assert.match(extractCssRuleBlock(css, '.decisions-list > .decision-card,\n.decisions-list > .decision-card.is-auto {'), /padding:\s*12px 14px;/);
+  for (const sepSel of [
+    '.decisions-list > .decision-card + .decision-card,\n.decisions-list > .decision-card + .decision-card.is-auto {',
+    ':root[data-theme="light"] .decisions-list > .decision-card + .decision-card,\n:root[data-theme="light"] .decisions-list > .decision-card + .decision-card.is-auto {',
+    ':root[data-status-tint="off"] .decisions-list > .decision-card + .decision-card,\n:root[data-status-tint="off"] .decisions-list > .decision-card + .decision-card.is-auto,\n:root[data-theme="light"][data-status-tint="off"] .decisions-list > .decision-card + .decision-card,\n:root[data-theme="light"][data-status-tint="off"] .decisions-list > .decision-card + .decision-card.is-auto {',
+  ]) {
+    const blk = extractCssRuleBlock(css, sepSel);
+    assert.match(blk, /border-top:\s*1px solid var\(--pt-line\);/);
+  }
+  for (const idPrefix of [
+    '.decisions-list .decision-id-badge,\n:root[data-status-tint="off"] .decisions-list .decision-id-badge {',
+    ':root[data-theme="light"] .decisions-list .decision-id-badge,\n:root[data-theme="light"][data-status-tint="off"] .decisions-list .decision-id-badge {',
+    ':root[data-status-tint="off"] .decisions-list .decision-id-badge {',
+    ':root[data-theme="light"][data-status-tint="off"] .decisions-list .decision-id-badge {',
+  ]) {
+    const blk = extractCssRuleBlock(css, idPrefix);
+    assert.match(blk, /background:\s*transparent;/);
+    assert.match(blk, /border-color:\s*transparent;/);
+  }
+  assert.match(extractCssRuleBlock(css, '.dec-btn {'), /height:\s*25px;\s*padding:\s*0 10px;/);
+  assert.match(css, /:root\[data-status-tint="off"\]\s+\.decisions-hdr:hover:not\(:disabled\)/);
+});
