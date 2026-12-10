@@ -22008,18 +22008,55 @@ button.pt-ctask-master-item.is-selected:hover:not(:disabled) {
 .pt-ctask-detail-progress.is-done .pt-ctask-detail-progress-fill {
   background: var(--pt-ok);
 }
+.pt-ctask-detail-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 10px;
+}
 .pt-ctask-detail-tabs {
   display: inline-flex;
-  align-self: flex-start;
+  flex: 0 1 auto;
   align-items: center;
   gap: 2px;
   max-width: 100%;
   min-width: 0;
   padding: 2px;
-  margin-bottom: 10px;
+  margin-bottom: 0;
   border-radius: var(--pt-r-md);
   border: 1px solid var(--pt-line);
   background: var(--pt-surface-2);
+}
+button.pt-ctask-detail-fold-btn {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: var(--pt-r-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pt-sub);
+  box-shadow: none;
+  transition: background-color 0.14s var(--pt-ease), color 0.14s var(--pt-ease);
+}
+button.pt-ctask-detail-fold-btn svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.6;
+}
+button.pt-ctask-detail-fold-btn:hover:not(:disabled) {
+  background: var(--pt-hover);
+  border-color: transparent;
+  color: var(--pt-fg);
+}
+button.pt-ctask-detail-fold-btn:active:not(:disabled) {
+  transform: none;
+}
+button.pt-ctask-detail-fold-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--pt-accent) 70%, transparent);
+  outline-offset: 1px;
 }
 button.pt-ctask-detail-tab {
   height: 24px;
@@ -22399,6 +22436,9 @@ button.pt-ctask-detail-arch-clear[hidden] {
     margin-left: -1px;
     border-radius: 0 calc(var(--pt-r-lg) - 1px) calc(var(--pt-r-lg) - 1px) 0;
   }
+  #o2-threads-section.is-master-detail #btn-threads-bulk-fold {
+    display: none;
+  }
 }
 @container pt-threads (min-width: 840px) {
   .pt-threads-master-detail {
@@ -22434,6 +22474,20 @@ button.pt-ctask-detail-arch-clear[hidden] {
 :root[data-theme="light"] .pt-ctask-detail-tabs {
   background: #f1f5f9;
   border-color: var(--pt-line);
+}
+:root[data-theme="light"] button.pt-ctask-detail-fold-btn {
+  background: transparent;
+  border-color: transparent;
+  color: var(--pt-sub);
+}
+:root[data-theme="light"] button.pt-ctask-detail-fold-btn:hover:not(:disabled) {
+  background: var(--pt-hover);
+  border-color: transparent;
+  color: var(--pt-fg);
+}
+:root[data-theme="light"] button.pt-ctask-detail-fold-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--pt-accent) 75%, transparent);
+  outline-offset: 1px;
 }
 :root[data-theme="light"] button.pt-ctask-detail-tab.is-active,
 :root[data-theme="light"] button.pt-ctask-detail-tab.is-active:hover:not(:disabled) {
@@ -22611,6 +22665,18 @@ button.pt-ctask-detail-arch-clear[hidden] {
 }
 :root[data-theme="light"][data-status-tint="off"] .pt-ctask-detail-progress.is-done .pt-ctask-detail-progress-fill {
   background: var(--pt-ok);
+}
+:root[data-status-tint="off"] button.pt-ctask-detail-fold-btn,
+:root[data-theme="light"][data-status-tint="off"] button.pt-ctask-detail-fold-btn {
+  background: transparent;
+  border-color: transparent;
+  color: var(--pt-sub);
+}
+:root[data-status-tint="off"] button.pt-ctask-detail-fold-btn:hover:not(:disabled),
+:root[data-theme="light"][data-status-tint="off"] button.pt-ctask-detail-fold-btn:hover:not(:disabled) {
+  background: var(--pt-hover);
+  border-color: transparent;
+  color: var(--pt-fg);
 }
 
 @media (max-width: 360px) {

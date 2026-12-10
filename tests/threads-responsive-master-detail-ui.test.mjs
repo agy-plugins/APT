@@ -1985,9 +1985,34 @@ test('6. Static guardrails: zero layout-mode hacks, 19 infinite / 0 transition:a
     /:root\[data-theme="light"\]\s+\.pt-ctask-detail-progress-fill\s*\{/,
     /:root\[data-status-tint="off"\]\s+\.pt-ctask-detail-progress-fill\s*\{/,
     /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-ctask-detail-progress-fill\s*\{/,
+    /button\.pt-ctask-detail-fold-btn\s*\{/,
+    /:root\[data-theme="light"\]\s+button\.pt-ctask-detail-fold-btn\s*\{/,
+    /:root\[data-status-tint="off"\]\s+button\.pt-ctask-detail-fold-btn,\s*:root\[data-theme="light"\]\[data-status-tint="off"\]\s+button\.pt-ctask-detail-fold-btn\s*\{/,
   ]) {
     assert.match(cssNoComments, selectorPattern, `Missing 4-theme parity rule matching ${selectorPattern}`);
   }
+
+  // dec-239 Scheme A: tab row flex justify-between, 26px borderless ghost fold button, and wide-only topbar bulk-fold hide
+  assert.match(
+    cssNoComments,
+    /\.pt-ctask-detail-tabs-row\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*space-between;[^}]*gap:\s*8px;/s,
+  );
+  assert.match(
+    cssNoComments,
+    /button\.pt-ctask-detail-fold-btn\s*\{[^}]*width:\s*26px;[^}]*height:\s*26px;[^}]*border-radius:\s*var\(--pt-r-sm\);[^}]*border:\s*1px solid transparent;[^}]*background:\s*transparent;[^}]*color:\s*var\(--pt-sub\);/s,
+  );
+  assert.match(
+    cssNoComments,
+    /button\.pt-ctask-detail-fold-btn\s+svg\s*\{[^}]*width:\s*14px;[^}]*height:\s*14px;/s,
+  );
+  assert.match(
+    cssNoComments,
+    /button\.pt-ctask-detail-fold-btn:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--pt-hover\);[^}]*border-color:\s*transparent;[^}]*color:\s*var\(--pt-fg\);/s,
+  );
+  assert.match(
+    cssNoComments,
+    /button\.pt-ctask-detail-fold-btn:focus-visible\s*\{[^}]*outline:\s*2px solid/s,
+  );
 
   // Scheme 1 master-rail capsule geometry, transition safety & wide fixed-height contract
   assert.match(
@@ -2011,6 +2036,10 @@ test('6. Static guardrails: zero layout-mode hacks, 19 infinite / 0 transition:a
   assert.match(
     wide640Block[1],
     /\.pt-threads-detail\s*\{[^}]*border-left:\s*1px solid var\(--pt-line\);[^}]*margin-left:\s*-1px;/s,
+  );
+  assert.match(
+    wide640Block[1],
+    /#o2-threads-section\.is-master-detail\s+#btn-threads-bulk-fold\s*\{\s*display:\s*none;\s*\}/,
   );
   const baseMasterBlock = cssNoComments.match(/(?:^|\n)\.pt-threads-master\s*\{([\s\S]*?)\n\}/);
   assert.ok(baseMasterBlock, 'Missing base .pt-threads-master block');
@@ -2039,6 +2068,8 @@ test('6. Static guardrails: zero layout-mode hacks, 19 infinite / 0 transition:a
     'coordTaskDetailTabsAria',
     'coordTaskDetailTabActive',
     'coordTaskDetailTabArchived',
+    'coordTaskDetailFoldCollapseTip',
+    'coordTaskDetailFoldExpandTip',
     'coordTaskDetailArchSearchPh',
     'coordTaskDetailArchSearchAria',
     'coordTaskDetailArchClearTip',
@@ -2239,6 +2270,118 @@ test('7. Scheme 1 left master-rail in-bar text capsule: rendering, 0..100 clampi
     assert.strictEqual(partTw.prog, partProgBefore);
     assert.equal(partTw.txtText, '待辦 10/10');
     assert.equal(partTw.pctText, '100%');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('8. dec-239 Scheme A: wide grouped .is-master-detail marker, right-aligned 26px tab-row ghost fold button & single-task active thread folding', async () => {
+  const baseMs = Date.now();
+  let curSnap = makeSnap({
+    locale: 'en',
+    tasks: [
+      makeTask({ key: 'tsk-a1', title: 'Alpha Active', status: 'active', active: 2, archived: 2, baseMs }),
+      makeTask({ key: 'tsk-b1', title: 'Beta Standby', status: 'active', active: 1, archived: 0, baseMs }),
+      makeTask({ key: 'tsk-empty', title: 'Zero Active', status: 'completed', active: 0, archived: 1, baseMs }),
+    ],
+    threads: [
+      makeThread({ id: 'thr-a1', seq: 1, taskId: 'tsk-a1', bucket: 'working', toolTick: 1, baseMs }),
+      makeThread({ id: 'thr-a2', seq: 2, taskId: 'tsk-a1', bucket: 'idle', baseMs }),
+      makeThread({ id: 'thr-b1', seq: 3, taskId: 'tsk-b1', bucket: 'working', toolTick: 1, baseMs }),
+    ],
+  });
+
+  const env = await bootResponsiveVm({ getSnap: () => curSnap, initialWidth: 780, initialLocale: 'en' });
+  try {
+    const { doc, hooks, triggerResize } = env;
+    const secEl = doc.getElementById('o2-threads-section');
+    assert.ok(secEl);
+    assert.equal(secEl.classList.contains('is-master-detail'), true, 'Wide grouped mode sets .is-master-detail on #o2-threads-section');
+    assert.ok(doc.getElementById('btn-threads-bulk-fold'), 'Topbar bulk-fold DOM element stays intact');
+
+    // Select tsk-a1 -> tabs row contains segmented tabs + right-aligned 26px fold icon button
+    doc.querySelector('.pt-ctask-master-item[data-task-key="tsk-a1"]').click();
+    const tabsRow = doc.querySelector('#coord-tasks-detail-pane .pt-ctask-detail-tabs-row[data-detail-slot="tabs"]');
+    assert.ok(tabsRow, 'Segmented tabs row wrapper must carry data-detail-slot="tabs"');
+    assert.ok(tabsRow.querySelector('.pt-ctask-detail-tabs[role="tablist"]'));
+    let foldBtn = tabsRow.querySelector('.pt-ctask-detail-fold-btn[data-action="coord-detail-fold-threads"]');
+    assert.ok(foldBtn, 'Active tab with >=1 active threads must render .pt-ctask-detail-fold-btn');
+    assert.equal(foldBtn.getAttribute('data-fold-mode'), 'collapse');
+    assert.equal(foldBtn.title, 'Collapse active threads');
+    assert.equal(foldBtn.getAttribute('aria-label'), 'Collapse active threads');
+    assert.ok(foldBtn.innerHTML.includes('7 4 12 9 17 4'), 'Collapse mode uses inward double-chevron SVG');
+
+    // Focus and click -> collapses ONLY tsk-a1 threads, preserves tsk-b1, preserves focus & expandedArchivedTaskThreadIds
+    const listEl = doc.getElementById('o2-threads-list');
+    foldBtn.focus();
+    foldBtn.click();
+    assert.strictEqual(doc.activeElement, doc.querySelector('.pt-ctask-detail-fold-btn'));
+    const stAfterFold = hooks.getState();
+    assert.equal(stAfterFold.threadOpenState['thr-a1'], false);
+    assert.equal(stAfterFold.threadOpenState['thr-a2'], false);
+    assert.equal(stAfterFold.threadOpenState['thr-b1'], undefined, 'Other tasks threads must remain untouched');
+    assert.deepEqual(stAfterFold.collapsedTaskIds, [], 'Detail fold must never populate narrow collapsedTaskIds');
+    assert.deepEqual(stAfterFold.expandedArchivedTaskThreadIds, []);
+
+    foldBtn = doc.querySelector('.pt-ctask-detail-fold-btn');
+    assert.equal(foldBtn.getAttribute('data-fold-mode'), 'expand');
+    assert.equal(foldBtn.title, 'Expand active threads');
+    assert.equal(foldBtn.getAttribute('aria-label'), 'Expand active threads');
+    assert.ok(foldBtn.innerHTML.includes('7 10 12 5 17 10'), 'Expand mode uses outward double-chevron SVG');
+    assert.equal(doc.querySelector('.o2-th[data-th-card="thr-a1"]').classList.contains('open'), false);
+    assert.equal(doc.querySelector('.o2-th[data-th-card="thr-a2"]').classList.contains('open'), false);
+
+    // Click again -> expands tsk-a1 threads back
+    foldBtn.click();
+    assert.equal(hooks.getState().threadOpenState['thr-a1'], true);
+    assert.equal(hooks.getState().threadOpenState['thr-a2'], true);
+    assert.equal(doc.querySelector('.pt-ctask-detail-fold-btn').getAttribute('data-fold-mode'), 'collapse');
+
+    // Individual thread toggles sync .pt-ctask-detail-fold-btn in-place without rewriting #o2-threads-list
+    const writesBeforeIndiv = listEl._innerHTMLWrites;
+    const svgBeforeLocale = doc.querySelector('.pt-ctask-detail-fold-btn svg');
+    doc.querySelector('.o2-th[data-th-card="thr-a1"] .o2-fold-btn').click();
+    assert.equal(listEl._innerHTMLWrites, writesBeforeIndiv);
+    assert.equal(doc.querySelector('.pt-ctask-detail-fold-btn').getAttribute('data-fold-mode'), 'collapse');
+    assert.strictEqual(doc.querySelector('.pt-ctask-detail-fold-btn svg'), svgBeforeLocale, 'Same fold mode keeps SVG DOM node');
+
+    doc.querySelector('.o2-th[data-th-card="thr-a2"] .o2-fold-btn').click();
+    assert.equal(listEl._innerHTMLWrites, writesBeforeIndiv);
+    assert.equal(doc.querySelector('.pt-ctask-detail-fold-btn').getAttribute('data-fold-mode'), 'expand');
+
+    // Locale switches update title & aria-label in-place while preserving button & SVG when mode stays unchanged
+    const btnBeforeLoc = doc.querySelector('.pt-ctask-detail-fold-btn');
+    const svgAtExpand = btnBeforeLoc.querySelector('svg');
+    hooks.applyLocale('zh-CN');
+    assert.strictEqual(doc.querySelector('.pt-ctask-detail-fold-btn'), btnBeforeLoc);
+    assert.strictEqual(doc.querySelector('.pt-ctask-detail-fold-btn svg'), svgAtExpand);
+    assert.equal(btnBeforeLoc.title, '展开当前活跃线程');
+    assert.equal(btnBeforeLoc.getAttribute('aria-label'), '展开当前活跃线程');
+    hooks.applyLocale('zh-TW');
+    assert.equal(btnBeforeLoc.title, '展開當前活躍執行緒');
+    assert.equal(btnBeforeLoc.getAttribute('aria-label'), '展開當前活躍執行緒');
+    hooks.applyLocale('en');
+
+    // Switching to Archived tab omits .pt-ctask-detail-fold-btn; switching back restores it
+    doc.querySelector('#coord-task-detail-tab-archived').click();
+    assert.equal(doc.querySelector('.pt-ctask-detail-fold-btn'), null, 'Archived tab must hide detail fold icon button');
+    doc.querySelector('#coord-task-detail-tab-active').click();
+    assert.ok(doc.querySelector('.pt-ctask-detail-fold-btn'), 'Returning to active tab restores detail fold icon button');
+
+    // Task with 0 active threads omits .pt-ctask-detail-fold-btn on active tab
+    doc.querySelector('.pt-ctask-master-item[data-task-key="tsk-empty"]').click();
+    assert.equal(doc.querySelector('.pt-ctask-detail-fold-btn'), null, 'Task with 0 active threads must omit detail fold icon button');
+
+    // Flat mode & narrow layout clear .is-master-detail so topbar #btn-threads-bulk-fold remains visible
+    hooks.setBoardGroupMode('flat');
+    assert.equal(doc.getElementById('o2-threads-section').classList.contains('is-master-detail'), false);
+    hooks.setBoardGroupMode('grouped');
+    assert.equal(doc.getElementById('o2-threads-section').classList.contains('is-master-detail'), true);
+
+    triggerResize(420);
+    assert.equal(doc.getElementById('o2-threads-section').classList.contains('is-master-detail'), false);
+    triggerResize(780);
+    assert.equal(doc.getElementById('o2-threads-section').classList.contains('is-master-detail'), true);
   } finally {
     env.cleanup();
   }

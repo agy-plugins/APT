@@ -1767,6 +1767,8 @@
       coordTaskDetailTabsAria: 'Task thread views',
       coordTaskDetailTabActive: (n) => `Active threads (${n})`,
       coordTaskDetailTabArchived: (n) => `Archived linked threads (${n})`,
+      coordTaskDetailFoldCollapseTip: 'Collapse active threads',
+      coordTaskDetailFoldExpandTip: 'Expand active threads',
       coordTaskDetailArchSearchPh: 'Filter by title, ID or branch…',
       coordTaskDetailArchSearchAria: 'Filter archived linked threads',
       coordTaskDetailArchClearTip: 'Clear filter',
@@ -4200,6 +4202,8 @@
       coordTaskDetailTabsAria: '任务线程视图',
       coordTaskDetailTabActive: (n) => `活跃线程 (${n})`,
       coordTaskDetailTabArchived: (n) => `已归档关联线程 (${n})`,
+      coordTaskDetailFoldCollapseTip: '折叠当前活跃线程',
+      coordTaskDetailFoldExpandTip: '展开当前活跃线程',
       coordTaskDetailArchSearchPh: '按标题、编号或分支过滤…',
       coordTaskDetailArchSearchAria: '过滤已归档关联线程',
       coordTaskDetailArchClearTip: '清除过滤',
@@ -6601,6 +6605,8 @@
       coordTaskDetailTabsAria: '任務執行緒檢視',
       coordTaskDetailTabActive: (n) => `活躍執行緒 (${n})`,
       coordTaskDetailTabArchived: (n) => `已封存關聯執行緒 (${n})`,
+      coordTaskDetailFoldCollapseTip: '收起當前活躍執行緒',
+      coordTaskDetailFoldExpandTip: '展開當前活躍執行緒',
       coordTaskDetailArchSearchPh: '依標題、編號或分支篩選…',
       coordTaskDetailArchSearchAria: '篩選已封存關聯執行緒',
       coordTaskDetailArchClearTip: '清除篩選',
@@ -7401,6 +7407,10 @@
       '<svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="7 4 12 9 17 4"/><polyline points="7 20 12 15 17 20"/></svg>',
     unfoldAll:
       '<svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="7 10 12 5 17 10"/><polyline points="7 14 12 19 17 14"/></svg>',
+    detailFoldAll:
+      '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="7 4 12 9 17 4"/><polyline points="7 20 12 15 17 20"/></svg>',
+    detailUnfoldAll:
+      '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="7 10 12 5 17 10"/><polyline points="7 14 12 19 17 14"/></svg>',
     check: '<svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
     plus: '<svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
     arrowUp:
@@ -16470,6 +16480,84 @@
     return `<div class="pt-ctask-detail-arch-search" data-detail-slot="arch-toolbar"${isHidden ? ' hidden' : ''}><div class="pt-ctask-detail-arch-field"><span class="pt-ctask-detail-arch-ico" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></span><input type="text" id="coord-task-detail-arch-input" class="pt-ctask-detail-arch-input" data-task-key="${esc(taskKey)}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="${esc(t.coordTaskDetailArchSearchPh || '')}" aria-label="${esc(t.coordTaskDetailArchSearchAria || '')}" value="${esc(query)}"><button type="button" class="pt-ctask-detail-arch-clear" data-action="coord-task-detail-arch-clear" title="${esc(clearTip)}" aria-label="${esc(clearTip)}"${query ? '' : ' hidden'}>×</button></div><span class="pt-ctask-detail-arch-count tabular" aria-live="polite">${esc(countText)}</span></div>`;
   }
 
+  function getCoordTaskDetailFoldState(threads = [], t = L()) {
+    const list = Array.isArray(threads) ? threads.filter((th) => th && th.threadId) : [];
+    if (!list.length) {
+      return { visible: false, mode: 'collapse', tip: '', iconHtml: '' };
+    }
+    const anyExpanded = list.some((th) =>
+      typeof isThreadCardOpen === 'function'
+        ? Boolean(isThreadCardOpen(th))
+        : typeof threadOpenState !== 'undefined' && threadOpenState.has(th.threadId)
+          ? Boolean(threadOpenState.get(th.threadId))
+          : th.bucket === 'working' || th.bucket === 'waiting',
+    );
+    const mode = anyExpanded ? 'collapse' : 'expand';
+    const tip =
+      mode === 'collapse'
+        ? t?.coordTaskDetailFoldCollapseTip || t?.threadsCollapseAllFlatTip || ''
+        : t?.coordTaskDetailFoldExpandTip || t?.threadsExpandAllFlatTip || '';
+    const iconHtml =
+      typeof ICONS !== 'undefined'
+        ? mode === 'collapse'
+          ? ICONS.detailFoldAll || ICONS.foldAll || ''
+          : ICONS.detailUnfoldAll || ICONS.unfoldAll || ''
+        : '';
+    return { visible: true, mode, tip, iconHtml };
+  }
+
+  function syncCoordTaskDetailFoldButton(rootEl = null, snap = null) {
+    const root =
+      rootEl && typeof rootEl.querySelector === 'function'
+        ? rootEl
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('threads-cards')
+          : null;
+    if (!root) return false;
+    const foldBtn = root.querySelector?.('.pt-ctask-detail-fold-btn') || null;
+    if (!foldBtn) return false;
+    const effectiveSnap =
+      snap && typeof snap === 'object'
+        ? snap
+        : typeof lastSnap !== 'undefined'
+          ? lastSnap
+          : null;
+    const active = (Array.isArray(effectiveSnap?.threads)
+      ? effectiveSnap.threads
+      : typeof cachedThreads !== 'undefined' && Array.isArray(cachedThreads)
+        ? cachedThreads
+        : []
+    ).filter((x) => x && !x.archived && x.purpose !== 'task_dossier_refresh');
+    const activeTasks =
+      typeof getActiveSnapTasks === 'function' ? getActiveSnapTasks(effectiveSnap) : [];
+    const foldCtx =
+      typeof getThreadsWideDetailFoldTargets === 'function'
+        ? getThreadsWideDetailFoldTargets(active, activeTasks)
+        : null;
+    if (
+      !foldCtx ||
+      foldCtx.tab !== 'active' ||
+      !Array.isArray(foldCtx.threads) ||
+      !foldCtx.threads.length
+    ) {
+      return false;
+    }
+    const foldState =
+      typeof getCoordTaskDetailFoldState === 'function'
+        ? getCoordTaskDetailFoldState(foldCtx.threads, L())
+        : null;
+    if (!foldState || !foldState.visible) return false;
+    const prevMode = foldBtn.dataset?.foldMode || foldBtn.getAttribute?.('data-fold-mode') || '';
+    if (foldBtn.dataset) foldBtn.dataset.foldMode = foldState.mode;
+    else foldBtn.setAttribute?.('data-fold-mode', foldState.mode);
+    foldBtn.title = foldState.tip;
+    foldBtn.setAttribute?.('aria-label', foldState.tip);
+    if (prevMode !== foldState.mode) {
+      foldBtn.innerHTML = foldState.iconHtml;
+    }
+    return true;
+  }
+
   function renderCoordTaskDetailPaneHtml(selKey = '', task = null, threads = [], decisionThreadIds = null, t = L()) {
     const list = Array.isArray(threads) ? threads : [];
     const threadsHtml = list.length
@@ -16490,7 +16578,14 @@
       const isActive = tab === key;
       return `<button type="button" role="tab" id="coord-task-detail-tab-${key}" class="pt-ctask-detail-tab${isActive ? ' is-active' : ''}" data-action="coord-task-detail-tab" data-detail-tab="${key}" aria-selected="${isActive ? 'true' : 'false'}" aria-controls="coord-task-detail-body" tabindex="${isActive ? '0' : '-1'}">${esc(label)}</button>`;
     };
-    const tabsHtml = `<div class="pt-ctask-detail-tabs" role="tablist" data-detail-slot="tabs" aria-label="${esc(t.coordTaskDetailTabsAria || '')}">${renderTab('active', typeof t.coordTaskDetailTabActive === 'function' ? t.coordTaskDetailTabActive(list.length) : String(list.length))}${renderTab('archived', typeof t.coordTaskDetailTabArchived === 'function' ? t.coordTaskDetailTabArchived(archivedCnt) : String(archivedCnt))}</div>`;
+    const foldState =
+      tab === 'active' && list.length > 0 && typeof getCoordTaskDetailFoldState === 'function'
+        ? getCoordTaskDetailFoldState(list, t)
+        : { visible: false, mode: 'collapse', tip: '', iconHtml: '' };
+    const foldBtnHtml = foldState.visible
+      ? `<button type="button" class="pt-ctask-detail-fold-btn" data-action="coord-detail-fold-threads" data-fold-mode="${esc(foldState.mode)}" data-task-key="${esc(taskKey)}" title="${esc(foldState.tip)}" aria-label="${esc(foldState.tip)}">${foldState.iconHtml}</button>`
+      : '';
+    const tabsHtml = `<div class="pt-ctask-detail-tabs-row" data-detail-slot="tabs"><div class="pt-ctask-detail-tabs" role="tablist" aria-label="${esc(t.coordTaskDetailTabsAria || '')}">${renderTab('active', typeof t.coordTaskDetailTabActive === 'function' ? t.coordTaskDetailTabActive(list.length) : String(list.length))}${renderTab('archived', typeof t.coordTaskDetailTabArchived === 'function' ? t.coordTaskDetailTabArchived(archivedCnt) : String(archivedCnt))}</div>${foldBtnHtml}</div>`;
     let toolbarHtml = '';
     let bodyInnerHtml = '';
     if (tab === 'archived') {
@@ -16721,6 +16816,62 @@
       }
       commitDetailArchivedQuery('', { force: true });
       focusThreadsElementSafely(findCoordTaskDetailArchInput(container));
+      return true;
+    }
+    if (action === 'coord-detail-fold-threads') {
+      if (actionEl?.disabled || actionEl?.hidden) return true;
+      const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+      if (!snap) return true;
+      const active = (Array.isArray(snap.threads) ? snap.threads : []).filter(
+        (x) => x && !x.archived && x.purpose !== 'task_dossier_refresh',
+      );
+      const activeTasks =
+        typeof getActiveSnapTasks === 'function' ? getActiveSnapTasks(snap) : [];
+      const foldCtx =
+        typeof getThreadsWideDetailFoldTargets === 'function'
+          ? getThreadsWideDetailFoldTargets(active, activeTasks)
+          : null;
+      if (
+        !foldCtx ||
+        foldCtx.tab !== 'active' ||
+        !Array.isArray(foldCtx.threads) ||
+        !foldCtx.threads.length
+      ) {
+        return true;
+      }
+      const foldState =
+        typeof getCoordTaskDetailFoldState === 'function'
+          ? getCoordTaskDetailFoldState(foldCtx.threads, L())
+          : null;
+      const nextOpen = foldState ? foldState.mode !== 'collapse' : false;
+      if (typeof threadOpenState !== 'undefined') {
+        for (const th of foldCtx.threads) {
+          if (th?.threadId) threadOpenState.set(th.threadId, nextOpen);
+        }
+      }
+      const shouldRestoreFocus = Boolean(
+        actionEl && typeof document !== 'undefined' && document.activeElement === actionEl,
+      );
+      rerenderThreadsWorkspace();
+      const liveRoot =
+        container && typeof container.querySelector === 'function'
+          ? container
+          : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+            ? document.getElementById('threads-cards')
+            : null;
+      if (nextOpen) {
+        if (typeof refreshRelativeTimeElements === 'function') {
+          refreshRelativeTimeElements(liveRoot || null);
+        }
+        if (typeof refreshLiveThreadDurations === 'function') {
+          refreshLiveThreadDurations();
+        }
+      }
+      if (shouldRestoreFocus) {
+        focusThreadsElementSafely(
+          liveRoot?.querySelector?.('.pt-ctask-detail-fold-btn') || null,
+        );
+      }
       return true;
     }
     return false;
@@ -32552,6 +32703,13 @@
       typeof t.threadsToggleAria === 'function'
         ? t.threadsToggleAria(active.length)
         : `${t.secThreads} (${active.length})`;
+    const isMasterDetail = Boolean(
+      coordTasksCap &&
+        hasActiveTasks &&
+        activeGroupMode === 'grouped' &&
+        typeof isThreadsWideLayoutActive === 'function' &&
+        isThreadsWideLayoutActive(),
+    );
     const bulkMeta =
       typeof computeThreadsBulkFoldState === 'function'
         ? computeThreadsBulkFoldState(active, effectiveSnap, {
@@ -32583,6 +32741,7 @@
         coordTasksCap,
         hasActiveTasks,
         activeGroupMode,
+        isMasterDetail,
         bulkMeta,
       };
     }
@@ -32601,7 +32760,7 @@
       : batchBtnHtml;
 
     return `
-      <section id="o2-threads-section" class="o2-threads${isCollapsed ? ' collapsed' : ''}">
+      <section id="o2-threads-section" class="o2-threads${isCollapsed ? ' collapsed' : ''}${isMasterDetail ? ' is-master-detail' : ''}">
         <div class="o2-h">
           <h3 class="o2-h-title">
             <button type="button" id="btn-threads-toggle" class="o2-h-toggle" data-action="toggle-threads-section" aria-expanded="${isCollapsed ? 'false' : 'true'}" aria-controls="o2-threads-list" title="${esc(toggleTip)}" aria-label="${esc(toggleAriaLabel)}">
@@ -32637,6 +32796,11 @@
       metaOnly: true,
     });
     if (!meta) return;
+    const secEl =
+      cardsEl.id === 'o2-threads-section' ? cardsEl : cardsEl.querySelector('#o2-threads-section');
+    if (secEl?.classList?.toggle) {
+      secEl.classList.toggle('is-master-detail', Boolean(meta.isMasterDetail));
+    }
     const toggleBtn = cardsEl.querySelector('#btn-threads-toggle');
     if (toggleBtn) {
       toggleBtn.title = meta.toggleTip;
@@ -34834,6 +34998,12 @@
           if (typeof syncThreadsBulkFoldButton === 'function') {
             syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
           }
+          if (typeof syncCoordTaskDetailFoldButton === 'function') {
+            syncCoordTaskDetailFoldButton(
+              container,
+              typeof lastSnap !== 'undefined' ? lastSnap : null,
+            );
+          }
           return;
         }
         if (action === 'threads-bulk-fold' || actionEl.id === 'btn-threads-bulk-fold') {
@@ -34937,6 +35107,12 @@
           if (typeof syncThreadsBulkFoldButton === 'function') {
             syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
           }
+          if (typeof syncCoordTaskDetailFoldButton === 'function') {
+            syncCoordTaskDetailFoldButton(
+              container,
+              typeof lastSnap !== 'undefined' ? lastSnap : null,
+            );
+          }
           return;
         }
         if (action === 'coord-task-toggle') {
@@ -34974,6 +35150,12 @@
           }
           if (typeof syncThreadsBulkFoldButton === 'function') {
             syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
+          }
+          if (typeof syncCoordTaskDetailFoldButton === 'function') {
+            syncCoordTaskDetailFoldButton(
+              container,
+              typeof lastSnap !== 'undefined' ? lastSnap : null,
+            );
           }
           return;
         }
@@ -35369,6 +35551,12 @@
           }
           if (typeof syncThreadsBulkFoldButton === 'function') {
             syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
+          }
+          if (typeof syncCoordTaskDetailFoldButton === 'function') {
+            syncCoordTaskDetailFoldButton(
+              container,
+              typeof lastSnap !== 'undefined' ? lastSnap : null,
+            );
           }
           return;
         }
@@ -42330,7 +42518,9 @@
     const cl = el?.classList;
     if (!cl || typeof cl.contains !== 'function') return `idx:${idx}`;
     if (cl.contains('pt-ctask-detail-hdr')) return 'slot:detail-hdr';
-    if (cl.contains('pt-ctask-detail-tabs')) return 'slot:detail-tabs';
+    if (cl.contains('pt-ctask-detail-tabs-row') || cl.contains('pt-ctask-detail-tabs')) {
+      return 'slot:detail-tabs';
+    }
     if (cl.contains('pt-ctask-detail-arch-search')) return 'slot:detail-arch-toolbar';
     if (cl.contains('pt-ctask-detail-body')) return 'slot:detail-body';
     return `idx:${idx}`;
@@ -42594,8 +42784,33 @@
           reconcileKeyedChildren(
             existSlot,
             nextSlot.children ? [...nextSlot.children] : [],
-            (el, idx) => el?.getAttribute?.('data-detail-tab') || `idx:${idx}`,
-            patchElementInPlace,
+            (el, idx) =>
+              el?.classList?.contains?.('pt-ctask-detail-tabs')
+                ? 'tablist'
+                : el?.classList?.contains?.('pt-ctask-detail-fold-btn')
+                  ? 'fold-btn'
+                  : el?.getAttribute?.('data-detail-tab') || `idx:${idx}`,
+            (existChild, nextChild) => {
+              if (existChild.classList?.contains?.('pt-ctask-detail-tabs')) {
+                syncElementAttributes(existChild, nextChild);
+                reconcileKeyedChildren(
+                  existChild,
+                  nextChild.children ? [...nextChild.children] : [],
+                  (el, idx) => el?.getAttribute?.('data-detail-tab') || `idx:${idx}`,
+                  patchElementInPlace,
+                );
+                return;
+              }
+              if (existChild.classList?.contains?.('pt-ctask-detail-fold-btn')) {
+                const prevMode = existChild.getAttribute?.('data-fold-mode') || '';
+                const nextMode = nextChild.getAttribute?.('data-fold-mode') || '';
+                if (prevMode && prevMode === nextMode && existChild.children?.length > 0) {
+                  syncElementAttributes(existChild, nextChild);
+                  return;
+                }
+              }
+              patchElementInPlace(existChild, nextChild);
+            },
           );
         } else if (slotKey === 'slot:detail-arch-toolbar') {
           patchThreadsDetailArchToolbar(existSlot, nextSlot);
