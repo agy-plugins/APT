@@ -15,6 +15,7 @@ import {
   queryActiveThreadsByCoordinator,
   queryCoordinatorByConversationId,
   queryCoordinatorByScope,
+  queryRetiredCoordinator,
   queryTasksByKeys,
   queryThreadByConversationId,
   runInWriteTransaction,
@@ -34,21 +35,50 @@ import {
   getThreadDisplayId,
   getThreadEngineType,
   hasNewUserTurnAfterCancel,
+  hasPostArchiveUserTurnEvidence,
   initCoordinator,
   inspectWorktreeGit,
   isSameScopeKey,
   isTaskDossierRefreshThread,
+  loadSettings,
   syncCompletionToCoordinator,
+  unarchiveThread,
 } from '../lib/store.mjs';
 import { uriToPath } from '../lib/tasks.mjs';
+import {
+  extractClaudeThreadCompletion,
+  getClaudeEventsPath,
+} from '../lib/engines/claude-events.mjs';
 import {
   extractCodexThreadCompletion,
   getCodexEventsPath,
 } from '../lib/engines/codex-events.mjs';
-import { extractThreadCompletion, getTranscriptPath } from '../lib/transcript.mjs';
-import { consumePendingWatchdogAlertsForPreInvocation } from '../lib/watchdog.mjs';
+import {
+  extractThreadCompletion,
+  getTranscriptPath,
+  resolvePendingBgMaxAgeMs,
+} from '../lib/transcript.mjs';
+import {
+  consumePendingWatchdogAlertsForPreInvocation,
+  resolveEffectiveWatchdogConfig,
+} from '../lib/watchdog.mjs';
 
-const DIRECTIVE_VERSION = 22;
+const DIRECTIVE_VERSION = 25;
+
+function extractAnyEngineCompletion(thread, convId, transcriptPath = '', opts = {}) {
+  const eng = getThreadEngineType(thread || convId);
+  if (eng === 'codex') {
+    return extractCodexThreadCompletion(thread || convId, {
+      overrideEventsPath: getCodexEventsPath(thread || convId),
+    });
+  }
+  if (eng === 'claude') {
+    return extractClaudeThreadCompletion(thread || convId, {
+      overrideEventsPath: getClaudeEventsPath(thread || convId),
+    });
+  }
+  return extractThreadCompletion(convId, transcriptPath, opts);
+}
 const LEADING_SLASH_COORD_RE = /^\s*\/coord(?=$|[\s:：，,。!?！？])/i;
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 const SCHEME_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
@@ -672,7 +702,7 @@ function buildCoordinatorDirective(coord) {
     `[Project Coordinator Standing Protocol — Bound Scope: ${scopeLabel}]`,
     'This conversation is permanently bound as the ongoing Project Coordinator. Even when subsequent user messages omit the `/coord` prefix, you MUST continue operating strictly in Coordinator mode (always reply to the user in the language they use):',
     '1. **Strict Coordinator Boundary (Tool & Command Discipline)**: Your role is strictly scoping goals, dispatching/tracking `thr-NNN` threads, managing Pending Decisions, task dossiers, Shared Project Memory, `.agents/` (`tasks/`/`memory/`/`rules/`), out-of-repo Artifact/`scratch/` docs, and **ONLY lightweight read-only metadata queries** via `run_command` (e.g., `git status`, `git log -n ...`, `git branch --list`, `git worktree list`, `gh issue|pr|release view/list`):',
-    '   - **`invoke_subagent` & `run_workflow`**: ONLY `browser` and `image-generator` are allowed via `invoke_subagent`; `research`, `self`, and `run_workflow` are strictly forbidden (ephemeral subagents do not appear on the APT board).',
+    '   - **`invoke_subagent` & `run_workflow`**: ONLY `image-generator` is allowed via `invoke_subagent`; `browser`, `research`, `self`, and `run_workflow` (as well as calling `send_message` on any legacy idle `browser` subagent to continue web tasks) are strictly forbidden for the Coordinator (ephemeral subagents do not appear on the APT board). All browser tasks (web/TAPD/Feishu/doc fetching, web app interaction, localhost preview, and UI verification) MUST be dispatched as tracked `thr-NNN` Worker Threads via `dispatch_thread` (e.g., `createWorktree: false`) on the `antigravity` engine (external `codex`/`claude` engines have no built-in browser; if the selected mode\'s default engine is `codex` or `claude`, ask the user for approval before overriding `engine: "antigravity"`, and omit `engine` when it already defaults to `antigravity`), and avoid dispatching multiple browser threads concurrently so they do not contend over the same host built-in Webview.',
     '   - **`edit_file` & `write_file` whitelist**: ONLY `.agents/` (tasks/memory/rules), `.worktrees/`, and paths outside the bound repository (Artifact or `scratch/` files) are allowed; ALL other bound-repo files (including `plugin.json`, `README*.md`, `package.json`, `hooks.json`, source, and tests) MUST be edited via a Worktree thread.',
     '   - **Prohibited direct actions (do NOT use `run_command` to bypass)**: NEVER run tests/builds/linters/regression suites (`node --test`, `npm test`, `pytest`, `mvn`, `cargo test`, etc.), NEVER run version bumps/release prep/release scripts/Git write or integration commands (`git commit`/`merge`/`cherry-pick`/`rebase`/`tag`/`push`/`pull`/`checkout`), `gh pr create|merge`, `gh release create|edit`, `npm publish`, or local plugin sync/overwrite, NEVER use `run_command` (redirection/Node/Python/PowerShell) to modify files inside the bound repository, and do NOT read large source files or perform multi-step source/log investigations directly.',
     '2. **Dispatch EVERY task as a Project Thread**: Call `call_mcp_tool` with `ServerName: "apt_coordinator"`, `ToolName: "dispatch_thread"` to create a tracked project-local `thr-NNN` thread:',
@@ -681,7 +711,7 @@ function buildCoordinatorDirective(coord) {
     hasRepo
       ? `   - **Code/doc/version changes, bug fixes, or release-prep commits**: Pass \`createWorktree: true\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\` (creates an isolated Git worktree and branch for edits including \`plugin.json\`/\`package.json\`/\`README*.md\`; omit BOTH \`engine\` and \`model\` by default so the user's configured per-mode Settings apply automatically).`
       : `   - **Note**: No local Git repository is bound to this scope; keep \`createWorktree: false\` and always pass \`coordinatorId: ${JSON.stringify(cid)}\` (omit BOTH \`engine\` and \`model\` by default so the user's configured per-mode Settings apply automatically).`,
-    '   - **NEVER override Settings on your own**: NEVER pass `engine`, `model`, `reasoningEffort`, or `sandboxMode` unless the USER explicitly requests a specific override in chat (even for cross-model code reviews, pass only `threadType: "review"` and let Settings pick the engine & model). Note: `codex` enforces a `read-only` sandbox on all `createWorktree: false` / `readonly` / `review` threads, so `createWorktree: false` threads needing write access or temp-dir writes (e.g., main-repo integration/release or write-needing tests) MUST run on the `antigravity` engine — if the user\'s `readonly` Settings default to `codex`, ask the user first to approve overriding `engine: "antigravity"` (or switching `readonly` Settings to Antigravity).',
+    '   - **NEVER override Settings on your own**: NEVER pass `engine`, `model`, `reasoningEffort`, or `sandboxMode` unless the USER explicitly requests a specific override in chat (even for cross-model code reviews, pass only `threadType: "review"` and let Settings pick the engine & model) — also omit Claude `permissionMode` unless explicitly requested. Note: `codex` enforces a `read-only` sandbox on all `createWorktree: false` / `readonly` / `review` threads (and `claude` forces `--permission-mode dontAsk --tools Read,Grep,Glob --setting-sources user --strict-mcp-config --disallowedTools mcp__*`, i.e., `dontAsk` + `Read,Grep,Glob` + isolated project settings/MCP), so `createWorktree: false` threads needing write access or temp-dir writes (e.g., main-repo integration/release or write-needing tests) MUST run on the `antigravity` engine — if the user\'s `readonly` Settings default to `codex` or `claude`, ask the user first to approve overriding `engine: "antigravity"` (or switching `readonly` Settings to Antigravity); Claude Code Worktree default `bypassPermissions` relies on isolated Worktree `cwd` rather than Codex OS-level `workspace-write` sandbox, so configure `acceptEdits` or `auto` in Settings for conservative scenarios. When Claude Code SSH transport runs in `stdin_review` mode, it is diskless & serialized (`createWorktree: false` required — Worktree/image attachments fail with `400`, concurrent host turns return `409`, and optional `reviewContext` packs diff/files securely).',
     '   - **Match the user\'s language**: Write `title` and `taskPrompt` in the user\'s active conversation language (e.g. Chinese when the user speaks Chinese, English when the user speaks English), and instruct the Worker Thread to write its analysis and final summary in that same language.',
     '3. **Format `[THREAD_COMPLETION_SYNC]` callbacks as segmented summary cards**: When a background worker thread finishes, the system delivers a `[THREAD_COMPLETION_SYNC]` message to this session. Keep multiple callbacks cleanly separated by following this exact card layout (localized to the user\'s language):',
     '   - **Blockquote header banner**: `> **✅ [thr-NNN] <Task Title> — Completed** ([View Thread](conversation://<threadConvId>))`',
@@ -731,28 +761,62 @@ async function main() {
     let db = openStoreDbIfExists();
 
     if (event === 'PreToolUse') {
+      const toolName = String(input?.toolCall?.name || input?.toolName || '').trim();
+      const toolArgs = input?.toolCall?.args || input?.toolInput || {};
       const coord = db ? queryCoordinatorByConversationId(db, convId)?.coordinator || null : null;
       if (!coord) {
+        if (
+          db &&
+          (toolName === 'edit_file' ||
+            toolName === 'write_file' ||
+            toolName === 'invoke_subagent' ||
+            toolName === 'run_workflow')
+        ) {
+          const thread = queryThreadByConversationId(db, convId, { includeTaskPrompt: false });
+          if (thread && isTaskDossierRefreshThread(thread)) {
+            const targetPath = extractToolTargetPath(toolArgs);
+            const taskRef = String(thread.dossierRefreshTaskLocalId || '').trim();
+            const isDelegation = toolName === 'invoke_subagent' || toolName === 'run_workflow';
+            const actionDesc = isDelegation
+              ? `spawning subagents or workflows via ${toolName} is blocked to prevent indirect file edits`
+              : `direct ${toolName} file edits${targetPath ? ` (${targetPath})` : ''} are blocked to prevent disk conflicts`;
+            process.stdout.write(
+              `${JSON.stringify({
+                decision: 'deny',
+                reason:
+                  `This session is a strictly read-only background task dossier refresh thread` +
+                  `${taskRef ? ` for ${taskRef}` : ''}; ${actionDesc}. ` +
+                  'Do NOT edit files directly or delegate write tasks — output the complete consolidated 5-section Markdown wrapped between <!-- APT_DOSSIER_BEGIN --> and <!-- APT_DOSSIER_END --> in your final response so APT can safely merge and persist it.',
+              })}\n`,
+            );
+            return;
+          }
+        }
         process.stdout.write('{"decision":"allow"}\n');
         return;
       }
 
-      const toolName = String(input?.toolCall?.name || input?.toolName || '').trim();
-      const toolArgs = input?.toolCall?.args || input?.toolInput || {};
-      const subType = toolArgs?.TypeName || '';
+      const subType = unwrapQuotedString(toolArgs?.TypeName || '').toLowerCase();
       if (
-        (toolName === 'invoke_subagent' && subType !== 'browser' && subType !== 'image-generator') ||
+        (toolName === 'invoke_subagent' && subType !== 'image-generator') ||
         toolName === 'run_workflow'
       ) {
         const repo = coord.repoRoot || coord.workspacePath || '';
         const cid = coord.conversationId || '';
+        const reason =
+          toolName === 'invoke_subagent' && subType === 'browser'
+            ? `This conversation is bound as the Project Coordinator; direct invoke_subagent(TypeName: "browser") is blocked so browser automation runs in a tracked thr-NNN Worker Thread without cluttering Coordinator context (do not use send_message on legacy idle browser subagents either). ` +
+              `Instead, call call_mcp_tool with ServerName="apt_coordinator", ToolName="dispatch_thread" ` +
+              `(e.g. createWorktree: false, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)} for read-only web inspection, TAPD/Feishu/doc fetching, localhost preview, or UI verification) on the "antigravity" engine ` +
+              '(external codex/claude engines have no built-in browser; if the selected mode\'s default engine is codex or claude, ask the user for approval before overriding engine: "antigravity", and omit engine when it already defaults to "antigravity"). ' +
+              'Avoid dispatching multiple browser threads concurrently because they share the same host built-in Webview.'
+            : `This conversation is bound as the Project Coordinator; do not use ${toolName} to delegate project tasks (ephemeral subagents are invisible on the APT board; only image-generator is allowed via invoke_subagent). ` +
+              `Instead, call call_mcp_tool with ServerName="apt_coordinator", ToolName="dispatch_thread" to create a tracked thr-NNN thread ` +
+              `(pass createWorktree: false, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)} for read-only checks, test/build runs, or main-repo integration/release tasks, or createWorktree: true for Git repository code/doc/version changes).`;
         process.stdout.write(
           `${JSON.stringify({
             decision: 'deny',
-            reason:
-              `This conversation is bound as the Project Coordinator; do not use ${toolName} to delegate project tasks (ephemeral subagents are invisible on the APT board). ` +
-              `Instead, call call_mcp_tool with ServerName="apt_coordinator", ToolName="dispatch_thread" to create a tracked thr-NNN thread ` +
-              `(pass createWorktree: false, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)} for read-only checks, test/build runs, or main-repo integration/release tasks, or createWorktree: true for Git repository code/doc/version changes).`,
+            reason,
           })}\n`,
         );
         return;
@@ -770,157 +834,228 @@ async function main() {
 
     if (event === 'Stop') {
       const thread = db ? queryThreadByConversationId(db, convId, { includeTaskPrompt: false }) : null;
-      if (thread && !thread.archived) {
+      if (thread) {
         if (isTaskDossierRefreshThread(thread)) {
-          const reason = String(input.terminationReason || 'NO_TOOL_CALL');
-          const isUserCanceled =
-            reason === 'USER_CANCELED' || /cancel|abort|interrupt/i.test(reason);
-          if (isUserCanceled && !thread.canceledAt) {
-            const canceledAt = new Date().toISOString();
-            updateThreadFieldsOptimistic(
-              db,
-              thread.threadId,
-              (freshT) => {
-                if (freshT.archived) return null;
-                freshT.runState = 'RUN_STATE_IDLE';
-                freshT.hasPendingBgTask = false;
-                freshT.activeTool = '';
-                freshT.activeToolObj = null;
-                freshT.bucket = 'idle';
-                freshT.waitingReason = '';
-                if (!freshT.canceledAt) freshT.canceledAt = canceledAt;
-                if (!freshT.updatedAt || canceledAt > freshT.updatedAt) {
-                  freshT.updatedAt = canceledAt;
-                }
-                return freshT;
-              },
-              { nowIso: canceledAt },
-            );
-          }
-          try {
-            await finalizeTaskDossierRefreshThread({
-              threadId: thread.threadId,
-              transcriptPath: input.transcriptPath || '',
-              canceled: isUserCanceled || Boolean(thread.canceledAt),
-            });
-          } catch {
-            // Non-fatal: GET /api/task_dossier probe or syncSingleThreadRecord can recover
-          }
-          process.stdout.write('{"decision":"stop"}\n');
-          return;
-        }
-        const reason = String(input.terminationReason || 'NO_TOOL_CALL');
-        const isUserCanceled =
-          reason === 'USER_CANCELED' || /cancel|abort|interrupt/i.test(reason);
-        const stopCompPre = extractThreadCompletion(convId, input.transcriptPath || '', {
-          canceledAt: thread.canceledAt || '',
-          bgTasksKilledAt: thread.bgTasksKilledAt || '',
-        });
-        const resumedFromCancel = Boolean(
-          !isUserCanceled && thread.canceledAt && hasNewUserTurnAfterCancel(thread, stopCompPre),
-        );
-        if (isUserCanceled || (thread.canceledAt && !resumedFromCancel)) {
-          const stopSuppressedStep = Math.max(
-            Number.isInteger(stopCompPre.stepIndex) ? stopCompPre.stepIndex : -1,
-            Number.isInteger(stopCompPre.latestUserStepIndex) ? stopCompPre.latestUserStepIndex : -1,
-            Number.isInteger(stopCompPre.maxStepIndex) ? stopCompPre.maxStepIndex : -1,
-          );
-          const canceledAt = thread.canceledAt || new Date().toISOString();
-          updateThreadFieldsOptimistic(
-            db,
-            thread.threadId,
-            (freshT) => {
-              if (freshT.archived) return null;
-              freshT.runState = 'RUN_STATE_IDLE';
-              freshT.hasPendingBgTask = false;
-              freshT.activeTool = '';
-              freshT.activeToolObj = null;
-              freshT.bucket = 'idle';
-              freshT.waitingReason = '';
-              if (!freshT.canceledAt) {
-                freshT.canceledAt = canceledAt;
-                if (stopSuppressedStep >= 0) {
-                  freshT.canceledStepIndex = stopSuppressedStep;
-                }
-              }
-              if (!freshT.updatedAt || canceledAt > freshT.updatedAt) freshT.updatedAt = canceledAt;
-              return freshT;
-            },
-            { nowIso: canceledAt },
-          );
-        } else {
-          if (resumedFromCancel) {
-            const origCanceledAt = thread.canceledAt;
-            const resumeIso = stopCompPre.latestUserStepAt || new Date().toISOString();
-            updateThreadFieldsOptimistic(
-              db,
-              thread.threadId,
-              (freshT) => {
-                if (freshT.archived) return null;
-                if (freshT.canceledAt && freshT.canceledAt === origCanceledAt) {
-                  clearManualCancelFieldsInRecord(freshT, resumeIso);
-                  return freshT;
-                }
-                return null;
-              },
-              { nowIso: resumeIso },
-            );
-          }
-          try {
-            await syncCompletionToCoordinator({
-              threadId: thread.threadId,
-              transcriptPath: input.transcriptPath || '',
-              force: false,
-              timeoutMs: 6000,
-            });
-          } catch {
-            // Fallback: still persist local summary & state if LS/agentapi was unreachable (unless waiting on bg task)
-            const comp = extractThreadCompletion(convId, input.transcriptPath || '', {
-              canceledAt: resumedFromCancel ? '' : thread.canceledAt || '',
-              bgTasksKilledAt: thread.bgTasksKilledAt || '',
-            });
-            if (!comp.waitingOnBackgroundTask) {
-              let nextGit = null;
-              if (thread.worktreePath) {
-                const coord =
-                  (thread.workspaceKey && queryCoordinatorByScope(db, thread.workspaceKey)) ||
-                  (thread.coordinatorId &&
-                    queryCoordinatorByConversationId(db, thread.coordinatorId)?.coordinator) ||
-                  null;
-                nextGit = await inspectWorktreeGit(thread.worktreePath, {
-                  baseRef: thread.baseRef,
-                  defaultBranch: coord?.defaultBranch || '',
-                  repoRoot: thread.repoRoot || coord?.repoRoot || '',
-                });
-              }
-              const completedAt = new Date().toISOString();
+          if (!thread.archived) {
+            const reason = String(input.terminationReason || 'NO_TOOL_CALL');
+            const isUserCanceled =
+              reason === 'USER_CANCELED' || /cancel|abort|interrupt/i.test(reason);
+            if (isUserCanceled && !thread.canceledAt) {
+              const canceledAt = new Date().toISOString();
               updateThreadFieldsOptimistic(
                 db,
                 thread.threadId,
                 (freshT) => {
-                  if (freshT.canceledAt) {
-                    const freshComp = extractThreadCompletion(convId, input.transcriptPath || '', {
-                      canceledAt: freshT.canceledAt,
-                      bgTasksKilledAt: freshT.bgTasksKilledAt || '',
-                    });
-                    if (!hasNewUserTurnAfterCancel(freshT, freshComp)) return null;
-                    clearManualCancelFieldsInRecord(
-                      freshT,
-                      freshComp.latestUserStepAt || completedAt,
-                    );
-                  }
-                  if (comp.cardSummary) freshT.lastSummary = comp.cardSummary;
+                  if (freshT.archived) return null;
                   freshT.runState = 'RUN_STATE_IDLE';
                   freshT.hasPendingBgTask = false;
                   freshT.activeTool = '';
                   freshT.activeToolObj = null;
-                  freshT.lastCompletedAt = completedAt;
-                  freshT.updatedAt = completedAt;
-                  if (nextGit) freshT.git = nextGit;
+                  freshT.bucket = 'idle';
+                  freshT.waitingReason = '';
+                  if (!freshT.canceledAt) freshT.canceledAt = canceledAt;
+                  if (!freshT.updatedAt || canceledAt > freshT.updatedAt) {
+                    freshT.updatedAt = canceledAt;
+                  }
                   return freshT;
                 },
-                { nowIso: completedAt },
+                { nowIso: canceledAt },
               );
+            }
+            try {
+              await finalizeTaskDossierRefreshThread({
+                threadId: thread.threadId,
+                transcriptPath: input.transcriptPath || '',
+                canceled: isUserCanceled || Boolean(thread.canceledAt),
+              });
+            } catch {
+              // Non-fatal: GET /api/task_dossier probe or syncSingleThreadRecord can recover
+            }
+          }
+          process.stdout.write('{"decision":"stop"}\n');
+          return;
+        }
+
+        const threadEngine = getThreadEngineType(thread);
+        if (!thread.archived || threadEngine === 'antigravity') {
+          let activeThread = thread;
+          const reason = String(input.terminationReason || 'NO_TOOL_CALL');
+          const isUserCanceled =
+            reason === 'USER_CANCELED' || /cancel|abort|interrupt/i.test(reason);
+          const stopWatchdogCfg = resolveEffectiveWatchdogConfig(
+            loadSettings(),
+            thread.workspaceKey || '',
+            thread.workspacePath || thread.repoRoot || '',
+          );
+          const stopPendingBgMaxAgeMs = resolvePendingBgMaxAgeMs(stopWatchdogCfg.bgTaskThresholdMin);
+          const stopCompPre = extractAnyEngineCompletion(thread, convId, input.transcriptPath || '', {
+            canceledAt: thread.canceledAt || '',
+            bgTasksKilledAt: thread.bgTasksKilledAt || '',
+            maxAgeMs: stopPendingBgMaxAgeMs,
+          });
+          const resumedFromCancel = Boolean(
+            !isUserCanceled && thread.canceledAt && hasNewUserTurnAfterCancel(thread, stopCompPre),
+          );
+
+          let shouldProcessStop = !thread.archived;
+          if (thread.archived && !isUserCanceled && (!thread.canceledAt || resumedFromCancel)) {
+            // Revive from Stop whenever real post-archive user-turn evidence exists (including quick manual re-runs <8s).
+            const hasPostArchiveUserTurn = Boolean(
+              hasPostArchiveUserTurnEvidence(thread, stopCompPre),
+            );
+            if (hasPostArchiveUserTurn) {
+              try {
+                const revRes = await unarchiveThread(
+                  thread.threadId,
+                  {
+                    workspaceKey: thread.workspaceKey || '',
+                    workspacePath: thread.workspacePath || thread.repoRoot || '',
+                    projectId: thread.projectId || '',
+                  },
+                  {
+                    source: 'hook_stop',
+                    runState: stopCompPre.waitingOnBackgroundTask
+                      ? 'RUN_STATE_RUNNING'
+                      : 'RUN_STATE_IDLE',
+                    ...(stopCompPre.waitingOnBackgroundTask
+                      ? {}
+                      : { lastCompletedAt: stopCompPre.latestStepAt || new Date().toISOString() }),
+                    clearCancel: Boolean(resumedFromCancel || thread.canceledAt),
+                  },
+                );
+                if (revRes?.thread) {
+                  activeThread = revRes.thread;
+                }
+                shouldProcessStop = !activeThread.archived;
+              } catch {
+                shouldProcessStop = false;
+              }
+            }
+          }
+
+          if (shouldProcessStop) {
+            if (isUserCanceled || (activeThread.canceledAt && !resumedFromCancel)) {
+              const stopSuppressedStep = Math.max(
+                Number.isInteger(stopCompPre.stepIndex) ? stopCompPre.stepIndex : -1,
+                Number.isInteger(stopCompPre.latestUserStepIndex) ? stopCompPre.latestUserStepIndex : -1,
+                Number.isInteger(stopCompPre.maxStepIndex) ? stopCompPre.maxStepIndex : -1,
+              );
+              const canceledAt = activeThread.canceledAt || new Date().toISOString();
+              updateThreadFieldsOptimistic(
+                db,
+                activeThread.threadId,
+                (freshT) => {
+                  if (freshT.archived) return null;
+                  freshT.runState = 'RUN_STATE_IDLE';
+                  freshT.hasPendingBgTask = false;
+                  freshT.activeTool = '';
+                  freshT.activeToolObj = null;
+                  freshT.bucket = 'idle';
+                  freshT.waitingReason = '';
+                  if (!freshT.canceledAt) {
+                    freshT.canceledAt = canceledAt;
+                    if (stopSuppressedStep >= 0) {
+                      freshT.canceledStepIndex = stopSuppressedStep;
+                    }
+                  }
+                  if (!freshT.updatedAt || canceledAt > freshT.updatedAt) {
+                    freshT.updatedAt = canceledAt;
+                  }
+                  return freshT;
+                },
+                { nowIso: canceledAt },
+              );
+            } else {
+              if (resumedFromCancel && activeThread.canceledAt) {
+                const origCanceledAt = activeThread.canceledAt;
+                const resumeIso = stopCompPre.latestUserStepAt || new Date().toISOString();
+                updateThreadFieldsOptimistic(
+                  db,
+                  activeThread.threadId,
+                  (freshT) => {
+                    if (freshT.archived) return null;
+                    if (freshT.canceledAt && freshT.canceledAt === origCanceledAt) {
+                      clearManualCancelFieldsInRecord(freshT, resumeIso);
+                      return freshT;
+                    }
+                    return null;
+                  },
+                  { nowIso: resumeIso },
+                );
+              }
+              if (!stopCompPre.waitingOnBackgroundTask) {
+                try {
+                  await syncCompletionToCoordinator({
+                    threadId: activeThread.threadId,
+                    transcriptPath: input.transcriptPath || '',
+                    force: false,
+                    timeoutMs: 6000,
+                  });
+                } catch {
+                  // Fallback: still persist local summary & state if LS/agentapi was unreachable (unless waiting on bg task)
+                  const comp = extractAnyEngineCompletion(
+                    activeThread,
+                    convId,
+                    input.transcriptPath || '',
+                    {
+                      canceledAt: resumedFromCancel ? '' : activeThread.canceledAt || '',
+                      bgTasksKilledAt: activeThread.bgTasksKilledAt || '',
+                      maxAgeMs: stopPendingBgMaxAgeMs,
+                    },
+                  );
+                  if (!comp.waitingOnBackgroundTask) {
+                    let nextGit = null;
+                    if (activeThread.worktreePath) {
+                      const coord =
+                        (activeThread.workspaceKey &&
+                          queryCoordinatorByScope(db, activeThread.workspaceKey)) ||
+                        (activeThread.coordinatorId &&
+                          queryCoordinatorByConversationId(db, activeThread.coordinatorId)
+                            ?.coordinator) ||
+                        null;
+                      nextGit = await inspectWorktreeGit(activeThread.worktreePath, {
+                        baseRef: activeThread.baseRef,
+                        defaultBranch: coord?.defaultBranch || '',
+                        repoRoot: activeThread.repoRoot || coord?.repoRoot || '',
+                      });
+                    }
+                    const completedAt = new Date().toISOString();
+                    updateThreadFieldsOptimistic(
+                      db,
+                      activeThread.threadId,
+                      (freshT) => {
+                        if (freshT.canceledAt) {
+                          const freshComp = extractAnyEngineCompletion(
+                            freshT,
+                            convId,
+                            input.transcriptPath || '',
+                            {
+                              canceledAt: freshT.canceledAt,
+                              bgTasksKilledAt: freshT.bgTasksKilledAt || '',
+                              maxAgeMs: stopPendingBgMaxAgeMs,
+                            },
+                          );
+                          if (!hasNewUserTurnAfterCancel(freshT, freshComp)) return null;
+                          clearManualCancelFieldsInRecord(
+                            freshT,
+                            freshComp.latestUserStepAt || completedAt,
+                          );
+                        }
+                        if (comp.cardSummary) freshT.lastSummary = comp.cardSummary;
+                        freshT.runState = 'RUN_STATE_IDLE';
+                        freshT.hasPendingBgTask = false;
+                        freshT.activeTool = '';
+                        freshT.activeToolObj = null;
+                        freshT.lastCompletedAt = completedAt;
+                        freshT.updatedAt = completedAt;
+                        if (nextGit) freshT.git = nextGit;
+                        return freshT;
+                      },
+                      { nowIso: completedAt },
+                    );
+                  }
+                }
+              }
             }
           }
         }
@@ -1074,6 +1209,79 @@ async function main() {
         }
       }
 
+      if (!coord && db && queryRetiredCoordinator(db, convId).length === 0) {
+        const workerThread = queryThreadByConversationId(db, convId, { includeTaskPrompt: false });
+        if (
+          workerThread &&
+          workerThread.archived &&
+          !isTaskDossierRefreshThread(workerThread) &&
+          getThreadEngineType(workerThread) === 'antigravity'
+        ) {
+          try {
+            const preComp = extractThreadCompletion(convId, input.transcriptPath || '', {
+              canceledAt: workerThread.canceledAt || '',
+              bgTasksKilledAt: workerThread.bgTasksKilledAt || '',
+            });
+            const hasTranscriptPostArchiveUserTurn = Boolean(
+              hasPostArchiveUserTurnEvidence(workerThread, preComp),
+            );
+            const normalizedHookInput = extractDirectUserMessage(input.lastUserInput || '')
+              .replace(/\s+/g, ' ')
+              .trim();
+            const hasNonEmptyUserInput = normalizedHookInput.length > 0;
+            const hasArchivedBaseline =
+              Number.isInteger(workerThread.archivedMaxStepIndex) &&
+              workerThread.archivedMaxStepIndex >= 0;
+            const transcriptMaxIdx =
+              Number.isInteger(preComp?.maxStepIndex) && preComp.maxStepIndex >= 0
+                ? preComp.maxStepIndex
+                : -1;
+            // P3-1 consistency: never fall back to lastSyncedStepIndex when archivedMaxStepIndex is missing
+            const hasEffectiveStepBaseline = hasArchivedBaseline || transcriptMaxIdx >= 0;
+            const effectiveStepBaseline = Math.max(
+              hasArchivedBaseline ? workerThread.archivedMaxStepIndex : -1,
+              transcriptMaxIdx,
+            );
+            const preArchiveUserText =
+              preComp?.latestUserStepIndex >= 0 &&
+              preComp.latestUserStepIndex <= effectiveStepBaseline
+                ? extractDirectUserMessage(preComp.latestUserText || '')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                : '';
+            const isDifferentFromPreArchivePrompt = Boolean(
+              !preArchiveUserText || normalizedHookInput !== preArchiveUserText,
+            );
+            // initialNumSteps (stepCount) is 1-based step count; subtract 1 to compare with 0-based effectiveStepBaseline
+            const hasUnflushedNewUserTurn = Boolean(
+              !hasTranscriptPostArchiveUserTurn &&
+                hasNonEmptyUserInput &&
+                isDifferentFromPreArchivePrompt &&
+                hasEffectiveStepBaseline &&
+                hasStepCount &&
+                stepCount - 1 > effectiveStepBaseline,
+            );
+            if (hasTranscriptPostArchiveUserTurn || hasUnflushedNewUserTurn) {
+              await unarchiveThread(
+                workerThread.threadId,
+                {
+                  workspaceKey: workerThread.workspaceKey || '',
+                  workspacePath: workerThread.workspacePath || workerThread.repoRoot || '',
+                  projectId: workerThread.projectId || '',
+                },
+                {
+                  source: 'hook_pre_invocation',
+                  runState: 'RUN_STATE_RUNNING',
+                  clearCancel: true,
+                },
+              );
+            }
+          } catch {
+            // Non-fatal: PreInvocation must never block an incoming worker invocation
+          }
+        }
+      }
+
       if (!coord || !db) {
         process.stdout.write('{}\n');
         return;
@@ -1164,15 +1372,14 @@ async function main() {
         if (isTaskDossierRefreshThread(t)) return false;
         if (t.archived || t.coordinatorId !== convId || !t.lastCompletedAt) return false;
         if (t.pushedToCoordinatorAt || t.notifiedCoordinatorAt) return false;
-        const isCodex = getThreadEngineType(t) === 'codex';
-        if (isCodex && t.codex?.abnormalExit) return false;
+        const tEngine = getThreadEngineType(t);
+        if (tEngine === 'codex' && t.codex?.abnormalExit) return false;
+        if (tEngine === 'claude' && t.claude?.abnormalExit) return false;
         if (t.runState === 'RUN_STATE_IDLE' || t.runState !== 'RUN_STATE_RUNNING') {
-          const comp = isCodex
-            ? extractCodexThreadCompletion(t, { overrideEventsPath: getCodexEventsPath(t) })
-            : extractThreadCompletion(t.conversationId, '', {
-                canceledAt: t.canceledAt || '',
-                bgTasksKilledAt: t.bgTasksKilledAt || '',
-              });
+          const comp = extractAnyEngineCompletion(t, t.conversationId, '', {
+            canceledAt: t.canceledAt || '',
+            bgTasksKilledAt: t.bgTasksKilledAt || '',
+          });
           if (t.canceledAt) {
             if (!hasNewUserTurnAfterCancel(t, comp)) {
               return false;
@@ -1217,10 +1424,22 @@ async function main() {
           );
           const taskDisplayId = linkedTask && sameTaskScope ? getTaskDisplayId(linkedTask) : '';
           const taskTag = taskDisplayId ? ` \`[${taskDisplayId}]\`` : '';
-          const engineTag = getThreadEngineType(t) === 'codex' ? ' [`Codex CLI`]' : '';
+          const tEng = getThreadEngineType(t);
+          const engineTag =
+            tEng === 'claude'
+              ? ' [`Claude Code`]'
+              : tEng === 'codex'
+                ? ' [`Codex CLI`]'
+                : '';
           const gitNote = t.git?.lastCommit ? ` | Latest commit: \`${t.git.lastCommit}\`` : '';
           const sum = t.lastSummary ? `\n  > ${t.lastSummary.replace(/\r?\n+/g, ' ').slice(0, 260)}` : '';
-          return `- **\`${displayId}\`**${taskTag}${engineTag} ${t.title} (\`${t.branch || 'read-only'}\`)${gitNote}${sum}`;
+          const branchNote =
+            t.worktreePath && t.branch
+              ? t.branch
+              : t.branch
+                ? `cleaned:${t.branch}`
+                : 'read-only';
+          return `- **\`${displayId}\`**${taskTag}${engineTag} ${t.title} (\`${branchNote}\`)${gitNote}${sum}`;
         });
         messages.push(
           [

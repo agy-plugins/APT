@@ -756,7 +756,7 @@ test('Issue #36 Part 3 static contracts: HTML/CSS anchors, write-API safety, 3-l
   assert.equal(appSrc.includes('\u00B7'), false, 'app.js must contain zero U+00B7');
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must contain zero U+00B7');
 
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 27;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 38;/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
   assert.match(appSrc, /\[elToast,\s*elSettingsToast\]/);
 
@@ -777,17 +777,16 @@ test('Issue #36 Part 3 static contracts: HTML/CSS anchors, write-API safety, 3-l
     assert.ok(cssSrc.includes(cls), `Missing ${cls} in sidecars/threads/theme.css`);
   }
 
-  // Write-API discipline on external Codex archive/unarchive calls
+  // Write-API discipline on external session archive/unarchive calls (unified rev 30 + legacy fallback)
   assert.match(
     appSrc,
-    /postApi\(\s*'\/api\/external_codex_archive'\s*,\s*''\s*,\s*buildScopePayload\([^)]*\{\s*stripUnmatchedHostConv:\s*true\s*\}\s*\)\s*,\s*\{\s*timeoutMs:\s*0\s*,\s*allowGetFallback:\s*false\s*,\s*expectServerInfo:\s*true\s*\}/,
+    /const routeUrl = useHub \? '\/api\/external_session_archive' : '\/api\/external_codex_archive';[\s\S]{0,400}?const expectedAction = useHub \? 'external_session_archive' : 'external_codex_archive';[\s\S]{0,400}?postApi\(\s*routeUrl\s*,\s*''\s*,\s*buildScopePayload\([^)]*\{\s*stripUnmatchedHostConv:\s*true\s*\}\s*\)\s*,\s*\{\s*timeoutMs:\s*0\s*,\s*allowGetFallback:\s*false\s*,\s*expectServerInfo:\s*true\s*\}/,
   );
   assert.match(
     appSrc,
-    /postApi\(\s*'\/api\/external_codex_unarchive'\s*,\s*''\s*,\s*buildScopePayload\([^)]*\{\s*stripUnmatchedHostConv:\s*true\s*\}\s*\)\s*,\s*\{\s*timeoutMs:\s*0\s*,\s*allowGetFallback:\s*false\s*,\s*expectServerInfo:\s*true\s*\}/,
+    /const routeUrl = useHub \? '\/api\/external_session_unarchive' : '\/api\/external_codex_unarchive';[\s\S]{0,400}?const expectedAction = useHub \? 'external_session_unarchive' : 'external_codex_unarchive';[\s\S]{0,400}?postApi\(\s*routeUrl\s*,\s*''\s*,\s*buildScopePayload\([^)]*\{\s*stripUnmatchedHostConv:\s*true\s*\}\s*\)\s*,\s*\{\s*timeoutMs:\s*0\s*,\s*allowGetFallback:\s*false\s*,\s*expectServerInfo:\s*true\s*\}/,
   );
-  assert.match(appSrc, /res\.action !== 'external_codex_archive'/);
-  assert.match(appSrc, /res\.action !== 'external_codex_unarchive'/);
+  assert.match(appSrc, /res\.action !== expectedAction/);
 
   // 3-locale I18N completeness and zero U+00B7
   const i18nSrc = sliceBetween(appSrc, 'const I18N = {', 'let curLocale =');
@@ -1582,7 +1581,7 @@ process.exit(0);
       encoding: 'utf8',
     });
     const out = JSON.parse(rawOut);
-    assert.equal(out.listInit.serverInfo.apiRevision, 27);
+    assert.equal(out.listInit.serverInfo.apiRevision, 38);
     assert.ok(out.listInit.serverInfo.capabilities.includes('external_codex_archive'));
     assert.equal(out.listInit.activeCount, 2);
     assert.equal(out.detail1.ok, true);

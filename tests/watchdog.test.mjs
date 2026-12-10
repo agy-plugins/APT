@@ -931,7 +931,7 @@ test('Issue #6: Sidecar API rev 8, watchdog_patrol + topic_memory + unified_loca
   const hookMjs = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
 
   // 1. Backend routes, rev 23, capabilities union, lifecycle cleanup, and DIRECTIVE_VERSION=20 preserved
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*27\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*38\s*;/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);
   assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
@@ -943,11 +943,11 @@ test('Issue #6: Sidecar API rev 8, watchdog_patrol + topic_memory + unified_loca
   assert.match(mainMjs, /handleWatchdogSnooze[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.match(mainMjs, /watchdogScheduler\.start\(\)/);
   assert.match(mainMjs, /watchdogScheduler\.stop\(\)/);
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*22\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*25\s*;/);
   assert.match(hookMjs, /consumePendingWatchdogAlertsForPreInvocation/);
 
   // 2. Frontend rev 23, capability gating, write-API safety (timeoutMs: 0, allowGetFallback: false, res.action verification)
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*27\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*38\s*;/);
   assert.match(appJs, /function\s+supportsWatchdogPatrol\s*\(/);
   assert.match(appJs, /serverCapabilities\.has\(['"]watchdog_patrol['"]\)/);
   assert.match(

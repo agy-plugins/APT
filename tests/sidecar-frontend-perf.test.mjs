@@ -642,8 +642,8 @@ test('Issue #36 Part 2 static hygiene: API rev 23 aligned, content-visibility CS
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must contain zero U+00B7');
   assert.equal(selfRaw.includes('\u00B7'), false, 'test file must contain zero U+00B7');
 
-  // Aligned with backend API rev 27
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 27;/);
+  // Aligned with backend API rev 30
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 38;/);
 
   // Zero native dialogs in app.js
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
@@ -664,7 +664,7 @@ test('Issue #36 Part 2 static hygiene: API rev 23 aligned, content-visibility CS
   const ctx = { String, Number, Math };
   vm.runInNewContext(`${i18nSrc}; this.I18N = I18N;`, ctx);
   for (const loc of ['en', 'zh-CN', 'zh-TW']) {
-    const a = ctx.I18N[loc].loadMoreArchived(180, 40);
+    const a = ctx.I18N[loc].loadMoreArchived(180, 20);
     const e = ctx.I18N[loc].loadMoreExternalCodex(90, 40);
     assert.ok(typeof a === 'string' && a.length > 0 && !a.includes('\u00B7'));
     assert.ok(typeof e === 'string' && e.length > 0 && !e.includes('\u00B7'));
@@ -1110,7 +1110,7 @@ test('Issue #36 End-to-End Frontend VM: 30s timeBucket elimination, closed-drawe
   assert.equal(fModelEl._innerHTMLWrites, 1, 'Reopening drawer with unchanged models/settings hits signature cache');
   doc.getElementById('btn-new').click(); // close again
 
-  // 6. Switching to Archived tab must NOT rebuild #threads-cards and renders 220 items in 40-item batches
+  // 6. Switching to Archived tab must NOT rebuild #threads-cards and renders 220 items in 20-item batches
   const cardsWritesBeforeArchTab = threadsCardsEl._innerHTMLWrites;
   hooks.switchBoardTab('archived');
   await new Promise((r) => setTimeout(r, 20));
@@ -1119,7 +1119,7 @@ test('Issue #36 End-to-End Frontend VM: 30s timeBucket elimination, closed-drawe
     cardsWritesBeforeArchTab,
     'Switching to Archived tab must NOT rebuild #threads-cards',
   );
-  assert.equal(archivedListEl.querySelectorAll('.qrow').length, 40, 'Initial archived batch limited to 40');
+  assert.equal(archivedListEl.querySelectorAll('.qrow').length, 20, 'Initial archived batch limited to 20');
   assert.equal(archivedListEl._listenerAddCount, 1, 'Container delegation binds only 1 click listener on #archived-list');
   const writesAfterArchBatch1 = archivedListEl._innerHTMLWrites;
 

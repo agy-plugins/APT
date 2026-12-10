@@ -1045,8 +1045,8 @@ test('Static hygiene, CSS infinite guard, single taskMutationToken, 3-locale I18
   const main = readLf(MAIN_MJS_PATH);
 
   // Keep API revision 26 aligned across backend and UI
-  assert.match(main, /const SERVER_API_REVISION = 27;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 27;/);
+  assert.match(main, /const SERVER_API_REVISION = 38;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 38;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   // Preserved static contracts

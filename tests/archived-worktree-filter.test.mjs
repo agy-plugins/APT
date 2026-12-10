@@ -891,15 +891,17 @@ test('Archived worktree filter bar: immediate filtering, dynamic K badge, clean-
   assert.equal(btnWt.classList.contains('active'), false);
   assert.equal(btnWt.getAttribute('aria-selected'), 'false');
 
-  // Default "all" renders first batch of 40 archived rows + Load more button, and paginates up to 143 (#36)
-  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 40);
+  // Default "all" renders first batch of 20 archived rows + Load more button, and paginates up to 143 (#36/#76)
+  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 20);
   let loadMoreBtns = archList.querySelectorAll('button[data-action="arch-load-more"]');
   assert.equal(loadMoreBtns.length, 1);
   loadMoreBtns[0].click();
-  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 80);
+  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 40);
   archList.querySelectorAll('button[data-action="arch-load-more"]')[0].click();
-  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 120);
-  archList.querySelectorAll('button[data-action="arch-load-more"]')[0].click();
+  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 60);
+  while (archList.querySelectorAll('button[data-action="arch-load-more"]').length > 0) {
+    archList.querySelectorAll('button[data-action="arch-load-more"]')[0].click();
+  }
   assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 143);
   assert.equal(archList.querySelectorAll('button[data-action="arch-load-more"]').length, 0);
 
@@ -958,13 +960,13 @@ test('Archived worktree filter bar: immediate filtering, dynamic K badge, clean-
   assert.match(archList.innerHTML, /archived-filter-empty/);
   assert.equal(archList.textContent, api.I18N['zh-CN'].emptyArchivedPendingWt);
 
-  // Keyboard ArrowLeft switches back to "all" (resets pagination window to 40, then paginates to 141)
+  // Keyboard ArrowLeft switches back to "all" (resets pagination window to 20, then paginates to 141)
   const filterBar = doc.getElementById('archived-filter-bar');
   btnWt.focus();
   filterBar.dispatchEvent({ type: 'keydown', key: 'ArrowLeft', target: btnWt });
   assert.equal(api.getState().archivedFilterMode, 'all');
   assert.equal(btnAll.classList.contains('active'), true);
-  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 40);
+  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 20);
   while (archList.querySelectorAll('button[data-action="arch-load-more"]').length > 0) {
     archList.querySelectorAll('button[data-action="arch-load-more"]')[0].click();
   }
@@ -1024,9 +1026,9 @@ test('Static hygiene: index.html IDs, API rev 10 preserved, light/dark CSS & <=3
   const storeMjs = readFileSync(STORE_MJS_PATH, 'utf8');
   const selfTest = readFileSync(new URL(import.meta.url), 'utf8');
 
-  // API revision & capabilities aligned to rev 27
-  assert.match(mainMjs, /const SERVER_API_REVISION = 27;/);
-  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 27;/);
+  // API revision & capabilities aligned to rev 30
+  assert.match(mainMjs, /const SERVER_API_REVISION = 38;/);
+  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 38;/);
 
   // Required index.html DOM IDs & top-tasks / bottom-threads layout order
   for (const id of [

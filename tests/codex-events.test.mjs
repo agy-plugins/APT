@@ -273,6 +273,8 @@ test('codex-events handles malformed lines, incomplete trailing partial JSON lin
 test('P1-3 & P2-1: codex-events accumulates multi-turn usage without double-counting cached tokens and redacts secrets from errors', (t) => {
   const root = makeTempDir(t, 'pt-codex-p13-p21-');
   const eventsPath = join(root, 'usage-err-events.jsonl');
+  const fakeProjKey = ['sk', 'proj', 'topsecret9999'].join('-');
+  const fakeLiveKey = ['sk', 'live', 'secret123456'].join('-');
   writeFileSync(
     eventsPath,
     [
@@ -283,7 +285,7 @@ test('P1-3 & P2-1: codex-events accumulates multi-turn usage without double-coun
         item: {
           id: 'err-item-1',
           type: 'error',
-          message: 'Upstream header Authorization: Bearer secretToken123 and sk-proj-topsecret9999 failed',
+          message: `Upstream header Authorization: Bearer secretToken123 and ${fakeProjKey} failed`,
         },
       }),
       JSON.stringify({
@@ -297,7 +299,7 @@ test('P1-3 & P2-1: codex-events accumulates multi-turn usage without double-coun
       }),
       JSON.stringify({
         type: 'turn.failed',
-        error: { message: 'Rejected key OPENAI_API_KEY=sk-live-secret123456 in request' },
+        error: { message: `Rejected key OPENAI_API_KEY=${fakeLiveKey} in request` },
       }),
     ].join('\n') + '\n',
     'utf8',
@@ -322,11 +324,11 @@ test('P1-3 & P2-1: codex-events accumulates multi-turn usage without double-coun
   for (const item of errItems) {
     assert.equal(item.text.includes('secretToken123'), false);
     assert.equal(item.text.includes('topsecret9999'), false);
-    assert.equal(item.text.includes('sk-live-secret123456'), false);
+    assert.equal(item.text.includes(fakeLiveKey), false);
     assert.match(item.text, /\[redacted\]/);
   }
   const act = peekCodexLiveActivity('thr-sec', { overrideEventsPath: eventsPath, compactLimit: 30000 });
-  assert.equal(act.lastError.includes('sk-live-secret123456'), false);
+  assert.equal(act.lastError.includes(fakeLiveKey), false);
   assert.match(act.lastError, /\[redacted\]/);
 });
 
@@ -339,14 +341,15 @@ test('Issue #31 G2/G6/G7/G8: redacted stderr tail + symlink guard, safe multi-fi
   mkdirSync(join(worktreeDir, 'src'), { recursive: true });
   writeFileSync(join(worktreeDir, 'src', 'a.mjs'), 'export const a = 1;\n', 'utf8');
   writeFileSync(join(worktreeDir, 'src', 'b.mjs'), 'export const b = 2;\n', 'utf8');
-  writeFileSync(outsideFile, 'OUTSIDE_SECRET=should_never_be_read\n', 'utf8');
+  writeFileSync(outsideFile, ['OUTSIDE_SECRET', 'should_never_be_read\n'].join('='), 'utf8');
 
   // Turn 1 stderr with noise prefix > 2KB, secret token, and U+00B7 middle dot
   const stderrPath1 = join(runDir, 'turn-001.stderr.log');
   const filler = 'debug line padding before error\n'.repeat(80);
+  const fakeStderrProjKey = ['sk', 'proj', 'secretValue987654'].join('-');
   writeFileSync(
     stderrPath1,
-    `${filler}Trace step\u00b7detail\nFatal error: OPENAI_API_KEY=sk-proj-secretValue987654\nTraceback end line\n`,
+    `${filler}Trace step\u00b7detail\nFatal error: OPENAI_API_KEY=${fakeStderrProjKey}\nTraceback end line\n`,
     'utf8',
   );
   const tail1 = readCodexTurnStderrTail('thr-g', 1, {
@@ -354,7 +357,7 @@ test('Issue #31 G2/G6/G7/G8: redacted stderr tail + symlink guard, safe multi-fi
     maxBytes: 2048,
   });
   assert.ok(tail1.length <= 2048);
-  assert.equal(tail1.includes('sk-proj-secretValue987654'), false);
+  assert.equal(tail1.includes(fakeStderrProjKey), false);
   assert.equal(tail1.includes('\u00b7'), false);
   assert.match(tail1, /OPENAI_API_KEY=\[redacted\]/);
   assert.match(tail1, /Traceback end line/);

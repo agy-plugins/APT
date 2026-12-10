@@ -755,7 +755,7 @@ test('Issue #19 P1-1 Backend & Sidecar /api/state slim payload + separated archi
     });
 
     const [defaultState, fullLegacyState, archivedOnlyRes, detailRes] = routeResponses;
-    assert.equal(defaultState.json.serverInfo.apiRevision, 27);
+    assert.equal(defaultState.json.serverInfo.apiRevision, 38);
     assert.equal(defaultState.json.serverInfo.capabilities.includes('compact_state_payload'), true);
     assert.equal(defaultState.json.threads.length, 3);
     assert.equal(defaultState.json.archivedCount, 105);
@@ -866,9 +866,9 @@ test('Issue #19 P1-1 Frontend VM: skips archived DOM rebuilds on 30s timeBucket 
   assert.equal(sb.getStateCalls().length, callsBeforeArch + 1);
   assert.equal(sb.getStateCalls()[sb.getStateCalls().length - 1].archivedOnly, '1');
   assert.equal(sb.elArchivedList.writeCount, 1);
-  // #36: initial archived batch renders first 40 items (thr-010..thr-049) + Load more button, deferring tail (thr-114)
+  // #36/#76: initial archived batch renders first 20 items (thr-010..thr-029) + Load more button, deferring tail (thr-114)
   assert.ok(sb.elArchivedList.innerHTML.includes('thr-010'));
-  assert.ok(sb.elArchivedList.innerHTML.includes('thr-049'));
+  assert.ok(sb.elArchivedList.innerHTML.includes('thr-029'));
   assert.equal(sb.elArchivedList.innerHTML.includes('thr-114'), false);
   assert.ok(sb.elArchivedList.innerHTML.includes('btn-arch-load-more'));
 
@@ -1633,10 +1633,12 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
                   getDbPerfStats,
                   hasActiveSyncClaimInDb,
                   hasAnyThreadOrDecisionInScope,
+                  hasArchivedAgyThreadsEligibleForReconcile,
                   hasScopeProjectIdConflictInDb,
                   hasScopeThreadMatchingCallerInDb,
                   hasThreadWithLocalSeqGloballyInDb,
                   healRegistryPathsInDb,
+                  hydrateArchivedTaskDigestRows,
                   markCompletionSyncLocksSyncedInDb,
                   markThreadReadInDb,
                   mutateWatchdogThreadInDb,
@@ -1645,9 +1647,12 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
                   queryActiveThreadsByScope,
                   queryAllCoordinators,
                   queryAllThreadPathDescriptors,
+                  queryArchivedAgyThreadsByConversationIds,
                   queryArchivedDigestRowsByScope,
                   queryArchivedLinkedThreadsForActiveTasks,
                   queryArchivedTasksCountByScope,
+                  queryArchivedTasksForDigestByScope,
+                  queryArchivedTasksRawRowsByScope,
                   queryArchivedThreadsPage,
                   queryCompletionSyncLocksByThread,
                   queryCoordinatorByConversationId,

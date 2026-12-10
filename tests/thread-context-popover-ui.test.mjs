@@ -490,7 +490,7 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 23 p
     assert.equal(src.includes('\u00B7'), false, `${name} must not contain U+00B7`);
   }
 
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 27;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 38;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   // #pt-ctx-popover lives in #thread-screen outside .composer-wrap and #composer-meta

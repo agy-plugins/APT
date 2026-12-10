@@ -1317,7 +1317,7 @@ test('hook-handler DIRECTIVE_VERSION=18 upgrades v15 coordinators and preserves 
   const rulesMd = readFileSync(new URL('../rules/AGENTS.md', import.meta.url), 'utf8');
   const serverMjs = readFileSync(new URL('../mcp/server.mjs', import.meta.url), 'utf8');
 
-  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*22\s*;/);
+  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*25\s*;/);
   assert.match(hookHandler, /threadType:\s*"review"/);
   assert.match(skillMd, /threadType:\s*"review"/);
   assert.match(skillMd, /manage_decisions/);
@@ -1369,7 +1369,7 @@ test('hook-handler DIRECTIVE_VERSION=18 upgrades v15 coordinators and preserves 
   assert.match(injected, /everyday planning discussions/i);
   assert.match(injected, /action:\s*"add"/);
   assert.match(injected, /action:\s*"resolve"/);
-  assert.equal(loadRegistry().coordinators['__v15_upgrade__'].directiveVersion, 22);
+  assert.equal(loadRegistry().coordinators['__v15_upgrade__'].directiveVersion, 25);
 });
 
 test('Sidecar backend/frontend static and UI rendering checks for Pending Decisions panel, custom instruction input, API revision 8, capability gating, IME/draft guards, 3-locale I18N, no middle dot, no native dialogs, and LF endings', () => {
@@ -1384,8 +1384,8 @@ test('Sidecar backend/frontend static and UI rendering checks for Pending Decisi
     renderO2ThreadCard,
   } = loadUiDecisionHelpers();
 
-  // Backend dual API registration, SERVER_API_REVISION=27, and capabilities union
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*27\s*;/);
+  // Backend dual API registration, SERVER_API_REVISION=38, and capabilities union
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*38\s*;/);
   assert.match(mainMjs, /['"]review_model['"]/);
   assert.match(mainMjs, /['"]decision_custom_reply['"]/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
@@ -1397,7 +1397,7 @@ test('Sidecar backend/frontend static and UI rendering checks for Pending Decisi
   assert.match(mainMjs, /handleDecisionAction[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
 
   // Frontend API revision 21, capability gating, maxlength 2000, strict res.action check, no GET fallback & no short timeout
-  assert.match(appSource, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*27\s*;/);
+  assert.match(appSource, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*38\s*;/);
   assert.match(appSource, /const\s+MAX_DECISION_CUSTOM_MESSAGE_LEN\s*=\s*2000\s*;/);
   assert.match(appSource, /function\s+supportsDecisionCustomReply\s*\(/);
   assert.match(appSource, /serverCapabilities\.has\(['"]decision_custom_reply['"]\)/);

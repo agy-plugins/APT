@@ -29,6 +29,7 @@ import {
   applyPluginUpdate,
   checkPluginUpdate,
   getPluginUpdateStatus,
+  hotReloadAptMcp,
 } from '../../lib/updater.mjs';
 import { createDriftMonitor, evaluatePluginDriftState } from '../../lib/version-drift.mjs';
 import {
@@ -37,24 +38,32 @@ import {
   snoozeWatchdogThread,
   triggerWatchdogPatrol,
 } from '../../lib/watchdog.mjs';
+import { CLAUDE_WORKTREE_PERMISSION_MODES } from '../../lib/engines/index.mjs';
 import {
   archiveExternalCodexSessionsAsync,
+  archiveExternalSessionsAsync,
   archiveThread,
   assertNotRetiredCoordinator,
   assertValidConversationIdFormat,
   buildCachedStateSnapshot,
   cancelThread,
+  CLAUDE_DOCS_URL,
+  CLAUDE_INSTALL_COMMANDS,
+  CLAUDE_LOGIN_COMMAND,
   cleanupThreadWorktree,
   CODEX_INSTALL_COMMAND,
   CODEX_LOGIN_COMMAND,
   createAndRebindCoordinator,
   dispatchThread,
   executeDecisionAction,
+  executeMirrorPullbackAction,
   executeTaskAction,
   executeTaskDossierAction,
   finalizeAuthorizedCoordinatorScope,
   getEffectiveSettings,
   getExternalCodexSessionDetailAsync,
+  getExternalSessionDetailAsync,
+  getMirrorPullbackDetail,
   getTaskDossierForScope,
   getThreadContextDetailForScope,
   getThreadMessages,
@@ -63,13 +72,17 @@ import {
   installCodexFromScope,
   listCoordinatorCandidates,
   listExternalCodexSessionsAsync,
+  listExternalSessionsAsync,
   listScopedSlashCommands,
   listScopedWorkspaceFiles,
   listTasksForScope,
   loadSettings,
   markThreadRead,
   migrateProjectMemory,
+  normalizeThreadType,
   parseAndValidateRawScopeInputs,
+  previewClaudeSshReviewContextForScope,
+  probeClaudeEnvironment,
   probeCodexEnvironment,
   readMemoryTopic,
   readProjectMemory,
@@ -79,14 +92,19 @@ import {
   refreshExistingProjectMemoryHygiene,
   requestBatchArchiveWorktreesToCoordinator,
   requestWorktreeMergeToCoordinator,
+  resetClaudeProbeCache,
   resetCodexProbeCache,
   resolveAppLocale,
+  resolveAppLocaleState,
+  resolveClaudeProbeContextForScope,
   resolveProjectScope,
   saveSettingsWithFastResponse,
   sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
   unarchiveExternalCodexSessionsAsync,
+  unarchiveExternalSessionsAsync,
+  unarchiveThread,
   updateProjectMemory,
 } from '../../lib/store.mjs';
 
@@ -102,13 +120,14 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 27;
+const SERVER_API_REVISION = 38;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
   'update_status',
   'update_check',
   'update_apply',
+  'hot_reload_mcp',
   'decisions',
   'decision_custom_reply',
   'rebind_coordinator',
@@ -120,13 +139,21 @@ const SERVER_CAPABILITIES = [
   'watchdog_patrol',
   'unified_local_thread_id',
   'thread_cancel',
+  'thread_unarchive',
   'slash_commands',
   'version_drift_details',
   'compact_state_payload',
   'batch_archive_worktrees',
   'codex_engine',
+  'claude_engine',
+  'claude_ssh_transport',
+  'claude_ssh_remote_mirror',
+  'claude_ssh_mirror_filters',
+  'claude_ssh_mirror_content_scan_toggle',
+  'claude_ssh_remote_mirror_write',
   'external_codex_sessions',
   'external_codex_archive',
+  'external_sessions_hub',
   'dual_install_guard',
   'migration_transition_notice',
   'coordinator_tasks',
@@ -141,6 +168,8 @@ const SERVER_CAPABILITIES = [
   'task_dossier_todo_advance',
   'task_dossier_todo_reorder',
   'task_dossier_review_approval',
+  'ui_language_setting',
+  'coordinator_task_labels',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');
@@ -335,25 +364,41 @@ function escapeHtmlAttr(value) {
 }
 
 function buildClientBootMetaPayload() {
+  const localeState = resolveAppLocaleState();
   return {
     startedVersion: STARTED_VERSION,
     startedGitSha,
     apiRevision: SERVER_API_REVISION,
+    capabilities: SERVER_CAPABILITIES,
     bootToken: BOOT_TOKEN,
+    locale: localeState.locale,
+    uiLanguage: localeState.uiLanguage,
+    detectedLocale: localeState.detectedLocale,
   };
 }
 
 function renderIndexHtml() {
   const rawHtml = readStaticAsset('index.html', '<!doctype html><title>APT</title>');
-  const bootJson = JSON.stringify(buildClientBootMetaPayload());
+  const bootPayload = buildClientBootMetaPayload();
+  const bootJson = JSON.stringify(bootPayload);
   const metaTag = `<meta name="pt-client-boot" content="${escapeHtmlAttr(bootJson)}">`;
-  if (/<\/head>/i.test(rawHtml)) {
-    return rawHtml.replace(/<\/head>/i, `  ${metaTag}\n</head>`);
+  let html = rawHtml;
+  const bootLocale = String(bootPayload.locale || 'en').trim() || 'en';
+  if (/<html\b[^>]*\slang\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i.test(html)) {
+    html = html.replace(
+      /(<html\b[^>]*\slang\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
+      (_m, prefix) => `${prefix}"${escapeHtmlAttr(bootLocale)}"`,
+    );
+  } else if (/<html\b/i.test(html)) {
+    html = html.replace(/<html\b/i, () => `<html lang="${escapeHtmlAttr(bootLocale)}"`);
   }
-  if (/<head[^>]*>/i.test(rawHtml)) {
-    return rawHtml.replace(/<head[^>]*>/i, (m) => `${m}\n  ${metaTag}`);
+  if (/<\/head>/i.test(html)) {
+    return html.replace(/<\/head>/i, () => `  ${metaTag}\n</head>`);
   }
-  return `${metaTag}\n${rawHtml}`;
+  if (/<head[^>]*>/i.test(html)) {
+    return html.replace(/<head[^>]*>/i, (m) => `${m}\n  ${metaTag}`);
+  }
+  return `${metaTag}\n${html}`;
 }
 
 function readStaticAsset(filename, fallback = '') {
@@ -367,9 +412,9 @@ function readStaticAsset(filename, fallback = '') {
 }
 
 function registerDualApi(basePath, handler) {
-  app.api(basePath, handler, 'POST');
-  app.api(basePath, handler, 'GET');
-  app.api(`${basePath}_get`, handler, 'GET');
+  app.api(basePath, (data) => handler(data, { method: 'POST' }), 'POST');
+  app.api(basePath, (data) => handler(data, { method: 'GET' }), 'GET');
+  app.api(`${basePath}_get`, (data) => handler(data, { method: 'GET' }), 'GET');
 }
 
 app.page('/', () =>
@@ -433,6 +478,10 @@ function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
     archivedTasksCount: Number.isFinite(Number(snap.archivedTasksCount))
       ? Number(snap.archivedTasksCount)
       : 0,
+    archivedTasksDigest:
+      typeof snap.archivedTasksDigest === 'string' && snap.archivedTasksDigest
+        ? snap.archivedTasksDigest
+        : '0:empty',
     coordinatorLive:
       snap.coordinatorLive && typeof snap.coordinatorLive === 'object' ? snap.coordinatorLive : null,
   };
@@ -465,8 +514,12 @@ function buildDegradedStateResponse({
     scopeKey: fallbackSnap?.scopeKey || '',
     coordinatorId: fallbackSnap?.coordinator?.conversationId || '',
   });
+  const localeState = resolveAppLocaleState();
   return {
     ...ensureStateTasksFields(fallbackSnap, { archivedOnly }),
+    locale: localeState.locale,
+    uiLanguage: localeState.uiLanguage,
+    detectedLocale: localeState.detectedLocale,
     degraded: true,
     degradedReason,
     migrationNotice,
@@ -610,8 +663,12 @@ app.api(
           scopeKey: snap?.scopeKey || '',
           coordinatorId: snap?.coordinator?.conversationId || '',
         });
+        const localeState = resolveAppLocaleState();
         return {
           ...ensureStateTasksFields(snap, { archivedOnly }),
+          locale: localeState.locale,
+          uiLanguage: localeState.uiLanguage,
+          detectedLocale: localeState.detectedLocale,
           migrationNotice,
           serverInfo: buildServerInfo(),
         };
@@ -624,10 +681,13 @@ app.api(
         logSidecarStderr(
           `[apt sidecar] ERROR: /api/state failed (${elapsedMs}ms): ${err?.stack || err?.message || err}`,
         );
+        const localeState = resolveAppLocaleState();
         return {
           error: 'sync_failed',
           message: err.message,
-          locale: resolveAppLocale(),
+          locale: localeState.locale,
+          uiLanguage: localeState.uiLanguage,
+          detectedLocale: localeState.detectedLocale,
           serverInfo: buildServerInfo(),
         };
       }
@@ -648,7 +708,7 @@ app.api(
   '/api/thread_messages',
   async (data = {}) => {
     try {
-      return await getThreadMessages({
+      const res = await getThreadMessages({
         threadId: data.threadId || '',
         clientStamp: data.stamp || '',
         markRead: data.markRead === '1' || data.markRead === 'true' || data.markRead === true,
@@ -658,6 +718,13 @@ app.api(
         conversationId: data.conversationId || '',
         projectId: data.projectId || '',
       });
+      if (res && typeof res === 'object' && res.ok) {
+        return {
+          ...res,
+          serverInfo: buildServerInfo(),
+        };
+      }
+      return res;
     } catch (err) {
       return { ok: false, error: err.message, locale: resolveAppLocale() };
     }
@@ -667,9 +734,19 @@ app.api(
 
 async function handleThreadContextDetail(data = {}) {
   try {
+    const legacyExtSid = data.externalCodexSessionId ?? '';
+    const genericExtSid = data.externalSessionId ?? '';
+    const extEngine =
+      data.externalEngine !== undefined && data.externalEngine !== ''
+        ? data.externalEngine
+        : legacyExtSid && !genericExtSid
+          ? 'codex'
+          : '';
     const res = await getThreadContextDetailForScope({
       threadId: data.threadId ?? '',
-      externalCodexSessionId: data.externalCodexSessionId ?? '',
+      externalCodexSessionId: legacyExtSid,
+      externalSessionId: genericExtSid,
+      externalEngine: extEngine,
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || data.scopeKey || '',
       coordinatorId: data.coordinatorId || '',
@@ -788,6 +865,7 @@ async function handleModels(data = {}) {
       defaultModelEnum: catalog.defaultModel?.modelEnum || '',
       error: catalog.error || '',
       locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
     };
   } catch (err) {
     return {
@@ -940,6 +1018,18 @@ async function handleThreadSend(data = {}) {
         }
       }
     }
+    const rawSendPermissionMode =
+      data.permissionMode !== undefined && data.permissionMode !== null
+        ? String(data.permissionMode).trim()
+        : '';
+    if (rawSendPermissionMode) {
+      const err = new Error(
+        'permissionMode override is not supported on follow-up thread_send requests.',
+      );
+      err.code = 'invalid_request';
+      err.statusCode = 400;
+      throw err;
+    }
     const res = await sendThreadMessage({
       threadId: data.threadId || '',
       message: data.message ?? '',
@@ -951,7 +1041,8 @@ async function handleThreadSend(data = {}) {
       modelEnum: data.modelEnum || '',
       modelOrAlias: parsedModelOrAlias,
       modelDisplayName: data.modelDisplayName || '',
-      reasoningEffort: data.reasoningEffort || '',
+      reasoningEffort: data.reasoningEffort || data.effort || '',
+      effort: data.effort || data.reasoningEffort || '',
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || '',
       coordinatorId: data.coordinatorId || '',
@@ -970,6 +1061,21 @@ async function handleThreadSend(data = {}) {
       action: 'send',
       statusCode: inferTaskErrorStatusCode(err),
       errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
+      ...(Array.isArray(err?.findings) && err.findings.length > 0
+        ? {
+            secretHit: {
+              rule: String(err.findings[0]?.rule || ''),
+              path: String(err.findings[0]?.path || ''),
+              line: Number(err.findings[0]?.line) || 0,
+            },
+            secretHits: err.findings.map((f) => ({
+              rule: String(f?.rule || ''),
+              path: String(f?.path || ''),
+              line: Number(f?.line) || 0,
+            })),
+          }
+        : {}),
+      ...(err?.activeThreadId ? { activeThreadId: String(err.activeThreadId) } : {}),
       error: err.message,
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
@@ -1199,6 +1305,67 @@ async function handleDispatch(data = {}) {
   try {
     const hasExplicitCreateWt =
       data.createWorktree !== undefined && data.createWorktree !== null && data.createWorktree !== '';
+    const explicitCreateWt = hasExplicitCreateWt ? parseBool(data.createWorktree, true) : undefined;
+    const rawPermissionMode =
+      data.permissionMode !== undefined && data.permissionMode !== null
+        ? String(data.permissionMode).trim()
+        : '';
+    if (rawPermissionMode) {
+      if (!CLAUDE_WORKTREE_PERMISSION_MODES.has(rawPermissionMode)) {
+        const err = new Error(
+          `Invalid Claude Code permissionMode "${rawPermissionMode}". Expected one of: ${Array.from(CLAUDE_WORKTREE_PERMISSION_MODES).join(', ')}.`,
+        );
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+      const effectiveWtFlag = explicitCreateWt ?? true;
+      const normalizedType = normalizeThreadType(data.threadType || '', effectiveWtFlag);
+      if (!effectiveWtFlag || normalizedType !== 'worktree') {
+        const err = new Error(
+          'Claude Code permissionMode override is only permitted for Worktree threads.',
+        );
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+      const rawEngineVal = String(data.engine || '').trim().toLowerCase();
+      if (rawEngineVal && rawEngineVal !== 'claude') {
+        const err = new Error(
+          `permissionMode override is only supported for engine "claude" (got "${rawEngineVal}").`,
+        );
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+    let parsedReviewContext;
+    if (
+      data.reviewContext !== undefined &&
+      data.reviewContext !== null &&
+      data.reviewContext !== ''
+    ) {
+      if (typeof data.reviewContext === 'string') {
+        const trimmedCtx = data.reviewContext.trim();
+        if (trimmedCtx) {
+          try {
+            parsedReviewContext = JSON.parse(trimmedCtx);
+          } catch {
+            const err = new Error('Invalid JSON in `reviewContext`.');
+            err.code = 'invalid_request';
+            err.statusCode = 400;
+            throw err;
+          }
+        }
+      } else if (typeof data.reviewContext === 'object' && !Array.isArray(data.reviewContext)) {
+        parsedReviewContext = data.reviewContext;
+      } else {
+        const err = new Error('Invalid `reviewContext`: expected an object or JSON string.');
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+    }
     const thread = await dispatchThread({
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || data.scopeKey || '',
@@ -1213,10 +1380,13 @@ async function handleDispatch(data = {}) {
       model: data.model || '',
       threadType: data.threadType || '',
       engine: data.engine || '',
-      reasoningEffort: data.reasoningEffort || '',
+      reasoningEffort: data.reasoningEffort || data.effort || '',
+      effort: data.effort || data.reasoningEffort || '',
+      permissionMode: rawPermissionMode,
       sandboxMode: data.sandboxMode || '',
       taskId: data.taskId || '',
-      ...(hasExplicitCreateWt ? { createWorktree: parseBool(data.createWorktree, true) } : {}),
+      ...(parsedReviewContext !== undefined ? { reviewContext: parsedReviewContext } : {}),
+      ...(hasExplicitCreateWt ? { createWorktree: explicitCreateWt } : {}),
     });
     return { ok: true, locale: resolveAppLocale(), thread, serverInfo: buildServerInfo() };
   } catch (err) {
@@ -1224,6 +1394,15 @@ async function handleDispatch(data = {}) {
       ok: false,
       statusCode: inferTaskErrorStatusCode(err),
       errorCode: inferTaskErrorCode(err),
+      ...(Array.isArray(err?.findings) && err.findings.length > 0
+        ? {
+            secretHit: {
+              rule: String(err.findings[0]?.rule || ''),
+              path: String(err.findings[0]?.path || ''),
+              line: Number(err.findings[0]?.line) || 0,
+            },
+          }
+        : {}),
       error: err.message,
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
@@ -1259,6 +1438,139 @@ async function handleArchive(data = {}) {
   }
 }
 registerDualApi('/api/archive', handleArchive);
+
+async function handleThreadUnarchive(data = {}) {
+  const safeData = data && typeof data === 'object' ? data : {};
+  try {
+    const cleanThreadId = String(safeData.threadId || '').trim();
+    if (!cleanThreadId) {
+      return {
+        ok: false,
+        action: 'thread_unarchive',
+        statusCode: 400,
+        errorCode: 'invalid_request',
+        error: '`threadId` is required.',
+        locale: resolveAppLocale(),
+        serverInfo: buildServerInfo(),
+      };
+    }
+    const res = await unarchiveThread(
+      cleanThreadId,
+      {
+        workspacePath: safeData.workspacePath || safeData.workspace || '',
+        workspaceKey: safeData.workspaceKey || safeData.scopeKey || '',
+        coordinatorId: safeData.coordinatorId || '',
+        conversationId: safeData.conversationId || '',
+        projectId: safeData.projectId || '',
+        requireScope: true,
+      },
+      {
+        source: 'manual',
+        syncLs: true,
+      },
+    );
+    return {
+      ...res,
+      ok: Boolean(res?.ok),
+      action: res?.action || 'thread_unarchive',
+      lsSynced: res?.lsSynced !== false,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'thread_unarchive',
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
+      error: err?.message || 'Failed to restore thread.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/thread_unarchive', handleThreadUnarchive, 'POST');
+
+async function handleMirrorPullbackDetail(data = {}) {
+  try {
+    const scope = {
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      requireScope: true,
+    };
+    const threadRef = String(data.threadId || '').trim();
+    const res = await getMirrorPullbackDetail(threadRef, scope);
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
+      error: err?.message || 'Failed to load mirror pullback detail.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/mirror_pullback_detail', handleMirrorPullbackDetail, 'GET');
+
+async function handleMirrorPullbackAction(data = {}) {
+  try {
+    const scope = {
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      requireScope: true,
+    };
+    const threadRef = String(data.threadId || '').trim();
+    const raw = data && typeof data === 'object' ? data : {};
+    const sanitizedPayload = {
+      action: raw.action,
+      ...(raw.patchId !== undefined ? { patchId: raw.patchId } : {}),
+      ...(raw.files !== undefined ? { files: raw.files } : {}),
+      ...(raw.expectedLocalCasSha256 !== undefined
+        ? { expectedLocalCasSha256: raw.expectedLocalCasSha256 }
+        : {}),
+    };
+    // Security boundary: never forward 4th internalOpts arg (`claudeDeps`, `fsHooks`, `allowBinary`, `budget`) from HTTP.
+    const res = await executeMirrorPullbackAction(threadRef, sanitizedPayload, scope);
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: String(data?.action || '').trim(),
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
+      error: err?.message || 'Failed to execute mirror pullback action.',
+      ...(err?.path ? { path: String(err.path) } : {}),
+      ...(err?.expectedLocalCasSha256 !== undefined
+        ? { expectedLocalCasSha256: String(err.expectedLocalCasSha256) }
+        : {}),
+      ...(err?.actualLocalCasSha256 !== undefined
+        ? { actualLocalCasSha256: String(err.actualLocalCasSha256) }
+        : {}),
+      ...(err?.conflictReason ? { conflictReason: String(err.conflictReason) } : {}),
+      ...(Array.isArray(err?.conflicts) ? { conflicts: err.conflicts } : {}),
+      ...(Array.isArray(err?.rejectedPaths) ? { rejectedPaths: err.rejectedPaths } : {}),
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/mirror_pullback_action', handleMirrorPullbackAction, 'POST');
 
 async function handleCleanupWorktree(data = {}) {
   try {
@@ -1497,22 +1809,171 @@ async function resolveSettingsScopeKey(data = {}) {
   return scope.scopeKey || '';
 }
 
+function withSoftTimeout(promise, timeoutMs, fallback = null) {
+  let timer = null;
+  return Promise.race([
+    Promise.resolve(promise).catch(() => fallback),
+    new Promise((resolveTimeout) => {
+      timer = setTimeout(() => resolveTimeout(fallback), timeoutMs);
+      if (typeof timer.unref === 'function') timer.unref();
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+function buildClaudeProbePayload(probe, fallbackError = '', probeCtx = null) {
+  const src = probe && typeof probe === 'object' ? probe : {};
+  const effClaude = probeCtx?.effectiveClaude && typeof probeCtx.effectiveClaude === 'object' ? probeCtx.effectiveClaude : {};
+  const effSsh = effClaude?.ssh && typeof effClaude.ssh === 'object' ? effClaude.ssh : {};
+  const transport = String(src.transport || effClaude.transport || 'local').trim() || 'local';
+  const isSsh = transport === 'ssh';
+  const installCommands =
+    src.installCommands && typeof src.installCommands === 'object'
+      ? src.installCommands
+      : CLAUDE_INSTALL_COMMANDS;
+  const loginStatus =
+    src.loginStatus && typeof src.loginStatus === 'object'
+      ? src.loginStatus
+      : { checked: false, loggedIn: false, authMode: '', statusText: '', error: '' };
+  const gitBash =
+    src.gitBash && typeof src.gitBash === 'object'
+      ? src.gitBash
+      : isSsh
+        ? { required: false, available: true, path: '', source: 'ssh_not_required' }
+        : { required: process.platform === 'win32', available: false, path: '', source: '' };
+  const config =
+    src.config && typeof src.config === 'object'
+      ? src.config
+      : { exists: false, model: '', effortLevel: '' };
+  const sshExecutable =
+    src.sshExecutable && typeof src.sshExecutable === 'object'
+      ? {
+          found: Boolean(src.sshExecutable.found),
+          binaryPath: String(src.sshExecutable.binaryPath || ''),
+          source: String(src.sshExecutable.source || ''),
+        }
+      : { found: false, binaryPath: '', source: '' };
+  const remoteDir =
+    src.remoteDir && typeof src.remoteDir === 'object'
+      ? {
+          path: String(src.remoteDir.path || probeCtx?.remoteWorkDir || effSsh.remoteCwd || ''),
+          ok: Boolean(src.remoteDir.ok),
+          writable: Boolean(src.remoteDir.writable),
+        }
+      : {
+          path: String(probeCtx?.remoteWorkDir || effSsh.remoteCwd || ''),
+          ok: false,
+          writable: false,
+        };
+  const localeInfo =
+    src.locale && typeof src.locale === 'object'
+      ? { ok: Boolean(src.locale.ok), lang: String(src.locale.lang || '') }
+      : { ok: false, lang: '' };
+  const found = Boolean(src.installed ?? src.found);
+  const checked = isSsh
+    ? Boolean(src.probed || (!src.cacheOnly && (src.checkedAt || src.probeError || fallbackError)))
+    : Boolean(src.checkedAt || found);
+  const needsManualProbe = isSsh && !checked;
+  return {
+    found,
+    installed: found,
+    transport,
+    sshMode: String(src.sshMode || effSsh.mode || 'stdin_review'),
+    sshHost: String(src.host ?? effSsh.host ?? ''),
+    sshPort: src.port !== undefined && src.port !== null ? src.port : effSsh.port ?? null,
+    sshBinaryPath: String(sshExecutable.binaryPath || effSsh.sshBinaryPath || ''),
+    sshExecutable,
+    remoteBinaryPath: String(effSsh.remoteBinaryPath || (isSsh ? src.binaryPath : '') || ''),
+    remoteCwd: String(effSsh.remoteCwd || ''),
+    mirrorRoot: String(src.mirrorRoot || effSsh.mirrorRoot || ''),
+    remoteWorkDir: String(remoteDir.path || ''),
+    remoteWorkDirMapped: Boolean(probeCtx?.remoteWorkDirMapped),
+    remoteDirOk: Boolean(remoteDir.ok),
+    remoteDirWritable: Boolean(remoteDir.writable),
+    remoteDir,
+    ...(src.remoteGit && typeof src.remoteGit === 'object'
+      ? { remoteGit: { ok: Boolean(src.remoteGit.ok) } }
+      : {}),
+    remoteLocale: String(localeInfo.lang || ''),
+    remoteLocaleOk: Boolean(localeInfo.ok),
+    locale: localeInfo,
+    checked,
+    needsManualProbe,
+    cached: Boolean(src.cached),
+    binaryPath: String(src.binaryPath || (isSsh ? effSsh.remoteBinaryPath || '' : '')),
+    source: String(src.source || (isSsh ? 'ssh' : '')),
+    resolvedType: String(src.resolvedType || (isSsh ? 'ssh' : '')),
+    configuredPath: String(src.configuredPath || ''),
+    version: String(src.version || ''),
+    loginStatus,
+    gitBash,
+    config,
+    models: Array.isArray(src.models) ? src.models : [],
+    modelsSource: String(src.modelsSource || ''),
+    installCommands,
+    loginCommand: String(src.loginCommand || CLAUDE_LOGIN_COMMAND),
+    docsUrl: String(src.docsUrl || CLAUDE_DOCS_URL),
+    checkedAt: String(src.checkedAt || ''),
+    probeError: String(src.probeError || fallbackError || ''),
+  };
+}
+
 async function handleSettings(data = {}) {
   try {
     const scopeOpts = buildSettingsScopeOpts(data);
     const scopeKey = await resolveSettingsScopeKey(data);
-    const forceRefresh = parseBool(data.refresh, false);
+    const forceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
     const settings = loadSettings();
-    const effective = await getEffectiveSettings({
-      ...scopeOpts,
-      workspaceKey: scopeKey,
-      forceRefresh,
-    });
+    const probeCtxRes = await resolveClaudeProbeContextForScope({
+      ...pickProbeScopeFields(data),
+      workspaceKey: data.workspaceKey || scopeKey || '',
+    }).catch(() => null);
+    const probeCtx = probeCtxRes?.ok ? probeCtxRes : null;
+    const effClaude = probeCtx?.effectiveClaude || settings?.claude || {};
+    const isSshTransport = effClaude.transport === 'ssh';
+    if (forceRefresh && !isSshTransport) {
+      resetClaudeProbeCache();
+    }
+    // Never spawn implicit SSH network calls on settings load: SSH uses unexpired cache only.
+    const claudeProbeOpts = {
+      configuredPath: String(effClaude.binaryPath || '').trim(),
+      transport: effClaude.transport || 'local',
+      ssh: effClaude.ssh,
+      remoteWorkDir: probeCtx?.remoteWorkDir || '',
+      forceRefresh: isSshTransport ? false : forceRefresh,
+      cacheOnly: isSshTransport,
+    };
+    const [effective, rawClaudeProbe] = await Promise.all([
+      getEffectiveSettings({
+        ...scopeOpts,
+        workspaceKey: scopeKey,
+        forceRefresh,
+      }),
+      withSoftTimeout(
+        probeClaudeEnvironment({
+          ...claudeProbeOpts,
+          skipSystemPathLookup: true,
+        }),
+        1200,
+        null,
+      ),
+    ]);
+    const localeState = resolveAppLocaleState();
     return {
       ok: true,
-      locale: resolveAppLocale(),
+      locale: localeState.locale,
+      uiLanguage: settings?.uiLanguage || localeState.uiLanguage || 'auto',
+      detectedLocale: localeState.detectedLocale,
       settings,
       effective,
+      claudeProbe: rawClaudeProbe
+        ? buildClaudeProbePayload(rawClaudeProbe, '', {
+            effectiveClaude: effective?.claude || effClaude,
+            remoteWorkDir: probeCtx?.remoteWorkDir || '',
+            remoteWorkDirMapped: probeCtx?.remoteWorkDirMapped || false,
+          })
+        : null,
       scopeKey: effective.scopeKey || scopeKey || '',
       projectName: effective.projectName || '',
       scopeLabel: effective.scopeLabel || '',
@@ -1521,10 +1982,13 @@ async function handleSettings(data = {}) {
       serverInfo: buildServerInfo({ force: true }),
     };
   } catch (err) {
+    const localeState = resolveAppLocaleState();
     return {
       ok: false,
       error: err.message,
-      locale: resolveAppLocale(),
+      locale: localeState.locale,
+      uiLanguage: localeState.uiLanguage,
+      detectedLocale: localeState.detectedLocale,
       serverInfo: buildServerInfo({ force: true }),
     };
   }
@@ -1585,23 +2049,363 @@ async function handleMigrationNoticeDismiss(data = {}) {
 }
 registerDualApi('/api/migration_notice_dismiss', handleMigrationNoticeDismiss);
 
-async function handleSaveSettings(data = {}) {
+function pickProbeScopeFields(src = {}) {
+  const out = {};
+  if (src.workspaceKey) out.workspaceKey = src.workspaceKey;
+  if (src.scopeKey && !src.workspaceKey) out.scopeKey = src.scopeKey;
+  const wsPath = src.workspacePath || src.workspace || '';
+  if (wsPath) out.workspacePath = wsPath;
+  if (src.coordinatorId) out.coordinatorId = src.coordinatorId;
+  if (src.conversationId) out.conversationId = src.conversationId;
+  if (src.projectId) out.projectId = src.projectId;
+  return out;
+}
+
+const FORBIDDEN_GET_SSH_SENSITIVE_FIELDS = [
+  'secretScanExemptPaths',
+  'mirrorContentSecretScanMode',
+  'mirrorWriteMode',
+];
+
+function containsGetFieldToken(keyStr, lowerTarget) {
+  const kLower = String(keyStr || '').trim().toLowerCase();
+  if (!kLower || !lowerTarget) return false;
+  return (
+    kLower === lowerTarget ||
+    kLower.startsWith(`${lowerTarget}.`) ||
+    kLower.startsWith(`${lowerTarget}[`) ||
+    kLower.includes(`[${lowerTarget}]`) ||
+    kLower.endsWith(`.${lowerTarget}`) ||
+    kLower.includes(`.${lowerTarget}.`) ||
+    kLower.includes(`.${lowerTarget}[`)
+  );
+}
+
+function hasForbiddenGetSshFieldInput(data = {}, fieldName) {
+  if (!data || typeof data !== 'object') return false;
+  const lowerTarget = String(fieldName || '').trim().toLowerCase();
+  if (!lowerTarget) return false;
+  if (fieldName in data && data[fieldName] !== undefined) {
+    return true;
+  }
+  for (const [key, val] of Object.entries(data)) {
+    if (val !== undefined && containsGetFieldToken(key, lowerTarget)) {
+      return true;
+    }
+  }
+  const inspectLayer = (rawVal, depth = 0) => {
+    if (depth > 8 || rawVal === undefined || rawVal === null) return false;
+    let obj = rawVal;
+    if (typeof obj === 'string') {
+      if (obj.toLowerCase().includes(lowerTarget)) return true;
+      try {
+        obj = JSON.parse(obj);
+      } catch {
+        return false;
+      }
+    }
+    if (Array.isArray(obj)) {
+      return obj.some((item) => inspectLayer(item, depth + 1));
+    }
+    if (!obj || typeof obj !== 'object') return false;
+    for (const [k, v] of Object.entries(obj)) {
+      if (k.toLowerCase() === lowerTarget && v !== undefined) {
+        return true;
+      }
+      if (v !== undefined && typeof v === 'object' && inspectLayer(v, depth + 1)) {
+        return true;
+      }
+      if (typeof v === 'string' && v.toLowerCase().includes(lowerTarget) && inspectLayer(v, depth + 1)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (inspectLayer(data.claude) || inspectLayer(data.ssh)) {
+    return true;
+  }
+  if (typeof data.projects === 'string' && data.projects.toLowerCase().includes(lowerTarget)) {
+    return true;
+  }
+  if (data.projects && typeof data.projects === 'object') {
+    for (const projEntry of Object.values(data.projects)) {
+      if (inspectLayer(projEntry)) return true;
+    }
+  }
+  return false;
+}
+
+function hasTruthyGetResetInput(data = {}) {
+  if (!data || typeof data !== 'object') return false;
+  const isTruthyResetVal = (val) => {
+    if (val === undefined || val === null || val === false || val === 0) return false;
+    if (val === true) return true;
+    if (typeof val === 'number') return !Number.isNaN(val) && val !== 0;
+    if (Array.isArray(val)) return val.some((item) => isTruthyResetVal(item));
+    if (typeof val === 'object') return true;
+    const norm = String(val).trim().toLowerCase();
+    if (!norm || norm === '0' || norm === 'false' || norm === 'no' || norm === 'off' || norm === 'null') {
+      return false;
+    }
+    return true;
+  };
+  for (const [k, v] of Object.entries(data)) {
+    const kl = String(k || '').trim().toLowerCase();
+    if (
+      (kl === 'reset' || kl.startsWith('reset[') || kl.startsWith('reset.')) &&
+      isTruthyResetVal(v)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findForbiddenGetSettingsField(data = {}) {
+  for (const fieldName of FORBIDDEN_GET_SSH_SENSITIVE_FIELDS) {
+    if (hasForbiddenGetSshFieldInput(data, fieldName)) {
+      return fieldName;
+    }
+  }
+  if (hasTruthyGetResetInput(data)) {
+    return 'reset';
+  }
+  if (hasForbiddenGetSshFieldInput(data, 'claude') || hasForbiddenGetSshFieldInput(data, 'ssh')) {
+    return 'claude';
+  }
+  return '';
+}
+
+async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
+  const forbiddenGetField = method === 'GET' ? findForbiddenGetSettingsField(data) : '';
+  if (forbiddenGetField) {
+    const localeState = resolveAppLocaleState();
+    const payload = {
+      ok: false,
+      action: 'settings_save',
+      statusCode: 405,
+      errorCode: 'method_not_allowed',
+      error: `Saving ${forbiddenGetField} requires HTTP POST.`,
+      locale: localeState.locale,
+      uiLanguage: localeState.uiLanguage,
+      detectedLocale: localeState.detectedLocale,
+      serverInfo: buildServerInfo(),
+    };
+    return new Response(JSON.stringify(payload), {
+      status: 405,
+      contentType: 'application/json; charset=utf-8',
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
   try {
+    const scopeOnlyData = pickProbeScopeFields(data);
+    const prevProbeCtxRes = await resolveClaudeProbeContextForScope(scopeOnlyData).catch(() => null);
+    const prevEffClaude = prevProbeCtxRes?.ok ? prevProbeCtxRes.effectiveClaude : null;
+    const prevClaudePath = String(
+      prevEffClaude?.binaryPath ?? loadSettings()?.claude?.binaryPath ?? '',
+    ).trim();
+    const prevSshSig = JSON.stringify([
+      prevEffClaude?.transport || 'local',
+      prevEffClaude?.ssh?.mode || '',
+      prevEffClaude?.ssh?.host || '',
+      prevEffClaude?.ssh?.port ?? null,
+      prevEffClaude?.ssh?.sshBinaryPath || '',
+      prevEffClaude?.ssh?.remoteBinaryPath || '',
+      prevEffClaude?.ssh?.remoteCwd || '',
+      prevEffClaude?.ssh?.mirrorRoot || '',
+      prevEffClaude?.ssh?.connectTimeoutSec ?? null,
+    ]);
     const res = await saveSettingsWithFastResponse(data);
     if (res?.ok) {
       watchdogScheduler.reconcile();
+      const nextProbeCtxRes = await resolveClaudeProbeContextForScope(scopeOnlyData).catch(() => null);
+      const nextEffClaude =
+        (nextProbeCtxRes?.ok ? nextProbeCtxRes.effectiveClaude : null) ||
+        res?.effective?.claude ||
+        res?.settings?.claude ||
+        {};
+      const nextClaudePath = String(nextEffClaude.binaryPath || '').trim();
+      const nextSshSig = JSON.stringify([
+        nextEffClaude.transport || 'local',
+        nextEffClaude.ssh?.mode || '',
+        nextEffClaude.ssh?.host || '',
+        nextEffClaude.ssh?.port ?? null,
+        nextEffClaude.ssh?.sshBinaryPath || '',
+        nextEffClaude.ssh?.remoteBinaryPath || '',
+        nextEffClaude.ssh?.remoteCwd || '',
+        nextEffClaude.ssh?.mirrorRoot || '',
+        nextEffClaude.ssh?.connectTimeoutSec ?? null,
+      ]);
+      if (
+        nextClaudePath !== prevClaudePath ||
+        nextSshSig !== prevSshSig ||
+        parseBool(data.reset, false)
+      ) {
+        resetClaudeProbeCache();
+      }
+      const isSshTransport = nextEffClaude.transport === 'ssh';
+      // Never initiate implicit SSH probes on settings save; read memory cache only under SSH.
+      const claudeProbeOpts = {
+        configuredPath: nextClaudePath,
+        transport: nextEffClaude.transport || 'local',
+        ssh: nextEffClaude.ssh,
+        remoteWorkDir: nextProbeCtxRes?.ok ? nextProbeCtxRes.remoteWorkDir : '',
+        forceRefresh: false,
+        cacheOnly: isSshTransport,
+      };
+      const fastClaudeProbe = await withSoftTimeout(
+        probeClaudeEnvironment({
+          ...claudeProbeOpts,
+          skipSystemPathLookup: true,
+        }),
+        400,
+        null,
+      );
+      return {
+        ...res,
+        claudeProbe: fastClaudeProbe
+          ? buildClaudeProbePayload(fastClaudeProbe, '', {
+              effectiveClaude: nextEffClaude,
+              remoteWorkDir: nextProbeCtxRes?.ok ? nextProbeCtxRes.remoteWorkDir : '',
+              remoteWorkDirMapped: nextProbeCtxRes?.ok ? nextProbeCtxRes.remoteWorkDirMapped : false,
+            })
+          : null,
+        serverInfo: buildServerInfo(),
+      };
     }
-    return { ...res, serverInfo: buildServerInfo() };
+    const localeState = resolveAppLocaleState();
+    return {
+      ...res,
+      locale: res?.locale || localeState.locale,
+      uiLanguage: res?.uiLanguage || localeState.uiLanguage,
+      detectedLocale: res?.detectedLocale || localeState.detectedLocale,
+      serverInfo: buildServerInfo(),
+    };
   } catch (err) {
+    const localeState = resolveAppLocaleState();
     return {
       ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
       error: err.message,
-      locale: resolveAppLocale(),
+      locale: localeState.locale,
+      uiLanguage: localeState.uiLanguage,
+      detectedLocale: localeState.detectedLocale,
       serverInfo: buildServerInfo(),
     };
   }
 }
 registerDualApi('/api/settings_save', handleSaveSettings);
+
+async function handleClaudeProbe(data = {}, { method = 'POST' } = {}) {
+  try {
+    const hasDraftParams =
+      (data.transport !== undefined && data.transport !== null && data.transport !== '') ||
+      (data.ssh !== undefined && data.ssh !== null && data.ssh !== '') ||
+      (data.claude !== undefined && data.claude !== null && data.claude !== '');
+    if (method === 'GET' && hasDraftParams) {
+      const msg = 'Draft probe overrides require HTTP POST.';
+      return {
+        ok: false,
+        action: 'claude_probe',
+        statusCode: 405,
+        errorCode: 'method_not_allowed',
+        claude: buildClaudeProbePayload(null, msg),
+        error: msg,
+        locale: resolveAppLocale(),
+        serverInfo: buildServerInfo(),
+      };
+    }
+    const requestedForceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
+    const requestedCacheOnly = parseBool(data.cacheOnly, false);
+    const probeCtx = await resolveClaudeProbeContextForScope(data);
+    if (!probeCtx?.ok) {
+      return {
+        ok: false,
+        action: 'claude_probe',
+        statusCode: probeCtx?.statusCode || 403,
+        errorCode: probeCtx?.errorCode || 'forbidden_cross_project',
+        claude: buildClaudeProbePayload(null, probeCtx?.error || 'Claude probe scope denied.'),
+        error: probeCtx?.error || 'Claude probe scope denied.',
+        locale: resolveAppLocale(),
+        serverInfo: buildServerInfo(),
+      };
+    }
+    const effClaude = probeCtx.effectiveClaude || {};
+    const isSshTransport = effClaude.transport === 'ssh';
+    // Defense-in-depth (P2-A): GET /api/claude_probe (and _get) MUST NEVER initiate a live SSH network probe.
+    // Under transport === 'ssh', GET forces cacheOnly: true (ignoring refresh=1/forceRefresh);
+    // only explicit POST (without explicit cacheOnly: true) may perform a live SSH check.
+    const cacheOnly = method === 'GET' && isSshTransport ? true : requestedCacheOnly;
+    const forceRefresh = cacheOnly || (method === 'GET' && isSshTransport) ? false : requestedForceRefresh;
+    if (forceRefresh) {
+      resetClaudeProbeCache();
+    }
+    const connectTimeoutSec = Number(effClaude?.ssh?.connectTimeoutSec) || 10;
+    const claudeProbeOpts = {
+      configuredPath: String(effClaude.binaryPath || '').trim(),
+      transport: effClaude.transport || 'local',
+      ssh: effClaude.ssh,
+      remoteWorkDir: probeCtx.remoteWorkDir || '',
+      forceRefresh,
+      cacheOnly,
+      ...(isSshTransport ? { timeoutMs: Math.max(2500, connectTimeoutSec * 1000 + 2000) } : {}),
+    };
+    const probe = await probeClaudeEnvironment({
+      ...claudeProbeOpts,
+      skipSystemPathLookup: true,
+    });
+    const payload = buildClaudeProbePayload(probe, '', probeCtx);
+    return {
+      ok: true,
+      action: 'claude_probe',
+      claude: payload,
+      claudeProbe: payload,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'claude_probe',
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      claude: buildClaudeProbePayload(null, err?.message || 'Claude probe failed.'),
+      error: err?.message || 'Claude probe failed.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/claude_probe', (data) => handleClaudeProbe(data, { method: 'POST' }), 'POST');
+app.api('/api/claude_probe', (data) => handleClaudeProbe(data, { method: 'GET' }), 'GET');
+app.api('/api/claude_probe_get', (data) => handleClaudeProbe(data, { method: 'GET' }), 'GET');
+
+async function handleClaudeSshPreview(data = {}) {
+  try {
+    const res = await previewClaudeSshReviewContextForScope(data);
+    return {
+      ...res,
+      action: res?.action || 'claude_ssh_preview',
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'claude_ssh_preview',
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err?.message || 'SSH review context preview failed.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/claude_ssh_preview', handleClaudeSshPreview, 'POST');
 
 async function handleCodexProbe(data = {}) {
   try {
@@ -1788,10 +2592,162 @@ async function handleExternalCodexUnarchive(data = {}) {
 }
 app.api('/api/external_codex_unarchive', handleExternalCodexUnarchive, 'POST');
 
+async function handleExternalSessions(data = {}) {
+  try {
+    const res = await listExternalSessionsAsync({
+      engine: data.engine !== undefined && data.engine !== '' ? data.engine : 'all',
+      view: data.view || 'active',
+      includeArchived: parseBool(data.includeArchived, false),
+      refresh: parseBool(data.refresh, false),
+      ...(data.limit !== undefined && data.limit !== '' ? { limit: data.limit } : {}),
+      ...(data.offset !== undefined && data.offset !== '' ? { offset: data.offset } : {}),
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      action: 'external_sessions',
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'external_sessions',
+      statusCode: inferTaskErrorStatusCode(err) || 500,
+      errorCode: inferTaskErrorCode(err),
+      error: err?.message || 'Failed to discover external sessions.',
+      sessions: [],
+      activeCount: 0,
+      archivedCount: 0,
+      totalCount: 0,
+      engineCounts: { codex: 0, claude: 0 },
+      sources: {
+        codex: { ok: false, count: 0, cacheHit: false },
+        claude: { ok: false, count: 0, cacheHit: false },
+      },
+      claudeTransport: 'local',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_sessions', handleExternalSessions, 'GET');
+
+async function handleExternalSessionDetail(data = {}) {
+  try {
+    const res = await getExternalSessionDetailAsync({
+      engine: data.engine ?? '',
+      sessionId: data.sessionId ?? '',
+      clientStamp: data.stamp || data.clientStamp || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err) || 500,
+      errorCode: inferTaskErrorCode(err),
+      error: err?.message || 'Failed to load external session detail.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_session_detail', handleExternalSessionDetail, 'GET');
+
+async function handleExternalSessionArchive(data = {}) {
+  try {
+    const res = await archiveExternalSessionsAsync({
+      engine: data.engine ?? '',
+      sessionId: data.sessionId ?? '',
+      sessionIds: data.sessionIds,
+      items: data.items,
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      action: 'external_session_archive',
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'external_session_archive',
+      statusCode: err?.statusCode || inferTaskErrorStatusCode(err) || 500,
+      errorCode: err?.code || 'external_session_archive_failed',
+      error: err?.message || 'Failed to archive external session(s).',
+      archivedItems: [],
+      archivedIds: [],
+      archivedCount: 0,
+      engineCounts: { codex: 0, claude: 0 },
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_session_archive', handleExternalSessionArchive, 'POST');
+
+async function handleExternalSessionUnarchive(data = {}) {
+  try {
+    const res = await unarchiveExternalSessionsAsync({
+      engine: data.engine ?? '',
+      sessionId: data.sessionId ?? '',
+      sessionIds: data.sessionIds,
+      items: data.items,
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      action: 'external_session_unarchive',
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'external_session_unarchive',
+      statusCode: err?.statusCode || inferTaskErrorStatusCode(err) || 500,
+      errorCode: err?.code || 'external_session_unarchive_failed',
+      error: err?.message || 'Failed to unarchive external session(s).',
+      unarchivedItems: [],
+      unarchivedIds: [],
+      archivedCount: 0,
+      engineCounts: { codex: 0, claude: 0 },
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_session_unarchive', handleExternalSessionUnarchive, 'POST');
+
 function inferTaskErrorStatusCode(err) {
   const explicit = Number(err?.statusCode);
   if (Number.isInteger(explicit) && explicit >= 400 && explicit < 600) {
     return explicit;
+  }
+  if (err?.code === 'invalid_request') {
+    return 400;
   }
   if (err instanceof TypeError || err instanceof ReferenceError || err instanceof RangeError) {
     return 500;
@@ -1847,6 +2803,8 @@ async function handleTasks(data = {}) {
       projectId: data.projectId || '',
       taskId: data.taskId || '',
       status: data.status || '',
+      ...(data.label !== undefined ? { label: data.label } : {}),
+      ...(data.query !== undefined ? { query: data.query } : {}),
       ...(hasIncludeArchived ? { includeArchived: parseBool(data.includeArchived, false) } : {}),
       ...(hasIncludeThreads ? { includeThreads: parseBool(data.includeThreads, false) } : {}),
     });
@@ -1884,6 +2842,17 @@ async function handleTaskAction(data = {}) {
         }
       }
     }
+    let labels = data.labels;
+    if (typeof labels === 'string') {
+      const trimmed = labels.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          labels = JSON.parse(trimmed);
+        } catch {
+          // Let executeTaskAction reject malformed JSON array cleanly
+        }
+      }
+    }
     const hasForceReassign =
       data.forceReassign !== undefined &&
       data.forceReassign !== null &&
@@ -1909,6 +2878,7 @@ async function handleTaskAction(data = {}) {
       ...(data.title !== undefined ? { title: data.title } : {}),
       ...(data.summary !== undefined ? { summary: data.summary } : {}),
       ...(data.issueRef !== undefined ? { issueRef: data.issueRef } : {}),
+      ...(labels !== undefined ? { labels } : {}),
       ...(data.status !== undefined ? { status: data.status } : {}),
       ...(hasForceReassign ? { forceReassign: parseBool(data.forceReassign, true) } : {}),
       ...(hasIncludeArchived ? { includeArchived: parseBool(data.includeArchived, false) } : {}),
@@ -2079,6 +3049,7 @@ async function handleTaskDossierAction(data = {}) {
       error: err.message,
       ...(err?.deduplicated !== undefined ? { deduplicated: Boolean(err.deduplicated) } : {}),
       ...(err?.conflictReason !== undefined ? { conflictReason: err.conflictReason } : {}),
+      ...(err?.conflictSource !== undefined ? { conflictSource: err.conflictSource } : {}),
       ...(err?.backgroundRefresh !== undefined ? { backgroundRefresh: err.backgroundRefresh } : {}),
       ...(err?.pendingReview !== undefined ? { pendingReview: err.pendingReview } : {}),
       ...(err?.dossier !== undefined ? { dossier: err.dossier } : {}),
@@ -2241,6 +3212,41 @@ async function handleUpdateApply(data = {}) {
   }
 }
 registerDualApi('/api/update_apply', handleUpdateApply);
+
+async function handleHotReload() {
+  try {
+    const res = await hotReloadAptMcp({
+      pluginRoot: PLUGIN_ROOT,
+      stateDir: getStateDir(),
+      driftMonitor,
+    });
+    if (res?.ok && res.mcpHotReloaded) {
+      cachedAggregateDrift = null;
+      if (!res.sidecarDrifted && !res.versionDrifted) {
+        appliedPluginUpdate = null;
+      }
+    }
+    return {
+      ...res,
+      action: 'hot_reload',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo({ force: true }),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'hot_reload',
+      statusCode: 500,
+      errorCode: 'hot_reload_failed',
+      fallbackManual: true,
+      message: err?.message || 'MCP hot-reload failed.',
+      error: err?.message || 'MCP hot-reload failed.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo({ force: true }),
+    };
+  }
+}
+app.api('/api/hot_reload', handleHotReload, 'POST');
 
 // Background watcher: ensures thread completions sync back to Coordinator even when side panel is collapsed
 let completionSyncInFlight = false;

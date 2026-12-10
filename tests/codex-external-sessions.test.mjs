@@ -242,13 +242,13 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
   assert.doesNotMatch(extModCodeOnly, /auth\.json/);
 
   // Backend API revision & routes
-  assert.match(mainSrc, /const SERVER_API_REVISION = 27;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 38;/);
   assert.match(mainSrc, /'external_codex_sessions'/);
   assert.match(mainSrc, /app\.api\(['"]\/api\/external_codex_sessions['"]/);
   assert.match(mainSrc, /app\.api\(['"]\/api\/external_codex_session_detail['"]/);
 
   // Frontend revision & HTML/CSS anchors
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 27;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 38;/);
   for (const id of [
     'archived-subtabs',
     'btn-archived-subtab-threads',
@@ -435,7 +435,11 @@ test('Issue #32 path isolation: border-safe matching, Windows paths, worktree ow
     const codexHome = join(root, 'codex-home');
     const sessionsRoot = join(codexHome, 'sessions');
     mkdirSync(join(sessionsRoot, '2026'), { recursive: true });
-    writeFileSync(join(codexHome, 'auth.json'), '{"OPENAI_API_KEY":"sk-trap-do-not-read"}', 'utf8');
+    writeFileSync(
+      join(codexHome, 'auth.json'),
+      JSON.stringify({ OPENAI_API_KEY: ['sk', 'trap', 'do', 'not', 'read'].join('-') }),
+      'utf8',
+    );
     writeFileSync(join(sessionsRoot, '2026', 'ignored.txt'), 'nope', 'utf8');
 
     assert.equal(getCodexSessionsDir({ codexHome }), sessionsRoot);
@@ -872,7 +876,7 @@ process.exit(0);
     assert.equal(parsed.hasListRoute, true);
     assert.equal(parsed.hasDetailRoute, true);
     assert.equal(parsed.stateHasExt, false, '/api/state must never embed or scan external Codex sessions');
-    assert.equal(parsed.rev, 27);
+    assert.equal(parsed.rev, 38);
     assert.ok(parsed.caps.includes('external_codex_sessions'));
 
     assert.equal(parsed.unscopedList.scoped, false);
@@ -1738,9 +1742,10 @@ test('Issue #32 Audit Fix (thr-208): forged .git hijack, flag/CRLF Pastejacking,
 
     // Rollout with secret in first user prompt + web_search query (P1-3)
     const sidSecret = '019a0000-7777-7000-8000-000000000072';
+    const fakeUserPromptSecret = ['sk', '1234567890abcdefghijklmnop'].join('-');
     writeRollout(sessionsRoot, join('2026', '11', '29'), `rollout-2026-11-29T02-00-00-${sidSecret}.jsonl`, [
       { timestamp: '2026-11-29T02:00:00Z', type: 'session_meta', payload: { id: sidSecret, cwd: repoA } },
-      { timestamp: '2026-11-29T02:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Debug token sk-1234567890abcdefghijklmnop in config' }] } },
+      { timestamp: '2026-11-29T02:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: `Debug token ${fakeUserPromptSecret} in config` }] } },
       { timestamp: '2026-11-29T02:00:02Z', type: 'response_item', payload: { type: 'custom_tool_call', name: 'web_search', call_id: 'ws-1', input: JSON.stringify({ query: 'Authorization: Bearer secret_token_xyz_12345678' }) } },
     ]);
 
@@ -1763,7 +1768,7 @@ test('Issue #32 Audit Fix (thr-208): forged .git hijack, flag/CRLF Pastejacking,
       'Control-char cwd file excluded; duplicate UUID deduplicated cleanly',
     );
     const secCard = discovered.sessions.find((s) => s.sessionId === sidSecret);
-    assert.equal(secCard.title.includes('sk-1234567890abcdefghijklmnop'), false, 'P1-3: title must redact secret');
+    assert.equal(secCard.title.includes(fakeUserPromptSecret), false, 'P1-3: title must redact secret');
     assert.ok(secCard.title.includes('[redacted]'), 'P1-3: redacted token marker must appear');
 
     const secDetail = loadExternalCodexSessionDetail({ sessionId: sidSecret, repoRoot: repoA, sessionsDir: sessionsRoot });

@@ -25,8 +25,11 @@ import {
 } from '../lib/store.mjs';
 import {
   createDriftMonitor,
+  DEFAULT_MCP_INFLIGHT_STALE_TTL_MS,
   formatChangedFilesPreview,
+  removeMcpInflightState,
   removeMcpRuntimeSnapshot,
+  writeMcpInflightState,
   writeMcpRuntimeSnapshot,
 } from '../lib/version-drift.mjs';
 
@@ -61,10 +64,18 @@ try {
 function cleanupMcpRuntimeSnapshot() {
   if (mcpRuntimeSnapshotCleaned) return;
   mcpRuntimeSnapshotCleaned = true;
+  stopMcpInflightHeartbeat();
   try {
     closeStoreDb('', { checkpoint: 'TRUNCATE' });
   } catch {
     // Never throw or block shutdown during SQLite WAL close
+  }
+  try {
+    if (mcpRuntimeStateDir) {
+      removeMcpInflightState(mcpRuntimeStateDir, process.pid);
+    }
+  } catch {
+    // Never throw or block shutdown during inflight cleanup
   }
   try {
     if (mcpRuntimeStateDir) {
@@ -75,6 +86,87 @@ function cleanupMcpRuntimeSnapshot() {
     }
   } catch {
     // Never throw or block shutdown during snapshot cleanup
+  }
+}
+
+const MAX_INFLIGHT_HEARTBEAT_MS = Math.max(
+  25,
+  Math.floor(DEFAULT_MCP_INFLIGHT_STALE_TTL_MS / 2),
+);
+const rawInflightHeartbeatMs = Number(process.env.APT_MCP_INFLIGHT_HEARTBEAT_MS);
+const INFLIGHT_HEARTBEAT_MS =
+  Number.isFinite(rawInflightHeartbeatMs) && rawInflightHeartbeatMs > 0
+    ? Math.min(MAX_INFLIGHT_HEARTBEAT_MS, Math.max(25, Math.floor(rawInflightHeartbeatMs)))
+    : 30_000;
+
+let inFlightToolCalls = 0;
+const inFlightToolNames = [];
+let inFlightStartedAt = '';
+let inFlightHeartbeatTimer = null;
+
+function stopMcpInflightHeartbeat() {
+  if (!inFlightHeartbeatTimer) return;
+  clearInterval(inFlightHeartbeatTimer);
+  inFlightHeartbeatTimer = null;
+}
+
+function startMcpInflightHeartbeat() {
+  if (inFlightHeartbeatTimer || INFLIGHT_HEARTBEAT_MS <= 0) return;
+  inFlightHeartbeatTimer = setInterval(() => {
+    if (inFlightToolCalls <= 0 || mcpRuntimeSnapshotCleaned) {
+      stopMcpInflightHeartbeat();
+      return;
+    }
+    syncMcpInflightStateFile();
+  }, INFLIGHT_HEARTBEAT_MS);
+  if (typeof inFlightHeartbeatTimer?.unref === 'function') {
+    inFlightHeartbeatTimer.unref();
+  }
+}
+
+function syncMcpInflightStateFile() {
+  if (!mcpRuntimeStateDir) return;
+  try {
+    if (inFlightToolCalls <= 0) {
+      inFlightStartedAt = '';
+      removeMcpInflightState(mcpRuntimeStateDir, process.pid);
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    if (!inFlightStartedAt) inFlightStartedAt = nowIso;
+    writeMcpInflightState(mcpRuntimeStateDir, process.pid, {
+      inFlightCount: inFlightToolCalls,
+      startedAt: inFlightStartedAt,
+      updatedAt: nowIso,
+      tools: inFlightToolNames,
+      pluginRoot: PLUGIN_ROOT,
+    });
+  } catch {
+    // Never fail MCP tool execution on inflight state persistence errors
+  }
+}
+
+async function executeTrackedToolCall(toolName, args) {
+  const label = String(toolName || '').trim();
+  const prevCount = inFlightToolCalls;
+  inFlightToolCalls = prevCount + 1;
+  if (label) inFlightToolNames.push(label);
+  syncMcpInflightStateFile();
+  if (prevCount === 0) {
+    startMcpInflightHeartbeat();
+  }
+  try {
+    return await handleToolCall(toolName, args);
+  } finally {
+    if (label) {
+      const idx = inFlightToolNames.lastIndexOf(label);
+      if (idx !== -1) inFlightToolNames.splice(idx, 1);
+    }
+    inFlightToolCalls = Math.max(0, inFlightToolCalls - 1);
+    if (inFlightToolCalls === 0) {
+      stopMcpInflightHeartbeat();
+    }
+    syncMcpInflightStateFile();
   }
 }
 
@@ -133,7 +225,7 @@ const DRIFT_NOTICE_TOOLS = new Set([
 
 const SERVER_INFO = {
   name: 'apt-coordinator',
-  version: '2.6.0',
+  version: '2.8.0',
 };
 
 const TOOLS = [
@@ -175,7 +267,7 @@ const TOOLS = [
   {
     name: 'dispatch_thread',
     description:
-      'Spawn an asynchronous, isolated Worker Thread as a background Antigravity conversation via ConversationService inside the same Project. Automatically creates an isolated Git worktree & branch for bound-repo code/doc/version edits when a Git repository is present (unless createWorktree=false — use createWorktree=false for read-only investigations, test/build/regression runs, and main-repo integration/release execution such as git merge/tag/push, gh pr/release, or local plugin sync, and threadType="review" for code reviews; note Codex enforces read-only sandbox on createWorktree=false/readonly/review threads, so write-needing integration/release/test runs require the Antigravity engine — ask the user before overriding engine if readonly defaults to codex) and injects Shared Project Memory.',
+      'Spawn an asynchronous, isolated Worker Thread as a background Antigravity conversation (or Codex CLI / Claude Code CLI thread) via ConversationService inside the same Project. Automatically creates an isolated Git worktree & branch for bound-repo code/doc/version edits when a Git repository is present (unless createWorktree=false — use createWorktree=false for read-only investigations, test/build/regression runs, and main-repo integration/release execution such as git merge/tag/push, gh pr/release, or local plugin sync, and threadType="review" for code reviews; note Codex enforces read-only sandbox on createWorktree=false/readonly/review threads and Claude Code enforces --permission-mode dontAsk --tools Read,Grep,Glob --setting-sources user --strict-mcp-config --disallowedTools mcp__* (dontAsk + Read,Grep,Glob + isolated project settings/MCP), so write-needing integration/release/test runs require the Antigravity engine — ask the user before overriding engine if readonly defaults to codex or claude; when Claude Code SSH transport is active in stdin_review mode, createWorktree=true/worktreePath is forbidden (400), image attachments are forbidden (400), serial host lock enforces 409 on concurrent turns, and optional reviewContext packs diff/files securely; in remote_mirror mode, sanitized repo snapshots sync via one-way git bundle (without .git) to the remote mirror: when local settings mirrorWriteMode="off" (default), createWorktree=true and edits are forbidden (400) with Read,Grep,Glob only (supporting main repo or existing worktreePath / reviewContext.targetWorktreePath), whereas enabling local settings mirrorWriteMode="review_patch" or "auto_apply" unlocks createWorktree=true with locked Edit/Write (no Bash) and acceptEdits plus controlled PT_PULL_V1 diff pullback into the local worktree (image attachments remain 400)) and injects Shared Project Memory.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -233,21 +325,51 @@ const TOOLS = [
         },
         engine: {
           type: 'string',
-          enum: ['antigravity', 'codex'],
+          enum: ['antigravity', 'codex', 'claude'],
           description:
-            'Optional execution engine override: "antigravity" or "codex". MUST be omitted by default so the user\'s configured per-mode Settings apply automatically (defaults to "antigravity"); pass ONLY when the user explicitly requests an engine override in chat (note: "codex" enforces read-only sandbox on all createWorktree=false/readonly/review threads, so write-needing main-repo integration/release or test threads require "antigravity" — ask the user first if readonly Settings default to "codex").',
+            'Optional execution engine override: "antigravity", "codex", or "claude". MUST be omitted by default so the user\'s configured per-mode Settings apply automatically (defaults to "antigravity"); pass ONLY when the user explicitly requests an engine override in chat (note: "codex" enforces read-only sandbox on all createWorktree=false/readonly/review threads and "claude" enforces dontAsk with Read,Grep,Glob and isolated project settings/MCP (--setting-sources user --strict-mcp-config --disallowedTools mcp__*), so write-needing main-repo integration/release or test threads require "antigravity" — ask the user first if readonly Settings default to "codex" or "claude").',
         },
         reasoningEffort: {
           type: 'string',
           enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
           description:
-            'Optional Codex CLI reasoning effort override when engine resolves to "codex". MUST be omitted by default; pass ONLY when the user explicitly requests a reasoning effort override in chat.',
+            'Optional reasoning/effort override when engine resolves to "codex" (minimal/low/medium/high/xhigh/max/ultra) or "claude" (--effort: low/medium/high/xhigh/max). MUST be omitted by default; pass ONLY when the user explicitly requests an effort override in chat.',
         },
         sandboxMode: {
           type: 'string',
           enum: ['read-only', 'workspace-write', 'danger-full-access'],
           description:
             'Optional Codex CLI sandbox mode override for worktree threads (readonly/review threads always run read-only). MUST be omitted by default; pass ONLY when the user explicitly requests a sandbox mode override in chat.',
+        },
+        permissionMode: {
+          type: 'string',
+          enum: ['bypassPermissions', 'acceptEdits', 'auto'],
+          description:
+            'Optional Claude Code permission mode override for worktree threads (readonly/review/non-worktree threads always force --permission-mode dontAsk --tools Read,Grep,Glob --setting-sources user --strict-mcp-config --disallowedTools mcp__*). Note: Worktree default bypassPermissions relies on isolated Worktree cwd rather than Codex OS-level workspace-write sandbox; switch to acceptEdits or auto in Settings for conservative scenarios. MUST be omitted by default; pass ONLY when the user explicitly requests a permission mode override in chat.',
+        },
+        reviewContext: {
+          type: 'object',
+          description:
+            'Optional structured review payload context for Claude Code SSH stdin_review mode (defaults to "prompt_only" with zero repository scan). Modes: "prompt_only", "unstaged", "staged", "head", "range" (with gitRange not starting with "-"), or "files" (relative repo paths in files). Protected/lock/binary files are excluded and hardcoded secrets/oversized payloads fail closed (400).',
+          properties: {
+            mode: {
+              type: 'string',
+              enum: ['prompt_only', 'unstaged', 'staged', 'head', 'range', 'files'],
+            },
+            gitRange: {
+              type: 'string',
+            },
+            files: {
+              type: 'array',
+              items: { type: 'string' },
+            },
+            targetWorktreePath: {
+              type: 'string',
+              description:
+                'Optional isolated worktree directory path inside the bound repository or its sibling .worktrees directory (also supported as read-only inspection target in remote_mirror mode).',
+            },
+          },
+          additionalProperties: false,
         },
         taskId: {
           type: 'string',
@@ -424,7 +546,8 @@ const TOOLS = [
         reasoningEffort: {
           type: 'string',
           enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-          description: 'Optional Codex CLI reasoning effort override when continuing a Codex thread.',
+          description:
+            'Optional reasoning/effort override when continuing a Codex CLI or Claude Code thread (Claude Code maps low/medium/high/xhigh/max to --effort).',
         },
         workspacePath: {
           type: 'string',
@@ -658,6 +781,12 @@ const TOOLS = [
           type: 'string',
           description: 'Optional issue reference (#N, owner/repo#N, short ID, or https:// URL; <= 200 chars).',
         },
+        labels: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Optional task labels for create or update (max 12 labels, each <= 32 chars; pass [] in update to clear, omit to keep existing).',
+        },
         status: {
           type: 'string',
           enum: ['active', 'blocked', 'completed', 'archived'],
@@ -773,8 +902,11 @@ function formatThreadsMarkdown(snapshot) {
     );
   }
   for (const t of snapshot.threads) {
-    const isCodex = t.engine === 'codex' || String(t.conversationId || '').startsWith('codex:');
-    const engineCell = isCodex ? '`codex`' : '`agy`';
+    const convStr = String(t.conversationId || '');
+    const isClaude = t.engine === 'claude' || convStr.startsWith('claude:');
+    const isCodex = !isClaude && (t.engine === 'codex' || convStr.startsWith('codex:'));
+    const isExternalCli = isCodex || isClaude;
+    const engineCell = isClaude ? '`claude`' : isCodex ? '`codex`' : '`agy`';
     const state = t.archived
       ? 'ARCHIVED'
       : t.runState === 'RUN_STATE_RUNNING'
@@ -785,12 +917,17 @@ function formatThreadsMarkdown(snapshot) {
     const idCell = formatThreadIdLabel(t) || '-';
     const taskLabel = t.taskLocalId || t.taskId;
     const taskCell = taskLabel ? `\`${taskLabel}\`` : '-';
-    const link = isCodex ? `${t.title}` : `[${t.title}](conversation://${t.conversationId})`;
+    const link = isExternalCli ? `${t.title}` : `[${t.title}](conversation://${t.conversationId})`;
     const br = t.branch ? `\`${t.branch}\`` : '-';
     const git = t.git
       ? `+${t.git.aheadCount || 0} commits${t.git.merged && t.git.aheadCount > 0 ? ` (${t.git.mergeMethod || 'merged'})` : ''}, ${t.git.dirtyCount || 0} dirty`
       : '-';
-    const sum = (t.lastSummary || '').replace(/\r?\n+/g, ' ').slice(0, 90);
+    const pbStatus = String(t.mirrorPullback?.status || '').trim();
+    const pbTag =
+      pbStatus && pbStatus !== 'idle' && pbStatus !== 'clean' && pbStatus !== 'applied' && pbStatus !== 'discarded'
+        ? `[pullback:${pbStatus}] `
+        : '';
+    const sum = `${pbTag}${(t.lastSummary || '').replace(/\r?\n+/g, ' ')}`.slice(0, 90);
     if (showTaskCol) {
       lines.push(`| ${idCell} | ${taskCell} | ${engineCell} | **${state}** | ${link} | ${br} | ${git} | ${sum || '-'} |`);
     } else {
@@ -829,14 +966,37 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'dispatch_thread': {
-      const dispatchArgs = { ...args };
-      if (!dispatchArgs.model) delete dispatchArgs.model;
+      const dispatchArgs = {
+        title: args.title,
+        taskPrompt: args.taskPrompt,
+        ...(args.workspacePath !== undefined ? { workspacePath: args.workspacePath } : {}),
+        ...(args.coordinatorId !== undefined ? { coordinatorId: args.coordinatorId } : {}),
+        ...(args.conversationId !== undefined ? { conversationId: args.conversationId } : {}),
+        ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
+        ...(args.branch !== undefined ? { branch: args.branch } : {}),
+        ...(args.baseRef !== undefined ? { baseRef: args.baseRef } : {}),
+        ...(args.worktreePath !== undefined ? { worktreePath: args.worktreePath } : {}),
+        ...(args.model ? { model: args.model } : {}),
+        ...(args.threadType !== undefined ? { threadType: args.threadType } : {}),
+        ...(args.createWorktree !== undefined ? { createWorktree: args.createWorktree } : {}),
+        ...(args.engine !== undefined ? { engine: args.engine } : {}),
+        ...(args.reasoningEffort !== undefined ? { reasoningEffort: args.reasoningEffort } : {}),
+        ...(args.sandboxMode !== undefined ? { sandboxMode: args.sandboxMode } : {}),
+        ...(args.permissionMode !== undefined ? { permissionMode: args.permissionMode } : {}),
+        ...(args.reviewContext !== undefined ? { reviewContext: args.reviewContext } : {}),
+        ...(args.taskId !== undefined ? { taskId: args.taskId } : {}),
+      };
       const t = await dispatchThread(dispatchArgs);
       const displayId = getThreadDisplayId(t) || t.threadId;
       const idHeading = `**\`${displayId}\`**`;
       const threadTypeLabel = t.threadType || (t.worktreePath ? 'worktree' : 'readonly');
+      const isClaude = t.engine === 'claude';
       const isCodex = t.engine === 'codex';
-      const titlePart = isCodex ? `${t.title} (\`Codex CLI\`)` : `[${t.title}](conversation://${t.conversationId})`;
+      const titlePart = isClaude
+        ? `${t.title} (\`Claude Code\`)`
+        : isCodex
+          ? `${t.title} (\`Codex CLI\`)`
+          : `[${t.title}](conversation://${t.conversationId})`;
       const linkedTask = t.taskId
         ? queryTasksByKeys(openStoreDb(), [t.taskId])[t.taskId] || null
         : null;
@@ -879,10 +1039,24 @@ async function handleToolCall(name, args = {}) {
               ...overrideWarningLines,
             ].join('\n')
           : '';
+      const engineMetaNote = isCodex && t.codex?.sandboxMode
+        ? ` (sandbox: \`${t.codex.sandboxMode}\`${t.codex?.reasoningEffort ? `, reasoning: \`${t.codex.reasoningEffort}\`` : ''})`
+        : isClaude && (t.claude?.permissionMode || t.claude?.effort || t.claude?.transport === 'ssh')
+          ? ` (${[
+              t.claude?.transport === 'ssh'
+                ? `transport: \`ssh\` [${t.claude?.ssh?.mode || 'stdin_review'} @ ${t.claude?.ssh?.hostKey || t.claude?.ssh?.host || 'ssh'}]`
+                : '',
+              t.claude?.permissionMode ? `permission: \`${t.claude.permissionMode}\`` : '',
+              t.claude?.effort ? `effort: \`${t.claude.effort}\`` : '',
+            ]
+              .filter(Boolean)
+              .join(', ')})`
+          : '';
       const text = [
         `Dispatched Worker Thread ${idHeading}: ${titlePart}`,
         overrideBanner,
-        `- Engine: \`${t.engine || 'antigravity'}\` (source: \`${engineSourceLabel}\`)${isCodex && t.codex?.sandboxMode ? ` (sandbox: \`${t.codex.sandboxMode}\`${t.codex?.reasoningEffort ? `, reasoning: \`${t.codex.reasoningEffort}\`` : ''})` : ''}`,
+        t.permissionModeNotice ? `> **Note**: ${t.permissionModeNotice}` : '',
+        `- Engine: \`${t.engine || 'antigravity'}\` (source: \`${engineSourceLabel}\`)${engineMetaNote}`,
         `- Conversation ID: \`${t.conversationId}\``,
         `- Project Scope: \`${t.workspaceKey}\`${t.projectId ? ` (projectId: \`${t.projectId}\`)` : ''}`,
         linkedTaskLabel ? `- Linked Task: \`${linkedTaskLabel}\`` : '',
@@ -1052,21 +1226,47 @@ async function handleToolCall(name, args = {}) {
 
     case 'send_thread_message': {
       const allowUnscoped = String(args.scope || '').trim() === '*';
-      const res = await sendThreadMessage({
-        ...args,
-        requireScope: !allowUnscoped,
-      });
-      const displayId = getThreadDisplayId(res.thread) || res.thread.threadId;
-      const idLabel = `**\`${displayId}\`**`;
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Sent follow-up message to ${idLabel} (${res.thread.title}). It is now running in the background; live progress is visible in the right-hand APT panel.`,
+      try {
+        const res = await sendThreadMessage({
+          ...args,
+          requireScope: !allowUnscoped,
+        });
+        const displayId = getThreadDisplayId(res.thread) || res.thread.threadId;
+        const idLabel = `**\`${displayId}\`**`;
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Sent follow-up message to ${idLabel} (${res.thread.title}). It is now running in the background; live progress is visible in the right-hand APT panel.`,
+            },
+          ],
+          structuredContent: res,
+        };
+      } catch (err) {
+        const statusCode = Number(err?.statusCode);
+        const code = err?.code ? String(err.code) : '';
+        const prefix =
+          Number.isInteger(statusCode) && statusCode >= 400
+            ? `[${statusCode}${code ? ` ${code}` : ''}] `
+            : code
+              ? `[${code}] `
+              : '';
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `${prefix}${err?.message || 'Failed to send follow-up message.'}`,
+            },
+          ],
+          structuredContent: {
+            ok: false,
+            ...(Number.isInteger(statusCode) && statusCode >= 400 ? { statusCode } : {}),
+            ...(code ? { errorCode: code } : {}),
+            error: err?.message || 'Failed to send follow-up message.',
           },
-        ],
-        structuredContent: res,
-      };
+        };
+      }
     }
 
     case 'archive_thread': {
@@ -1085,10 +1285,14 @@ async function handleToolCall(name, args = {}) {
       const branchName = res.deletedBranch || res.thread?.branch || '';
       const displayId = getThreadDisplayId(res.thread) || res.thread?.threadId || '';
       const idLabel = `\`${displayId}\``;
-      const isCodex = res.thread?.engine === 'codex' || String(res.thread?.conversationId || '').startsWith('codex:');
-      const threadTitleRef = isCodex
-        ? `${res.thread.title} (\`Codex CLI\`)`
-        : `[${res.thread.title}](conversation://${res.thread.conversationId})`;
+      const convStr = String(res.thread?.conversationId || '');
+      const isClaude = res.thread?.engine === 'claude' || convStr.startsWith('claude:');
+      const isCodex = !isClaude && (res.thread?.engine === 'codex' || convStr.startsWith('codex:'));
+      const threadTitleRef = isClaude
+        ? `${res.thread.title} (\`Claude Code\`)`
+        : isCodex
+          ? `${res.thread.title} (\`Codex CLI\`)`
+          : `[${res.thread.title}](conversation://${res.thread.conversationId})`;
       const lines = [
         `Archived thread ${idLabel} (${threadTitleRef}).`,
         `- Worktree removed: \`${res.worktreeRemoved}\`${res.worktreeRemoved && removedPath ? ` (\`${removedPath}\`)` : ''}`,
@@ -1302,16 +1506,39 @@ async function handleToolCall(name, args = {}) {
               structuredContent: res,
             };
           }
-          const lines = [
-            '| ID | Status | Issue | Threads (Run/Wait/Idle/Arch) | Title |',
-            '|---|---|---|---|---|',
-          ];
+          const hasAnyLabels = tasks.some(
+            (task) => Array.isArray(task.labels) && task.labels.length > 0,
+          );
+          const formatLabelsCell = (labels) =>
+            Array.isArray(labels) && labels.length > 0
+              ? labels
+                  .map((l) => `\`${String(l).replace(/\|/g, '\\|').replace(/`/g, '')}\``)
+                  .join(', ')
+              : '-';
+          const lines = hasAnyLabels
+            ? [
+                '| ID | Status | Issue | Labels | Threads (Run/Wait/Idle/Arch) | Title |',
+                '|---|---|---|---|---|---|',
+              ]
+            : [
+                '| ID | Status | Issue | Threads (Run/Wait/Idle/Arch) | Title |',
+                '|---|---|---|---|---|',
+              ];
           for (const task of tasks) {
             const c = task.counts || {};
             const issueCell = task.issueRef ? `\`${String(task.issueRef).replace(/\|/g, '\\|')}\`` : '-';
             const countsCell = `${c.running || 0}/${c.waiting || 0}/${c.idle || 0}/${c.archived || 0}`;
             const titleCell = String(task.title || '').replace(/\|/g, '\\|');
-            lines.push(`| \`${task.localId}\` | ${task.status} | ${issueCell} | ${countsCell} | ${titleCell} |`);
+            if (hasAnyLabels) {
+              const labelsCell = formatLabelsCell(task.labels);
+              lines.push(
+                `| \`${task.localId}\` | ${task.status} | ${issueCell} | ${labelsCell} | ${countsCell} | ${titleCell} |`,
+              );
+            } else {
+              lines.push(
+                `| \`${task.localId}\` | ${task.status} | ${issueCell} | ${countsCell} | ${titleCell} |`,
+              );
+            }
           }
           if (args.includeThreads) {
             for (const task of tasks) {
@@ -1333,9 +1560,14 @@ async function handleToolCall(name, args = {}) {
 
         if (action === 'create') {
           const t = res.task;
+          const labelsLine =
+            Array.isArray(t.labels) && t.labels.length > 0
+              ? `- Labels: ${t.labels.map((l) => `\`${String(l).replace(/`/g, '')}\``).join(', ')}`
+              : '';
           const lines = [
             `Created task **\`${t.localId}\`**: ${t.title} (status: \`${t.status}\`)`,
             t.issueRef ? `- Issue: \`${t.issueRef}\`` : '',
+            labelsLine,
             t.summary ? `- Summary: ${t.summary}` : '',
             res.linkedThreadIds?.length ? `- Linked threads: ${res.linkedThreadIds.length}` : '',
           ].filter(Boolean);
@@ -1344,9 +1576,14 @@ async function handleToolCall(name, args = {}) {
 
         if (action === 'update') {
           const t = res.task;
+          const labelsLine =
+            Array.isArray(t.labels) && t.labels.length > 0
+              ? `- Labels: ${t.labels.map((l) => `\`${String(l).replace(/`/g, '')}\``).join(', ')}`
+              : '';
           const lines = [
             `Updated task **\`${t.localId}\`**: ${t.title} (status: \`${t.status}\`)`,
             t.issueRef ? `- Issue: \`${t.issueRef}\`` : '',
+            labelsLine,
             t.summary ? `- Summary: ${t.summary}` : '',
           ].filter(Boolean);
           return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
@@ -1661,7 +1898,7 @@ async function dispatchRpc(msg) {
     }
 
     if (method === 'tools/call') {
-      const rawResult = await handleToolCall(params?.name, params?.arguments || {});
+      const rawResult = await executeTrackedToolCall(params?.name, params?.arguments || {});
       const withDrift = maybeAttachDriftNotice(params?.name, rawResult);
       const toolResult = maybeAttachInstallConflictNotice(params?.name, withDrift);
       sendJson({ jsonrpc: '2.0', id, result: toolResult });

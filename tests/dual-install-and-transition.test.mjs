@@ -454,10 +454,10 @@ test('Sidecar rev 17 exposes installGuard, migrationNotice, POST /api/migration_
 
   assert.match(run1.stderr, /WARNING: Duplicate APT/);
   const { sBefore, setRes, dismissRes, sAfter } = run1.parsed;
-  assert.equal(sBefore.serverInfo.apiRevision, 27);
+  assert.equal(sBefore.serverInfo.apiRevision, 38);
   assert.equal(sBefore.serverInfo.capabilities.includes('dual_install_guard'), true);
   assert.equal(sBefore.serverInfo.capabilities.includes('migration_transition_notice'), true);
-  assert.equal(sBefore.serverInfo.capabilities.length, 37);
+  assert.equal(sBefore.serverInfo.capabilities.length, 48);
   assert.equal(sBefore.serverInfo.installGuard.status, 'dual_install');
   assert.equal(sBefore.serverInfo.installGuard.severity, 'critical');
   assert.equal(setRes.serverInfo.installGuard.status, 'dual_install');
@@ -828,7 +828,7 @@ test('hook-handler PreInvocation delivers one-time [APT v2.0 Migration Notice] s
   const turn1Msgs = (turn1.injectSteps || []).map((s) => s.systemMessage?.systemMessage || '').join('\n');
   assert.match(turn1Msgs, /apt_coordinator/);
   assert.match(turn1Msgs, /\[APT v2\.0 Migration Notice\]/);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[repoDir].directiveVersion, 22);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[repoDir].directiveVersion, 25);
 
   // Turn 2: must NOT emit migration notice again (even after compaction simulation)
   const turn2Raw = await runHook('PreInvocation', {
@@ -877,13 +877,15 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   assert.equal(appJs.includes('\u00b7'), false);
   assert.equal(/execFileSync/.test(mainMjs), false);
 
-  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (32 files)
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 32);
+  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (40 files)
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 40);
+  assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/db.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/sqlite-migration.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/migration.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/install-guard.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/codex-external-archives.mjs'));
+  assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-external-sessions.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/tasks.mjs'));
   const pluginJson = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf8'));
   const sidecarPkg = JSON.parse(readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'package.json'), 'utf8'));

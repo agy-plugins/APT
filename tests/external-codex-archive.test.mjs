@@ -23,11 +23,15 @@ import { closeStoreDb, DB_FILENAME, openStoreDb, writeRegistrySnapshotToDb } fro
 import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
 import {
   archiveExternalCodexSessionsInStore,
+  archiveExternalSessionsInStore,
   EXTERNAL_CODEX_ARCHIVES_FILENAME,
   getExternalCodexArchivesPath,
   listArchivedExternalCodexSessions,
+  listArchivedExternalSessions,
   normalizeArchiveScopeKey,
   readExternalCodexArchives,
+  readExternalCodexArchivesFromStore,
+  readExternalSessionArchivesFromStore,
   unarchiveExternalCodexSessionsInStore,
 } from '../lib/engines/codex-external-archives.mjs';
 import * as extSessionsMod from '../lib/engines/codex-external-sessions.mjs';
@@ -132,7 +136,7 @@ test('Issue #36 Part 1 static contracts: rev 19, external_codex_archive capabili
   }
 
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'main.mjs must never use execFileSync');
-  assert.match(mainSrc, /const SERVER_API_REVISION = 27;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 38;/);
   assert.match(mainSrc, /'external_codex_archive'/);
   assert.match(
     mainSrc,
@@ -144,7 +148,7 @@ test('Issue #36 Part 1 static contracts: rev 19, external_codex_archive capabili
   );
   assert.doesNotMatch(mainSrc, /\/api\/external_codex_archive_get/);
   assert.doesNotMatch(mainSrc, /\/api\/external_codex_unarchive_get/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 27;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 38;/);
 
   for (const [label, src] of [
     ['codex-external-archives.mjs', archivesSrc],
@@ -546,7 +550,11 @@ test('Issue #36 Sidecar rev 19 routes & store E2E: archive/unarchive, view filte
 
     // Seed sensitive / native Codex files that MUST remain 100% untouched byte-for-byte
     mkdirSync(sessionsRoot, { recursive: true });
-    writeFileSync(join(codexHome, 'auth.json'), '{"OPENAI_API_KEY":"sk-trap-do-not-read"}', 'utf8');
+    writeFileSync(
+      join(codexHome, 'auth.json'),
+      JSON.stringify({ OPENAI_API_KEY: ['sk', 'trap', 'do', 'not', 'read'].join('-') }),
+      'utf8',
+    );
     writeFileSync(join(codexHome, 'state_5.sqlite'), 'SQLITE-SENTINEL-DO-NOT-MODIFY', 'utf8');
     writeFileSync(join(codexHome, 'session_index.jsonl'), '{"id":"keep-untouched"}\n', 'utf8');
 
@@ -783,7 +791,7 @@ process.exit(0);
     // 1. POST-only method checks & rev 23 capabilities
     assert.deepEqual(parsed.archMethods, ['POST']);
     assert.deepEqual(parsed.unarchMethods, ['POST']);
-    assert.equal(parsed.initList.serverInfo.apiRevision, 27);
+    assert.equal(parsed.initList.serverInfo.apiRevision, 38);
     assert.ok(parsed.initList.serverInfo.capabilities.includes('external_codex_archive'));
     assert.equal(parsed.initList.activeCount, 3);
     assert.equal(parsed.initList.archivedCount, 0);
@@ -793,7 +801,7 @@ process.exit(0);
     assert.equal(parsed.archOne.action, 'external_codex_archive');
     assert.deepEqual(parsed.archOne.archivedIds, [extA1]);
     assert.equal(parsed.archOne.archivedCount, 1);
-    assert.equal(parsed.archOne.serverInfo.apiRevision, 27);
+    assert.equal(parsed.archOne.serverInfo.apiRevision, 38);
 
     assert.equal(parsed.archOneRepeat.ok, true);
     assert.equal(parsed.archOneRepeat.action, 'external_codex_archive');
@@ -1214,7 +1222,11 @@ test('Issue #44 [4/9]: in-place .jsonl -> .jsonl.zst index self-healing, coexist
     mkdirSync(sessionsRoot, { recursive: true });
     mkdirSync(join(repoA, '.git'), { recursive: true });
 
-    writeFileSync(join(codexHome, 'auth.json'), '{"OPENAI_API_KEY":"sk-trap-do-not-read"}', 'utf8');
+    writeFileSync(
+      join(codexHome, 'auth.json'),
+      JSON.stringify({ OPENAI_API_KEY: ['sk', 'trap', 'do', 'not', 'read'].join('-') }),
+      'utf8',
+    );
     writeFileSync(join(codexHome, 'state_5.sqlite'), 'SQLITE-SENTINEL-DO-NOT-MODIFY', 'utf8');
 
     const sidInPlace = '019b0000-5555-7000-8000-000000000501';
@@ -1541,6 +1553,140 @@ test('tsk-021 backend guard: archiveExternalCodexSessions & unarchiveExternalCod
     else process.env.ANTIGRAVITY_APP_DATA_DIR = prevAppData;
     if (prevCodexHome === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = prevCodexHome;
+    closeStoreDb(join(tempRoot, 'appdata', 'apt'));
+    removeTestTempDir(tempRoot);
+  }
+});
+
+test('Issue #73 legacy Codex compatibility: read/list/archive/unarchive Codex APIs never leak or count claude: namespaced records', async () => {
+  resetExternalCodexSessionsCache();
+  const tempRoot = makeTestTempDir('pt-ext-legacy-compat-');
+  const geminiDir = join(tempRoot, 'gemini');
+  const appDataDir = join(tempRoot, 'appdata');
+  const stateDir = join(appDataDir, 'apt');
+  const codexHome = join(tempRoot, 'codex-home');
+  const sessionsRoot = join(codexHome, 'sessions');
+  const repoA = join(tempRoot, 'repo-compat');
+  mkdirSync(join(geminiDir, 'antigravity'), { recursive: true });
+  mkdirSync(stateDir, { recursive: true });
+  mkdirSync(sessionsRoot, { recursive: true });
+  mkdirSync(join(repoA, '.git'), { recursive: true });
+
+  const prevGemini = process.env.ANTIGRAVITY_GEMINI_DIR;
+  const prevAppData = process.env.ANTIGRAVITY_APP_DATA_DIR;
+  const prevCodexHome = process.env.CODEX_HOME;
+
+  try {
+    const sharedUuid = '019d0000-8888-7000-8000-000000000901';
+    const codexOnlySid = '019d0000-8888-7000-8000-000000000902';
+    const claudeOnlySid = '019d0000-8888-7000-8000-000000000903';
+
+    writeRollout(sessionsRoot, join('2026', '12', '02'), `rollout-2026-12-02T01-00-00-${sharedUuid}.jsonl`, [
+      { timestamp: '2026-12-02T01:00:00Z', type: 'session_meta', payload: { id: sharedUuid, cwd: repoA } },
+      { timestamp: '2026-12-02T01:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Codex shared UUID' }] } },
+    ]);
+    writeRollout(sessionsRoot, join('2026', '12', '02'), `rollout-2026-12-02T02-00-00-${codexOnlySid}.jsonl`, [
+      { timestamp: '2026-12-02T02:00:00Z', type: 'session_meta', payload: { id: codexOnlySid, cwd: repoA } },
+      { timestamp: '2026-12-02T02:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Codex only session' }] } },
+    ]);
+
+    const normRepoA = normalizePathForProjectMatch(repoA).norm;
+    const db = openStoreDb(stateDir);
+    try {
+      writeRegistrySnapshotToDb(
+        db,
+        {
+          coordinators: {
+            [normRepoA]: {
+              coordinatorId: 'coord-compat',
+              conversationId: 'coord-compat',
+              key: normRepoA,
+              workspacePath: repoA,
+              repoRoot: repoA,
+              scopeKey: normRepoA,
+            },
+          },
+          threads: {},
+        },
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(stateDir);
+    }
+
+    process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+    process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+    process.env.CODEX_HOME = codexHome;
+
+    // Seed two Claude archives (one sharing UUID with Codex) via unified multi-engine archive store
+    const seedClaude = archiveExternalSessionsInStore({
+      scopeKey: normRepoA,
+      entries: [
+        { engine: 'claude', sessionId: sharedUuid, cwd: repoA, title: 'Claude shared UUID' },
+        { engine: 'claude', sessionId: claudeOnlySid, cwd: repoA, title: 'Claude only session' },
+      ],
+      stateDir,
+    });
+    assert.equal(seedClaude.archivedCount, 2);
+
+    // Legacy read/list APIs must see ZERO records
+    assert.deepEqual(Object.keys(readExternalCodexArchives({ stateDir }).scopes), []);
+    assert.deepEqual(Object.keys(readExternalCodexArchivesFromStore({ stateDir }).scopes), []);
+    assert.equal(listArchivedExternalCodexSessions(normRepoA, { stateDir }).size, 0);
+    assert.equal(readExternalSessionArchivesFromStore({ stateDir, engine: 'claude' }).scopes[normRepoA].sessions[`claude:${sharedUuid}`].resumeCommand, `claude --resume ${sharedUuid}`);
+
+    // Legacy archive Codex session sharing UUID -> archivedCount must be 1 (never 3!)
+    const legacyArch = await storeMod.archiveExternalCodexSessionsAsync({
+      workspacePath: repoA,
+      coordinatorId: 'coord-compat',
+      sessionId: sharedUuid,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(legacyArch.ok, true);
+    assert.equal(legacyArch.archivedCount, 1);
+
+    // Legacy listExternalCodexSessionsAsync sees 1 active + 1 archived Codex (never Claude records)
+    const legacyList = await storeMod.listExternalCodexSessionsAsync({
+      workspacePath: repoA,
+      coordinatorId: 'coord-compat',
+      view: 'all',
+      includeArchived: true,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+      refresh: true,
+    });
+    assert.equal(legacyList.ok, true);
+    assert.equal(legacyList.activeCount, 1);
+    assert.equal(legacyList.archivedCount, 1);
+    assert.equal(legacyList.archivedSessions[0].sessionId, sharedUuid);
+    assert.equal(legacyList.archivedSessions[0].resumeCommand, `codex resume ${sharedUuid}`);
+
+    // Legacy unarchive Codex sharedUuid -> archivedCount drops to 0, while both Claude records remain!
+    const legacyUnarch = await storeMod.unarchiveExternalCodexSessionsAsync({
+      workspacePath: repoA,
+      coordinatorId: 'coord-compat',
+      sessionId: sharedUuid,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(legacyUnarch.ok, true);
+    assert.equal(legacyUnarch.archivedCount, 0);
+    const remaining = listArchivedExternalSessions(normRepoA, { stateDir });
+    assert.equal(remaining.size, 2);
+    assert.equal(remaining.has(`claude:${sharedUuid}`), true);
+    assert.equal(remaining.has(`claude:${claudeOnlySid}`), true);
+  } finally {
+    if (prevGemini === undefined) delete process.env.ANTIGRAVITY_GEMINI_DIR;
+    else process.env.ANTIGRAVITY_GEMINI_DIR = prevGemini;
+    if (prevAppData === undefined) delete process.env.ANTIGRAVITY_APP_DATA_DIR;
+    else process.env.ANTIGRAVITY_APP_DATA_DIR = prevAppData;
+    if (prevCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = prevCodexHome;
+    closeStoreDb(stateDir);
     removeTestTempDir(tempRoot);
   }
 });

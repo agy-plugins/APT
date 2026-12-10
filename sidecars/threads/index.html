@@ -58,6 +58,8 @@
           </div>
         </div>
         <div class="board-drift-actions">
+          <button type="button" id="btn-board-hot-reload" class="board-drift-btn is-hot-reload" hidden>Hot Reload MCP</button>
+          <button type="button" id="btn-board-drift-refresh" class="board-drift-btn is-refresh-panel" hidden>Refresh Panel</button>
           <button type="button" id="btn-board-drift-details" class="board-drift-btn is-primary">Details</button>
           <button type="button" id="btn-board-drift-collapse" class="board-drift-btn board-drift-collapse" title="Collapse" aria-label="Collapse">
             <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
@@ -131,6 +133,7 @@
           <div id="f-engine-seg" class="seg-group dispatch-engine-seg" role="tablist">
             <button type="button" role="tab" class="seg-btn active" data-engine="antigravity" id="btn-engine-agy" aria-selected="true">Antigravity</button>
             <button type="button" role="tab" class="seg-btn" data-engine="codex" id="btn-engine-codex" aria-selected="false">Codex CLI</button>
+            <button type="button" role="tab" class="seg-btn" data-engine="claude" id="btn-engine-claude" aria-selected="false">Claude Code</button>
           </div>
           <div id="f-codex-banner" class="codex-inline-banner" hidden>
             <span id="f-codex-banner-text" class="codex-inline-banner-text"></span>
@@ -138,6 +141,14 @@
               <button type="button" id="btn-f-codex-install" class="btn-secondary btn-xs" hidden>One-Click Install</button>
               <button type="button" id="btn-f-codex-copy-login" class="row-act" hidden>Copy codex login</button>
               <button type="button" id="btn-f-codex-settings" class="row-act" hidden>Settings</button>
+            </div>
+          </div>
+          <div id="f-claude-banner" class="codex-inline-banner claude-inline-banner" hidden>
+            <span id="f-claude-banner-text" class="codex-inline-banner-text"></span>
+            <div class="codex-inline-banner-actions">
+              <button type="button" id="btn-f-claude-copy-install" class="btn-secondary btn-xs" hidden>Copy install command</button>
+              <button type="button" id="btn-f-claude-copy-login" class="row-act" hidden>Copy claude auth login</button>
+              <button type="button" id="btn-f-claude-settings" class="row-act" hidden>Settings</button>
             </div>
           </div>
         </div>
@@ -161,6 +172,59 @@
               </select>
             </div>
           </div>
+          <div id="f-claude-custom-wrap" class="claude-custom-model-wrap" hidden>
+            <input id="f-claude-custom-model" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="claude-sonnet-4-6 / custom model slug">
+          </div>
+        </div>
+        <div id="f-claude-perm-field" class="field claude-perm-field" hidden>
+          <label id="lbl-f-claude-perm" for="f-claude-perm">Worktree permission mode</label>
+          <select id="f-claude-perm">
+            <option value="">Use Settings Default</option>
+            <option value="bypassPermissions">bypassPermissions</option>
+            <option value="acceptEdits">acceptEdits</option>
+            <option value="auto">auto</option>
+          </select>
+          <div id="f-claude-perm-hint" class="settings-field-hint"></div>
+        </div>
+        <div id="f-claude-ssh-block-alert" class="claude-ssh-block-alert" role="alert" hidden></div>
+        <div id="f-claude-ssh-remote-hint" class="claude-ssh-remote-hint" hidden></div>
+        <div id="f-claude-ssh-mirror-write-card" class="claude-ssh-mirror-write-card" hidden>
+          <div id="f-claude-ssh-mirror-write-title" class="claude-ssh-mirror-write-title"></div>
+          <div id="f-claude-ssh-mirror-write-desc" class="claude-ssh-mirror-write-desc"></div>
+        </div>
+        <div id="f-claude-ssh-context-box" class="claude-ssh-context-box" hidden>
+          <div id="f-claude-ssh-mirror-target-row" class="field settings-model-group" hidden>
+            <label id="lbl-f-claude-ssh-mirror-target" for="f-claude-ssh-mirror-target" class="settings-sublabel">Local Review Target</label>
+            <select id="f-claude-ssh-mirror-target">
+              <option value="">Main Repository</option>
+            </select>
+            <div id="f-claude-ssh-mirror-target-hint" class="settings-field-hint"></div>
+          </div>
+          <div id="f-claude-ssh-ctx-mode-row" class="field settings-model-group">
+            <label id="lbl-f-claude-ssh-ctx-mode" for="f-claude-ssh-ctx-mode" class="settings-sublabel">SSH review context</label>
+            <select id="f-claude-ssh-ctx-mode">
+              <option value="prompt_only">Prompt only (no local diff/files)</option>
+              <option value="unstaged">Unstaged git diff</option>
+              <option value="staged">Staged git diff (--cached)</option>
+              <option value="head">Latest commit (HEAD)</option>
+              <option value="range">Commit range (gitRange)</option>
+              <option value="files">Selected workspace files</option>
+            </select>
+          </div>
+          <div id="f-claude-ssh-range-row" class="field settings-model-group" hidden>
+            <label id="lbl-f-claude-ssh-range" for="f-claude-ssh-range" class="settings-sublabel">Git range</label>
+            <input id="f-claude-ssh-range" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="main..HEAD">
+          </div>
+          <div id="f-claude-ssh-files-row" class="field settings-model-group" hidden>
+            <label id="lbl-f-claude-ssh-files" for="f-claude-ssh-files" class="settings-sublabel">Workspace relative file paths (one per line)</label>
+            <textarea id="f-claude-ssh-files" class="codex-path-input mono" rows="2" spellcheck="false" placeholder="lib/store.mjs&#10;sidecars/threads/app.js"></textarea>
+          </div>
+          <div class="claude-ssh-preview-bar">
+            <button type="button" id="btn-claude-ssh-preview" class="btn-secondary btn-xs">Preview Payload</button>
+            <span id="f-claude-ssh-preview-meta" class="settings-field-hint"></span>
+          </div>
+          <div id="f-claude-ssh-content-scan-alert" class="claude-ssh-preview-scan-off-banner" role="alert" hidden></div>
+          <div id="claude-ssh-preview-result" class="claude-ssh-preview-result" hidden></div>
         </div>
         <div class="field">
           <label id="lbl-f-prompt" for="f-prompt">Task instructions</label>
@@ -307,6 +371,40 @@
             <span id="cnt-archived-subtab-ext" class="archived-subtab-cnt tabular" hidden>0</span>
           </button>
         </div>
+        <div id="archived-search-toolbar" class="pt-arch-search-toolbar" hidden>
+          <div class="pt-arch-search-row">
+            <div class="pt-arch-search-box">
+              <svg class="ico ico-sm pt-arch-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+              <input id="archived-search-input" class="pt-arch-search-input" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Search archived tasks, threads, or label: / is:task...">
+              <button type="button" id="btn-archived-search-clear" class="pt-arch-search-clear" aria-label="Clear search" hidden>×</button>
+            </div>
+            <div id="archived-label-menu-wrap" class="pt-arch-label-menu-wrap">
+              <button type="button" id="btn-archived-label-menu" class="pt-arch-label-menu-btn" data-action="arch-label-menu-toggle" aria-haspopup="dialog" aria-expanded="false" aria-controls="archived-label-popover">
+                <svg class="ico ico-sm pt-arch-label-menu-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+                <span id="lbl-archived-label-menu" class="pt-arch-label-menu-txt">Labels</span>
+                <span id="cnt-archived-label-menu" class="pt-arch-label-menu-cnt tabular" hidden>0</span>
+                <svg class="ico ico-sm pt-arch-label-menu-caret" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div id="archived-label-popover" class="pt-arch-label-popover" role="dialog" aria-label="Filter archived items by labels" hidden>
+                <div class="pt-arch-label-pop-hdr">
+                  <span id="lbl-archived-label-pop-title" class="pt-arch-label-pop-title">Filter by label</span>
+                  <div class="pt-arch-label-pop-acts">
+                    <button type="button" id="btn-archived-label-pop-clear" class="pt-arch-label-pop-clear" data-action="arch-label-menu-clear" hidden>Clear</button>
+                    <button type="button" id="btn-archived-label-pop-close" class="pt-arch-label-pop-close" data-action="arch-label-menu-close" aria-label="Close">×</button>
+                  </div>
+                </div>
+                <div class="pt-arch-label-pop-search">
+                  <svg class="ico ico-sm pt-arch-label-pop-search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+                  <input id="archived-label-menu-input" class="pt-arch-label-menu-input" type="text" maxlength="64" autocomplete="off" spellcheck="false" aria-controls="archived-label-menu-list" placeholder="Filter labels...">
+                </div>
+                <div id="archived-label-menu-list" class="pt-arch-label-pop-list" role="listbox" aria-multiselectable="true"></div>
+              </div>
+            </div>
+            <button type="button" id="btn-archived-filter-reset" class="pt-arch-filter-reset" hidden>Clear filters</button>
+          </div>
+          <div id="archived-label-filter-bar" class="pt-arch-label-filter-bar" hidden></div>
+          <div id="archived-search-stats" class="pt-arch-search-stats" hidden></div>
+        </div>
         <section id="archived-tasks-section" class="pt-card pt-ctask-arch-sec collapsed" hidden>
           <div class="pt-ctask-arch-sec-hdr">
             <button type="button" id="coord-tasks-arch-sec-toggle" class="pt-ctask-arch-sec-toggle" data-action="coord-arch-tasks-toggle" aria-expanded="false" aria-controls="coord-tasks-arch-sec-body">
@@ -359,6 +457,7 @@
         </button>
         <span id="chat-tid" class="hdr-tid"></span>
         <span id="chat-engine-badge" class="o2-engine-badge" hidden>Codex</span>
+        <span id="chat-ssh-badge" class="o2-ssh-pill" hidden></span>
         <span id="chat-title-text" class="hdr-title"></span>
       </div>
 
@@ -374,6 +473,7 @@
         <button type="button" id="btn-sync-coord" class="row-act"></button>
         <button type="button" id="btn-merge-wt-cur" class="row-act act-merge" hidden></button>
         <button type="button" id="btn-clean-wt-cur" class="row-act act-clean-wt" hidden></button>
+        <button type="button" id="btn-unarchive-cur" class="row-act act-unarchive" hidden></button>
         <button type="button" id="btn-archive-cur" class="row-act"></button>
         <button type="button" id="btn-popout-cur" class="icon-ghost-btn">
           <svg class="ico" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
@@ -394,6 +494,8 @@
       </div>
     </div>
 
+    <div id="mirror-pullback-panel" class="pt-mirror-pullback-panel" hidden></div>
+
     <div id="chat-stream" class="chat-stream"></div>
 
     <div class="composer-wrap">
@@ -405,8 +507,9 @@
       <div id="pt-slash-menu" class="pt-slash-menu" role="listbox" hidden></div>
       <div id="pt-attach-menu" class="pt-attach-menu" role="menu" hidden></div>
       <div id="pt-composer-quote-preview" class="pt-composer-quote-preview" role="dialog" aria-label="Quote preview" hidden></div>
-      <input type="file" id="pt-attach-file-input" multiple hidden />
+      <input type="file" id="pt-attach-file-input" class="sr-only" tabindex="-1" aria-hidden="true" multiple />
       <div id="composer-host-cmd-banner" class="composer-host-cmd-banner" hidden></div>
+      <div id="composer-mirror-pullback-banner" class="composer-mirror-pullback-banner" role="status" aria-live="polite" hidden></div>
       <div class="composer-pill">
         <div id="composer-model-banner" class="composer-model-banner" role="status" aria-live="polite" hidden></div>
         <div id="composer-quote-bar" class="composer-quote-bar" hidden></div>
@@ -447,14 +550,35 @@
     <div class="settings-body">
       <div id="settings-install-guard-card" class="pt-card install-guard-card" hidden></div>
 
+      <div id="settings-tabs" class="settings-tabs" role="tablist" aria-label="Settings categories">
+        <button type="button" role="tab" class="settings-tab-btn active" id="tab-settings-models" data-settings-tab="models" aria-selected="true" aria-controls="settings-panel-models" tabindex="0">
+          <span id="lbl-tab-settings-models" class="settings-tab-lbl">Models</span>
+          <span id="dot-tab-settings-models" class="settings-tab-dot" aria-hidden="true" hidden></span>
+        </button>
+        <button type="button" role="tab" class="settings-tab-btn" id="tab-settings-engines" data-settings-tab="engines" aria-selected="false" aria-controls="settings-panel-engines" tabindex="-1">
+          <span id="lbl-tab-settings-engines" class="settings-tab-lbl">Engines</span>
+          <span id="dot-tab-settings-engines" class="settings-tab-dot" aria-hidden="true" hidden></span>
+        </button>
+        <button type="button" role="tab" class="settings-tab-btn" id="tab-settings-automation" data-settings-tab="automation" aria-selected="false" aria-controls="settings-panel-automation" tabindex="-1">
+          <span id="lbl-tab-settings-automation" class="settings-tab-lbl">Automation</span>
+          <span id="dot-tab-settings-automation" class="settings-tab-dot" aria-hidden="true" hidden></span>
+        </button>
+        <button type="button" role="tab" class="settings-tab-btn" id="tab-settings-general" data-settings-tab="general" aria-selected="false" aria-controls="settings-panel-general" tabindex="-1">
+          <span id="lbl-tab-settings-general" class="settings-tab-lbl">General</span>
+          <span id="dot-tab-settings-general" class="settings-tab-dot" aria-hidden="true" hidden></span>
+        </button>
+      </div>
+
       <div class="pt-card settings-scope-card">
         <div class="goal-kicker">
           <span id="lbl-settings-scope-kicker">GLOBAL DEFAULTS</span>
           <span id="settings-scope-pill" class="lib-path-pill" hidden></span>
         </div>
         <p id="lbl-settings-scope-desc" class="settings-desc"></p>
+        <p id="settings-scope-general-note" class="settings-scope-general-note" role="note" hidden></p>
       </div>
 
+      <div id="settings-panel-models" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-settings-models">
       <div class="pt-card settings-card">
         <div class="settings-card-hdr">
           <span id="lbl-settings-models-hdr" class="settings-card-title">Default Worker Thread Models &amp; Engines</span>
@@ -529,60 +653,324 @@
         </div>
         <div id="settings-err" class="err" hidden></div>
       </div>
+      </div>
 
-      <div id="settings-watchdog-card" class="pt-card wd-card">
+      <div id="settings-panel-engines" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-settings-engines" hidden>
+      <div id="settings-claude-card" class="pt-card codex-card claude-card">
         <div class="settings-card-hdr">
-          <span id="lbl-wd-hdr" class="settings-card-title">Background Watchdog Patrol</span>
-          <span id="wd-status-badge" class="update-badge" hidden></span>
-        </div>
-
-        <div class="field wd-toggle-field">
-          <div id="lbl-wd-enabled" class="settings-group-label">Automatic Stall Detection</div>
-          <div id="wd-enabled-seg" class="seg-group wd-enabled-seg" role="tablist">
-            <button type="button" role="tab" class="seg-btn" data-wd-enabled="inherit" id="btn-wd-enabled-inherit" aria-selected="false" hidden>Follow Global</button>
-            <button type="button" role="tab" class="seg-btn active" data-wd-enabled="true" id="btn-wd-enabled-on" aria-selected="true">Enabled</button>
-            <button type="button" role="tab" class="seg-btn" data-wd-enabled="false" id="btn-wd-enabled-off" aria-selected="false">Disabled</button>
-          </div>
-          <div id="desc-wd-enabled" class="settings-field-hint"></div>
-        </div>
-
-        <div class="wd-grid">
-          <div class="field wd-field">
-            <label id="lbl-wd-interval" for="set-wd-interval" class="settings-sublabel">Patrol interval (sec)</label>
-            <input id="set-wd-interval" class="wd-num-input" type="number" min="10" max="300" step="5" inputmode="numeric">
-          </div>
-          <div class="field wd-field">
-            <label id="lbl-wd-stall" for="set-wd-stall" class="settings-sublabel">Stall threshold (min)</label>
-            <input id="set-wd-stall" class="wd-num-input" type="number" min="2" max="120" step="1" inputmode="numeric">
-          </div>
-          <div class="field wd-field">
-            <label id="lbl-wd-bgtask" for="set-wd-bgtask" class="settings-sublabel">Bg task threshold (min)</label>
-            <input id="set-wd-bgtask" class="wd-num-input" type="number" min="5" max="240" step="1" inputmode="numeric">
-          </div>
-          <div class="field wd-field">
-            <label id="lbl-wd-mismatch" for="set-wd-mismatch" class="settings-sublabel">Mismatch grace (min)</label>
-            <input id="set-wd-mismatch" class="wd-num-input" type="number" min="1" max="30" step="1" inputmode="numeric">
-          </div>
-          <div class="field wd-field">
-            <label id="lbl-wd-cooldown" for="set-wd-cooldown" class="settings-sublabel">Alert cooldown (min)</label>
-            <input id="set-wd-cooldown" class="wd-num-input" type="number" min="2" max="120" step="1" inputmode="numeric">
-          </div>
-          <div class="field wd-field">
-            <label id="lbl-wd-escalated" for="set-wd-escalated" class="settings-sublabel">Escalated cooldown (min)</label>
-            <input id="set-wd-escalated" class="wd-num-input" type="number" min="5" max="360" step="1" inputmode="numeric">
+          <span id="lbl-claude-hdr" class="settings-card-title">Claude Code Execution Engine</span>
+          <div class="codex-hdr-right">
+            <span id="claude-status-badge" class="update-badge" hidden></span>
+            <button type="button" id="btn-claude-refresh" class="icon-ghost-btn" title="Refresh Claude Code environment probe">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
           </div>
         </div>
 
-        <div id="wd-settings-meta" class="wd-status-meta"></div>
-        <div id="wd-unsupported-hint" class="settings-field-hint" hidden></div>
+        <div id="claude-probe-box" class="codex-probe-box">
+          <div id="claude-ssh-host-row" class="codex-probe-row" hidden>
+            <span id="lbl-claude-ssh-probe-host" class="update-meta-key">SSH Host</span>
+            <span id="val-claude-ssh-probe-host" class="update-meta-val mono"></span>
+          </div>
+          <div class="codex-probe-row">
+            <span id="lbl-claude-bin-status" class="update-meta-key">CLI</span>
+            <span id="val-claude-bin-status" class="update-meta-val mono"></span>
+          </div>
+          <div class="codex-probe-row">
+            <span id="lbl-claude-auth-status" class="update-meta-key">Auth</span>
+            <span id="val-claude-auth-status" class="update-meta-val"></span>
+          </div>
+          <div id="claude-ssh-dir-row" class="codex-probe-row" hidden>
+            <span id="lbl-claude-ssh-dir-status" class="update-meta-key">Remote Dir</span>
+            <span id="val-claude-ssh-dir-status" class="update-meta-val mono"></span>
+          </div>
+          <div id="claude-ssh-client-row" class="codex-probe-row" hidden>
+            <span id="lbl-claude-ssh-client-status" class="update-meta-key">Local ssh</span>
+            <span id="val-claude-ssh-client-status" class="update-meta-val mono"></span>
+          </div>
+          <div id="claude-ssh-git-row" class="codex-probe-row" hidden>
+            <span id="lbl-claude-ssh-git-status" class="update-meta-key">Remote git</span>
+            <span id="val-claude-ssh-git-status" class="update-meta-val mono"></span>
+          </div>
+          <div id="claude-gitbash-row" class="codex-probe-row" hidden>
+            <span id="lbl-claude-gitbash-status" class="update-meta-key">Git Bash</span>
+            <span id="val-claude-gitbash-status" class="update-meta-val mono"></span>
+          </div>
+          <div id="claude-ssh-probe-actions" class="codex-login-hint-row claude-ssh-probe-actions" hidden>
+            <span id="val-claude-ssh-probe-note" class="update-meta-val"></span>
+            <button type="button" id="btn-claude-ssh-test" class="btn-secondary btn-xs">Test SSH Connection</button>
+          </div>
+          <div id="claude-install-hint-row" class="codex-login-hint-row" hidden>
+            <code id="claude-install-cmd-code" class="codex-login-cmd"></code>
+            <button type="button" id="btn-claude-copy-install" class="row-act">Copy</button>
+          </div>
+          <div id="claude-login-hint-row" class="codex-login-hint-row" hidden>
+            <code id="claude-login-cmd-code" class="codex-login-cmd">claude auth login</code>
+            <button type="button" id="btn-claude-copy-login" class="row-act">Copy</button>
+          </div>
+        </div>
+
+        <div id="claude-transport-group" class="field settings-model-group">
+          <div id="lbl-claude-transport-grp" class="settings-group-label">Transport Mode</div>
+          <div id="set-claude-transport-seg" class="seg-group claude-transport-seg" role="tablist">
+            <button type="button" role="tab" class="seg-btn" data-transport="inherit" id="btn-claude-tr-inherit" aria-selected="false" hidden>Follow Global</button>
+            <button type="button" role="tab" class="seg-btn active" data-transport="local" id="btn-claude-tr-local" aria-selected="true">Local CLI</button>
+            <button type="button" role="tab" class="seg-btn" data-transport="ssh" id="btn-claude-tr-ssh" aria-selected="false">SSH Remote</button>
+          </div>
+          <div id="desc-claude-transport" class="settings-field-hint"></div>
+        </div>
+
+        <div id="claude-binary-row" class="field settings-model-group">
+          <label id="lbl-set-claude-binary" for="set-claude-binary" class="settings-sublabel">Binary path override (optional)</label>
+          <input id="set-claude-binary" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="Auto-detect claude / PATH / local install">
+          <div id="desc-set-claude-binary" class="settings-field-hint"></div>
+        </div>
+
+        <div id="claude-ssh-section" class="claude-ssh-section" hidden>
+          <div class="field settings-model-group">
+            <div id="lbl-claude-ssh-mode-grp" class="settings-group-label">SSH Execution Mode</div>
+            <div id="set-claude-ssh-mode-seg" class="seg-group claude-ssh-mode-seg" role="tablist">
+              <button type="button" role="tab" class="seg-btn" data-ssh-mode="inherit" id="btn-claude-ssh-mode-inherit" aria-selected="false" hidden>Follow Global</button>
+              <button type="button" role="tab" class="seg-btn active" data-ssh-mode="stdin_review" id="btn-claude-ssh-mode-stdin" aria-selected="true">Isolated Stdin Review</button>
+              <button type="button" role="tab" class="seg-btn" data-ssh-mode="remote_mirror" id="btn-claude-ssh-mode-mirror" aria-selected="false">Incremental Mirror</button>
+              <button type="button" role="tab" class="seg-btn" data-ssh-mode="remote_workspace" id="btn-claude-ssh-mode-remote" aria-selected="false">Remote Workspace</button>
+            </div>
+            <div id="desc-claude-ssh-mode" class="settings-field-hint"></div>
+          </div>
+
+          <div class="claude-ssh-grid">
+            <div class="field dossier-auto-field">
+              <label id="lbl-set-claude-ssh-host" for="set-claude-ssh-host" class="settings-sublabel">SSH Host</label>
+              <input id="set-claude-ssh-host" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="work-vm">
+            </div>
+            <div class="field dossier-auto-field">
+              <label id="lbl-set-claude-ssh-port" for="set-claude-ssh-port" class="settings-sublabel">Port (optional)</label>
+              <input id="set-claude-ssh-port" class="dossier-auto-num-input mono" type="number" min="1" max="65535" step="1" placeholder="22">
+            </div>
+          </div>
+
+          <div class="claude-ssh-grid">
+            <div class="field dossier-auto-field">
+              <label id="lbl-set-claude-ssh-remote-bin" for="set-claude-ssh-remote-bin" class="settings-sublabel">Remote Claude Path</label>
+              <input id="set-claude-ssh-remote-bin" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="~/.local/bin/claude">
+            </div>
+            <div class="field dossier-auto-field">
+              <label id="lbl-set-claude-ssh-timeout" for="set-claude-ssh-timeout" class="settings-sublabel">Connect Timeout (s)</label>
+              <input id="set-claude-ssh-timeout" class="dossier-auto-num-input mono" type="number" min="1" max="120" step="1" placeholder="10">
+            </div>
+          </div>
+
+          <div id="claude-ssh-local-bin-row" class="field settings-model-group">
+            <label id="lbl-set-claude-ssh-bin" for="set-claude-ssh-bin" class="settings-sublabel">Local ssh Path (global, optional)</label>
+            <input id="set-claude-ssh-bin" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="Auto-detect ssh / OpenSSH">
+            <div id="desc-set-claude-ssh-bin" class="settings-field-hint"></div>
+          </div>
+
+          <div id="claude-ssh-stdin-section" class="claude-ssh-subsection">
+            <div class="claude-ssh-grid">
+              <div class="field dossier-auto-field">
+                <label id="lbl-set-claude-ssh-remote-cwd" for="set-claude-ssh-remote-cwd" class="settings-sublabel">Remote Workdir</label>
+                <input id="set-claude-ssh-remote-cwd" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="/tmp">
+              </div>
+              <div class="field dossier-auto-field">
+                <label id="lbl-set-claude-ssh-max-payload" for="set-claude-ssh-max-payload" class="settings-sublabel">Max Payload Bytes</label>
+                <input id="set-claude-ssh-max-payload" class="dossier-auto-num-input mono" type="number" min="256" max="2000000" step="1024" placeholder="120000">
+              </div>
+            </div>
+            <div id="claude-ssh-stdin-lock-note" class="claude-ssh-lock-banner"></div>
+          </div>
+
+          <div id="claude-ssh-mirror-section" class="claude-ssh-subsection" hidden>
+            <div class="claude-ssh-grid">
+              <div class="field dossier-auto-field">
+                <label id="lbl-set-claude-ssh-mirror-root" for="set-claude-ssh-mirror-root" class="settings-sublabel">Remote Mirror Root</label>
+                <input id="set-claude-ssh-mirror-root" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="~/.apt-mirrors">
+                <div id="desc-set-claude-ssh-mirror-root" class="settings-field-hint"></div>
+              </div>
+              <div class="field dossier-auto-field">
+                <label id="lbl-set-claude-ssh-max-bundle" for="set-claude-ssh-max-bundle-mb" class="settings-sublabel">Max Bundle Size (MB / Bytes)</label>
+                <div class="claude-ssh-bundle-row">
+                  <input id="set-claude-ssh-max-bundle-mb" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="50">
+                  <span id="val-claude-ssh-max-bundle-bytes" class="update-meta-val mono claude-ssh-bundle-meta">50 MB</span>
+                </div>
+                <div id="desc-set-claude-ssh-max-bundle" class="settings-field-hint"></div>
+              </div>
+            </div>
+            <div class="claude-ssh-grid">
+              <div class="field dossier-auto-field">
+                <label id="lbl-set-claude-ssh-snapshot-ttl" for="set-claude-ssh-snapshot-ttl" class="settings-sublabel">Snapshot TTL (hours)</label>
+                <input id="set-claude-ssh-snapshot-ttl" class="dossier-auto-num-input mono" type="number" min="1" max="720" step="1" placeholder="24">
+              </div>
+              <div class="field dossier-auto-field">
+                <label id="lbl-set-claude-ssh-max-snapshots" for="set-claude-ssh-max-snapshots" class="settings-sublabel">Max Snapshots</label>
+                <input id="set-claude-ssh-max-snapshots" class="dossier-auto-num-input mono" type="number" min="1" max="64" step="1" placeholder="8">
+              </div>
+            </div>
+            <div id="claude-ssh-cleanup-row" class="dossier-auto-review-field">
+              <div class="dossier-auto-review-row">
+                <div class="dossier-auto-review-copy">
+                  <span id="lbl-set-claude-ssh-cleanup" class="settings-sublabel">Cleanup Mirror on Archive</span>
+                  <span id="desc-set-claude-ssh-cleanup" class="settings-field-hint"></span>
+                </div>
+                <button
+                  type="button"
+                  id="btn-claude-ssh-cleanup-switch"
+                  class="pt-switch is-on"
+                  role="switch"
+                  aria-checked="true"
+                  aria-labelledby="lbl-set-claude-ssh-cleanup"
+                  aria-describedby="desc-set-claude-ssh-cleanup"
+                >
+                  <span class="pt-switch-track" aria-hidden="true">
+                    <span class="pt-switch-thumb"></span>
+                  </span>
+                  <span id="val-claude-ssh-cleanup" class="pt-switch-label" aria-hidden="true">Auto Cleanup</span>
+                </button>
+              </div>
+              <div id="claude-ssh-cleanup-seg" class="seg-group dossier-auto-review-seg" role="tablist" hidden>
+                <button type="button" role="tab" class="seg-btn active" data-cleanup-mode="inherit" id="btn-claude-ssh-cleanup-inherit" aria-selected="true">Follow Global</button>
+                <button type="button" role="tab" class="seg-btn" data-cleanup-mode="true" id="btn-claude-ssh-cleanup-on" aria-selected="false">Auto Cleanup</button>
+                <button type="button" role="tab" class="seg-btn" data-cleanup-mode="false" id="btn-claude-ssh-cleanup-off" aria-selected="false">Keep Mirror</button>
+              </div>
+            </div>
+            <div id="claude-ssh-mirror-exclude-row" class="field settings-model-group claude-ssh-filter-field">
+              <div class="claude-ssh-filter-head">
+                <label id="lbl-set-claude-ssh-mirror-exclude" for="set-claude-ssh-mirror-exclude" class="settings-sublabel">Mirror Exclude Patterns (Layer A)</label>
+                <span id="val-claude-ssh-mirror-exclude-count" class="update-meta-val mono">0/128</span>
+              </div>
+              <textarea id="set-claude-ssh-mirror-exclude" class="codex-path-input mono claude-ssh-filter-textarea" rows="3" spellcheck="false" placeholder="dist/&#10;*.log&#10;coverage/**"></textarea>
+              <div id="desc-set-claude-ssh-mirror-exclude" class="settings-field-hint"></div>
+              <div id="hint-claude-ssh-mirror-exclude-global" class="settings-field-hint" hidden></div>
+              <div id="err-set-claude-ssh-mirror-exclude" class="claude-ssh-inline-err" role="alert" hidden></div>
+            </div>
+            <div id="claude-ssh-secret-exempt-row" class="field settings-model-group claude-ssh-exempt-danger-box" hidden>
+              <div class="claude-ssh-filter-head">
+                <label id="lbl-set-claude-ssh-secret-exempt" for="set-claude-ssh-secret-exempt" class="settings-sublabel claude-ssh-exempt-label">Local Secret Scan Exempt Paths (Project-Only High Risk)</label>
+                <span id="val-claude-ssh-secret-exempt-count" class="update-meta-val mono">0/64</span>
+              </div>
+              <div id="warn-set-claude-ssh-secret-exempt" class="claude-ssh-exempt-warn-copy"></div>
+              <textarea id="set-claude-ssh-secret-exempt" class="codex-path-input mono claude-ssh-filter-textarea" rows="3" spellcheck="false" placeholder="tests/fixtures/fake-token.mjs&#10;docs/mock-webhook.md"></textarea>
+              <div id="desc-set-claude-ssh-secret-exempt" class="settings-field-hint"></div>
+              <div id="err-set-claude-ssh-secret-exempt" class="claude-ssh-inline-err" role="alert" hidden></div>
+            </div>
+            <div id="claude-ssh-content-scan-row" class="field settings-model-group claude-ssh-content-scan-field" hidden>
+              <div class="claude-ssh-filter-head">
+                <span id="lbl-set-claude-ssh-content-scan" class="settings-sublabel">Source Content Secret Scan (Local Setting)</span>
+                <span id="val-claude-ssh-content-scan-badge" class="update-badge ok">Strict Scan</span>
+              </div>
+              <div id="set-claude-ssh-content-scan-seg" class="seg-group claude-ssh-content-scan-seg" role="tablist" aria-labelledby="lbl-set-claude-ssh-content-scan">
+                <button type="button" role="tab" class="seg-btn" data-content-scan-mode="inherit" id="btn-claude-ssh-content-scan-inherit" aria-selected="false" hidden>Follow Global</button>
+                <button type="button" role="tab" class="seg-btn active" data-content-scan-mode="strict" id="btn-claude-ssh-content-scan-strict" aria-selected="true">Strict Scan (Default)</button>
+                <button type="button" role="tab" class="seg-btn" data-content-scan-mode="off" id="btn-claude-ssh-content-scan-off" aria-selected="false">Disable Content Scan (High Risk)</button>
+              </div>
+              <div id="desc-set-claude-ssh-content-scan" class="settings-field-hint"></div>
+              <div id="warn-set-claude-ssh-content-scan" class="claude-ssh-content-scan-warn" role="alert" hidden></div>
+            </div>
+            <div id="claude-ssh-mirror-write-field" class="field settings-model-group claude-ssh-mirror-write-field" hidden>
+              <div class="claude-ssh-filter-head">
+                <span id="lbl-set-claude-ssh-mirror-write" class="settings-sublabel">Remote Mirror Code Editing (Worktree Pullback)</span>
+                <span id="val-claude-ssh-mirror-write-badge" class="update-badge">Read-only</span>
+              </div>
+              <div id="set-claude-ssh-mirror-write-seg" class="seg-group claude-ssh-mirror-write-seg" role="group" aria-labelledby="lbl-set-claude-ssh-mirror-write">
+                <button type="button" class="seg-btn" data-mirror-write-mode="inherit" id="btn-claude-ssh-mirror-write-inherit" aria-pressed="false" hidden>Follow Global</button>
+                <button type="button" class="seg-btn active" data-mirror-write-mode="off" id="btn-claude-ssh-mirror-write-off" aria-pressed="true">Off (Read-only)</button>
+                <button type="button" class="seg-btn" data-mirror-write-mode="review_patch" id="btn-claude-ssh-mirror-write-review" aria-pressed="false">Review Patch</button>
+                <button type="button" class="seg-btn" data-mirror-write-mode="auto_apply" id="btn-claude-ssh-mirror-write-auto" aria-pressed="false">Auto Apply</button>
+              </div>
+              <select id="set-claude-ssh-mirror-write" class="sr-only" hidden aria-hidden="true" tabindex="-1">
+                <option value="inherit" id="opt-claude-ssh-mirror-write-inherit" hidden disabled>Follow Global</option>
+                <option value="off" id="opt-claude-ssh-mirror-write-off">Off (Read-only)</option>
+                <option value="review_patch" id="opt-claude-ssh-mirror-write-review">Review Patch</option>
+                <option value="auto_apply" id="opt-claude-ssh-mirror-write-auto">Auto Apply</option>
+              </select>
+              <div id="warn-set-claude-ssh-mirror-write" class="claude-ssh-mirror-write-note" role="note" hidden></div>
+              <div id="desc-set-claude-ssh-mirror-write" class="settings-field-hint"></div>
+            </div>
+            <div id="claude-ssh-mirror-lock-note" class="claude-ssh-lock-banner"></div>
+          </div>
+
+          <div id="claude-ssh-remote-section" class="claude-ssh-subsection" hidden>
+            <div class="claude-ssh-mapping-head">
+              <span id="lbl-claude-ssh-mappings-grp" class="settings-sublabel">Path Mappings (Local -&gt; Remote POSIX)</span>
+              <span class="claude-ssh-mapping-head-right">
+                <span id="val-claude-ssh-mappings-count" class="update-meta-val mono">0/16</span>
+                <button type="button" id="btn-claude-ssh-add-mapping" class="btn-secondary btn-xs">+ Add Mapping</button>
+              </span>
+            </div>
+            <div id="claude-ssh-mappings-list" class="claude-ssh-mappings-list"></div>
+            <div id="desc-claude-ssh-mappings" class="settings-field-hint"></div>
+          </div>
+
+          <div id="claude-ssh-serial-row" class="dossier-auto-review-field" hidden>
+            <div class="dossier-auto-review-row">
+              <div class="dossier-auto-review-copy">
+                <span id="lbl-set-claude-ssh-serial" class="settings-sublabel">Serial Execution Only</span>
+                <span id="desc-set-claude-ssh-serial" class="settings-field-hint"></span>
+              </div>
+              <button
+                type="button"
+                id="btn-claude-ssh-serial-switch"
+                class="pt-switch is-on"
+                role="switch"
+                aria-checked="true"
+                aria-labelledby="lbl-set-claude-ssh-serial"
+                aria-describedby="desc-set-claude-ssh-serial"
+              >
+                <span class="pt-switch-track" aria-hidden="true">
+                  <span class="pt-switch-thumb"></span>
+                </span>
+                <span id="val-claude-ssh-serial" class="pt-switch-label" aria-hidden="true">Serial Only</span>
+              </button>
+            </div>
+            <div id="claude-ssh-serial-seg" class="seg-group dossier-auto-review-seg" role="tablist" hidden>
+              <button type="button" role="tab" class="seg-btn active" data-serial-mode="inherit" id="btn-claude-ssh-serial-inherit" aria-selected="true">Follow Global</button>
+              <button type="button" role="tab" class="seg-btn" data-serial-mode="true" id="btn-claude-ssh-serial-on" aria-selected="false">Serial Only</button>
+              <button type="button" role="tab" class="seg-btn" data-serial-mode="false" id="btn-claude-ssh-serial-off" aria-selected="false">Parallel Allowed</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="claude-perm-field" class="field settings-model-group">
+          <div class="claude-ssh-filter-head claude-perm-hdr">
+            <div id="lbl-claude-perm-grp" class="settings-group-label">Worktree Permission Mode</div>
+            <span id="val-claude-perm-override-badge" class="update-badge" hidden></span>
+          </div>
+          <div id="set-claude-perm-seg" class="seg-group codex-sandbox-seg claude-perm-seg" role="tablist">
+            <button type="button" role="tab" class="seg-btn" data-permission-mode="follow" id="btn-claude-pm-follow" aria-selected="false" hidden>Follow Global</button>
+            <button type="button" role="tab" class="seg-btn active" data-permission-mode="bypassPermissions" id="btn-claude-pm-bypass" aria-selected="true">bypassPermissions</button>
+            <button type="button" role="tab" class="seg-btn" data-permission-mode="acceptEdits" id="btn-claude-pm-accept" aria-selected="false">acceptEdits</button>
+            <button type="button" role="tab" class="seg-btn" data-permission-mode="auto" id="btn-claude-pm-auto" aria-selected="false">auto</button>
+          </div>
+          <div id="note-claude-perm-override" class="settings-field-hint claude-perm-override-note" role="note" hidden></div>
+          <div id="desc-claude-perm" class="settings-field-hint"></div>
+        </div>
+
+        <div class="field settings-model-group">
+          <div id="lbl-claude-defaults-grp" class="settings-group-label">Default Claude Model &amp; Effort</div>
+          <div class="settings-model-row">
+            <div class="settings-col-model">
+              <label id="lbl-set-claude-default-model" for="set-claude-default-model" class="settings-sublabel">Default model</label>
+              <select id="set-claude-default-model"></select>
+            </div>
+            <div class="settings-col-tier">
+              <label id="lbl-set-claude-default-effort" for="set-claude-default-effort" class="settings-sublabel">Effort</label>
+              <select id="set-claude-default-effort"></select>
+            </div>
+          </div>
+          <div id="set-claude-custom-wrap" class="claude-custom-model-wrap" hidden>
+            <input id="set-claude-custom-model" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="claude-sonnet-4-6 / custom model slug">
+          </div>
+          <div id="desc-claude-defaults" class="settings-field-hint"></div>
+        </div>
+
+        <div id="claude-unsupported-hint" class="settings-field-hint" hidden></div>
 
         <div class="settings-actions">
-          <button type="button" id="btn-wd-save" class="btn-solid">Save Watchdog</button>
-          <button type="button" id="btn-wd-reset" class="btn-secondary">Reset</button>
-          <button type="button" id="btn-wd-patrol-now" class="btn-secondary">Patrol Now</button>
-          <span id="wd-settings-toast" class="toast" role="status" aria-live="polite"></span>
+          <button type="button" id="btn-claude-save" class="btn-solid">Save Claude Settings</button>
+          <button type="button" id="btn-claude-reset" class="btn-secondary">Reset</button>
+          <span id="claude-settings-toast" class="toast" role="status" aria-live="polite"></span>
         </div>
-        <div id="wd-settings-err" class="err" hidden></div>
+        <div id="claude-settings-err" class="err" hidden></div>
       </div>
 
       <div id="settings-codex-card" class="pt-card codex-card">
@@ -636,6 +1024,63 @@
           <span id="codex-settings-toast" class="toast" role="status" aria-live="polite"></span>
         </div>
         <div id="codex-settings-err" class="err" hidden></div>
+      </div>
+      </div>
+
+      <div id="settings-panel-automation" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-settings-automation" hidden>
+      <div id="settings-watchdog-card" class="pt-card wd-card">
+        <div class="settings-card-hdr">
+          <span id="lbl-wd-hdr" class="settings-card-title">Background Watchdog Patrol</span>
+          <span id="wd-status-badge" class="update-badge" hidden></span>
+        </div>
+
+        <div class="field wd-toggle-field">
+          <div id="lbl-wd-enabled" class="settings-group-label">Automatic Stall Detection</div>
+          <div id="wd-enabled-seg" class="seg-group wd-enabled-seg" role="tablist">
+            <button type="button" role="tab" class="seg-btn" data-wd-enabled="inherit" id="btn-wd-enabled-inherit" aria-selected="false" hidden>Follow Global</button>
+            <button type="button" role="tab" class="seg-btn active" data-wd-enabled="true" id="btn-wd-enabled-on" aria-selected="true">Enabled</button>
+            <button type="button" role="tab" class="seg-btn" data-wd-enabled="false" id="btn-wd-enabled-off" aria-selected="false">Disabled</button>
+          </div>
+          <div id="desc-wd-enabled" class="settings-field-hint"></div>
+        </div>
+
+        <div class="wd-grid">
+          <div class="field wd-field">
+            <label id="lbl-wd-interval" for="set-wd-interval" class="settings-sublabel">Patrol interval (sec)</label>
+            <input id="set-wd-interval" class="wd-num-input" type="number" min="10" max="300" step="5" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-stall" for="set-wd-stall" class="settings-sublabel">Stall threshold (min)</label>
+            <input id="set-wd-stall" class="wd-num-input" type="number" min="2" max="120" step="1" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-bgtask" for="set-wd-bgtask" class="settings-sublabel">Bg task threshold (min)</label>
+            <input id="set-wd-bgtask" class="wd-num-input" type="number" min="5" max="240" step="1" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-mismatch" for="set-wd-mismatch" class="settings-sublabel">Mismatch grace (min)</label>
+            <input id="set-wd-mismatch" class="wd-num-input" type="number" min="1" max="30" step="1" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-cooldown" for="set-wd-cooldown" class="settings-sublabel">Alert cooldown (min)</label>
+            <input id="set-wd-cooldown" class="wd-num-input" type="number" min="2" max="120" step="1" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-escalated" for="set-wd-escalated" class="settings-sublabel">Escalated cooldown (min)</label>
+            <input id="set-wd-escalated" class="wd-num-input" type="number" min="5" max="360" step="1" inputmode="numeric">
+          </div>
+        </div>
+
+        <div id="wd-settings-meta" class="wd-status-meta"></div>
+        <div id="wd-unsupported-hint" class="settings-field-hint" hidden></div>
+
+        <div class="settings-actions">
+          <button type="button" id="btn-wd-save" class="btn-solid">Save Watchdog</button>
+          <button type="button" id="btn-wd-reset" class="btn-secondary">Reset</button>
+          <button type="button" id="btn-wd-patrol-now" class="btn-secondary">Patrol Now</button>
+          <span id="wd-settings-toast" class="toast" role="status" aria-live="polite"></span>
+        </div>
+        <div id="wd-settings-err" class="err" hidden></div>
       </div>
 
       <div id="settings-dossier-auto-card" class="pt-card dossier-auto-card">
@@ -699,6 +1144,26 @@
           <span id="dossier-auto-settings-toast" class="toast" role="status" aria-live="polite"></span>
         </div>
         <div id="dossier-auto-settings-err" class="err" hidden></div>
+      </div>
+      </div>
+
+      <div id="settings-panel-general" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-settings-general" hidden>
+      <div id="settings-ui-language-card" class="pt-card ui-language-card">
+        <div class="settings-card-hdr ui-language-card-hdr">
+          <span id="lbl-ui-language-hdr" class="settings-card-title">Interface Language</span>
+          <span id="ui-language-toast" class="toast" role="status" aria-live="polite"></span>
+        </div>
+
+        <div class="field settings-model-group ui-language-field">
+          <div id="lbl-ui-language-mode" class="settings-group-label">Plugin Display Language</div>
+          <div id="set-ui-language-seg" class="seg-group ui-language-seg" role="radiogroup" aria-labelledby="lbl-ui-language-mode">
+            <button type="button" role="radio" class="seg-btn active" data-ui-language="auto" id="btn-ui-lang-auto" aria-checked="true" tabindex="0">Auto</button>
+            <button type="button" role="radio" class="seg-btn" data-ui-language="zh-CN" id="btn-ui-lang-zh-cn" aria-checked="false" tabindex="-1">简体中文</button>
+            <button type="button" role="radio" class="seg-btn" data-ui-language="zh-TW" id="btn-ui-lang-zh-tw" aria-checked="false" tabindex="-1">繁體中文</button>
+            <button type="button" role="radio" class="seg-btn" data-ui-language="en" id="btn-ui-lang-en" aria-checked="false" tabindex="-1">English</button>
+          </div>
+          <div id="desc-ui-language" class="settings-field-hint">Auto-follow Antigravity host UI language. Worker conversations stay in your chat language.</div>
+        </div>
       </div>
 
       <div id="settings-appearance-card" class="pt-card appearance-card">
@@ -790,6 +1255,10 @@
         <div id="update-dirty-warn" class="pt-modal-warn update-dirty-warn" hidden></div>
         <div id="update-nongit-hint" class="settings-field-hint update-nongit-hint" hidden></div>
         <div id="update-reload-banner" class="update-reload-banner" hidden></div>
+        <div id="update-hot-reload-row" class="update-hot-reload-row" hidden>
+          <button type="button" id="btn-update-hot-reload" class="btn-solid" hidden>Hot Reload MCP</button>
+          <button type="button" id="btn-update-refresh-panel" class="btn-secondary" hidden>Refresh Panel</button>
+        </div>
         <div id="update-err" class="err update-err" hidden></div>
 
         <div class="update-actions">
@@ -798,6 +1267,7 @@
           <a id="btn-update-release" class="btn-link-secondary" href="https://github.com/agy-plugins/APT/releases" target="_blank" rel="noopener noreferrer" hidden>Open GitHub Releases ↗</a>
           <span id="update-status-msg" class="toast update-toast" role="status" aria-live="polite"></span>
         </div>
+      </div>
       </div>
     </div>
   </section>
@@ -957,6 +1427,18 @@
               <label id="lbl-coord-tasks-modal-issue" for="coord-tasks-modal-issue-input">Issue / PR reference (optional)</label>
               <input id="coord-tasks-modal-issue-input" type="text" maxlength="200" autocomplete="off" spellcheck="false">
               <div id="coord-tasks-modal-issue-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
+            </div>
+            <div id="coord-tasks-modal-labels-wrap" class="field pt-ctask-modal-field" hidden>
+              <div class="pt-ctask-modal-labels-hdr">
+                <label id="lbl-coord-tasks-modal-labels" for="coord-tasks-modal-labels-input">Labels (optional)</label>
+                <span id="coord-tasks-modal-labels-count" class="pt-ctask-modal-labels-count tabular">0/12</span>
+              </div>
+              <div id="coord-tasks-modal-labels-editor" class="pt-ctask-labels-editor">
+                <div id="coord-tasks-modal-labels-chips" class="pt-ctask-labels-chips"></div>
+                <input id="coord-tasks-modal-labels-input" class="pt-ctask-labels-input" type="text" maxlength="500" autocomplete="off" spellcheck="false" aria-describedby="coord-tasks-modal-labels-hint">
+              </div>
+              <div id="coord-tasks-modal-labels-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
+              <div id="coord-tasks-modal-labels-err" class="err pt-ctask-modal-labels-err" role="alert" hidden></div>
             </div>
             <div id="coord-tasks-modal-status-wrap" class="field pt-ctask-modal-field" hidden>
               <label id="lbl-coord-tasks-modal-status" for="coord-tasks-modal-status">Status</label>

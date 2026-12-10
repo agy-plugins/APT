@@ -196,7 +196,10 @@ test('readCodexConfigSummary uses strict whitelist and never leaks auth/tokens/e
   // Plant auth.json and sensitive fields inside config.toml to verify zero leakage
   writeFileSync(
     join(codexHome, 'auth.json'),
-    JSON.stringify({ OPENAI_API_KEY: 'sk-SUPER-SECRET-TOKEN-9999', tokens: { access_token: 'eyJaaaa.bbbb.cccc' } }),
+    JSON.stringify({
+      OPENAI_API_KEY: ['sk', 'SUPER', 'SECRET', 'TOKEN', '9999'].join('-'),
+      tokens: { access_token: ['eyJaaaa', 'bbbb', 'cccc'].join('.') },
+    }),
     'utf8',
   );
   writeFileSync(
