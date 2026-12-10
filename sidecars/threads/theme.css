@@ -2258,27 +2258,26 @@ button.gc-pill:hover {
 
 /* Goal Companion Mini Parallel Tracks (.gc-tracks) */
 .gc-tracks {
-  margin-top: 3px;
-  padding-top: 9px;
-  border-top: 1px solid color-mix(in srgb, var(--pt-line) 76%, transparent);
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 1px solid color-mix(in srgb, var(--gc-tone) 12%, var(--pt-line));
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
 }
 .gc-tracks-list {
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: 2px;
   min-width: 0;
 }
 .gc-track-row {
-  position: relative;
   --gc-tr-tone: var(--pt-sub);
   appearance: none;
   width: 100%;
   margin: 0;
-  padding: 5px 7px;
+  padding: 4px 7px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2316,8 +2315,6 @@ button.gc-pill:hover {
   color: var(--pt-fg);
 }
 .gc-track-row.is-selected {
-  z-index: 1;
-  margin: 2px 0;
   border-color: color-mix(in srgb, var(--gc-tr-tone) 42%, var(--pt-line));
   background: color-mix(in srgb, var(--gc-tr-tone) 12%, var(--pt-surface-1));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--gc-tr-tone) 14%, transparent);
@@ -2333,21 +2330,6 @@ button.gc-pill:hover {
 }
 .gc-track-row:active:not(:disabled) {
   transform: none;
-}
-.gc-track-row + .gc-track-row::before {
-  content: '';
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  top: 0;
-  height: 1px;
-  background: color-mix(in srgb, var(--pt-line) 74%, transparent);
-  pointer-events: none;
-  transition: opacity 0.14s var(--pt-ease);
-}
-.gc-track-row:is(:hover:not(:disabled), :focus-visible:not(:disabled), .is-selected, .is-active)::before,
-.gc-track-row:is(:hover:not(:disabled), :focus-visible:not(:disabled), .is-selected, .is-active) + .gc-track-row::before {
-  opacity: 0;
 }
 .gc-track-dot {
   width: 6px;
@@ -2656,7 +2638,7 @@ button.gc-pill:hover {
   color: color-mix(in srgb, var(--gc-tone) 82%, #111827);
 }
 :root[data-theme="light"] .gc-tracks {
-  border-top-color: color-mix(in srgb, var(--pt-line) 76%, transparent);
+  border-top-color: color-mix(in srgb, var(--gc-tone) 15%, var(--pt-line));
 }
 :root[data-theme="light"] .gc-track-row[data-track-status="error"] {
   --gc-tr-tone: #dc2626;
@@ -19508,7 +19490,7 @@ button.row-act.act-warn:hover:not(:disabled) {
     max-width: 48%;
   }
   .gc-track-row {
-    padding: 4.5px 6px;
+    padding: 3.5px 6px;
     gap: 5px;
   }
   .gc-track-badge {
@@ -19605,7 +19587,7 @@ button.row-act.act-warn:hover:not(:disabled) {
     max-width: 120px;
   }
   .gc-track-row {
-    padding: 4px 5px;
+    padding: 3px 5px;
     gap: 4px;
   }
   .gc-track-bar {
@@ -19764,7 +19746,7 @@ button.row-act.act-warn:hover:not(:disabled) {
   color: var(--pt-fg);
 }
 :root[data-status-tint="off"] .gc-tracks {
-  border-top-color: color-mix(in srgb, var(--pt-line) 76%, transparent);
+  border-top-color: var(--pt-line);
 }
 :root[data-status-tint="off"] .gc-track-row,
 :root[data-status-tint="off"] .gc-track-row[data-track-status] {
@@ -19802,7 +19784,7 @@ button.row-act.act-warn:hover:not(:disabled) {
   color: var(--pt-fg-2);
 }
 :root[data-theme="light"][data-status-tint="off"] .gc-tracks {
-  border-top-color: color-mix(in srgb, var(--pt-line) 76%, transparent);
+  border-top-color: var(--pt-line);
 }
 :root[data-theme="light"][data-status-tint="off"] .gc-track-row,
 :root[data-theme="light"][data-status-tint="off"] .gc-track-row[data-track-status],

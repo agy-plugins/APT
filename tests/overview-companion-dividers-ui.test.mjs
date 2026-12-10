@@ -57,44 +57,35 @@ function assertBoxInsetHairlineRule(css, selectorPrefix, { leftPx, linePct = 74 
   return blk;
 }
 
-test('tsk-068 伴侣多轨与实况速览行渐隐 1px 分割线（四态对称 + 动效/语义色零退化）', () => {
+test('tsk-068 伴侣多轨无行间分割线与实况速览行渐隐 1px 分割线（四态对称 + 动效/语义色零退化）', () => {
   const css = stripCssComments(readLf(THEME_CSS_PATH));
 
-  // 1. 总控伴侣 .gc-tracks 顶部分隔线 + 呼吸留白 + 四态对称
+  // 1. 总控伴侣 .gc-tracks / .gc-track-row 精确维持 9fe81ec 原样，严禁出现行间 ::before 分割线
   const gcTracksBlk = extractCssRuleBlock(css, '.gc-tracks {');
-  assert.match(gcTracksBlk, /margin-top:\s*3px;/);
-  assert.match(gcTracksBlk, /padding-top:\s*9px;/);
-  assert.match(gcTracksBlk, /border-top:\s*1px solid color-mix\(in srgb,\s*var\(--pt-line\)\s+76%,\s*transparent\);/);
-  for (const stateTracksPrefix of [
-    ':root[data-theme="light"] .gc-tracks {',
+  assert.match(gcTracksBlk, /margin-top:\s*2px;/);
+  assert.match(gcTracksBlk, /padding-top:\s*7px;/);
+  assert.match(gcTracksBlk, /border-top:\s*1px solid color-mix\(in srgb,\s*var\(--gc-tone\)\s+12%,\s*var\(--pt-line\)\);/);
+  assert.match(gcTracksBlk, /gap:\s*3px;/);
+  assert.match(
+    extractCssRuleBlock(css, ':root[data-theme="light"] .gc-tracks {'),
+    /border-top-color:\s*color-mix\(in srgb,\s*var\(--gc-tone\)\s+15%,\s*var\(--pt-line\)\);/,
+  );
+  for (const offTracksPrefix of [
     ':root[data-status-tint="off"] .gc-tracks {',
     ':root[data-theme="light"][data-status-tint="off"] .gc-tracks {',
   ]) {
-    assert.match(
-      extractCssRuleBlock(css, stateTracksPrefix),
-      /border-top-color:\s*color-mix\(in srgb,\s*var\(--pt-line\)\s+76%,\s*transparent\);/,
-      `${stateTracksPrefix} 四态顶部分隔线须保持一致柔和`,
-    );
+    assert.match(extractCssRuleBlock(css, offTracksPrefix), /border-top-color:\s*var\(--pt-line\);/);
   }
 
-  assert.match(extractCssRuleBlock(css, '.gc-tracks-list {'), /gap:\s*0;/);
+  assert.match(extractCssRuleBlock(css, '.gc-tracks-list {'), /gap:\s*2px;/);
   const gcTrackRowBlk = extractCssRuleBlock(css, '.gc-track-row {');
-  assert.match(gcTrackRowBlk, /position:\s*relative;/);
-  assert.match(gcTrackRowBlk, /padding:\s*5px 7px;/);
+  assert.equal(/position:\s*relative;/.test(gcTrackRowBlk), false, '.gc-track-row 不应引入 ::before 定位');
+  assert.match(gcTrackRowBlk, /padding:\s*4px 7px;/);
   const gcTrackSelBlk = extractCssRuleBlock(css, '.gc-track-row.is-selected {');
-  assert.match(gcTrackSelBlk, /z-index:\s*1;/);
-  assert.match(gcTrackSelBlk, /margin:\s*2px 0;/);
+  assert.equal(/margin:\s*2px 0;/.test(gcTrackSelBlk), false, '.gc-track-row.is-selected 应保持紧凑间距');
 
-  assertBoxInsetHairlineRule(css, '.gc-track-row + .gc-track-row::before {', { leftPx: 8, linePct: 74 });
-  const gcTrackHideBlk = extractCssRuleBlock(
-    css,
-    '.gc-track-row:is(:hover:not(:disabled), :focus-visible:not(:disabled), .is-selected, .is-active)::before,',
-  );
-  assert.match(gcTrackHideBlk, /opacity:\s*0;/);
-  assert.match(
-    css,
-    /\.gc-track-row:is\(:hover:not\(:disabled\),\s*:focus-visible:not\(:disabled\),\s*\.is-selected,\s*\.is-active\)\s*\+\s*\.gc-track-row::before/,
-  );
+  assert.equal(css.includes('.gc-track-row + .gc-track-row::before'), false, '禁止为 .gc-track-row + .gc-track-row::before 添加行间分割线');
+  assert.equal(/\.gc-track-row[^\n{]*::before/.test(css), false, '禁止在 .gc-track-row 上添加任何 ::before 分割线');
 
   // 严保 .gc-pill.* 在 Tint OFF 下保留语义色、浅色未填格特异度与 6 皮肤动效
   assert.equal(/\[data-status-tint="off"\]\s+\.gc-pill\b/.test(css), false);
