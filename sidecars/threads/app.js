@@ -30076,12 +30076,19 @@
         ...(t.subWaitingReviewAction ? [{ kind: 'hint', text: t.subWaitingReviewAction }] : []),
       ];
     }
+    const isArchivedWtMissing = Boolean(
+      th.archived &&
+        (typeof hasPendingCleanupWorktree === 'function'
+          ? !hasPendingCleanupWorktree(th)
+          : !String(th.worktreePath || '').trim() || th.git?.exists === false),
+    );
     const synced = Boolean(th.pushedToCoordinatorAt || th.notifiedCoordinatorAt);
-    const isCherryPicked = Boolean(th.git?.merged && th.git?.mergeMethod === 'cherry-pick');
+    const isCherryPicked =
+      !isArchivedWtMissing && Boolean(th.git?.merged && th.git?.mergeMethod === 'cherry-pick');
     const isMerged =
       typeof th.git?.merged === 'boolean' ? th.git.merged : (Number(th.git?.aheadCount) || 0) === 0;
-    const unmergedCommits = isMerged ? 0 : Number(th.git?.aheadCount) || 0;
-    const dirtyCount = Number(th.git?.dirtyCount) || 0;
+    const unmergedCommits = isArchivedWtMissing || isMerged ? 0 : Number(th.git?.aheadCount) || 0;
+    const dirtyCount = isArchivedWtMissing ? 0 : Number(th.git?.dirtyCount) || 0;
 
     if (unmergedCommits > 0 && dirtyCount > 0) {
       return [
@@ -30286,6 +30293,16 @@
       }`;
     }
 
+    const hasPendingArchivedWt = isArchived
+      ? typeof hasPendingCleanupWorktree === 'function'
+        ? hasPendingCleanupWorktree(th)
+        : Boolean(
+            th &&
+              th.archived &&
+              String(th.worktreePath || '').trim() &&
+              th.git?.exists !== false,
+          )
+      : false;
     const acts = [];
     if (isWaiting && !isArchived && !isErrorState) {
       acts.push(
@@ -30304,7 +30321,7 @@
         `<button type="button" class="row-act" data-action="popout" data-id="${esc(th.threadId)}" title="${esc(t.popoutTip)}">${ICONS.popout}</button>`,
       );
     }
-    if (th.worktreePath) {
+    if (isArchived ? hasPendingArchivedWt : Boolean(th.worktreePath)) {
       acts.push(
         `<button type="button" class="row-act" data-action="copy-wt" data-wt="${esc(th.worktreePath)}">${esc(t.actFolder)}</button>`,
       );
@@ -30314,7 +30331,7 @@
         `<button type="button" class="row-act" data-action="archive" data-id="${esc(th.threadId)}" data-wt="${th.worktreePath ? '1' : '0'}">${esc(t.actArchive)}</button>`,
       );
     } else {
-      if (th.worktreePath) {
+      if (hasPendingArchivedWt) {
         acts.push(
           `<button type="button" class="row-act act-clean-wt" data-action="clean-wt" data-id="${esc(th.threadId)}" title="${esc(t.actCleanWtTip)}">${esc(t.actCleanWt)}</button>`,
         );
@@ -30348,7 +30365,7 @@
               : isWorking
                 ? 'running'
                 : 'ready';
-    const rowCls = `qrow two-line${isActiveMain ? ' active-main' : ''}${isErrorState ? ' is-error' : ''}${isStalled ? ' is-stalled' : ''}${isArchived && th.worktreePath ? ' arch-has-wt' : ''}`;
+    const rowCls = `qrow two-line${isActiveMain ? ' active-main' : ''}${isErrorState ? ' is-error' : ''}${isStalled ? ' is-stalled' : ''}${hasPendingArchivedWt ? ' arch-has-wt' : ''}`;
 
     const rowTitleTip = displayId ? `[${displayId}] ${th.title || ''}` : th.displayTitle || th.title;
     return `
@@ -49753,9 +49770,15 @@
       mergeWtCurBtn.textContent = t.btnMergeWt;
       mergeWtCurBtn.title = mergeBtnState.title || t.mergeWtTip;
     }
+    const hasPendingArchivedWt = Boolean(
+      th?.archived &&
+        (typeof hasPendingCleanupWorktree === 'function'
+          ? hasPendingCleanupWorktree(th)
+          : String(th.worktreePath || '').trim() && th.git?.exists !== false),
+    );
     const cleanWtCurBtn = document.getElementById('btn-clean-wt-cur');
     if (cleanWtCurBtn) {
-      cleanWtCurBtn.hidden = isInternalDossierReadOnly || !(th.archived && th.worktreePath);
+      cleanWtCurBtn.hidden = isInternalDossierReadOnly || !hasPendingArchivedWt;
       cleanWtCurBtn.textContent = t.actCleanWt;
       cleanWtCurBtn.title = t.actCleanWtTip;
     }
@@ -49837,7 +49860,8 @@
       th.toolStepCount > 0
         ? `<span class="comp-steps-pill">◌ ${esc(t.stepsUnit(th.toolStepCount))}</span>`
         : '';
-    const wtBtn = th.worktreePath
+    const showCompWtBtn = Boolean(th?.worktreePath && (!th.archived || hasPendingArchivedWt));
+    const wtBtn = showCompWtBtn
       ? `<button type="button" id="btn-comp-wt" class="ghost" title="${esc(th.worktreePath)}" aria-label="${esc(t.actFolder)}">${ICONS.folder} <span>${esc(t.actFolder)}</span></button>`
       : '';
     const modelBtnCls = `comp-model-pill${pendingModel ? ' pending' : ''}${modelMenuOpen ? ' open' : ''}`;

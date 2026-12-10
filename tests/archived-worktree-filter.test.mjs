@@ -13,11 +13,13 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
+import { getDbPerfStats, resetDbPerfStats } from '../lib/db.mjs';
 import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
   cleanupThreadWorktree,
   getStorePerfCounters,
   hasPendingCleanupWorktree as storeHasPendingCleanupWorktree,
+  inspectWorktreeGit,
   loadRegistry,
   normalizeKey,
   resetStorePerfCaches,
@@ -575,6 +577,10 @@ function createFrontendSandbox(
       I18N,
       hasPendingCleanupWorktree,
       filterArchivedThreads,
+      computeInlineSubtitleParts,
+      computeInlineSubtitle,
+      renderInlineSubtitleHtml,
+      renderSwarmRow,
       setArchivedFilterMode,
       setArchivedTaskFilter,
       setArchivedThreadsCollapsed,
@@ -1248,4 +1254,405 @@ test('Archived threads list collapse toggle: localStorage persistence, poll/loca
   assert.equal(sb2.doc.getElementById('archived-card').classList.contains('is-collapsed'), true);
   assert.equal(sb2.doc.getElementById('btn-archived-threads-toggle').getAttribute('aria-expanded'), 'false');
   assert.equal(sb2.doc.getElementById('archived-list').hidden, true);
+});
+
+test('Externally deleted archived worktree with stale git counts: backend zeroes aheadCount/dirtyCount (0 SQLite writes, 0 Git spawns) and frontend hides stale pills/buttons across row & View B', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-arch-stale-counts-');
+  const repoDir = join(tempRoot, 'demo-stale-repo');
+  initGitRepo(repoDir, 'main');
+  const scopeKey = normalizeKey(repoDir);
+
+  await startMockLs(t);
+
+  const wtKeep = join(tempRoot, '.worktrees', 'demo-stale-repo', 'thr-201');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-201-keep', wtKeep, 'main'], {
+    cwd: repoDir,
+  });
+  const wtGone = join(tempRoot, '.worktrees', 'demo-stale-repo', 'thr-202');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-202-gone', wtGone, 'main'], {
+    cwd: repoDir,
+  });
+  removeTestTempDir(wtGone);
+  assert.equal(existsSync(wtKeep), true);
+  assert.equal(existsSync(wtGone), false);
+
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    conversationId: 'conv-coord-stale',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'main',
+    title: '[Coordinator] Stale Demo',
+  };
+  reg.threads['thr-201'] = {
+    threadId: 'thr-201',
+    localId: 'thr-201',
+    projectSeq: 201,
+    conversationId: 'conv-wt-201',
+    coordinatorId: 'conv-coord-stale',
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    worktreePath: wtKeep,
+    branch: 'thread/thr-201-keep',
+    baseRef: 'main',
+    title: 'Archived existing worktree with counts',
+    archived: true,
+    bucket: 'archived',
+    runState: 'RUN_STATE_IDLE',
+    git: { exists: true, branch: 'thread/thr-201-keep', aheadCount: 1, dirtyCount: 2, merged: false },
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+  };
+  reg.threads['thr-202'] = {
+    threadId: 'thr-202',
+    localId: 'thr-202',
+    projectSeq: 202,
+    conversationId: 'conv-wt-202',
+    coordinatorId: 'conv-coord-stale',
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    worktreePath: wtGone,
+    branch: 'thread/thr-202-gone',
+    baseRef: 'main',
+    title: 'Archived externally deleted worktree with stale counts',
+    archived: true,
+    bucket: 'archived',
+    runState: 'RUN_STATE_IDLE',
+    git: { exists: true, branch: 'thread/thr-202-gone', aheadCount: 1, dirtyCount: 2, merged: false },
+    createdAt: '2026-12-01T01:00:00Z',
+    updatedAt: '2026-12-01T01:00:00Z',
+  };
+  saveRegistry(reg);
+
+  // Warm repoInfo cache once before measuring zero-Git-spawn / zero-SQLite-write invariant
+  await syncThreads({ workspacePath: repoDir, includeArchived: true });
+  resetStorePerfCaches();
+  resetDbPerfStats();
+  await syncThreads({ workspacePath: repoDir, includeArchived: true });
+  const warmStoreBefore = getStorePerfCounters();
+  const warmDbBefore = getDbPerfStats();
+
+  const snap = await syncThreads({ workspacePath: repoDir, includeArchived: true });
+  const warmStoreAfter = getStorePerfCounters();
+  const warmDbAfter = getDbPerfStats();
+
+  assert.equal(warmStoreAfter.worktreeGitSpawns, warmStoreBefore.worktreeGitSpawns);
+  assert.equal(warmStoreAfter.repoInfoGitSpawns, warmStoreBefore.repoInfoGitSpawns);
+  assert.equal(warmStoreAfter.dbFullSnapshotWrites, warmStoreBefore.dbFullSnapshotWrites);
+  assert.equal(warmDbAfter.writeTxns, warmDbBefore.writeTxns);
+
+  const thKeep = snap.threads.find((x) => x.threadId === 'thr-201');
+  const thGone = snap.threads.find((x) => x.threadId === 'thr-202');
+  assert.ok(thKeep && thGone);
+
+  // Existing worktree keeps counts and pending flag
+  assert.equal(thKeep.git?.exists, true);
+  assert.equal(thKeep.git?.aheadCount, 1);
+  assert.equal(thKeep.git?.dirtyCount, 2);
+  assert.equal(storeHasPendingCleanupWorktree(thKeep), true);
+
+  // Missing worktree reflects exists=false, aheadCount=0, dirtyCount=0 without mutating SQLite
+  assert.equal(thGone.worktreePath, wtGone);
+  assert.equal(thGone.git?.exists, false);
+  assert.equal(thGone.git?.aheadCount, 0);
+  assert.equal(thGone.git?.dirtyCount, 0);
+  assert.equal(storeHasPendingCleanupWorktree(thGone), false);
+
+  // archivedOnly sync path also sanitizes missing archived worktree counts with 0 writes & 0 Git spawns
+  const snapArchOnly = await syncThreads({ workspacePath: repoDir, archivedOnly: true });
+  const archOnlyGone = snapArchOnly.threads.find((x) => x.threadId === 'thr-202');
+  assert.ok(archOnlyGone);
+  assert.equal(archOnlyGone.git?.exists, false);
+  assert.equal(archOnlyGone.git?.aheadCount, 0);
+  assert.equal(archOnlyGone.git?.dirtyCount, 0);
+  assert.equal(getStorePerfCounters().worktreeGitSpawns, warmStoreBefore.worktreeGitSpawns);
+  assert.equal(getStorePerfCounters().repoInfoGitSpawns, warmStoreBefore.repoInfoGitSpawns);
+  assert.equal(getStorePerfCounters().dbFullSnapshotWrites, warmStoreBefore.dbFullSnapshotWrites);
+  assert.equal(getDbPerfStats().writeTxns, warmDbBefore.writeTxns);
+
+  const diskReg = loadRegistry({ bypassCache: true });
+  assert.equal(diskReg.threads['thr-202'].git.exists, true);
+  assert.equal(diskReg.threads['thr-202'].git.aheadCount, 1);
+  assert.equal(diskReg.threads['thr-202'].git.dirtyCount, 2);
+
+  // Frontend verification: board list, inline subtitle, row buttons, and View B header/composer buttons
+  const appJsLf = loadAppJsLf();
+  const { doc, api } = createFrontendSandbox(appJsLf, {
+    withStaticArchiveDom: true,
+    initialLocale: 'zh-CN',
+  });
+
+  // Also test defense-in-depth when an object has git.exists === false with residual counts
+  const thGoneResidualCounts = {
+    ...thGone,
+    git: { exists: false, branch: 'thread/thr-202-gone', aheadCount: 1, dirtyCount: 2, merged: false },
+  };
+  assert.equal(api.hasPendingCleanupWorktree(thGone), false);
+  assert.equal(api.hasPendingCleanupWorktree(thGoneResidualCounts), false);
+
+  const goneParts = api.computeInlineSubtitleParts(thGoneResidualCounts);
+  assert.deepEqual(
+    Array.from(goneParts, (p) => p.kind),
+    ['branch'],
+  );
+  assert.equal(goneParts[0].text, 'thread/thr-202-gone');
+  const goneSub = api.computeInlineSubtitle(thGoneResidualCounts);
+  assert.doesNotMatch(goneSub, /\+1|\b1\s*提交|未提交/);
+
+  const goneNoBranchParts = api.computeInlineSubtitleParts({
+    ...thGoneResidualCounts,
+    branch: '',
+  });
+  assert.deepEqual(
+    Array.from(goneNoBranchParts, (p) => p.kind),
+    ['ready'],
+  );
+
+  const goneRowHtml = api.renderSwarmRow(thGoneResidualCounts);
+  assert.equal(goneRowHtml.includes('data-action="copy-wt"'), false, 'missing archived worktree must hide folder button');
+  assert.equal(goneRowHtml.includes('data-action="clean-wt"'), false, 'missing archived worktree must hide clean-wt button');
+  assert.equal(goneRowHtml.includes('arch-has-wt'), false, 'missing archived worktree must omit arch-has-wt class');
+  assert.doesNotMatch(goneRowHtml, /\+1 次提交|2 处未提交/);
+
+  const keepRowHtml = api.renderSwarmRow(thKeep);
+  assert.equal(keepRowHtml.includes('data-action="copy-wt"'), true);
+  assert.equal(keepRowHtml.includes('data-action="clean-wt"'), true);
+  assert.equal(keepRowHtml.includes('arch-has-wt'), true);
+  assert.match(keepRowHtml, /\+1 次提交/);
+
+  api.setFetchHandler(async () => ({
+    scopeKey,
+    projectName: 'Stale Demo',
+    hasGitRepo: true,
+    coordinator: { conversationId: 'conv-coord-stale', title: '[Coordinator] Stale Demo' },
+    threads: [thKeep, thGone],
+    decisions: [],
+  }));
+  await api.refreshBoard(true);
+  assert.equal(doc.getElementById('cnt-arch-pending-wt').textContent, '1');
+  doc.getElementById('btn-arch-filter-wt').click();
+  const archListHtml = doc.getElementById('archived-list').innerHTML;
+  assert.match(archListHtml, /data-tid="thr-201"/);
+  assert.doesNotMatch(archListHtml, /data-tid="thr-202"/);
+
+  // View B header & composer meta: btn-clean-wt-cur and #btn-comp-wt hide when archived and git.exists === false
+  const viewBElements = new Map();
+  const getViewBEl = (id) => {
+    if (!viewBElements.has(id)) {
+      viewBElements.set(id, createInteractiveMockElement(id, id.startsWith('btn-') ? 'button' : 'div', viewBDoc));
+    }
+    return viewBElements.get(id);
+  };
+  const viewBDoc = { getElementById: getViewBEl };
+  const viewBCode = [
+    extractFunctionSource(appJsLf, 'hasPendingCleanupWorktree'),
+    extractFunctionSource(appJsLf, 'renderThreadHeader'),
+  ].join('\n');
+  const viewBSandbox = {
+    document: viewBDoc,
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Math,
+  };
+  vm.runInNewContext(
+    `
+    ${extractI18nSource(appJsLf)}
+    const curLocale = 'zh-CN';
+    const L = () => I18N[curLocale] || I18N.en;
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    const ICONS = { copy: '', folder: '', chevronDown: '', plus: '' };
+    const pendingModelByThread = new Map();
+    const modelMenuOpen = false;
+    const slashMenuOpen = false;
+    const attachMenuOpen = false;
+    const elLiveBar = { hidden: false };
+    let openThreadObj = null;
+    const lastSnap = null;
+    const formatModelDisplay = (m) => m || 'Flash';
+    const formatDuration = () => '5s';
+    const computeLiveDurationMs = () => 5000;
+    const isCodexThread = () => false;
+    const isClaudeThread = () => false;
+    const canOpenThreadInMain = () => true;
+    const updateCoordinatorControls = () => {};
+    const syncSendButtonState = () => {};
+    const closeModelMenu = () => {};
+    const renderIco = () => '';
+    ${viewBCode}
+    this.api = { renderThreadHeader };
+    `,
+    viewBSandbox,
+  );
+
+  viewBSandbox.api.renderThreadHeader(thGoneResidualCounts);
+  assert.equal(getViewBEl('btn-clean-wt-cur').hidden, true);
+  assert.equal(getViewBEl('composer-meta').innerHTML.includes('id="btn-comp-wt"'), false);
+
+  viewBSandbox.api.renderThreadHeader(thKeep);
+  assert.equal(getViewBEl('btn-clean-wt-cur').hidden, false);
+  assert.equal(getViewBEl('composer-meta').innerHTML.includes('id="btn-comp-wt"'), true);
+
+  viewBSandbox.api.renderThreadHeader({
+    ...thKeep,
+    archived: false,
+    bucket: 'idle',
+  });
+  assert.equal(getViewBEl('btn-clean-wt-cur').hidden, true);
+  assert.equal(getViewBEl('composer-meta').innerHTML.includes('id="btn-comp-wt"'), true);
+});
+
+test('cleanupThreadWorktree() resolves raw SHA baseRef fallback against moving dev/main branches while keeping unmerged SHA worktrees and inspectWorktreeGit() strict priority intact', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-arch-raw-sha-');
+  const repoDir = join(tempRoot, 'demo-sha-repo');
+  initGitRepo(repoDir, 'main');
+  execFileSync('git', ['checkout', '-b', 'dev'], { cwd: repoDir });
+  writeFileSync(join(repoDir, 'base-dev.txt'), 'dev base\n', 'utf8');
+  execFileSync('git', ['add', 'base-dev.txt'], { cwd: repoDir });
+  execFileSync('git', ['commit', '-m', 'Dev base commit'], { cwd: repoDir });
+
+  const fullSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: repoDir,
+    encoding: 'utf8',
+  }).trim();
+  const shortSha = fullSha.slice(0, 7);
+  const wtBase = join(tempRoot, '.worktrees', 'demo-sha-repo');
+  mkdirSync(wtBase, { recursive: true });
+
+  // 1. Merged via --no-ff into dev with 7-char short SHA baseRef
+  const wtMergedDev = join(wtBase, 'thr-301');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-301-merge', wtMergedDev, shortSha], {
+    cwd: repoDir,
+  });
+  writeFileSync(join(wtMergedDev, 'feat-merge.txt'), 'merged feat\n', 'utf8');
+  execFileSync('git', ['add', 'feat-merge.txt'], { cwd: wtMergedDev });
+  execFileSync('git', ['commit', '-m', 'Feature merged into dev'], { cwd: wtMergedDev });
+  execFileSync('git', ['merge', '--no-ff', 'thread/thr-301-merge', '-m', 'Merge thr-301'], {
+    cwd: repoDir,
+  });
+
+  // 2. Cherry-picked into dev with full SHA baseRef while main repo HEAD is on main
+  const wtCherryDev = join(wtBase, 'thr-302');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-302-cherry', wtCherryDev, shortSha], {
+    cwd: repoDir,
+  });
+  writeFileSync(join(wtCherryDev, 'feat-cherry.txt'), 'cherry feat\n', 'utf8');
+  execFileSync('git', ['add', 'feat-cherry.txt'], { cwd: wtCherryDev });
+  execFileSync('git', ['commit', '-m', 'Feature cherry-picked into dev'], { cwd: wtCherryDev });
+  const cherrySha = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: wtCherryDev,
+    encoding: 'utf8',
+  }).trim();
+  execFileSync('git', ['cherry-pick', cherrySha], { cwd: repoDir });
+  execFileSync('git', ['checkout', 'main'], { cwd: repoDir });
+
+  // 3. Unmerged commits with raw SHA baseRef -> must NOT be removed
+  const wtUnmerged = join(wtBase, 'thr-303');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-303-unmerged', wtUnmerged, shortSha], {
+    cwd: repoDir,
+  });
+  writeFileSync(join(wtUnmerged, 'unmerged.txt'), 'still pending\n', 'utf8');
+  execFileSync('git', ['add', 'unmerged.txt'], { cwd: wtUnmerged });
+  execFileSync('git', ['commit', '-m', 'Unmerged commit on raw SHA base'], { cwd: wtUnmerged });
+
+  // 4. Externally missing folder whose branch was merged into dev -> prune and delete branch
+  const wtMissingMerged = join(wtBase, 'thr-304');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-304-missing', wtMissingMerged, shortSha], {
+    cwd: repoDir,
+  });
+  writeFileSync(join(wtMissingMerged, 'missing-merged.txt'), 'merged then gone\n', 'utf8');
+  execFileSync('git', ['add', 'missing-merged.txt'], { cwd: wtMissingMerged });
+  execFileSync('git', ['commit', '-m', 'Merged before folder deleted'], { cwd: wtMissingMerged });
+  execFileSync('git', ['checkout', 'dev'], { cwd: repoDir });
+  execFileSync('git', ['merge', '--no-ff', 'thread/thr-304-missing', '-m', 'Merge thr-304'], {
+    cwd: repoDir,
+  });
+  execFileSync('git', ['checkout', 'main'], { cwd: repoDir });
+  removeTestTempDir(wtMissingMerged);
+
+  // Strict priority contract: inspectWorktreeGit() must still compare against frozen SHA (merged=false)
+  const inspectMergedRes = await inspectWorktreeGit(wtMergedDev, {
+    baseRef: shortSha,
+    defaultBranch: 'dev',
+    repoRoot: repoDir,
+    force: true,
+  });
+  assert.equal(inspectMergedRes.aheadCount, 1);
+  assert.equal(inspectMergedRes.merged, false);
+
+  const scopeKey = normalizeKey(repoDir);
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    conversationId: 'conv-coord-sha',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'main',
+    title: '[Coordinator] SHA Demo',
+  };
+  for (const [tid, wtPath, br, bRef] of [
+    ['thr-301', wtMergedDev, 'thread/thr-301-merge', shortSha],
+    ['thr-302', wtCherryDev, 'thread/thr-302-cherry', fullSha],
+    ['thr-303', wtUnmerged, 'thread/thr-303-unmerged', shortSha],
+    ['thr-304', wtMissingMerged, 'thread/thr-304-missing', shortSha],
+  ]) {
+    reg.threads[tid] = {
+      threadId: tid,
+      localId: tid,
+      conversationId: `conv-${tid}`,
+      coordinatorId: 'conv-coord-sha',
+      workspaceKey: scopeKey,
+      workspacePath: repoDir,
+      repoRoot: repoDir,
+      worktreePath: wtPath,
+      branch: br,
+      baseRef: bRef,
+      archived: true,
+      bucket: 'archived',
+      runState: 'RUN_STATE_IDLE',
+      createdAt: '2026-12-01T00:00:00Z',
+      updatedAt: '2026-12-01T00:00:00Z',
+    };
+  }
+  saveRegistry(reg);
+
+  const resMerge = await cleanupThreadWorktree('thr-301', { workspacePath: repoDir });
+  assert.equal(resMerge.ok, true);
+  assert.equal(resMerge.worktreeRemoved, true);
+  assert.equal(resMerge.branchDeleted, true);
+  assert.equal(resMerge.skippedReason, '');
+  assert.equal(existsSync(wtMergedDev), false);
+
+  const resCherry = await cleanupThreadWorktree('thr-302', { workspacePath: repoDir });
+  assert.equal(resCherry.ok, true);
+  assert.equal(resCherry.worktreeRemoved, true);
+  assert.equal(resCherry.branchDeleted, true);
+  assert.equal(resCherry.skippedReason, '');
+  assert.equal(existsSync(wtCherryDev), false);
+
+  const resUnmerged = await cleanupThreadWorktree('thr-303', { workspacePath: repoDir });
+  assert.equal(resUnmerged.ok, true);
+  assert.equal(resUnmerged.worktreeRemoved, false);
+  assert.equal(resUnmerged.branchDeleted, false);
+  assert.equal(resUnmerged.skippedReason, 'unmerged_commits');
+  assert.equal(existsSync(wtUnmerged), true);
+
+  const resMissing = await cleanupThreadWorktree('thr-304', { workspacePath: repoDir });
+  assert.equal(resMissing.ok, true);
+  assert.equal(resMissing.pruned, true);
+  assert.equal(resMissing.branchDeleted, true);
+  assert.equal(resMissing.skippedReason, 'already_missing');
+
+  const afterReg = loadRegistry({ bypassCache: true });
+  assert.equal(afterReg.threads['thr-301'].worktreePath, '');
+  assert.equal(afterReg.threads['thr-302'].worktreePath, '');
+  assert.equal(afterReg.threads['thr-303'].worktreePath, wtUnmerged);
+  assert.equal(afterReg.threads['thr-304'].worktreePath, '');
 });
