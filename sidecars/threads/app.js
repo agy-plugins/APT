@@ -22093,8 +22093,8 @@
               : `
                 <div class="pt-dossier-todo-acts">
                   ${todoAdvCap && !isDone ? `<button type="button" class="row-act act-primary pt-dossier-todo-act-adv${isAdvOpen ? ' is-active' : ''}" data-action="dossier-todo-open-advance" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoAdvanceBtn)}</button>` : ''}
-                  <button type="button" class="row-act" data-action="dossier-todo-start-edit" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoEditBtn)}</button>
-                  <button type="button" class="row-act act-danger" data-action="dossier-todo-delete" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoDeleteBtn)}</button>
+                  <button type="button" class="row-act pt-dossier-todo-edit" data-action="dossier-todo-start-edit" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoEditBtn)}</button>
+                  <button type="button" class="row-act act-danger pt-dossier-todo-del" data-action="dossier-todo-delete" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoDeleteBtn)}</button>
                 </div>`;
             const advTrayHtml = isAdvOpen
               ? `

@@ -461,3 +461,174 @@ test('tsk-068 视觉精修：工作线程一体化容器与细间隔线、窄屏
   assert.match(css, /:root\[data-theme="light"\]\s+input\[type="text"\]\.dec-custom-input:focus/);
   assert.match(css, /:root\[data-status-tint="off"\]\s+\.decisions-hdr:hover:not\(:disabled\)/);
 });
+
+test('tsk-069: View D task dossier aligns tabs, neutralizes segmented slider, softens roadmap todos, and unifies Style 1 across 4 states', () => {
+  const html = readLf(INDEX_HTML_PATH);
+  const appJs = readLf(APP_JS_PATH);
+  const css = readLf(THEME_CSS_PATH);
+  const cssNoComments = stripCssComments(css);
+
+  assert.equal(html.includes('\u00b7'), false);
+  assert.equal(appJs.includes('\u00b7'), false);
+  assert.equal(css.includes('\u00b7'), false);
+
+  // 1. HTML wrapper & JS button marker contracts
+  assert.match(
+    html,
+    /<div class="pt-dossier-bg-wrap">\s*<div id="dossier-bg-refresh-bar"[\s\S]*?<div class="pt-dossier-tabs-wrap">\s*<nav id="dossier-nav-tabs" class="nav-tabs pt-dossier-tabs"/,
+  );
+  assert.match(appJs, /class="row-act pt-dossier-todo-edit" data-action="dossier-todo-start-edit"/);
+  assert.match(appJs, /class="row-act act-danger pt-dossier-todo-del" data-action="dossier-todo-delete"/);
+
+  // 2. Width alignment (header, bg bar, segmented tabs, and scrolling body share --pt-col / --pt-inline + stable gutter)
+  const dossierHdr = extractCssRuleBlock(cssNoComments, '.pt-dossier-hdr {');
+  assert.match(dossierHdr, /padding:\s*0 var\(--pt-inline\);/);
+  assert.match(dossierHdr, /overflow-y:\s*hidden;/);
+  assert.match(dossierHdr, /scrollbar-gutter:\s*stable;/);
+
+  const bgWrap = extractCssRuleBlock(cssNoComments, '.pt-dossier-bg-wrap {');
+  assert.match(bgWrap, /padding:\s*8px var\(--pt-inline\) 2px;/);
+  assert.match(bgWrap, /overflow-y:\s*hidden;/);
+  assert.match(bgWrap, /scrollbar-gutter:\s*stable;/);
+
+  const tabsWrap = extractCssRuleBlock(cssNoComments, '.pt-dossier-tabs-wrap {');
+  assert.match(tabsWrap, /padding:\s*8px var\(--pt-inline\) 0;/);
+  assert.match(tabsWrap, /overflow-y:\s*hidden;/);
+  assert.match(tabsWrap, /scrollbar-gutter:\s*stable;/);
+
+  const tabsTray = extractCssRuleBlock(cssNoComments, '.nav-tabs.pt-dossier-tabs {');
+  assert.match(tabsTray, /max-width:\s*var\(--pt-col\);/);
+  assert.match(tabsTray, /margin:\s*0 auto;/);
+  assert.match(tabsTray, /border-radius:\s*var\(--pt-r-md\);/);
+  assert.match(tabsTray, /border:\s*1px solid var\(--pt-line\);/);
+  assert.match(tabsTray, /background:\s*var\(--pt-surface-2\);/);
+
+  // 3. Neutral Style 1 segmented tab indicator (no blue active outline or accent ring)
+  assert.match(
+    extractCssRuleBlock(cssNoComments, '.pt-dossier-tabs > .nav-tab::after {'),
+    /display:\s*none;/,
+  );
+  const tabActive = extractCssRuleBlock(
+    cssNoComments,
+    '.pt-dossier-tabs > .nav-tab.active,\n.pt-dossier-tabs > .nav-tab.active:hover:not(:disabled) {',
+  );
+  assert.match(tabActive, /background:\s*var\(--pt-bg\);/);
+  assert.match(tabActive, /border-color:\s*var\(--pt-line\);/);
+  assert.match(tabActive, /box-shadow:\s*var\(--pt-shadow-sm\);/);
+  assert.equal(/--pt-accent/.test(tabActive), false);
+
+  const tabFocus = extractCssRuleBlock(cssNoComments, '.pt-dossier-tabs > .nav-tab:focus-visible {');
+  assert.match(tabFocus, /--pt-line-strong/);
+  assert.equal(/--pt-accent/.test(tabFocus), false);
+
+  const tabActiveLight = extractCssRuleBlock(
+    cssNoComments,
+    ':root[data-theme="light"] .pt-dossier-tabs > .nav-tab.active,\n:root[data-theme="light"] .pt-dossier-tabs > .nav-tab.active:hover:not(:disabled) {',
+  );
+  assert.match(tabActiveLight, /background:\s*#ffffff;/);
+  assert.match(tabActiveLight, /border-color:\s*var\(--pt-line\);/);
+
+  // 4. Header tid/status & roadmap divider hierarchy
+  const hdrTid = extractCssRuleBlock(cssNoComments, '.pt-dossier-hdr .hdr-tid {');
+  assert.match(hdrTid, /background:\s*transparent;/);
+  assert.match(hdrTid, /border:\s*0;/);
+  assert.match(
+    extractCssRuleBlock(cssNoComments, '.pt-dossier-hdr .pt-ctask-status {'),
+    /border:\s*1px solid transparent;/,
+  );
+  assert.match(
+    extractCssRuleBlock(cssNoComments, '.pt-dossier-roadmap-box {'),
+    /border-top:\s*1px solid var\(--pt-line\);/,
+  );
+  assert.match(
+    extractCssRuleBlock(cssNoComments, '.pt-dossier-todos-body {'),
+    /border-top:\s*1px solid var\(--pt-line\);/,
+  );
+
+  // 5. Todo sibling hairlines without #66 pseudo-element collision
+  const rootTodoDivider = extractCssRuleBlock(
+    cssNoComments,
+    '.pt-dossier-todo-list > .pt-dossier-todo-item + .pt-dossier-todo-item[data-todo-depth="0"] {',
+  );
+  assert.match(rootTodoDivider, /border-top-color:/);
+  assert.doesNotMatch(
+    cssNoComments,
+    /\.pt-dossier-todo-item(?:\[data-todo-depth[^\]]*\]|\+[^\{]*)::(?:before|after)/,
+  );
+
+  // 6. Calm ghost edit/del buttons, softened drag handles, pill advance button, distinct checkboxes, softened is-done code
+  const ghostTodoActs = extractCssRuleBlock(
+    cssNoComments,
+    '.pt-dossier-todo-acts .pt-dossier-todo-edit,\n.pt-dossier-todo-acts .pt-dossier-todo-del {',
+  );
+  assert.match(ghostTodoActs, /background:\s*transparent;/);
+  assert.match(ghostTodoActs, /border-color:\s*transparent;/);
+  assert.match(ghostTodoActs, /opacity:/);
+
+  const reorderRule = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-reorder {');
+  assert.match(reorderRule, /opacity:\s*0\.[2-6]/);
+  assert.match(
+    extractCssRuleBlock(
+      cssNoComments,
+      '.pt-dossier-todo-item:hover .pt-dossier-todo-reorder,\n.pt-dossier-todo-item:focus-within .pt-dossier-todo-reorder,\n.pt-dossier-todo-item.is-dragging .pt-dossier-todo-reorder {',
+    ),
+    /opacity:\s*1;/,
+  );
+
+  const advBtn = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-acts .pt-dossier-todo-act-adv {');
+  assert.match(advBtn, /border-radius:\s*var\(--pt-r-pill\);/);
+  assert.match(advBtn, /border-color:\s*transparent;/);
+
+  const todoChk = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-chk {');
+  assert.match(todoChk, /appearance:\s*none;/);
+  assert.match(todoChk, /border-radius:\s*(?:4px|var\(--pt-r-xs\));/);
+  const selectPill = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-select-pill {');
+  assert.match(selectPill, /border-radius:\s*var\(--pt-r-pill\);/);
+  assert.match(selectPill, /border:\s*1\.25px dashed/);
+
+  const doneCode = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-text.is-done code {');
+  assert.match(doneCode, /background:\s*color-mix\(/);
+
+  // Touch fallback (@media (hover: none)) keeps handles & actions accessible without hover
+  const hoverNoneMatch = cssNoComments.match(/@media\s*\(hover:\s*none\)\s*\{[\s\S]*?\.pt-dossier-todo-acts\s+\.pt-dossier-todo-del[\s\S]*?\n\}/);
+  assert.ok(hoverNoneMatch, '@media (hover: none) block must expose calm todo controls cleanly');
+
+  // 7. Timeline & Docs 10px containers, hairline dividers, transparent hover rows
+  const tlList = extractCssRuleBlock(cssNoComments, '.pt-dossier-tl-list {');
+  assert.match(tlList, /border-radius:\s*var\(--pt-r-lg\);/);
+  assert.match(tlList, /border:\s*1px solid var\(--pt-line\);/);
+  assert.match(
+    extractCssRuleBlock(cssNoComments, '.pt-dossier-tl-list > .pt-dossier-tl-item + .pt-dossier-tl-item::before {'),
+    /height:\s*1px;/,
+  );
+  const docList = extractCssRuleBlock(cssNoComments, '.pt-dossier-doc-list {');
+  assert.match(docList, /border-radius:\s*var\(--pt-r-lg\);/);
+  assert.match(docList, /border:\s*1px solid var\(--pt-line\);/);
+  assert.match(
+    extractCssRuleBlock(cssNoComments, '.pt-dossier-doc-list > .pt-dossier-doc-item + .pt-dossier-doc-item::before {'),
+    /height:\s*1px;/,
+  );
+
+  // 8. Light theme input specificity >= (0,4,1) & 4-state statusTint="off" parity
+  const todoLightSpec = maxSpecificityFor(
+    cssNoComments,
+    (sel) => sel.includes('[data-theme="light"]') && sel.includes('input[type="text"].pt-dossier-todo-input'),
+  );
+  assert.ok(todoLightSpec >= 40, `Light todo input selector specificity (${todoLightSpec}) must be >= 40`);
+  const docInputLightSpec = maxSpecificityFor(
+    cssNoComments,
+    (sel) => sel.includes('[data-theme="light"]') && sel.includes('.pt-dossier-attach-form input[type="text"]'),
+  );
+  assert.ok(docInputLightSpec >= 40, `Light doc attach input selector specificity (${docInputLightSpec}) must be >= 40`);
+
+  for (const offPattern of [
+    /:root\[data-status-tint="off"\]\s+\.pt-dossier-hdr\s+\.pt-ctask-status\.is-completed/,
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-dossier-hdr\s+\.pt-ctask-status\.is-completed/,
+    /:root\[data-status-tint="off"\]\s+\.pt-dossier-tl-list,/,
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-dossier-doc-list\s*\{/,
+    /:root\[data-status-tint="off"\]\s+\.pt-card\.pt-dossier-doc-item\.is-selected/,
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-card\.pt-dossier-doc-item\.is-selected/,
+  ]) {
+    assert.match(cssNoComments, offPattern);
+  }
+});
