@@ -8575,6 +8575,9 @@
   let cachedArchivedDigest = '';
   let cachedArchivedLoaded = false;
   let archivedLoadInFlight = false;
+  let archivedLoadReqSeq = 0;
+  let archivedLoadAbortController = null;
+  let archivedLoadInFlightKey = '';
   let archivedVisibleLimit = ARCHIVED_PAGE_SIZE;
   let lastArchivedRenderKey = '';
   let lastLibWtRenderKey = '';
@@ -8698,6 +8701,8 @@
   let memorySnapshot = null;
   let memoryActiveTopicData = null;
   let lastMemoryTopicsKey = '';
+  let memoryReqSeq = 0;
+  let memoryAbortController = null;
   let wdPatrolling = false;
   let wdSaving = false;
   let wdDirtyByUser = false;
@@ -9333,6 +9338,8 @@
     workspace = cleanNext;
     scopeEpoch += 1;
     lastSnapScopeEpoch = -1;
+    if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
+    if (typeof abortArchivedThreadsLoad === 'function') abortArchivedThreadsLoad();
     if (typeof clearBoardInitErrorCard === 'function') clearBoardInitErrorCard();
     if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
     hostProjectId = '';
@@ -9525,6 +9532,8 @@
     if (!hasWs && cleanNext && cleanNext !== prevHostId) {
       scopeEpoch += 1;
       lastSnapScopeEpoch = -1;
+      if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
+      if (typeof abortArchivedThreadsLoad === 'function') abortArchivedThreadsLoad();
       hostProjectId = '';
       if (typeof claudeProbeLoading !== 'undefined') claudeProbeLoading = false;
       const belongsToCurrentBoard = Boolean(
@@ -18628,7 +18637,7 @@
     applyArchivedSearchFilterUpdate({ ensureTasksLoaded: false });
   }
 
-  function syncArchivedSearchToolbar(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+  function syncArchivedSearchToolbar(snap = typeof lastSnap !== 'undefined' ? lastSnap : null, opts = {}) {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     const toolbarEl =
       (typeof elArchivedSearchToolbar !== 'undefined' && elArchivedSearchToolbar) ||
@@ -18645,8 +18654,12 @@
       typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
     const labelsCap =
       typeof supportsCoordinatorTaskLabels === 'function' && supportsCoordinatorTaskLabels();
+    const lookupMaps =
+      opts?.lookupMaps && typeof opts.lookupMaps === 'object'
+        ? opts.lookupMaps
+        : buildArchivedTaskLookupMaps(snap);
     const { taskByKey, taskByAnyId, archivedTasks, threadsByTaskKey, archivedThreads, archivedThreadsReady } =
-      buildArchivedTaskLookupMaps(snap);
+      lookupMaps;
     const snapScopeKey = String(snap?.scopeKey || '');
     const inlineVisAvail = (snap?.threads || (typeof cachedThreads !== 'undefined' ? cachedThreads : []) || []).some(
       (x) => x && x.archived,
@@ -19040,7 +19053,18 @@
     applyArchivedSearchFilterUpdate({ ensureTasksLoaded: false });
   }
 
-  function renderArchivedTasksSection(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+  function renderArchivedTasksSection(snap = typeof lastSnap !== 'undefined' ? lastSnap : null, opts = {}) {
+    const sharedLookupMaps =
+      opts?.lookupMaps && typeof opts.lookupMaps === 'object' ? opts.lookupMaps : null;
+    const skipToolbarSync = Boolean(opts?.skipToolbarSync);
+    const maybeSyncToolbar = () => {
+      if (skipToolbarSync || typeof syncArchivedSearchToolbar !== 'function') return;
+      if (sharedLookupMaps) {
+        syncArchivedSearchToolbar(snap, { lookupMaps: sharedLookupMaps });
+      } else {
+        syncArchivedSearchToolbar(snap);
+      }
+    };
     const renderArchivedTaskItem = (
       tk,
       { t: lt = L(), curDetailStamp: stamp = '', selectedSet: selSet = null } = {},
@@ -19147,7 +19171,7 @@
         secEl.hidden = true;
       }
       if (typeof lastArchivedTasksSecRenderKey !== 'undefined') lastArchivedTasksSecRenderKey = '';
-      if (typeof syncArchivedSearchToolbar === 'function') syncArchivedSearchToolbar(snap);
+      maybeSyncToolbar();
       return;
     }
     if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
@@ -19167,11 +19191,12 @@
         secEl.hidden = true;
       }
       if (typeof lastArchivedTasksSecRenderKey !== 'undefined') lastArchivedTasksSecRenderKey = '';
-      if (typeof syncArchivedSearchToolbar === 'function') syncArchivedSearchToolbar(snap);
+      maybeSyncToolbar();
       return;
     }
     const lookupMaps =
-      typeof buildArchivedTaskLookupMaps === 'function' ? buildArchivedTaskLookupMaps(snap) : null;
+      sharedLookupMaps ||
+      (typeof buildArchivedTaskLookupMaps === 'function' ? buildArchivedTaskLookupMaps(snap) : null);
     const archivedTasks = lookupMaps
       ? lookupMaps.archivedTasks
       : (
@@ -19199,7 +19224,7 @@
         secEl.hidden = true;
       }
       if (typeof lastArchivedTasksSecRenderKey !== 'undefined') lastArchivedTasksSecRenderKey = '';
-      if (typeof syncArchivedSearchToolbar === 'function') syncArchivedSearchToolbar(snap);
+      maybeSyncToolbar();
       return;
     }
     const t = L();
@@ -19257,7 +19282,7 @@
       } else {
         syncHeaderAndVisibility();
       }
-      if (typeof syncArchivedSearchToolbar === 'function') syncArchivedSearchToolbar(snap);
+      maybeSyncToolbar();
       return;
     }
 
@@ -19296,7 +19321,7 @@
         bodyEl.innerHTML
       ) {
         syncHeaderAndVisibility();
-        if (typeof syncArchivedSearchToolbar === 'function') syncArchivedSearchToolbar(snap);
+        maybeSyncToolbar();
         if (remainingCount <= 0) {
           disconnectTaskObs();
         } else if (
@@ -19341,7 +19366,7 @@
       disconnectTaskObs();
       syncHeaderAndVisibility();
       if (typeof lastArchivedTasksSecRenderKey !== 'undefined') lastArchivedTasksSecRenderKey = '';
-      if (typeof syncArchivedSearchToolbar === 'function') syncArchivedSearchToolbar(snap);
+      maybeSyncToolbar();
       return;
     }
 
@@ -19354,7 +19379,7 @@
         if (typeof lastArchivedTasksSecRenderKey !== 'undefined') lastArchivedTasksSecRenderKey = '';
         bodyEl.innerHTML = nextStateHtml;
         if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
-        if (typeof syncArchivedSearchToolbar === 'function') syncArchivedSearchToolbar(snap);
+        maybeSyncToolbar();
         return;
       }
 
@@ -19390,7 +19415,7 @@
       } else {
         disconnectTaskObs();
       }
-      if (typeof syncArchivedSearchToolbar === 'function') syncArchivedSearchToolbar(snap);
+      maybeSyncToolbar();
       scheduleExpandedTaskDetailsRefresh(
         visibleTasks.map((tk) => tk.taskKey),
         snap,
@@ -41156,6 +41181,19 @@
     const archEl = document.getElementById('archived-list');
     if (!archEl) return;
 
+    const sharedLookupMaps =
+      typeof buildArchivedTaskLookupMaps === 'function'
+        ? buildArchivedTaskLookupMaps(snap, archived.length > 0 ? archived : null)
+        : null;
+    const syncToolbarOnce = () => {
+      if (typeof syncArchivedSearchToolbar !== 'function') return;
+      if (sharedLookupMaps) {
+        syncArchivedSearchToolbar(snap, { lookupMaps: sharedLookupMaps });
+      } else {
+        syncArchivedSearchToolbar(snap);
+      }
+    };
+
     const disconnectThreadsObs = () => {
       if (typeof archivedThreadsObserver !== 'undefined' && archivedThreadsObserver) {
         try {
@@ -41188,11 +41226,9 @@
       if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
       renderArchivedPane._renderKey = '';
       if (typeof renderArchivedTasksSection === 'function') {
-        renderArchivedTasksSection(snap);
+        renderArchivedTasksSection(snap, { lookupMaps: sharedLookupMaps, skipToolbarSync: true });
       }
-      if (typeof syncArchivedSearchToolbar === 'function') {
-        syncArchivedSearchToolbar(snap);
-      }
+      syncToolbarOnce();
       return;
     }
     const isCollapsed = Boolean(
@@ -41206,7 +41242,7 @@
       syncArchivedTaskFilterSelect(snap);
     }
     if (typeof renderArchivedTasksSection === 'function') {
-      renderArchivedTasksSection(snap);
+      renderArchivedTasksSection(snap, { lookupMaps: sharedLookupMaps, skipToolbarSync: true });
     }
 
     const isLoadedForScope = Boolean(
@@ -41236,9 +41272,7 @@
     if (!isLoadedForScope && displayCount > 0) {
       disconnectThreadsObs();
       const loadingKey = `loading:${curLocale}:${snap?.scopeKey || ''}:${displayCount}:${activeFilter}:${activeTaskFilter}:${curQuery}:${curSelLabels.join(',')}`;
-      if (typeof syncArchivedSearchToolbar === 'function') {
-        syncArchivedSearchToolbar(snap);
-      }
+      syncToolbarOnce();
       if (typeof lastArchivedRenderKey !== 'undefined' && lastArchivedRenderKey === loadingKey) {
         return;
       }
@@ -41285,8 +41319,11 @@
           ? archived.filter((th) => th && String(th.taskId || '').trim() === activeTaskFilter)
           : archived;
     const taskMaps =
-      hasSearchOrLabels && typeof buildArchivedTaskLookupMaps === 'function'
-        ? buildArchivedTaskLookupMaps(snap, archived)
+      hasSearchOrLabels
+        ? sharedLookupMaps ||
+          (typeof buildArchivedTaskLookupMaps === 'function'
+            ? buildArchivedTaskLookupMaps(snap, archived)
+            : null)
         : null;
     const taskFiltered =
       hasSearchOrLabels && typeof filterArchivedThreadsBySearch === 'function'
@@ -41337,9 +41374,7 @@
       if (typeof syncArchivedThreadsCollapsedUi === 'function') {
         syncArchivedThreadsCollapsedUi();
       }
-      if (typeof syncArchivedSearchToolbar === 'function') {
-        syncArchivedSearchToolbar(snap);
-      }
+      syncToolbarOnce();
       if (isCollapsed || remainingCount <= 0) {
         disconnectThreadsObs();
       } else if (typeof ensureArchivedThreadsLazyObserver === 'function') {
@@ -41424,9 +41459,7 @@
         if (typeof syncArchivedThreadsCollapsedUi === 'function') {
           syncArchivedThreadsCollapsedUi();
         }
-        if (typeof syncArchivedSearchToolbar === 'function') {
-          syncArchivedSearchToolbar(snap);
-        }
+        syncToolbarOnce();
         if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
         if (typeof lastArchivedRenderKey !== 'undefined') {
           lastArchivedRenderKey = nextKey;
@@ -41499,9 +41532,7 @@
           syncArchivedThreadsCollapsedUi();
         }
       }
-      if (typeof syncArchivedSearchToolbar === 'function') {
-        syncArchivedSearchToolbar(snap);
-      }
+      syncToolbarOnce();
       if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
       if (typeof lastArchivedRenderKey !== 'undefined') {
         lastArchivedRenderKey = nextKey;
@@ -60409,7 +60440,51 @@
     }
   }
 
+  function getMemoryReqSeq() {
+    return typeof memoryReqSeq !== 'undefined'
+      ? memoryReqSeq
+      : abortInFlightMemoryRequest._seq || 0;
+  }
+
+  function bumpMemoryReqSeq() {
+    if (typeof memoryReqSeq !== 'undefined') {
+      memoryReqSeq += 1;
+      return memoryReqSeq;
+    }
+    abortInFlightMemoryRequest._seq = (abortInFlightMemoryRequest._seq || 0) + 1;
+    return abortInFlightMemoryRequest._seq;
+  }
+
+  function getMemoryAbortController() {
+    return typeof memoryAbortController !== 'undefined'
+      ? memoryAbortController
+      : abortInFlightMemoryRequest._ctrl || null;
+  }
+
+  function setMemoryAbortController(ctrl) {
+    if (typeof memoryAbortController !== 'undefined') {
+      memoryAbortController = ctrl;
+    } else {
+      abortInFlightMemoryRequest._ctrl = ctrl;
+    }
+  }
+
+  function abortInFlightMemoryRequest() {
+    const nextSeq = bumpMemoryReqSeq();
+    const ctrl = getMemoryAbortController();
+    if (ctrl) {
+      try {
+        ctrl.abort();
+      } catch (_abortErr) {
+        // Ignore abort errors
+      }
+      setMemoryAbortController(null);
+    }
+    return nextSeq;
+  }
+
   function switchToThinIndexView({ forceSync = true } = {}) {
+    abortInFlightMemoryRequest();
     memoryActiveView = 'index';
     memoryActiveTopicId = '';
     memoryActiveTopicData = null;
@@ -60423,6 +60498,7 @@
       flashToast(L().memUnsupportedErr, 'warn', 4200);
       return;
     }
+    abortInFlightMemoryRequest();
     memoryActiveView = 'new_topic';
     memoryActiveTopicId = '';
     memoryActiveTopicData = null;
@@ -60439,21 +60515,38 @@
     }
     const cleanId = String(topicId || '').trim();
     if (!cleanId) return;
+    const reqSeq = abortInFlightMemoryRequest();
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    setMemoryAbortController(controller);
     clearMemoryError();
     memoryActiveView = 'topic';
     memoryActiveTopicId = cleanId;
+    if (memoryActiveTopicData && memoryActiveTopicData.id !== cleanId) {
+      memoryActiveTopicData = null;
+    }
     lastMemoryTopicsKey = '';
     renderMemoryUi({ syncInputs: false });
     const uiLangToken =
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
+    const isStillActive = () =>
+      reqSeq === getMemoryReqSeq() &&
+      reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+      memoryActiveView === 'topic' &&
+      memoryActiveTopicId === cleanId;
     try {
       await syncHostConversationScope();
+      if (!isStillActive()) return;
       const qs = new URLSearchParams(buildScopePayload({ topic: cleanId }));
       const { data } = await fetchJsonWithTimeout(
         `/api/memory?${qs}`,
         { method: 'GET' },
-        { timeoutMs: API_READ_TIMEOUT_MS },
+        {
+          timeoutMs: API_READ_TIMEOUT_MS,
+          ...(controller ? { signal: controller.signal } : {}),
+        },
       );
+      if (!isStillActive()) return;
       if (typeof applyServerLocaleHint === 'function') {
         applyServerLocaleHint(data, uiLangToken);
       } else if (data?.locale && typeof applyLocale === 'function') {
@@ -60475,7 +60568,14 @@
         showMemoryError(data.error);
       }
     } catch (err) {
+      if (err?.code === 'aborted' || err?.name === 'AbortError' || !isStillActive()) {
+        return;
+      }
       showMemoryError(err?.message || L().memSaveErrToast);
+    } finally {
+      if (getMemoryAbortController() === controller) {
+        setMemoryAbortController(null);
+      }
     }
   }
 
@@ -60667,30 +60767,44 @@
 
   async function loadMemory(opts = {}) {
     const forceSyncEditor = Boolean(opts && opts.forceSyncEditor);
+    const reqSeq = abortInFlightMemoryRequest();
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    setMemoryAbortController(controller);
+    const isStillActive = () =>
+      reqSeq === getMemoryReqSeq() &&
+      reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0);
     const uiLangToken =
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
       await syncHostConversationScope();
+      if (!isStillActive()) return;
       const qs = new URLSearchParams(buildScopePayload());
       const url = `/api/memory?${qs}`;
       const { data } = await fetchJsonWithTimeout(
         url,
         { method: 'GET' },
-        { timeoutMs: API_READ_TIMEOUT_MS },
+        {
+          timeoutMs: API_READ_TIMEOUT_MS,
+          ...(controller ? { signal: controller.signal } : {}),
+        },
       );
+      if (!isStillActive()) return;
       if (typeof applyServerLocaleHint === 'function') {
         applyServerLocaleHint(data, uiLangToken);
       } else if (data?.locale && typeof applyLocale === 'function') {
         applyLocale(data.locale);
       }
       inspectServerInfo(data);
-      if (data.ok) {
+      if (!isStillActive()) return;
+      if (data && data.ok) {
         memorySnapshot = data;
         const canOverwriteDraft =
           forceSyncEditor || (!memoryEditorDirty && !memoryImeComposing && !isMemoryInputFocused());
         if (memoryActiveView === 'topic' && memoryActiveTopicId && canOverwriteDraft) {
           const stillExists = (data.topics || []).some((x) => x.id === memoryActiveTopicId);
           if (stillExists) {
+            if (!isStillActive()) return;
             await openMemoryTopic(memoryActiveTopicId);
             return;
           }
@@ -60702,6 +60816,10 @@
       }
     } catch {
       // Ignore transient errors
+    } finally {
+      if (getMemoryAbortController() === controller) {
+        setMemoryAbortController(null);
+      }
     }
   }
 
@@ -60870,6 +60988,7 @@
             resetThreadContextPopoverState({ clearCache: true });
           }
           if (typeof pendingModelByThread !== 'undefined') pendingModelByThread.clear();
+          if (typeof abortArchivedThreadsLoad === 'function') abortArchivedThreadsLoad();
           if (typeof cachedArchivedThreads !== 'undefined') cachedArchivedThreads = [];
           if (typeof cachedArchivedScopeKey !== 'undefined') cachedArchivedScopeKey = '';
           if (typeof cachedArchivedDigest !== 'undefined') cachedArchivedDigest = '';
@@ -60894,6 +61013,7 @@
           if (typeof lastRelTimeRefreshAt !== 'undefined') lastRelTimeRefreshAt = 0;
           if (typeof dispatchModelSelectDirty !== 'undefined') dispatchModelSelectDirty = true;
           if (typeof lastDispatchModelSelectKey !== 'undefined') lastDispatchModelSelectKey = '';
+          if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
           memoryActiveView = 'index';
           memoryActiveTopicId = '';
           memoryActiveTopicData = null;
@@ -61255,10 +61375,83 @@
     }
   }
 
+  function abortArchivedThreadsLoad() {
+    if (typeof archivedLoadReqSeq !== 'undefined') {
+      archivedLoadReqSeq += 1;
+    } else {
+      loadArchivedThreads._seq = (loadArchivedThreads._seq || 0) + 1;
+    }
+    const ctrl =
+      typeof archivedLoadAbortController !== 'undefined'
+        ? archivedLoadAbortController
+        : loadArchivedThreads._ctrl || null;
+    if (ctrl) {
+      try {
+        ctrl.abort();
+      } catch (_abortErr) {
+        // Ignore abort errors
+      }
+      if (typeof archivedLoadAbortController !== 'undefined') {
+        archivedLoadAbortController = null;
+      } else {
+        loadArchivedThreads._ctrl = null;
+      }
+    }
+    if (typeof archivedLoadInFlight !== 'undefined') {
+      archivedLoadInFlight = false;
+    } else {
+      loadArchivedThreads._inFlight = false;
+    }
+    if (typeof archivedLoadInFlightKey !== 'undefined') {
+      archivedLoadInFlightKey = '';
+    } else {
+      loadArchivedThreads._inFlightKey = '';
+    }
+  }
+
   async function loadArchivedThreads({ scopeKey = '', expectedDigest = '' } = {}) {
-    if (typeof archivedLoadInFlight !== 'undefined' && archivedLoadInFlight) return;
-    if (typeof archivedLoadInFlight !== 'undefined') archivedLoadInFlight = true;
-    const reqEpoch = scopeEpoch;
+    const getCurEpoch = () => (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0);
+    const getCurSeq = () =>
+      typeof archivedLoadReqSeq !== 'undefined'
+        ? archivedLoadReqSeq
+        : loadArchivedThreads._seq || 0;
+    const reqEpoch = getCurEpoch();
+    const curActive = typeof activeScopeKey !== 'undefined' ? String(activeScopeKey || '') : '';
+    const targetScopeKey = String(scopeKey || curActive || '').trim();
+    const targetExpectedDigest = String(expectedDigest || '').trim();
+    const reqKey = `${reqEpoch}|${targetScopeKey}|${targetExpectedDigest}`;
+    const curInFlight =
+      typeof archivedLoadInFlight !== 'undefined'
+        ? archivedLoadInFlight
+        : Boolean(loadArchivedThreads._inFlight);
+    const curInFlightKey =
+      typeof archivedLoadInFlightKey !== 'undefined'
+        ? archivedLoadInFlightKey
+        : String(loadArchivedThreads._inFlightKey || '');
+    if (curInFlight && curInFlightKey === reqKey) return;
+    if (curInFlight) {
+      abortArchivedThreadsLoad();
+    }
+    const reqSeq =
+      typeof archivedLoadReqSeq !== 'undefined'
+        ? (archivedLoadReqSeq += 1)
+        : (loadArchivedThreads._seq = (loadArchivedThreads._seq || 0) + 1);
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    if (typeof archivedLoadAbortController !== 'undefined') {
+      archivedLoadAbortController = controller;
+    } else {
+      loadArchivedThreads._ctrl = controller;
+    }
+    if (typeof archivedLoadInFlight !== 'undefined') {
+      archivedLoadInFlight = true;
+    } else {
+      loadArchivedThreads._inFlight = true;
+    }
+    if (typeof archivedLoadInFlightKey !== 'undefined') {
+      archivedLoadInFlightKey = reqKey;
+    } else {
+      loadArchivedThreads._inFlightKey = reqKey;
+    }
     const uiLangToken =
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
@@ -61272,10 +61465,40 @@
       const { data } = await fetchJsonWithTimeout(
         `/api/state?${qs}`,
         { method: 'GET' },
-        { timeoutMs: API_READ_TIMEOUT_MS },
+        {
+          timeoutMs: API_READ_TIMEOUT_MS,
+          ...(controller ? { signal: controller.signal } : {}),
+        },
       );
-      if (reqEpoch !== scopeEpoch) return;
+      if (reqSeq !== getCurSeq() || reqEpoch !== getCurEpoch()) return;
       if (!data || data.error) return;
+      const resolvedKey = String(
+        data.scopeKey ||
+          targetScopeKey ||
+          (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
+          '',
+      ).trim();
+      const curActiveScopeKey =
+        typeof activeScopeKey !== 'undefined' ? String(activeScopeKey || '').trim() : '';
+      if (curActiveScopeKey && resolvedKey && resolvedKey !== curActiveScopeKey) return;
+
+      const nextDigest = String(data.archivedDigest || targetExpectedDigest || '').trim();
+      const snapSameScope = Boolean(
+        typeof lastSnap !== 'undefined' &&
+          lastSnap &&
+          (!resolvedKey || !lastSnap.scopeKey || String(lastSnap.scopeKey || '') === resolvedKey),
+      );
+      const curSnapDigest = snapSameScope ? String(lastSnap.archivedDigest || '').trim() : '';
+      if (
+        snapSameScope &&
+        curSnapDigest &&
+        nextDigest &&
+        curSnapDigest !== nextDigest &&
+        (!targetExpectedDigest || curSnapDigest !== targetExpectedDigest)
+      ) {
+        return;
+      }
+
       if (typeof applyServerLocaleHint === 'function') {
         applyServerLocaleHint(data, uiLangToken);
       } else if (data.locale && typeof applyLocale === 'function') {
@@ -61287,33 +61510,57 @@
           ? data.threads.filter((x) => x && x.archived)
           : [];
       const list = rawList.filter((x) => x && x.purpose !== 'task_dossier_refresh');
-      const resolvedKey = String(data.scopeKey || scopeKey || activeScopeKey || '');
       if (typeof cachedArchivedThreads !== 'undefined') cachedArchivedThreads = list;
       if (typeof cachedArchivedScopeKey !== 'undefined') cachedArchivedScopeKey = resolvedKey;
       if (typeof cachedArchivedDigest !== 'undefined') {
-        cachedArchivedDigest = String(data.archivedDigest || expectedDigest || '');
+        cachedArchivedDigest = nextDigest;
       }
       if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = true;
       if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
-      if (lastSnap && String(lastSnap.scopeKey || '') === resolvedKey) {
+      if (typeof lastSnap !== 'undefined' && lastSnap && String(lastSnap.scopeKey || '') === resolvedKey) {
         if (Number.isFinite(Number(data.archivedCount))) {
           lastSnap.archivedCount = Number(data.archivedCount);
         }
         if (data.archivedDigest) {
-          lastSnap.archivedDigest = data.archivedDigest;
+          const curDigest = String(lastSnap.archivedDigest || '').trim();
+          if (!curDigest || curDigest === targetExpectedDigest || curDigest === data.archivedDigest) {
+            lastSnap.archivedDigest = data.archivedDigest;
+          }
         }
       }
       if (currentTab === 'archived' && typeof renderArchivedPane === 'function') {
         renderArchivedPane(
           list,
           Number.isFinite(Number(data.archivedCount)) ? Number(data.archivedCount) : list.length,
-          lastSnap || data,
+          (typeof lastSnap !== 'undefined' && lastSnap) || data,
         );
       }
     } catch {
       // Ignore transient errors on optional archived fetch; next poll/tab click retries
     } finally {
-      if (typeof archivedLoadInFlight !== 'undefined') archivedLoadInFlight = false;
+      if (reqSeq === getCurSeq()) {
+        if (typeof archivedLoadInFlight !== 'undefined') {
+          archivedLoadInFlight = false;
+        } else {
+          loadArchivedThreads._inFlight = false;
+        }
+        if (typeof archivedLoadInFlightKey !== 'undefined') {
+          archivedLoadInFlightKey = '';
+        } else {
+          loadArchivedThreads._inFlightKey = '';
+        }
+        const curCtrl =
+          typeof archivedLoadAbortController !== 'undefined'
+            ? archivedLoadAbortController
+            : loadArchivedThreads._ctrl || null;
+        if (curCtrl === controller) {
+          if (typeof archivedLoadAbortController !== 'undefined') {
+            archivedLoadAbortController = null;
+          } else {
+            loadArchivedThreads._ctrl = null;
+          }
+        }
+      }
     }
   }
 
@@ -62687,6 +62934,10 @@
       if (ctx.mode === 'delete_topic') {
         const tid = String(ctx.topic?.id || '').trim();
         await syncHostConversationScope();
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return;
+        }
         const res = await postApi(
           '/api/memory_save',
           '/api/memory_save_get',
@@ -62696,9 +62947,14 @@
           }, { stripUnmatchedHostConv: true }),
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return;
+        }
         if (!res?.ok || res.action !== 'delete_topic') {
           throw new Error(res?.error || L().memSaveErrToast);
         }
+        if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
         closePtModal(true);
         if (memoryActiveView === 'topic' && memoryActiveTopicId === tid) {
           memoryActiveView = 'index';
@@ -62716,6 +62972,10 @@
       }
       if (ctx.mode === 'archive_legacy_memory') {
         await syncHostConversationScope();
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return;
+        }
         const res = await postApi(
           '/api/memory_migrate',
           '/api/memory_migrate_get',
@@ -62724,9 +62984,14 @@
           }, { stripUnmatchedHostConv: true }),
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return;
+        }
         if (!res?.ok || res.action !== 'archive_legacy') {
           throw new Error(res?.error || L().memMigrateErrToast);
         }
+        if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
         closePtModal(true);
         memoryActiveView = 'index';
         memoryActiveTopicId = '';
@@ -63824,8 +64089,10 @@
   document.getElementById('btn-save-mem').addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     const t = L();
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const targetView = memoryActiveView;
     const content = elMemEditor ? elMemEditor.value : '';
-    const isTopicSave = memoryActiveView === 'topic' || memoryActiveView === 'new_topic';
+    const isTopicSave = targetView === 'topic' || targetView === 'new_topic';
     clearMemoryError();
 
     let topicId = '';
@@ -63839,15 +64106,14 @@
         return;
       }
       topicId = String(
-        memoryActiveView === 'topic' ? memoryActiveTopicId : elMemTopicId?.value || '',
+        targetView === 'topic' ? memoryActiveTopicId : elMemTopicId?.value || '',
       ).trim();
       if (!topicId || !/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/i.test(topicId) || topicId.includes('--')) {
         showMemoryError(t.memTopicEmptyErr);
         if (elMemTopicId && !elMemTopicId.readOnly) elMemTopicId.focus();
         return;
       }
-      const isNewTopicCreate = memoryActiveView === 'new_topic';
-      if (isNewTopicCreate) {
+      if (targetView === 'new_topic') {
         const normalizedNewId = topicId.toLowerCase();
         const existingTopics = Array.isArray(memorySnapshot?.topics) ? memorySnapshot.topics : [];
         if (existingTopics.some((x) => String(x?.id || '').toLowerCase() === normalizedNewId)) {
@@ -63865,6 +64131,14 @@
     btn.textContent = t.libSaving;
     try {
       await syncHostConversationScope();
+      // Abort before dispatching POST if workspace/scope or active memory target changed mid-sync
+      if (
+        reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+        memoryActiveView !== targetView ||
+        (targetView === 'topic' && memoryActiveTopicId !== topicId)
+      ) {
+        return;
+      }
       const payload = isTopicSave
         ? buildScopePayload({
             mode: 'replace',
@@ -63885,15 +64159,34 @@
         payload,
         { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
       );
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return;
+      }
+      const stillSameTarget =
+        memoryActiveView === targetView &&
+        (targetView !== 'topic' || memoryActiveTopicId === topicId);
       const expectedAction = isTopicSave ? 'save_topic' : 'save_index';
       const actionValid = isTopicSave
         ? res?.action === expectedAction
         : !res?.action || res.action === expectedAction;
       if (!res?.ok || !actionValid) {
         const msg = res?.error || L().memSaveErrToast;
-        showMemoryError(msg);
+        if (stillSameTarget) showMemoryError(msg);
         flashToast(msg, 'err', 4200);
         return;
+      }
+      if (!stillSameTarget) {
+        // User navigated to another view/topic within the same project during save: refresh metadata without clobbering active editor
+        const nextSnap = isTopicSave ? res.memory : res;
+        if (nextSnap) {
+          memorySnapshot = nextSnap;
+          lastMemoryTopicsKey = '';
+          renderMemoryUi({ syncInputs: false });
+        }
+        return;
+      }
+      if (typeof abortInFlightMemoryRequest === 'function') {
+        abortInFlightMemoryRequest();
       }
       if (isTopicSave) {
         const savedId = res.topic?.id || topicId.toLowerCase();
@@ -63913,8 +64206,14 @@
         flashToast(L().libSaved, 'ok', 2600);
       }
     } catch (err) {
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return;
+      }
+      const stillSameTarget =
+        memoryActiveView === targetView &&
+        (targetView !== 'topic' || memoryActiveTopicId === topicId);
       const msg = err?.message || L().memSaveErrToast;
-      showMemoryError(msg);
+      if (stillSameTarget) showMemoryError(msg);
       flashToast(msg, 'err', 4200);
     } finally {
       btn.disabled = false;
