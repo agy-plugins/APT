@@ -3260,7 +3260,13 @@ const completionSyncTimer = setInterval(() => {
     return;
   }
   completionSyncInFlight = true;
-  syncThreads({ allWorkspaces: true, backgroundSideEffects: true, skipGitInspect: true })
+  syncThreads({
+    allWorkspaces: true,
+    backgroundSideEffects: true,
+    skipGitInspect: true,
+    compact: true,
+    skipSnapshotBuild: true,
+  })
     .catch((err) => {
       logSidecarStderr(
         `[apt sidecar] ERROR: background completion sync failed: ${err?.stack || err?.message || err}`,
