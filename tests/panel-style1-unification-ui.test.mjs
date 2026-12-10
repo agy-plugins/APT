@@ -343,20 +343,52 @@ test('tsk-068 动效零退化、9 类受护卡红线与零中间点/layoutMode �
 test('tsk-068 视觉精修：工作线程一体化容器与细间隔线、窄屏空间感及待决策卡片无缝融合', () => {
   const css = stripCssComments(readLf(THEME_CSS_PATH));
 
-  // 1. 宽屏主从工作台一体化 10px 容器 + 左轨微沉竖分隔线 + 左轨行间细间隔线
+  // 1. 宽屏主从工作台一体化 10px 容器 + 全高左轨双段渐变底色 + 竖分隔线 + 左轨行间细间隔线
   const wide640Match = /@container\s+pt-threads\s*\(min-width:\s*640px\)\s*\{([\s\S]*?)\n\}/.exec(css);
   assert.ok(wide640Match, '缺少 @container pt-threads (min-width: 640px) 规则块');
   const wide640Css = wide640Match[1];
-  assert.match(wide640Css, /\.pt-threads-master-detail\s*\{[^}]*gap:\s*0;[^}]*border-radius:\s*var\(--pt-r-lg\);[^}]*border:\s*1px solid var\(--pt-line\);/s);
-  assert.match(wide640Css, /:root\[data-theme="light"\]\s+\.pt-threads-master-detail\s*\{[^}]*background:\s*#ffffff;[^}]*box-shadow:\s*0 1px 2px rgba\(15,\s*23,\s*42,\s*0\.04\);/s);
-  assert.match(wide640Css, /\.pt-threads-master\s*\{[^}]*position:\s*sticky;[^}]*top:\s*12px;[^}]*height:\s*min\(640px,\s*calc\(100vh - 96px\)\);[^}]*max-height:\s*min\(640px,\s*calc\(100vh - 96px\)\);[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable;[^}]*padding:\s*10px 8px;[^}]*border:\s*0;[^}]*border-right:\s*1px solid var\(--pt-line\);[^}]*background:\s*color-mix\(in srgb,\s*var\(--pt-bg\)\s+34%,\s*transparent\);[^}]*box-shadow:\s*none;/s);
-  assert.match(wide640Css, /:root\[data-theme="light"\]\s+\.pt-threads-master\s*\{[^}]*background:\s*rgba\(15,\s*23,\s*42,\s*0\.018\);[^}]*border-right-color:\s*var\(--pt-line\);[^}]*box-shadow:\s*none;/s);
+  const cssBeforeWide640 = css.slice(0, wide640Match.index);
+  const wide840Match = /@container\s+pt-threads\s*\(min-width:\s*840px\)\s*\{([\s\S]*?)\n\}/.exec(css);
+  assert.ok(wide840Match, '缺少 @container pt-threads (min-width: 840px) 规则块');
+  const cssAfterWide = css.slice(wide840Match.index + wide840Match[0].length);
+  assert.match(
+    wide640Css,
+    /\.pt-threads-master-detail\s*\{[^}]*--pt-master-col:\s*248px;[^}]*grid-template-columns:\s*var\(--pt-master-col\)\s+minmax\(0,\s*1fr\);[^}]*gap:\s*0;[^}]*border-radius:\s*var\(--pt-r-lg\);[^}]*border:\s*1px solid var\(--pt-line\);[^}]*background:\s*linear-gradient\(\s*to right,\s*color-mix\(in srgb,\s*var\(--pt-bg\)\s+34%,\s*var\(--pt-surface-1\)\)\s+0,\s*color-mix\(in srgb,\s*var\(--pt-bg\)\s+34%,\s*var\(--pt-surface-1\)\)\s+var\(--pt-master-col,\s*248px\),\s*var\(--pt-surface-1\)\s+var\(--pt-master-col,\s*248px\),\s*var\(--pt-surface-1\)\s+100%\s*\);/s,
+  );
+  assert.match(
+    wide640Css,
+    /:root\[data-theme="light"\]\s+\.pt-threads-master-detail\s*\{[^}]*background:\s*linear-gradient\(\s*to right,\s*color-mix\(in srgb,\s*#0f172a\s+1\.8%,\s*#ffffff\)\s+0,\s*color-mix\(in srgb,\s*#0f172a\s+1\.8%,\s*#ffffff\)\s+var\(--pt-master-col,\s*248px\),\s*#ffffff\s+var\(--pt-master-col,\s*248px\),\s*#ffffff\s+100%\s*\);[^}]*box-shadow:\s*0 1px 2px rgba\(15,\s*23,\s*42,\s*0\.04\);/s,
+  );
+  assert.match(
+    wide640Css,
+    /\.pt-threads-master\s*\{[^}]*position:\s*sticky;[^}]*top:\s*12px;[^}]*height:\s*min\(640px,\s*calc\(100vh - 96px\)\);[^}]*max-height:\s*min\(640px,\s*calc\(100vh - 96px\)\);[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable;[^}]*padding:\s*10px 8px;[^}]*border:\s*0;[^}]*border-right:\s*1px solid var\(--pt-line\);[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;/s,
+  );
+  assert.match(
+    wide640Css,
+    /:root\[data-theme="light"\]\s+\.pt-threads-master\s*\{[^}]*background:\s*transparent;[^}]*border-right-color:\s*var\(--pt-line\);[^}]*box-shadow:\s*none;/s,
+  );
   assert.match(wide640Css, /\.pt-threads-detail\s*\{[^}]*padding:\s*14px 18px;[^}]*border-left:\s*1px solid var\(--pt-line\);[^}]*margin-left:\s*-1px;/s);
   const baseMasterBlk = extractCssRuleBlock(css, '.pt-threads-master {');
   assert.match(baseMasterBlk, /background:\s*color-mix\(in srgb,\s*var\(--pt-bg\)\s+34%,\s*transparent\);/);
   assert.match(baseMasterBlk, /max-height:\s*260px;/);
   assert.doesNotMatch(baseMasterBlk, /\bheight:\s*min\(640px/);
-  assert.match(css, /@container\s+pt-threads\s*\(min-width:\s*840px\)\s*\{[^}]*\.pt-threads-master-detail\s*\{[^}]*gap:\s*0;/s);
+  assert.match(
+    extractCssRuleBlock(cssBeforeWide640, ':root[data-theme="light"] .pt-threads-master-detail {'),
+    /background:\s*#ffffff;[^}]*box-shadow:\s*0 1px 2px rgba\(15,\s*23,\s*42,\s*0\.04\);/s,
+  );
+  assert.match(
+    extractCssRuleBlock(cssBeforeWide640, ':root[data-theme="light"] .pt-threads-master {'),
+    /background:\s*rgba\(15,\s*23,\s*42,\s*0\.018\);/,
+  );
+  assert.doesNotMatch(
+    cssAfterWide,
+    /:root\[data-theme="light"\]\s+\.pt-threads-master(?:-detail)?\s*\{/,
+    '宽屏 @container 之后不应再出现会覆盖全高渐变的浅色底座规则',
+  );
+  assert.match(
+    wide840Match[1],
+    /\.pt-threads-master-detail\s*\{[^}]*--pt-master-col:\s*276px;[^}]*grid-template-columns:\s*var\(--pt-master-col\)\s+minmax\(0,\s*1fr\);[^}]*gap:\s*0;/s,
+  );
 
   const masterItemBlk = extractCssRuleBlock(css, 'button.pt-ctask-master-item {');
   assert.match(masterItemBlk, /padding:\s*9px 10px;/);
