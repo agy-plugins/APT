@@ -43923,28 +43923,54 @@
   }
 
   function syncDispatchClaudePermissionUi() {
-    if (typeof elFClaudePermField === 'undefined' || !elFClaudePermField) return;
+    const byId = (id) =>
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById(id)
+        : null;
+    const permFieldEl =
+      typeof elFClaudePermField !== 'undefined' && elFClaudePermField
+        ? elFClaudePermField
+        : byId('f-claude-perm-field');
+    if (!permFieldEl) return;
+    const permSelectEl =
+      typeof elFClaudePerm !== 'undefined' && elFClaudePerm ? elFClaudePerm : byId('f-claude-perm');
+    const permHintEl =
+      typeof elFClaudePermHint !== 'undefined' && elFClaudePermHint
+        ? elFClaudePermHint
+        : byId('f-claude-perm-hint');
     const t = L();
     const engine = getDispatchEngine();
     if (engine !== 'claude') {
-      elFClaudePermField.hidden = true;
+      permFieldEl.hidden = true;
       return;
     }
-    elFClaudePermField.hidden = false;
     const mode = getDispatchThreadMode();
     const hasGit = lastHasGitRepo !== false;
     const isWt = mode === 'worktree' && hasGit;
-    const lbl = document.getElementById('lbl-f-claude-perm');
+    const lbl = byId('lbl-f-claude-perm');
     if (lbl) lbl.textContent = t.fClaudePermLabel || 'Worktree permission mode';
     const effClaudePerm =
       String(getCurrentEffectiveSettings()?.claude?.worktreePermissionMode || 'bypassPermissions').trim() ||
       'bypassPermissions';
     const effClaudeUi =
       typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : null;
+    const sshCapOk =
+      typeof supportsClaudeSshTransport === 'function' ? supportsClaudeSshTransport() : true;
+    const effTransport = sshCapOk
+      ? String(effClaudeUi?.transport || '').trim().toLowerCase()
+      : 'local';
+    const effSshMode =
+      effTransport === 'ssh'
+        ? String(effClaudeUi?.ssh?.mode || 'stdin_review').trim().toLowerCase() || 'stdin_review'
+        : '';
+    const isSshPermLocked = Boolean(
+      effTransport === 'ssh' &&
+        (effSshMode === 'remote_mirror' || effSshMode === 'stdin_review'),
+    );
     const isMirrorWritableWt = Boolean(
       isWt &&
-        String(effClaudeUi?.transport || '').trim().toLowerCase() === 'ssh' &&
-        String(effClaudeUi?.ssh?.mode || '').trim().toLowerCase() === 'remote_mirror' &&
+        effTransport === 'ssh' &&
+        effSshMode === 'remote_mirror' &&
         typeof supportsClaudeSshRemoteMirrorWrite === 'function' &&
         supportsClaudeSshRemoteMirrorWrite() &&
         (typeof resolveEffectiveClaudeSshMirrorWriteMode === 'function'
@@ -43953,8 +43979,10 @@
               String(effClaudeUi?.ssh?.mirrorWriteMode || '').trim().toLowerCase(),
             )),
     );
-    if (typeof elFClaudePerm !== 'undefined' && elFClaudePerm) {
-      const followOpt = [...(elFClaudePerm.options || [])].find((o) => o.value === '');
+    const canChooseWtPerm = Boolean(isWt && !isSshPermLocked);
+    permFieldEl.hidden = !canChooseWtPerm;
+    if (permSelectEl) {
+      const followOpt = [...(permSelectEl.options || [])].find((o) => o.value === '');
       if (followOpt) {
         followOpt.textContent = t.useSettingsDefault
           ? t.useSettingsDefault(effClaudePerm)
@@ -43962,23 +43990,23 @@
       }
       const permLockedBefore =
         typeof claudePermLockedByMirrorWrite !== 'undefined' ? claudePermLockedByMirrorWrite : false;
-      for (const opt of elFClaudePerm.options || []) {
+      for (const opt of permSelectEl.options || []) {
         opt.disabled = isMirrorWritableWt ? opt.value !== 'acceptEdits' : false;
       }
       if (!isWt) {
         if (typeof claudePermLockedByMirrorWrite !== 'undefined') claudePermLockedByMirrorWrite = false;
         if (typeof claudePermBeforeMirrorLock !== 'undefined') claudePermBeforeMirrorLock = '';
-        elFClaudePerm.value = '';
-        elFClaudePerm.disabled = true;
-      } else if (isMirrorWritableWt) {
+        permSelectEl.value = '';
+        permSelectEl.disabled = true;
+      } else if (isSshPermLocked) {
         if (!permLockedBefore && typeof claudePermBeforeMirrorLock !== 'undefined') {
-          claudePermBeforeMirrorLock = String(elFClaudePerm.value || '');
+          claudePermBeforeMirrorLock = String(permSelectEl.value || '');
         }
         if (typeof claudePermLockedByMirrorWrite !== 'undefined') {
           claudePermLockedByMirrorWrite = true;
         }
-        elFClaudePerm.value = 'acceptEdits';
-        elFClaudePerm.disabled = true;
+        permSelectEl.value = isMirrorWritableWt ? 'acceptEdits' : '';
+        permSelectEl.disabled = true;
       } else {
         if (permLockedBefore) {
           const restoredPerm =
@@ -43989,15 +44017,15 @@
           if (typeof claudePermBeforeMirrorLock !== 'undefined') {
             claudePermBeforeMirrorLock = '';
           }
-          elFClaudePerm.value = restoredPerm;
-        } else if (elFClaudePerm.disabled && elFClaudePerm.value === 'acceptEdits') {
-          elFClaudePerm.value = '';
+          permSelectEl.value = restoredPerm;
+        } else if (permSelectEl.disabled && permSelectEl.value === 'acceptEdits') {
+          permSelectEl.value = '';
         }
-        elFClaudePerm.disabled = false;
+        permSelectEl.disabled = false;
       }
     }
-    if (typeof elFClaudePermHint !== 'undefined' && elFClaudePermHint) {
-      elFClaudePermHint.textContent = isMirrorWritableWt
+    if (permHintEl) {
+      permHintEl.textContent = isMirrorWritableWt
         ? t.claudeSshMirrorWritePermLockHint ||
           'Locked to acceptEdits (Edit/Write only; Bash disabled) for controlled remote_mirror writeback.'
         : isWt
@@ -60847,14 +60875,6 @@
     const branch = createWorktree ? document.getElementById('f-branch').value.trim() : '';
     const model = readDispatchModelValue();
     const reasoningEffort = readDispatchReasoningEffortValue();
-    const permissionMode =
-      engine === 'claude' &&
-      createWorktree &&
-      typeof elFClaudePerm !== 'undefined' &&
-      elFClaudePerm &&
-      !elFClaudePerm.disabled
-        ? String(elFClaudePerm.value || '').trim()
-        : '';
     const selectedTaskId =
       typeof supportsCoordinatorTasks === 'function' &&
       supportsCoordinatorTasks() &&
@@ -60885,11 +60905,26 @@
     }
     const effClaude =
       typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : {};
+    const effTrNow = String(effClaude?.transport || '').trim().toLowerCase();
     const effSshModeNow =
       String(effClaude?.ssh?.mode || 'stdin_review').trim().toLowerCase() || 'stdin_review';
+    const isSshPermLockedNow =
+      engine === 'claude' &&
+      (typeof supportsClaudeSshTransport !== 'function' || supportsClaudeSshTransport()) &&
+      effTrNow === 'ssh' &&
+      (effSshModeNow === 'remote_mirror' || effSshModeNow === 'stdin_review');
+    const permissionMode =
+      engine === 'claude' &&
+      createWorktree &&
+      !isSshPermLockedNow &&
+      typeof elFClaudePerm !== 'undefined' &&
+      elFClaudePerm &&
+      !elFClaudePerm.disabled
+        ? String(elFClaudePerm.value || '').trim()
+        : '';
     const isClaudeSshContextDispatch =
       engine === 'claude' &&
-      String(effClaude?.transport || '').trim().toLowerCase() === 'ssh' &&
+      effTrNow === 'ssh' &&
       (effSshModeNow === 'stdin_review' || effSshModeNow === 'remote_mirror') &&
       !createWorktree;
     const dispatchReviewContext =
@@ -62491,6 +62526,7 @@
   const elBtnClaudeSshSerialInherit = document.getElementById('btn-claude-ssh-serial-inherit');
   const elBtnClaudeSshSerialOn = document.getElementById('btn-claude-ssh-serial-on');
   const elBtnClaudeSshSerialOff = document.getElementById('btn-claude-ssh-serial-off');
+  const elClaudePermField = document.getElementById('claude-perm-field');
   const elSetClaudePermSeg = document.getElementById('set-claude-perm-seg');
   const elValClaudePermOverrideBadge = document.getElementById('val-claude-perm-override-badge');
   const elNoteClaudePermOverride = document.getElementById('note-claude-perm-override');
@@ -62563,6 +62599,10 @@
       typeof document !== 'undefined' && typeof document.getElementById === 'function'
         ? document.getElementById(id)
         : null;
+    const permFieldEl =
+      typeof elClaudePermField !== 'undefined' && elClaudePermField
+        ? elClaudePermField
+        : byId('claude-perm-field');
     const permSegEl =
       typeof elSetClaudePermSeg !== 'undefined' && elSetClaudePermSeg
         ? elSetClaudePermSeg
@@ -62631,102 +62671,29 @@
           : String(claudeEff?.ssh?.mode || 'stdin_review').trim().toLowerCase()
         : '';
 
-    let overrideKind = ''; // '' | 'stdin_readonly' | 'mirror_readonly' | 'writable_mirror'
-    if (sshCapOk && effTr === 'ssh') {
-      if (effSshMode === 'stdin_review') {
-        overrideKind = 'stdin_readonly';
-      } else if (effSshMode === 'remote_mirror') {
-        const mirrorWriteCapOk =
-          typeof supportsClaudeSshRemoteMirrorWrite === 'function'
-            ? supportsClaudeSshRemoteMirrorWrite()
-            : false;
-        let effWriteMode = 'off';
-        if (mirrorWriteCapOk) {
-          const gWriteRaw = String(claudeEff?.global?.ssh?.mirrorWriteMode || '')
-            .trim()
-            .toLowerCase();
-          const gWrite =
-            gWriteRaw === 'review_patch' || gWriteRaw === 'auto_apply' ? gWriteRaw : 'off';
-          if (typeof claudeDraftSshMirrorWriteMode !== 'undefined') {
-            const rawDraftWrite = String(claudeDraftSshMirrorWriteMode || '')
-              .trim()
-              .toLowerCase();
-            if (
-              rawDraftWrite === 'off' ||
-              rawDraftWrite === 'review_patch' ||
-              rawDraftWrite === 'auto_apply'
-            ) {
-              effWriteMode = rawDraftWrite;
-            } else {
-              effWriteMode = gWrite;
-            }
-          } else {
-            const savedRaw = String(claudeEff?.ssh?.mirrorWriteMode || '')
-              .trim()
-              .toLowerCase();
-            effWriteMode =
-              savedRaw === 'review_patch' || savedRaw === 'auto_apply' ? savedRaw : 'off';
-          }
-        }
-        overrideKind =
-          effWriteMode === 'review_patch' || effWriteMode === 'auto_apply'
-            ? 'writable_mirror'
-            : 'mirror_readonly';
-      }
+    const isPermLockedBySsh = Boolean(
+      sshCapOk &&
+        effTr === 'ssh' &&
+        (effSshMode === 'stdin_review' || effSshMode === 'remote_mirror'),
+    );
+    if (permFieldEl) {
+      permFieldEl.hidden = isPermLockedBySsh;
     }
-
-    const isOverridden = Boolean(overrideKind);
-    const isReadonlyOverride =
-      overrideKind === 'stdin_readonly' || overrideKind === 'mirror_readonly';
     if (permSegEl) {
-      permSegEl.classList?.toggle?.('is-overridden', isOverridden);
-      permSegEl.classList?.toggle?.('is-readonly-locked', isReadonlyOverride);
-      permSegEl.classList?.toggle?.(
-        'is-mirror-accept-locked',
-        overrideKind === 'writable_mirror',
-      );
+      permSegEl.classList?.remove?.('is-overridden', 'is-readonly-locked', 'is-mirror-accept-locked');
       if (permSegEl.dataset) {
-        permSegEl.dataset.overrideKind = overrideKind || '';
+        permSegEl.dataset.overrideKind = '';
       }
-    }
-    if (acceptBtn) {
-      acceptBtn.classList?.toggle?.('is-effective-forced', overrideKind === 'writable_mirror');
     }
     if (overrideBadgeEl) {
-      overrideBadgeEl.hidden = !isOverridden;
-      if (overrideKind === 'mirror_readonly') {
-        overrideBadgeEl.className = 'update-badge warn';
-        overrideBadgeEl.textContent =
-          t.claudePermOverrideBadgeMirrorReadonly || 'Read-only Mirror: Locked to dontAsk';
-      } else if (overrideKind === 'stdin_readonly') {
-        overrideBadgeEl.className = 'update-badge warn';
-        overrideBadgeEl.textContent =
-          t.claudePermOverrideBadgeReadonly || 'Read-only Mode: Locked to dontAsk';
-      } else if (overrideKind === 'writable_mirror') {
-        overrideBadgeEl.className = 'update-badge ok';
-        overrideBadgeEl.textContent =
-          t.claudePermOverrideBadgeWritableMirror || 'Writable Mirror: Locked to acceptEdits';
-      } else {
-        overrideBadgeEl.className = 'update-badge';
-        overrideBadgeEl.textContent = '';
-      }
+      overrideBadgeEl.hidden = true;
+      overrideBadgeEl.className = 'update-badge';
+      overrideBadgeEl.textContent = '';
     }
     if (overrideNoteEl) {
-      overrideNoteEl.hidden = !isOverridden;
-      overrideNoteEl.className =
-        overrideKind === 'writable_mirror'
-          ? 'settings-field-hint claude-perm-override-note is-writable-mirror'
-          : isReadonlyOverride
-            ? 'settings-field-hint claude-perm-override-note is-readonly'
-            : 'settings-field-hint claude-perm-override-note';
-      overrideNoteEl.textContent =
-        overrideKind === 'writable_mirror'
-          ? t.claudePermOverrideNoteWritableMirror ||
-            'Writable mirror pullback forces acceptEdits (your configured mode is preserved for Local CLI or Remote Workspace).'
-          : isReadonlyOverride
-            ? t.claudePermOverrideNoteReadonly ||
-              'Current SSH mode is fixed read-only; this choice applies only when switching back to Local CLI or Remote Workspace.'
-            : '';
+      overrideNoteEl.hidden = true;
+      overrideNoteEl.className = 'settings-field-hint claude-perm-override-note';
+      overrideNoteEl.textContent = '';
     }
   }
 

@@ -1625,8 +1625,10 @@ test('Issue #71 Phase 2 Frontend UI VM: 3-engine switcher/isolation, banner/perm
   assert.equal(tmpEffortSel.value, '');
 
   ctx.api.setDispatchThreadMode('readonly');
+  assert.equal(getEl('f-claude-perm-field').hidden, true, 'readonly mode must hide Claude permissionMode block');
   assert.equal(getEl('f-claude-perm').disabled, true, 'readonly mode must lock Claude permissionMode selector');
   ctx.api.setDispatchThreadMode('worktree');
+  assert.equal(getEl('f-claude-perm-field').hidden, false);
 
   ctx.api.setClaudeProbe({ found: true, version: '2.1.63', gitBash: { required: true, available: false }, loginStatus: { loggedIn: true }, loginCommand: 'claude auth login' });
   ctx.api.populateDispatchModelSelect();
@@ -2985,10 +2987,11 @@ test('Issue #72 Phase 2 Frontend UI VM: dual-mode SSH settings, global sshBinary
     ctx,
   );
 
-  // 1. Settings card visibility toggling: Local CLI collapses SSH; SSH swaps stdin_review <-> remote_workspace
+  // 1. Settings card visibility toggling: Local CLI collapses SSH; SSH swaps stdin_review <-> remote_workspace & hides/shows #claude-perm-field
   ctx.api.renderClaudeSettingsCard(true);
   assert.equal(getEl('claude-ssh-section').hidden, true);
   assert.equal(getEl('claude-binary-row').hidden, false);
+  assert.equal(getEl('claude-perm-field').hidden, false);
 
   ctx.api.setTransportDraft('ssh');
   ctx.api.renderClaudeSettingsCard(false);
@@ -2996,6 +2999,7 @@ test('Issue #72 Phase 2 Frontend UI VM: dual-mode SSH settings, global sshBinary
   assert.equal(getEl('claude-binary-row').hidden, true);
   assert.equal(getEl('claude-ssh-stdin-section').hidden, false);
   assert.equal(getEl('claude-ssh-remote-section').hidden, true);
+  assert.equal(getEl('claude-perm-field').hidden, true);
   assert.equal(getEl('claude-gitbash-row').hidden, true);
   assert.equal(getEl('claude-ssh-local-bin-row').hidden, false);
   assert.equal(getEl('claude-status-badge').textContent, 'SSH untested');
@@ -3020,6 +3024,7 @@ test('Issue #72 Phase 2 Frontend UI VM: dual-mode SSH settings, global sshBinary
   ctx.api.setMappingsDraft(Array.from({ length: 16 }, (_, i) => ({ localPrefix: `/l/${i}`, remotePrefix: `/r/${i}` })));
   ctx.api.renderClaudeSettingsCard(false);
   assert.equal(getEl('claude-ssh-remote-section').hidden, false);
+  assert.equal(getEl('claude-perm-field').hidden, false);
   assert.equal(getEl('val-claude-ssh-mappings-count').textContent, '16/16');
   assert.equal(getEl('btn-claude-ssh-add-mapping').disabled, true);
 
@@ -3053,12 +3058,14 @@ test('Issue #72 Phase 2 Frontend UI VM: dual-mode SSH settings, global sshBinary
   assert.equal(getEl('f-claude-ssh-block-alert').hidden, false);
   assert.equal(getEl('btn-submit-dispatch').disabled, true);
   assert.equal(getEl('f-claude-ssh-context-box').hidden, true);
+  assert.equal(getEl('f-claude-perm-field').hidden, true);
 
   ctx.api.setDispatchMode('review');
   ctx.api.syncDispatchModeUi();
   assert.equal(getEl('f-claude-ssh-block-alert').hidden, true);
   assert.equal(getEl('btn-submit-dispatch').disabled, false);
   assert.equal(getEl('f-claude-ssh-context-box').hidden, false);
+  assert.equal(getEl('f-claude-perm-field').hidden, true);
 
   getEl('f-claude-ssh-ctx-mode').value = 'range';
   ctx.api.syncDispatchClaudeSshUi();

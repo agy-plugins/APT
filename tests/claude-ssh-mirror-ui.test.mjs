@@ -3996,3 +3996,701 @@ test('Issue #80 Phase 2 Frontend UI VM & Sidecar E2E: Layer A/B filter forms, pr
   assert.equal(JSON.stringify(prevE2e.json).includes(dynTok), false, 'Preview JSON must NEVER echo raw secret values');
   assert.equal(existsSync(sshLog), false, 'Phase 2 UI E2E preview/settings must trigger 0 SSH calls');
 });
+
+test('thr-761 regression: hide locked Worktree permission mode in Settings (#claude-perm-field) & Dispatch Drawer (#f-claude-perm-field), preserve drafts/selections and omit payload permissionMode', async () => {
+  const html = readFileSync(INDEX_HTML_PATH, 'utf8').replace(/\r\n/g, '\n');
+  const appJs = readFileSync(APP_JS_PATH, 'utf8').replace(/\r\n/g, '\n');
+
+  const storageMap = new Map();
+  const localStorageObj = {
+    getItem: (k) => (storageMap.has(String(k)) ? storageMap.get(String(k)) : null),
+    setItem: (k, v) => storageMap.set(String(k), String(v)),
+    removeItem: (k) => storageMap.delete(String(k)),
+  };
+
+  const decodeAttr = (s) =>
+    String(s ?? '')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+
+  const toAttrMap = (attrStr) => {
+    const attrs = new Map();
+    const re = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?/g;
+    let m;
+    while ((m = re.exec(attrStr)) !== null) {
+      if (m[1]) attrs.set(m[1], decodeAttr(m[2] ?? m[3] ?? m[4] ?? ''));
+    }
+    return attrs;
+  };
+
+  function matchesSelector(el, sel) {
+    const s = String(sel || '').trim();
+    if (!s || el.nodeType !== 1) return false;
+    for (const part of s.split(',').map((p) => p.trim()).filter(Boolean)) {
+      const idM = part.match(/^#([A-Za-z0-9_-]+)$/);
+      if (idM && el.id === idM[1]) return true;
+      const clsM = part.match(/^\.([A-Za-z0-9_-]+)$/);
+      if (clsM && el.classList.contains(clsM[1])) return true;
+      const tagM = part.match(/^[A-Za-z0-9-]+$/);
+      if (tagM && el.tagName.toLowerCase() === part.toLowerCase()) return true;
+    }
+    return false;
+  }
+
+  let parseFragmentFn;
+  class MockNode {
+    constructor(nodeType, ownerDoc) {
+      this.nodeType = nodeType;
+      this.parentNode = null;
+      this.children = [];
+      this._ownerDoc = ownerDoc;
+    }
+    appendChild(child) {
+      if (!child) return child;
+      if (child.nodeType === 11) {
+        for (const sub of [...child.children]) this.appendChild(sub);
+        return child;
+      }
+      if (child.parentNode?.removeChild) child.parentNode.removeChild(child);
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+    insertBefore(newNode, refNode) {
+      if (!newNode) return newNode;
+      if (!refNode) return this.appendChild(newNode);
+      if (newNode.parentNode?.removeChild) newNode.parentNode.removeChild(newNode);
+      const idx = this.children.indexOf(refNode);
+      newNode.parentNode = this;
+      if (idx === -1) this.children.push(newNode);
+      else this.children.splice(idx, 0, newNode);
+      return newNode;
+    }
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx !== -1) this.children.splice(idx, 1);
+      if (child && child.parentNode === this) child.parentNode = null;
+      return child;
+    }
+    remove() {
+      this.parentNode?.removeChild?.(this);
+    }
+    contains(target) {
+      if (!target) return false;
+      if (target === this) return true;
+      return this.children.some((c) => c.contains?.(target));
+    }
+  }
+  class MockText extends MockNode {
+    constructor(text, ownerDoc) {
+      super(3, ownerDoc);
+      this._text = String(text || '');
+    }
+    get textContent() { return this._text; }
+    set textContent(v) { this._text = String(v ?? ''); }
+  }
+  class MockFragment extends MockNode {
+    constructor(ownerDoc) { super(11, ownerDoc); }
+  }
+  class MockEl extends MockNode {
+    constructor(tagName, ownerDoc, attrStr = '') {
+      super(1, ownerDoc);
+      this.tagName = String(tagName || 'div').toUpperCase();
+      this._attrs = toAttrMap(attrStr);
+      this._listeners = [];
+      this._style = {};
+      this.scrollTop = 0;
+      this.style = {
+        setProperty: (k, v) => { this._style[k] = v; },
+        removeProperty: (k) => { delete this._style[k]; },
+      };
+      this.dataset = new Proxy(
+        {},
+        {
+          get: (_t, prop) => {
+            if (typeof prop !== 'string') return undefined;
+            const k = `data-${prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+            return this._attrs.has(k) ? this._attrs.get(k) : undefined;
+          },
+          set: (_t, prop, val) => {
+            if (typeof prop !== 'string') return false;
+            const k = `data-${prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+            this._attrs.set(k, String(val));
+            return true;
+          },
+          deleteProperty: (_t, prop) => {
+            if (typeof prop !== 'string') return true;
+            const k = `data-${prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+            this._attrs.delete(k);
+            return true;
+          },
+        },
+      );
+      this.classList = {
+        add: (...names) => {
+          const cur = new Set(String(this._attrs.get('class') || '').split(/\s+/).filter(Boolean));
+          for (const n of names) if (n) cur.add(n);
+          this._attrs.set('class', [...cur].join(' '));
+        },
+        remove: (...names) => {
+          const cur = new Set(String(this._attrs.get('class') || '').split(/\s+/).filter(Boolean));
+          for (const n of names) cur.delete(n);
+          this._attrs.set('class', [...cur].join(' '));
+        },
+        toggle: (name, force) => {
+          const has = this.classList.contains(name);
+          const next = force === undefined ? !has : Boolean(force);
+          if (next) this.classList.add(name);
+          else this.classList.remove(name);
+          return next;
+        },
+        contains: (name) => String(this._attrs.get('class') || '').split(/\s+/).includes(name),
+      };
+    }
+    get id() { return this._attrs.get('id') || ''; }
+    set id(v) { this._attrs.set('id', String(v || '')); }
+    get className() { return this._attrs.get('class') || ''; }
+    set className(v) { this._attrs.set('class', String(v || '')); }
+    get hidden() { return this._attrs.has('hidden'); }
+    set hidden(v) { if (v) this._attrs.set('hidden', ''); else this._attrs.delete('hidden'); }
+    get disabled() { return this._attrs.has('disabled'); }
+    set disabled(v) { if (v) this._attrs.set('disabled', ''); else this._attrs.delete('disabled'); }
+    get title() { return this._attrs.get('title') || ''; }
+    set title(v) { this._attrs.set('title', String(v ?? '')); }
+    get placeholder() { return this._attrs.get('placeholder') || ''; }
+    set placeholder(v) { this._attrs.set('placeholder', String(v ?? '')); }
+    get lang() { return this._attrs.get('lang') || ''; }
+    set lang(v) { this._attrs.set('lang', String(v ?? '')); }
+    get value() {
+      if (this._value !== undefined) return this._value;
+      if (this.tagName === 'SELECT') {
+        const opts = this.options;
+        return opts[0] ? opts[0].value : '';
+      }
+      return this._attrs.get('value') || '';
+    }
+    set value(v) { this._value = String(v ?? ''); }
+    get options() { return this.querySelectorAll('option'); }
+    get selectedIndex() {
+      const idx = this.options.findIndex((o) => o.value === this.value);
+      return idx >= 0 ? idx : 0;
+    }
+    set selectedIndex(idx) {
+      const opts = this.options;
+      if (opts[idx]) this._value = opts[idx].value;
+    }
+    getAttribute(k) { return this._attrs.has(k) ? this._attrs.get(k) : null; }
+    setAttribute(k, v) { this._attrs.set(String(k), String(v ?? '')); }
+    removeAttribute(k) { this._attrs.delete(String(k)); }
+    hasAttribute(k) { return this._attrs.has(String(k)); }
+    get textContent() { return this.children.map((c) => (c.nodeType === 3 ? c._text : c.textContent)).join(''); }
+    set textContent(v) {
+      this.children = [new MockText(String(v ?? ''), this._ownerDoc)];
+      this.children[0].parentNode = this;
+    }
+    get innerHTML() { return this._rawInnerHtml ?? this.textContent; }
+    set innerHTML(v) {
+      this._rawInnerHtml = String(v ?? '');
+      this.children = [];
+      this.appendChild(parseFragmentFn(this._rawInnerHtml, this._ownerDoc));
+    }
+    closest(sel) {
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        if (matchesSelector(cur, sel)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    }
+    contains(other) {
+      let cur = other;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (n) => {
+        for (const ch of n.children || []) {
+          if (ch.nodeType === 1) {
+            if (matchesSelector(ch, sel)) out.push(ch);
+            walk(ch);
+          }
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    addEventListener(type, fn, opts = false) {
+      const once = typeof opts === 'object' && Boolean(opts?.once);
+      this._listeners.push({ type, fn, once });
+    }
+    removeEventListener(type, fn) {
+      this._listeners = this._listeners.filter((l) => l.type !== type || l.fn !== fn);
+    }
+    dispatchEvent(eventObj) {
+      const ev = typeof eventObj === 'string' ? { type: eventObj, bubbles: true } : { ...eventObj };
+      ev.target = ev.target || this;
+      let stopped = false;
+      ev.stopPropagation = () => { stopped = true; };
+      ev.preventDefault = () => { ev.defaultPrevented = true; };
+      const chain = [];
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        chain.push(cur);
+        if (stopped || ev.bubbles === false) break;
+        cur = cur.parentNode;
+      }
+      for (const node of chain) {
+        if (stopped) break;
+        ev.currentTarget = node;
+        for (const l of [...node._listeners]) {
+          if (l.type === ev.type) {
+            if (l.once) node.removeEventListener(l.type, l.fn);
+            l.fn(ev);
+          }
+        }
+      }
+      return !ev.defaultPrevented;
+    }
+    click() { this.dispatchEvent({ type: 'click', bubbles: true }); }
+    focus() { if (this._ownerDoc) this._ownerDoc.activeElement = this; }
+    scrollIntoView() {}
+    getBoundingClientRect() { return { top: 0, bottom: 100, left: 0, right: 320, width: 320, height: 100 }; }
+  }
+
+  const VOID_TAGS = new Set(['br', 'hr', 'img', 'input', 'meta', 'link']);
+  parseFragmentFn = function parseFrag(markup, ownerDoc) {
+    const frag = new MockFragment(ownerDoc);
+    const stack = [frag];
+    const tokenRe = /<(\/?)([A-Za-z0-9-]+)((?:\s+(?:"[^"]*"|'[^']*'|[^>"'/]|\/(?![>]))*)?)\s*(\/?)>/g;
+    let last = 0;
+    let m;
+    while ((m = tokenRe.exec(markup)) !== null) {
+      if (m.index > last) {
+        const txt = decodeAttr(markup.slice(last, m.index));
+        if (txt && stack[stack.length - 1]) {
+          stack[stack.length - 1].appendChild(new MockText(txt, ownerDoc));
+        }
+      }
+      last = m.index + m[0].length;
+      const isClose = Boolean(m[1]);
+      const tag = m[2].toLowerCase();
+      const attrStr = m[3] || '';
+      const selfClose = Boolean(m[4]) || VOID_TAGS.has(tag);
+      if (isClose) {
+        while (stack.length > 1) {
+          const top = stack.pop();
+          if (top.tagName && top.tagName.toLowerCase() === tag) break;
+        }
+        continue;
+      }
+      const el = new MockEl(tag, ownerDoc, attrStr);
+      stack[stack.length - 1].appendChild(el);
+      if (!selfClose) stack.push(el);
+    }
+    if (last < markup.length) {
+      const tail = decodeAttr(markup.slice(last));
+      if (tail && stack[stack.length - 1]) {
+        stack[stack.length - 1].appendChild(new MockText(tail, ownerDoc));
+      }
+    }
+    return frag;
+  };
+
+  const docObj = {
+    visibilityState: 'visible',
+    hidden: false,
+    activeElement: null,
+    _listeners: [],
+    documentElement: null,
+    head: null,
+    body: null,
+    createElement(tag) { return new MockEl(tag, this); },
+    createTextNode(text) { return new MockText(text, this); },
+    getElementById(id) {
+      const walk = (n) => {
+        for (const c of n.children || []) {
+          if (c.nodeType === 1) {
+            if (c.id === id) return c;
+            const nested = walk(c);
+            if (nested) return nested;
+          }
+        }
+        return null;
+      };
+      return walk(this.documentElement);
+    },
+    querySelectorAll(sel) { return this.documentElement.querySelectorAll(sel); },
+    querySelector(sel) { return this.documentElement.querySelector(sel); },
+    addEventListener(type, fn) { this._listeners.push({ type, fn }); },
+    removeEventListener(type, fn) { this._listeners = this._listeners.filter((l) => l.type !== type || l.fn !== fn); },
+  };
+  const htmlOpen = html.match(/<html([^>]*)>/i);
+  docObj.documentElement = new MockEl('html', docObj, htmlOpen ? htmlOpen[1] : '');
+  const headMatch = html.match(/<head([^>]*)>([\s\S]*?)<\/head>/i);
+  const headEl = new MockEl('head', docObj, headMatch ? headMatch[1] : '');
+  if (headMatch) headEl.appendChild(parseFragmentFn(headMatch[2], docObj));
+  docObj.head = headEl;
+  docObj.documentElement.appendChild(headEl);
+  const bodyMatch = html.match(/<body([^>]*)>([\s\S]*?)<\/body>/i);
+  const bodyEl = new MockEl('body', docObj, bodyMatch ? bodyMatch[1] : '');
+  if (bodyMatch) bodyEl.appendChild(parseFragmentFn(bodyMatch[2], docObj));
+  docObj.body = bodyEl;
+  docObj.documentElement.appendChild(bodyEl);
+
+  const serverCaps = [
+    'compact_state_payload',
+    'watchdog_patrol',
+    'codex_engine',
+    'claude_engine',
+    'claude_ssh_transport',
+    'claude_ssh_remote_mirror',
+    'claude_ssh_mirror_filters',
+    'claude_ssh_mirror_content_scan_toggle',
+    'claude_ssh_remote_mirror_write',
+  ];
+
+  const makePayload = () => ({
+    ok: true,
+    locale: 'zh-CN',
+    scopeKey: '/repo/demo',
+    settings: {
+      defaults: { worktreeModel: 'inherit', readOnlyModel: 'inherit', reviewModel: 'inherit' },
+      claude: {
+        binaryPath: '',
+        transport: 'local',
+        worktreePermissionMode: 'bypassPermissions',
+        ssh: { mode: 'remote_mirror', host: 'work-vm', mirrorRoot: '~/.apt-mirrors', mirrorWriteMode: 'off' },
+      },
+      projects: { '/repo/demo': { claude: { ssh: {} } } },
+    },
+    effective: {
+      scopeKey: '/repo/demo',
+      scopeLabel: 'demo',
+      projectName: 'demo',
+      worktreeModel: 'inherit',
+      readOnlyModel: 'inherit',
+      reviewModel: 'inherit',
+      global: { worktreeModel: 'inherit', readOnlyModel: 'inherit', reviewModel: 'inherit' },
+      project: {},
+      claude: {
+        binaryPath: '',
+        transport: 'local',
+        worktreePermissionMode: 'bypassPermissions',
+        defaultModel: '',
+        defaultEffort: '',
+        ssh: { mode: 'remote_mirror', host: 'work-vm', mirrorRoot: '~/.apt-mirrors', mirrorWriteMode: 'off' },
+        global: {
+          binaryPath: '',
+          transport: 'local',
+          worktreePermissionMode: 'bypassPermissions',
+          defaultModel: '',
+          defaultEffort: '',
+          ssh: { mode: 'remote_mirror', host: 'work-vm', mirrorRoot: '~/.apt-mirrors', mirrorWriteMode: 'off' },
+        },
+        project: { ssh: {} },
+      },
+    },
+    serverInfo: { apiRevision: 38, capabilities: serverCaps },
+  });
+
+  let statePayload = makePayload();
+  const dispatchCalls = [];
+  const settingsSaveCalls = [];
+
+  const ctx = {
+    console,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    WeakMap,
+    JSON,
+    Promise,
+    URLSearchParams,
+    Error,
+    AbortController: globalThis.AbortController,
+    location: { search: '' },
+    localStorage: localStorageObj,
+    document: docObj,
+    navigator: { clipboard: { writeText: async () => {} } },
+    setTimeout: (fn) => ({ fn }),
+    clearTimeout: () => {},
+    setInterval: () => ({}),
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => { if (typeof fn === 'function') fn(); return 1; },
+    cancelAnimationFrame: () => {},
+    getComputedStyle: () => ({ color: 'rgb(19, 20, 22)', backgroundColor: 'rgb(19, 20, 22)', getPropertyValue: () => '' }),
+    matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
+    ResizeObserver: class { observe() {} disconnect() {} },
+    MutationObserver: class { observe() {} disconnect() {} },
+    alert: () => {},
+    confirm: () => false,
+    prompt: () => null,
+    fetch: async (url, init = {}) => {
+      const u = String(url);
+      let bodyJson = null;
+      if (typeof init?.body === 'string' && init.body.trim()) {
+        try { bodyJson = JSON.parse(init.body); } catch { bodyJson = null; }
+      }
+      let reply = { ok: true, threads: [], decisions: [], tasks: [], serverInfo: statePayload.serverInfo };
+      if (u.startsWith('/api/settings_save') && bodyJson?.section === 'claude') {
+        settingsSaveCalls.push(bodyJson);
+        const sc = bodyJson.scope === 'project' ? 'project' : 'global';
+        const cPatch = bodyJson.claude || {};
+        const sshPatch = cPatch.ssh || {};
+        if (sc === 'global') {
+          statePayload.effective.claude.global.transport = cPatch.transport || 'local';
+          statePayload.effective.claude.global.worktreePermissionMode = cPatch.worktreePermissionMode || 'bypassPermissions';
+          statePayload.effective.claude.global.ssh = { ...statePayload.effective.claude.global.ssh, ...sshPatch };
+          statePayload.effective.claude.transport = statePayload.effective.claude.global.transport;
+          statePayload.effective.claude.worktreePermissionMode = statePayload.effective.claude.global.worktreePermissionMode;
+          statePayload.effective.claude.ssh = { ...statePayload.effective.claude.global.ssh };
+        } else {
+          const pSsh = { ...(statePayload.effective.claude.project.ssh || {}), ...sshPatch };
+          for (const [k, v] of Object.entries(pSsh)) {
+            if (v === null || v === 'inherit' || v === '') delete pSsh[k];
+          }
+          statePayload.effective.claude.project = {
+            ...(cPatch.transport && cPatch.transport !== 'inherit' ? { transport: cPatch.transport } : {}),
+            ...(cPatch.worktreePermissionMode ? { worktreePermissionMode: cPatch.worktreePermissionMode } : {}),
+            ssh: pSsh,
+          };
+          statePayload.effective.claude.transport =
+            statePayload.effective.claude.project.transport || statePayload.effective.claude.global.transport;
+          statePayload.effective.claude.worktreePermissionMode =
+            statePayload.effective.claude.project.worktreePermissionMode || statePayload.effective.claude.global.worktreePermissionMode;
+          statePayload.effective.claude.ssh = { ...statePayload.effective.claude.global.ssh, ...pSsh };
+        }
+        reply = statePayload;
+      } else if (u.startsWith('/api/settings')) {
+        reply = statePayload;
+      } else if (u.startsWith('/api/dispatch')) {
+        dispatchCalls.push(bodyJson);
+        reply = {
+          ok: true,
+          thread: { threadId: `thr-${dispatchCalls.length}`, localId: `thr-${dispatchCalls.length}`, engine: 'claude', status: 'running' },
+          serverInfo: statePayload.serverInfo,
+        };
+      } else if (u.startsWith('/api/models')) {
+        reply = { ok: true, models: [], serverInfo: statePayload.serverInfo };
+      } else if (u.startsWith('/api/state')) {
+        reply = {
+          ok: true,
+          scopeKey: '/repo/demo',
+          hasGitRepo: true,
+          threads: [],
+          decisions: [],
+          tasks: [],
+          coordinator: { conversationId: 'conv-coord-1' },
+          serverInfo: statePayload.serverInfo,
+        };
+      }
+      return { ok: true, status: 200, async text() { return JSON.stringify(reply); } };
+    },
+  };
+  ctx.window = {
+    location: ctx.location,
+    localStorage: localStorageObj,
+    getComputedStyle: ctx.getComputedStyle,
+    matchMedia: ctx.matchMedia,
+    hasFocus: () => true,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  ctx.globalThis = ctx;
+
+  const instrumented = appJs.replace(
+    /\n\s*start\(\);\s*\n\s*\}\)\(\);\s*$/,
+    `
+    globalThis.__APT_THR761 = {
+      get settingsScope() { return settingsScope; },
+      set settingsScope(v) { settingsScope = v; },
+      get activeScopeKey() { return activeScopeKey; },
+      set activeScopeKey(v) { activeScopeKey = v; },
+      get loadedSettingsData() { return loadedSettingsData; },
+      set loadedSettingsData(v) { loadedSettingsData = v; },
+      get serverCapabilities() { return serverCapabilities; },
+      set serverCapabilities(v) { serverCapabilities = v; },
+      get lastHasGitRepo() { return lastHasGitRepo; },
+      set lastHasGitRepo(v) { lastHasGitRepo = Boolean(v); },
+      get lastSnap() { return lastSnap; },
+      set lastSnap(v) { lastSnap = v; },
+      get claudeDraftPermMode() { return claudeDraftPermMode; },
+      get claudePermBeforeMirrorLock() { return claudePermBeforeMirrorLock; },
+      get claudePermLockedByMirrorWrite() { return claudePermLockedByMirrorWrite; },
+      applyLocale,
+      openSettingsScreen,
+      renderClaudeSettingsCard,
+      submitClaudeSettingsSave,
+      setDrawerOpen,
+      setDispatchEngine,
+      setDispatchThreadMode,
+      syncDispatchModeUi,
+      syncDispatchClaudePermissionUi,
+    };
+  })();
+`,
+  );
+
+  vm.createContext(ctx);
+  vm.runInContext(instrumented, ctx);
+  const api = ctx.__APT_THR761;
+  api.serverCapabilities = new Set(serverCaps);
+  api.activeScopeKey = '/repo/demo';
+  api.lastHasGitRepo = true;
+  api.lastSnap = { scopeKey: '/repo/demo', hasGitRepo: true, threads: [], coordinator: { conversationId: 'conv-coord-1' } };
+  api.loadedSettingsData = statePayload;
+  api.applyLocale('zh-CN');
+
+  const getEl = (id) => docObj.getElementById(id);
+
+  // Part A: Settings page (#claude-perm-field) hide/show, Project inherit, draft & save fidelity
+  api.openSettingsScreen({ tab: 'engines' });
+  api.renderClaudeSettingsCard(true);
+  const permField = getEl('claude-perm-field');
+  assert.equal(permField.hidden, false);
+  getEl('btn-claude-pm-auto').click();
+  assert.equal(api.claudeDraftPermMode, 'auto');
+
+  // Switch unsaved to ssh + remote_mirror (off -> review_patch -> auto_apply) and stdin_review -> hidden & draft kept as 'auto'
+  getEl('btn-claude-tr-ssh').click();
+  getEl('btn-claude-ssh-mode-mirror').click();
+  assert.equal(permField.hidden, true);
+  assert.equal(api.claudeDraftPermMode, 'auto');
+  getEl('btn-claude-ssh-mirror-write-review').click();
+  assert.equal(permField.hidden, true);
+  assert.equal(api.claudeDraftPermMode, 'auto');
+  getEl('btn-claude-ssh-mirror-write-auto').click();
+  assert.equal(permField.hidden, true);
+  assert.equal(api.claudeDraftPermMode, 'auto');
+  getEl('btn-claude-ssh-mode-stdin').click();
+  assert.equal(permField.hidden, true);
+  assert.equal(api.claudeDraftPermMode, 'auto');
+
+  // Save in ssh + remote_mirror (review_patch) preserves worktreePermissionMode: 'auto'
+  getEl('btn-claude-ssh-mode-mirror').click();
+  getEl('btn-claude-ssh-mirror-write-review').click();
+  await api.submitClaudeSettingsSave(false);
+  assert.equal(settingsSaveCalls.at(-1).claude.worktreePermissionMode, 'auto');
+  assert.equal(permField.hidden, true);
+
+  // Project scope inheriting global ssh + remote_mirror hides #claude-perm-field; explicit override to remote_workspace / local shows it
+  getEl('btn-scope-project').click();
+  assert.equal(api.settingsScope, 'project');
+  assert.equal(permField.hidden, true);
+  getEl('btn-claude-ssh-mode-remote').click();
+  assert.equal(permField.hidden, false);
+  getEl('btn-claude-pm-bypass').click();
+  assert.equal(api.claudeDraftPermMode, 'bypassPermissions');
+  getEl('btn-claude-ssh-mode-inherit').click();
+  assert.equal(permField.hidden, true);
+  getEl('btn-claude-tr-local').click();
+  assert.equal(permField.hidden, false);
+  assert.equal(getEl('btn-claude-pm-bypass').classList.contains('active'), true);
+
+  // Reset global back to local + auto and save so dispatch effective settings use local
+  getEl('btn-scope-global').click();
+  getEl('btn-claude-tr-local').click();
+  await api.submitClaudeSettingsSave(false);
+  assert.equal(permField.hidden, false);
+  assert.equal(getEl('btn-claude-pm-auto').classList.contains('active'), true);
+
+  // Part B: Dispatch drawer (#f-claude-perm-field) hide/show, restore selection & payload permissionMode omission
+  api.setDrawerOpen(true);
+  api.setDispatchEngine('claude');
+  api.setDispatchThreadMode('worktree');
+  const fPermField = getEl('f-claude-perm-field');
+  const fPermSel = getEl('f-claude-perm');
+  assert.equal(fPermField.hidden, false);
+  fPermSel.value = 'auto';
+
+  // Non-claude / non-worktree hides #f-claude-perm-field
+  api.setDispatchEngine('codex');
+  assert.equal(fPermField.hidden, true);
+  api.setDispatchEngine('claude');
+  assert.equal(fPermField.hidden, false);
+  assert.equal(fPermSel.value, 'auto');
+  api.setDispatchThreadMode('review');
+  assert.equal(fPermField.hidden, true);
+  api.setDispatchThreadMode('worktree');
+  assert.equal(fPermField.hidden, false);
+
+  // Restore 'auto', then switch settings to ssh + remote_mirror (review_patch) -> hidden, backup preserved, dispatch payload omits permissionMode
+  fPermSel.value = 'auto';
+  getEl('btn-claude-tr-ssh').click();
+  getEl('btn-claude-ssh-mode-mirror').click();
+  getEl('btn-claude-ssh-mirror-write-review').click();
+  await api.submitClaudeSettingsSave(false);
+  assert.equal(fPermField.hidden, true);
+  assert.equal(fPermSel.disabled, true);
+  assert.equal(api.claudePermBeforeMirrorLock, 'auto');
+
+  const submitBtn = getEl('btn-submit-dispatch');
+  getEl('f-title').value = 'Writable mirror dispatch';
+  getEl('f-prompt').value = 'Run task';
+  const beforeDispCount = dispatchCalls.length;
+  submitBtn.click();
+  for (let i = 0; i < 20 && dispatchCalls.length === beforeDispCount; i += 1) {
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(dispatchCalls.length, beforeDispCount + 1);
+  assert.equal('permissionMode' in dispatchCalls.at(-1), false, 'Hidden writable mirror dispatch must omit permissionMode');
+
+  // Switch to ssh + remote_workspace -> #f-claude-perm-field unhides and accepts selection; then switch back to local with saved 'auto'
+  getEl('btn-claude-ssh-mode-remote').click();
+  await api.submitClaudeSettingsSave(false);
+  api.setDrawerOpen(true);
+  api.setDispatchEngine('claude');
+  api.setDispatchThreadMode('worktree');
+  assert.equal(fPermField.hidden, false);
+  assert.equal(fPermSel.disabled, false);
+  fPermSel.value = 'auto';
+
+  // Bounce through writable mirror (hidden) -> back to remote_workspace (visible, restores 'auto') and dispatch sends permissionMode: 'auto'
+  getEl('btn-claude-ssh-mode-mirror').click();
+  await api.submitClaudeSettingsSave(false);
+  assert.equal(fPermField.hidden, true);
+  assert.equal(api.claudePermBeforeMirrorLock, 'auto');
+
+  getEl('btn-claude-ssh-mode-remote').click();
+  await api.submitClaudeSettingsSave(false);
+  assert.equal(fPermField.hidden, false);
+  assert.equal(fPermSel.value, 'auto');
+  assert.equal(fPermSel.disabled, false);
+
+  // Also verify stdin_review hides #f-claude-perm-field in worktree mode while preserving backup -> restores on local
+  getEl('btn-claude-ssh-mode-stdin').click();
+  await api.submitClaudeSettingsSave(false);
+  assert.equal(fPermField.hidden, true);
+  assert.equal(fPermSel.disabled, true);
+  assert.equal(api.claudePermBeforeMirrorLock, 'auto');
+
+  getEl('btn-claude-tr-local').click();
+  await api.submitClaudeSettingsSave(false);
+  assert.equal(fPermField.hidden, false);
+  assert.equal(fPermSel.value, 'auto');
+  assert.equal(fPermSel.disabled, false);
+
+  getEl('f-title').value = 'Local worktree dispatch';
+  getEl('f-prompt').value = 'Run local';
+  const beforeLocalCount = dispatchCalls.length;
+  submitBtn.click();
+  for (let i = 0; i < 20 && dispatchCalls.length === beforeLocalCount; i += 1) {
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(dispatchCalls.length, beforeLocalCount + 1);
+  assert.equal(dispatchCalls.at(-1).permissionMode, 'auto');
+});

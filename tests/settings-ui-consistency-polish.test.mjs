@@ -944,6 +944,13 @@ test('Static UI consistency contracts: sticky #settings-tabs mask, scroll-paddin
   ]) {
     assert.ok(cssStripped.includes(sel), `theme.css missing ${sel}`);
   }
+  assert.match(
+    html,
+    /<div id="claude-ssh-section"[^>]*>[\s\S]*?<\/div>\s*<div id="claude-perm-field" class="field settings-model-group">[\s\S]*?<\/div>\s*<div class="field settings-model-group">/,
+  );
+  assert.match(cssStripped, /\[hidden\][\s\S]*?display:\s*none\s*!important;/);
+  const sshSecBlock = cssStripped.match(/\.claude-ssh-section\s*\{[^}]*\}/)?.[0] || '';
+  assert.equal(/border-bottom\s*:/.test(sshSecBlock), false, '.claude-ssh-section must not set border-bottom (avoid double divider when #claude-perm-field is hidden)');
 
   // 5. Trilingual I18N 1:1 parity & clean labels (no raw code suffixes in segmented labels)
   const i18nStart = appJs.indexOf('  const I18N = {');
@@ -985,6 +992,7 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
   const hiddenSel = env.getEl('set-claude-ssh-mirror-write');
   const lockNote = env.getEl('claude-ssh-mirror-lock-note');
   const warnNote = env.getEl('warn-set-claude-ssh-mirror-write');
+  const permField = env.getEl('claude-perm-field');
   const permSeg = env.getEl('set-claude-perm-seg');
   const permBadge = env.getEl('val-claude-perm-override-badge');
   const permNote = env.getEl('note-claude-perm-override');
@@ -1000,15 +1008,15 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
   assert.match(lockNote.textContent, /禁止新建 Worktree/);
   assert.equal(lockNote.classList.contains('is-writable'), false);
 
-  // Permission override: mirror_readonly -> dontAsk badge, .is-overridden, user draft preserved
+  // Locked SSH mode (mirror_readonly): hide #claude-perm-field entirely (no gray/dashed buttons or override badge) while preserving claudeDraftPermMode
   assert.equal(env.api.claudeDraftPermMode, 'bypassPermissions');
-  assert.equal(permSeg.classList.contains('is-overridden'), true);
+  assert.equal(permField.hidden, true);
+  assert.equal(permSeg.classList.contains('is-overridden'), false);
   assert.equal(btnPmAccept.classList.contains('is-effective-forced'), false);
-  assert.equal(permBadge.hidden, false);
-  assert.equal(permBadge.textContent, '当前镜像只读：强锁 dontAsk');
-  assert.equal(permNote.hidden, false);
+  assert.equal(permBadge.hidden, true);
+  assert.equal(permNote.hidden, true);
 
-  // 2. Click Review Patch segmented button -> bidirectional sync, dirty dot, dynamic writable lock note, acceptEdits forced state
+  // 2. Click Review Patch segmented button -> bidirectional sync, dirty dot, dynamic writable lock note, #claude-perm-field remains hidden & draft preserved
   btnReview.click();
   assert.equal(env.api.claudeDraftSshMirrorWriteMode, 'review_patch');
   assert.equal(hiddenSel.value, 'review_patch');
@@ -1025,12 +1033,14 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
   assert.equal(lockNote.textContent.includes('仅限只读'), false);
   assert.equal(lockNote.textContent.includes('禁止新建 Worktree'), false);
   assert.match(lockNote.textContent, /解锁新建隔离 Worktree 代码编辑/);
-  assert.equal(permSeg.classList.contains('is-overridden'), true);
-  assert.equal(btnPmAccept.classList.contains('is-effective-forced'), true);
-  assert.equal(permBadge.textContent, '当前可写镜像：强锁 acceptEdits');
+  assert.equal(permField.hidden, true);
+  assert.equal(permSeg.classList.contains('is-overridden'), false);
+  assert.equal(btnPmAccept.classList.contains('is-effective-forced'), false);
+  assert.equal(permBadge.hidden, true);
+  assert.equal(permNote.hidden, true);
   assert.equal(env.api.claudeDraftPermMode, 'bypassPermissions', 'Must never mutate stored user perm draft');
 
-  // 3. Click Auto Apply segmented button -> mode note switches to auto_apply
+  // 3. Click Auto Apply segmented button -> mode note switches to auto_apply, #claude-perm-field stays hidden
   btnAuto.click();
   assert.equal(env.api.claudeDraftSshMirrorWriteMode, 'auto_apply');
   assert.equal(hiddenSel.value, 'auto_apply');
@@ -1039,7 +1049,7 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
   assert.equal(warnNote.hidden, false);
   assert.match(warnNote.textContent, /自动回流/);
   assert.equal(lockNote.textContent.includes('禁止新建 Worktree'), false);
-  assert.equal(btnPmAccept.classList.contains('is-effective-forced'), true);
+  assert.equal(permField.hidden, true);
 
   // 4. Hidden select change syncs back to segmented buttons (backward compatibility)
   hiddenSel.value = 'off';
@@ -1048,13 +1058,15 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
   assert.equal(btnOff.classList.contains('active'), true);
   assert.equal(btnOff.getAttribute('aria-pressed'), 'true');
   assert.equal(warnNote.hidden, true);
-  assert.equal(permBadge.textContent, '当前镜像只读：强锁 dontAsk');
+  assert.equal(permField.hidden, true);
 
-  // 5. Save auto_apply in Global then Reset -> submitClaudeSettingsSave(true) MUST reset mirrorWriteMode to 'off'
+  // 5. Save auto_apply in Global then Reset -> submitClaudeSettingsSave(true) MUST reset mirrorWriteMode to 'off' and preserve worktreePermissionMode
   btnAuto.click();
   await env.api.submitClaudeSettingsSave(false);
   assert.equal(env.api.claudeDirtyByUser, false);
   assert.equal(env.api.loadedSettingsData.effective.claude.global.ssh.mirrorWriteMode, 'auto_apply');
+  assert.equal(env.api.loadedSettingsData.effective.claude.global.worktreePermissionMode, 'bypassPermissions');
+  assert.equal(permField.hidden, true);
 
   await env.api.submitClaudeSettingsSave(true);
   const lastResetBody = env.fetchLog.filter((x) => x.url === '/api/settings_save').at(-1)?.body;
@@ -1064,13 +1076,18 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
   assert.equal(hiddenSel.value, 'off');
   assert.equal(warnNote.hidden, true);
   assert.match(lockNote.textContent, /禁止新建 Worktree/);
+  // Global reset switches transport back to 'local', so #claude-perm-field becomes visible again
+  assert.equal(permField.hidden, false);
 
   // 6. Project scope shows 4 buttons including concise Follow Global & saves null on reset
   env.getEl('btn-scope-project').click();
   assert.equal(env.api.settingsScope, 'project');
+  // Global is now 'local', so Project inherit keeps #claude-perm-field visible until Project switches to ssh + mirror
+  assert.equal(permField.hidden, false);
   env.getEl('btn-claude-tr-ssh').click();
   env.getEl('btn-claude-ssh-mode-mirror').click();
   env.getEl('set-claude-ssh-host').value = 'work-vm';
+  assert.equal(permField.hidden, true);
   assert.equal(btnInherit.hidden, false);
   assert.equal(env.getEl('set-claude-ssh-mirror-write-seg').classList.contains('is-four-cols'), true);
   assert.equal(btnInherit.textContent, '跟随全局');
@@ -1078,6 +1095,7 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
   assert.equal(btnInherit.getAttribute('aria-pressed'), 'true');
 
   btnReview.click();
+  assert.equal(permField.hidden, true);
   await env.api.submitClaudeSettingsSave(false);
   assert.equal(env.api.loadedSettingsData.effective.claude.project.ssh.mirrorWriteMode, 'review_patch');
 
@@ -1086,45 +1104,96 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
   assert.equal(projResetBody?.claude?.ssh?.mirrorWriteMode, null);
   assert.equal(env.api.claudeDraftSshMirrorWriteMode, 'inherit');
   assert.equal(btnInherit.classList.contains('active'), true);
+  assert.equal(permField.hidden, false);
 
-  // 7. Switching to Local CLI or SSH Remote Workspace clears .is-overridden & restores bypassPermissions highlight
+  // First save Global back to ssh + remote_mirror so we can test Project inherit hiding & Project local/remote_workspace overrides
+  env.getEl('btn-scope-global').click();
+  env.getEl('btn-claude-tr-ssh').click();
+  env.getEl('btn-claude-ssh-mode-mirror').click();
+  await env.api.submitClaudeSettingsSave(false);
+  env.getEl('btn-scope-project').click();
+  assert.equal(permField.hidden, true);
+
+  // Explicit project overrides to Local CLI or SSH Remote Workspace show #claude-perm-field & allow interactive selection
+  env.getEl('btn-claude-tr-local').click();
+  assert.equal(permField.hidden, false);
+  assert.equal(env.getEl('btn-claude-pm-follow').hidden, false);
+  env.getEl('btn-claude-pm-bypass').click();
+  assert.equal(env.api.claudeDraftPermMode, 'bypassPermissions');
+  assert.equal(env.getEl('btn-claude-pm-bypass').classList.contains('active'), true);
+
+  env.getEl('btn-claude-tr-ssh').click();
+  env.getEl('btn-claude-ssh-mode-remote').click();
+  assert.equal(permField.hidden, false);
+  env.getEl('btn-claude-pm-auto').click();
+  assert.equal(env.api.claudeDraftPermMode, 'auto');
+  // Switching back to inherit (Global ssh + remote_mirror) hides #claude-perm-field while preserving project draft
+  env.getEl('btn-claude-tr-inherit').click();
+  env.getEl('btn-claude-ssh-mode-inherit').click();
+  assert.equal(permField.hidden, true);
+  assert.equal(env.api.claudeDraftPermMode, 'auto');
+
+  // 7. Switching to Local CLI or SSH Remote Workspace in Global restores #claude-perm-field & bypassPermissions highlight
   env.getEl('btn-scope-global').click();
   assert.equal(env.getEl('set-claude-ssh-mirror-write-seg').classList.contains('is-four-cols'), false);
   env.getEl('btn-claude-tr-local').click();
+  assert.equal(permField.hidden, false);
   assert.equal(permSeg.classList.contains('is-overridden'), false);
   assert.equal(btnPmAccept.classList.contains('is-effective-forced'), false);
   assert.equal(permBadge.hidden, true);
   assert.equal(permNote.hidden, true);
   assert.equal(env.getEl('btn-claude-pm-bypass').classList.contains('active'), true);
+  env.getEl('btn-claude-pm-auto').click();
+  assert.equal(env.api.claudeDraftPermMode, 'auto');
 
   env.getEl('btn-claude-tr-ssh').click();
   env.getEl('btn-claude-ssh-mode-remote').click();
-  assert.equal(permSeg.classList.contains('is-overridden'), false);
-  assert.equal(permBadge.hidden, true);
-  assert.equal(permNote.hidden, true);
+  assert.equal(permField.hidden, false);
+  assert.equal(env.getEl('btn-claude-pm-auto').classList.contains('active'), true);
+  env.getEl('btn-claude-pm-bypass').click();
+  assert.equal(env.api.claudeDraftPermMode, 'bypassPermissions');
 
-  // 8. Legacy Sidecar (no claude_ssh_remote_mirror_write capability) keeps readonly guard even with stale draft
+  // Switching to stdin_review hides #claude-perm-field while preserving bypassPermissions
+  env.getEl('btn-claude-ssh-mode-stdin').click();
+  assert.equal(permField.hidden, true);
+  assert.equal(env.api.claudeDraftPermMode, 'bypassPermissions');
+
+  // Unsaved round-trip: remote_mirror -> local -> remote_mirror preserves chosen mode ('auto') without saving
+  env.getEl('btn-claude-tr-local').click();
+  assert.equal(permField.hidden, false);
+  env.getEl('btn-claude-pm-auto').click();
+  env.getEl('btn-claude-tr-ssh').click();
+  env.getEl('btn-claude-ssh-mode-mirror').click();
+  assert.equal(permField.hidden, true);
+  assert.equal(env.api.claudeDraftPermMode, 'auto');
+  env.getEl('btn-claude-tr-local').click();
+  assert.equal(permField.hidden, false);
+  assert.equal(env.getEl('btn-claude-pm-auto').classList.contains('active'), true);
+  env.getEl('btn-claude-pm-bypass').click();
+
+  // 8. Legacy Sidecar (no claude_ssh_remote_mirror_write capability) keeps readonly guard & hides #claude-perm-field under mirror
+  env.getEl('btn-claude-tr-ssh').click();
   env.getEl('btn-claude-ssh-mode-mirror').click();
   btnAuto.click();
   env.api.serverCapabilities.delete('claude_ssh_remote_mirror_write');
   env.api.renderClaudeSettingsCard(false);
   assert.match(lockNote.textContent, /禁止新建 Worktree/);
   assert.equal(warnNote.hidden, true);
-  assert.equal(permBadge.textContent, '当前镜像只读：强锁 dontAsk');
+  assert.equal(permField.hidden, true);
 
-  // Restore capability & test trilingual locale switching on writable mirror + override badge
+  // Restore capability & test trilingual locale switching on writable mirror + labels
   env.api.serverCapabilities.add('claude_ssh_remote_mirror_write');
   btnReview.click();
   env.api.applyLocale('zh-TW');
   assert.equal(btnReview.textContent, '審閱補丁');
-  assert.equal(permBadge.textContent, '目前可寫鏡像：強鎖 acceptEdits');
+  assert.equal(permField.hidden, true);
   assert.equal(lockNote.textContent.includes('禁止新建 Worktree'), false);
   env.api.applyLocale('en');
   assert.equal(btnReview.textContent, 'Review Patch');
-  assert.equal(permBadge.textContent, 'Writable Mirror: Locked to acceptEdits');
+  assert.equal(permField.hidden, true);
   assert.equal(lockNote.textContent.includes('forbids Worktree writes'), false);
 
-  // 9. Project inherit + Global auto_apply -> writable_mirror (acceptEdits forced) + is-writable/is-auto + is-four-cols
+  // 9. Project inherit + Global auto_apply -> #claude-perm-field hidden + is-writable/is-auto + is-four-cols; Global stdin_review -> Project inherit hidden
   env.api.applyLocale('zh-CN');
   btnAuto.click();
   await env.api.submitClaudeSettingsSave(false);
@@ -1133,16 +1202,23 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
   env.getEl('btn-claude-ssh-mode-inherit').click();
   btnInherit.click();
   assert.equal(env.getEl('set-claude-ssh-mirror-write-seg').classList.contains('is-four-cols'), true);
-  assert.equal(permSeg.dataset.overrideKind, 'writable_mirror');
-  assert.equal(btnPmAccept.classList.contains('is-effective-forced'), true);
-  assert.equal(permBadge.textContent, '当前可写镜像：强锁 acceptEdits');
+  assert.equal(permField.hidden, true);
   assert.equal(lockNote.classList.contains('is-writable'), true);
   assert.equal(lockNote.classList.contains('is-auto'), true);
   assert.equal(env.getEl('claude-ssh-mirror-write-field').classList.contains('is-writable'), true);
   assert.equal(env.getEl('claude-ssh-mirror-write-field').classList.contains('is-auto'), true);
   assert.match(warnNote.textContent, /自动回流/);
 
-  // 10. claudeSaving = true disables transport/ssh-mode/perm/mirror-write buttons & blocks clicks
+  env.getEl('btn-scope-global').click();
+  env.getEl('btn-claude-ssh-mode-stdin').click();
+  await env.api.submitClaudeSettingsSave(false);
+  env.getEl('btn-scope-project').click();
+  assert.equal(permField.hidden, true);
+
+  // 10. claudeSaving = true disables transport/ssh-mode/perm/mirror-write buttons & blocks clicks (verify visible perm buttons in remote_workspace)
+  env.getEl('btn-scope-global').click();
+  env.getEl('btn-claude-ssh-mode-remote').click();
+  assert.equal(permField.hidden, false);
   env.api.claudeDirtyByUser = false;
   const savedSnap = {
     tr: env.api.claudeDraftTransport,
@@ -1174,6 +1250,7 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
   assert.equal(btnSshStdin.disabled, false);
   assert.equal(btnPmAuto.disabled, false);
   assert.equal(btnOff.disabled, false);
+  assert.equal(permField.hidden, false);
 });
 
 test('Sliced VM safety: syncClaudePermButtons & syncClaudeSshMirrorWriteControls degrade safely without optional helpers', () => {
@@ -1203,6 +1280,7 @@ test('Sliced VM safety: syncClaudePermButtons & syncClaudeSshMirrorWriteControls
     return el;
   };
   for (const id of [
+    'claude-perm-field',
     'set-claude-perm-seg',
     'val-claude-perm-override-badge',
     'note-claude-perm-override',
@@ -1235,6 +1313,7 @@ test('Sliced VM safety: syncClaudePermButtons & syncClaudeSshMirrorWriteControls
   );
   // Both run safely even without L, claudeDraftPermMode, getClaudeSettingsScopeInfo, or supportsClaudeSshRemoteMirrorWrite
   minimalSandbox.syncClaudePermButtons();
+  assert.equal(els.get('claude-perm-field').hidden, false);
   assert.equal(els.get('set-claude-perm-seg').classList.contains('is-overridden'), false);
   assert.equal(els.get('btn-claude-pm-bypass').classList.contains('active'), true);
   assert.equal(els.get('val-claude-perm-override-badge').hidden, true);

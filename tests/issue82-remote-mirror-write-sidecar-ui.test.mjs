@@ -1589,7 +1589,7 @@ test('Issue #82 Phase 2 Frontend UI VM: mirrorWriteMode settings, writable dispa
   const projDraft = sandbox.buildClaudeSshSettingsDraftFromInputs('project', sandbox.loadedSettingsData.effective.claude);
   assert.equal(projDraft.mirrorWriteMode, null);
 
-  // 3. Dispatch drawer: off blocks worktree; review_patch/auto_apply unlock + lock acceptEdits
+  // 3. Dispatch drawer: off blocks worktree; review_patch/auto_apply unlock; #f-claude-perm-field hides in all remote_mirror modes & restores on local
   sandbox.loadedSettingsData.effective.claude.ssh.mirrorWriteMode = 'off';
   assert.notEqual(sandbox.getClaudeSshWorktreeBlockReason(), '');
   sandbox.syncDispatchClaudeSshUi();
@@ -1597,6 +1597,8 @@ test('Issue #82 Phase 2 Frontend UI VM: mirrorWriteMode settings, writable dispa
   assert.equal(getEl('btn-submit-dispatch').disabled, true);
   assert.equal(getEl('f-claude-ssh-block-alert').hidden, false);
   assert.equal(getEl('f-claude-ssh-mirror-write-card').hidden, true);
+  assert.equal(getEl('f-claude-perm-field').hidden, true);
+  assert.equal(getEl('f-claude-perm').disabled, true);
   assert.equal(optBypass.disabled, false);
 
   sandbox.loadedSettingsData.effective.claude.ssh.mirrorWriteMode = 'review_patch';
@@ -1607,6 +1609,7 @@ test('Issue #82 Phase 2 Frontend UI VM: mirrorWriteMode settings, writable dispa
   assert.equal(getEl('f-claude-ssh-block-alert').hidden, true);
   assert.equal(getEl('f-claude-ssh-mirror-write-card').hidden, false);
   assert.equal(getEl('f-claude-ssh-mirror-write-card').classList.contains('is-review'), true);
+  assert.equal(getEl('f-claude-perm-field').hidden, true);
   assert.equal(getEl('f-claude-perm').value, 'acceptEdits');
   assert.equal(getEl('f-claude-perm').disabled, true);
   assert.equal(optBypass.disabled, true);
@@ -1619,9 +1622,10 @@ test('Issue #82 Phase 2 Frontend UI VM: mirrorWriteMode settings, writable dispa
   sandbox.serverCapabilities.add('claude_ssh_remote_mirror_write');
   sandbox.serverApiRevision = 38;
 
-  // Switching back to local Worktree restores prior permission mode & unlocks options (P3-4)
+  // Switching back to local Worktree unhides #f-claude-perm-field, restores prior permission mode & unlocks options (P3-4)
   sandbox.loadedSettingsData.effective.claude.transport = 'local';
   sandbox.syncDispatchClaudePermissionUi();
+  assert.equal(getEl('f-claude-perm-field').hidden, false);
   assert.equal(getEl('f-claude-perm').disabled, false);
   assert.equal(optBypass.disabled, false);
   assert.equal(getEl('f-claude-perm').value, 'bypassPermissions');
@@ -1631,11 +1635,13 @@ test('Issue #82 Phase 2 Frontend UI VM: mirrorWriteMode settings, writable dispa
   sandbox.loadedSettingsData.effective.claude.transport = 'ssh';
   sandbox.loadedSettingsData.effective.claude.ssh.mirrorWriteMode = 'auto_apply';
   sandbox.syncDispatchClaudePermissionUi();
+  assert.equal(getEl('f-claude-perm-field').hidden, true);
   assert.equal(getEl('f-claude-perm').value, 'acceptEdits');
   assert.equal(getEl('f-claude-perm').disabled, true);
   sandbox.loadedSettingsData.effective.claude.ssh.mirrorWriteMode = 'off';
   sandbox.loadedSettingsData.effective.claude.transport = 'local';
   sandbox.syncDispatchClaudePermissionUi();
+  assert.equal(getEl('f-claude-perm-field').hidden, false);
   assert.equal(getEl('f-claude-perm').value, 'auto');
   assert.equal(getEl('f-claude-perm').disabled, false);
 
