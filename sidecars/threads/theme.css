@@ -3596,6 +3596,8 @@ button.gc-pill:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  container-type: inline-size;
+  container-name: pt-threads;
 }
 .o2-overview-top {
   min-width: 0;
@@ -3882,6 +3884,7 @@ button.o2-thh:active:not(:disabled) {
 .o2-tht {
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -11565,7 +11568,7 @@ a.btn-link-primary:hover {
 }
 .decisions-list > .decision-card + .decision-card,
 .decisions-list > .decision-card + .decision-card.is-auto {
-  border-top: 1px solid var(--pt-line);
+  border-top: 1px solid color-mix(in srgb, var(--pt-warn) 14%, var(--pt-line));
 }
 :root[data-theme="light"] .decisions-list > .decision-card,
 :root[data-theme="light"] .decisions-list > .decision-card.is-auto {
@@ -11581,7 +11584,7 @@ a.btn-link-primary:hover {
 }
 :root[data-theme="light"] .decisions-list > .decision-card + .decision-card,
 :root[data-theme="light"] .decisions-list > .decision-card + .decision-card.is-auto {
-  border-top: 1px solid var(--pt-line);
+  border-top: 1px solid color-mix(in srgb, var(--pt-warn) 14%, var(--pt-line));
 }
 .decision-card.is-busy {
   opacity: 0.72;
@@ -11826,6 +11829,16 @@ a.btn-link-primary:hover {
   background: color-mix(in srgb, var(--pt-danger) 20%, transparent);
   border-color: color-mix(in srgb, var(--pt-danger) 54%, var(--pt-line));
 }
+:root[data-theme="light"] .dec-btn.dec-btn-danger {
+  background: color-mix(in srgb, var(--pt-danger) 10%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-danger) 34%, var(--pt-line));
+  color: #b42318;
+}
+:root[data-theme="light"] .dec-btn.dec-btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-danger) 16%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-danger) 50%, var(--pt-line));
+  color: #912018;
+}
 
 .dec-btn.dec-btn-custom {
   border-style: dashed;
@@ -11844,6 +11857,7 @@ a.btn-link-primary:hover {
   background: transparent;
   border-color: color-mix(in srgb, var(--pt-line-strong) 78%, transparent);
   box-shadow: none;
+  color: var(--pt-sub);
 }
 :root[data-theme="light"] .dec-btn.dec-btn-custom:hover:not(:disabled) {
   background: var(--pt-surface-1);
@@ -11898,7 +11912,7 @@ a.btn-link-primary:hover {
   cursor: not-allowed;
 }
 :root[data-theme="light"] .dec-custom-input {
-  background: #f8fafc;
+  background: #ffffff;
   border-color: var(--pt-line);
   color: var(--pt-fg);
 }
@@ -16020,10 +16034,10 @@ button.pt-ctask-cnt.is-review:focus-visible {
   align-items: center;
   flex: none;
   height: 18px;
-  padding: 0 5px;
-  border-radius: var(--pt-r-xs);
-  border: 1px solid color-mix(in srgb, var(--pt-accent) 30%, var(--pt-line));
-  background: color-mix(in srgb, var(--pt-accent) 10%, var(--pt-surface-1));
+  padding: 0 6px;
+  border-radius: var(--pt-r-pill);
+  border: 1px solid transparent;
+  background: var(--pt-accent-soft);
   color: var(--pt-accent);
   font-family: var(--pt-mono);
   font-size: 10px;
@@ -16032,8 +16046,8 @@ button.pt-ctask-cnt.is-review:focus-visible {
   box-shadow: none;
 }
 .pt-ctask-thread-badge:hover:not(:disabled) {
-  background: var(--pt-accent-soft);
-  border-color: color-mix(in srgb, var(--pt-accent) 52%, transparent);
+  background: color-mix(in srgb, var(--pt-accent) 24%, transparent);
+  border-color: transparent;
   color: var(--pt-accent);
 }
 
@@ -20759,7 +20773,7 @@ button.row-act.act-warn:hover:not(:disabled) {
   border: 0;
   border-bottom: 1px solid var(--pt-line);
   border-radius: calc(var(--pt-r-lg) - 1px) calc(var(--pt-r-lg) - 1px) 0 0;
-  background: rgba(255, 255, 255, 0.02);
+  background: color-mix(in srgb, var(--pt-bg) 34%, transparent);
   box-shadow: none;
 }
 .pt-threads-master > .pt-ctask-lane + .pt-ctask-lane,
@@ -20812,7 +20826,7 @@ button.pt-ctask-master-item {
   right: 10px;
   top: -3px;
   height: 1px;
-  background: color-mix(in srgb, var(--pt-line) 55%, transparent);
+  background: color-mix(in srgb, var(--pt-line) 74%, transparent);
   pointer-events: none;
   transition: opacity 0.14s var(--pt-ease);
 }
@@ -20823,7 +20837,7 @@ button.pt-ctask-master-item {
   right: 10px;
   top: -6px;
   height: 1px;
-  background: color-mix(in srgb, var(--pt-line) 70%, transparent);
+  background: color-mix(in srgb, var(--pt-line) 74%, transparent);
   pointer-events: none;
   transition: opacity 0.14s var(--pt-ease);
 }
@@ -21215,6 +21229,16 @@ button.pt-ctask-detail-arch-clear[hidden] {
   border-radius: var(--pt-r-md);
   padding: 10px 12px;
 }
+#coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th {
+  padding: 10px 8px;
+}
+#coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th .o2-thh {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+#coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th .o2-tht {
+  flex: 1 1 180px;
+}
 #coord-tasks-detail-pane .pt-ctask-threads > .o2-th:not(.open),
 #coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th:not(.open),
 #coord-tasks-groups.pt-ctask-groups.is-laned + #coord-tasks-ungrouped .pt-ctask-ungrouped-list > .o2-th:not(.open) {
@@ -21363,6 +21387,21 @@ button.pt-ctask-detail-arch-clear[hidden] {
   opacity: 0;
 }
 
+@container pt-threads (max-width: 500px) {
+  .o2-threads > .o2-h {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 7px 8px;
+  }
+  .o2-threads > .o2-h > .o2-h-title {
+    flex: 1 1 100%;
+  }
+  .o2-threads > .o2-h > .pt-ctask-hdr-right {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+}
+
 @container pt-threads (min-width: 640px) {
   .pt-threads-master-detail {
     display: grid;
@@ -21388,7 +21427,7 @@ button.pt-ctask-detail-arch-clear[hidden] {
     border: 0;
     border-right: 1px solid var(--pt-line);
     border-radius: calc(var(--pt-r-lg) - 1px) 0 0 calc(var(--pt-r-lg) - 1px);
-    background: rgba(255, 255, 255, 0.02);
+    background: color-mix(in srgb, var(--pt-bg) 34%, transparent);
     box-shadow: none;
   }
   :root[data-theme="light"] .pt-threads-master {
@@ -21398,6 +21437,8 @@ button.pt-ctask-detail-arch-clear[hidden] {
   }
   .pt-threads-detail {
     padding: 14px 18px;
+    border-left: 1px solid var(--pt-line);
+    margin-left: -1px;
     border-radius: 0 calc(var(--pt-r-lg) - 1px) calc(var(--pt-r-lg) - 1px) 0;
   }
 }

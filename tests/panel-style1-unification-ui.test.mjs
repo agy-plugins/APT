@@ -172,6 +172,7 @@ test('tsk-068 风格 1 柔雾细线：覆盖全盘容器、嵌套块、扁平行
     '.pt-ctask-status {',
     '.pt-ctask-issue {',
     '.pt-ctask-cnt {',
+    '.pt-ctask-thread-badge {',
     '.pt-ctask-doc-pill {',
     '.pt-ctask-label {',
     '.pt-ctask-label-chip {',
@@ -348,25 +349,38 @@ test('tsk-068 视觉精修：工作线程一体化容器与细间隔线、窄屏
   const wide640Css = wide640Match[1];
   assert.match(wide640Css, /\.pt-threads-master-detail\s*\{[^}]*gap:\s*0;[^}]*border-radius:\s*var\(--pt-r-lg\);[^}]*border:\s*1px solid var\(--pt-line\);/s);
   assert.match(wide640Css, /:root\[data-theme="light"\]\s+\.pt-threads-master-detail\s*\{[^}]*background:\s*#ffffff;[^}]*box-shadow:\s*0 1px 2px rgba\(15,\s*23,\s*42,\s*0\.04\);/s);
-  assert.match(wide640Css, /\.pt-threads-master\s*\{[^}]*padding:\s*10px 8px;[^}]*border:\s*0;[^}]*border-right:\s*1px solid var\(--pt-line\);[^}]*background:\s*rgba\(255,\s*255,\s*255,\s*0\.02\);[^}]*box-shadow:\s*none;/s);
+  assert.match(wide640Css, /\.pt-threads-master\s*\{[^}]*padding:\s*10px 8px;[^}]*border:\s*0;[^}]*border-right:\s*1px solid var\(--pt-line\);[^}]*background:\s*color-mix\(in srgb,\s*var\(--pt-bg\)\s+34%,\s*transparent\);[^}]*box-shadow:\s*none;/s);
   assert.match(wide640Css, /:root\[data-theme="light"\]\s+\.pt-threads-master\s*\{[^}]*background:\s*rgba\(15,\s*23,\s*42,\s*0\.018\);[^}]*border-right-color:\s*var\(--pt-line\);[^}]*box-shadow:\s*none;/s);
-  assert.match(wide640Css, /\.pt-threads-detail\s*\{[^}]*padding:\s*14px 18px;/s);
+  assert.match(wide640Css, /\.pt-threads-detail\s*\{[^}]*padding:\s*14px 18px;[^}]*border-left:\s*1px solid var\(--pt-line\);[^}]*margin-left:\s*-1px;/s);
+  assert.match(extractCssRuleBlock(css, '.pt-threads-master {'), /background:\s*color-mix\(in srgb,\s*var\(--pt-bg\)\s+34%,\s*transparent\);/);
   assert.match(css, /@container\s+pt-threads\s*\(min-width:\s*840px\)\s*\{[^}]*\.pt-threads-master-detail\s*\{[^}]*gap:\s*0;/s);
 
   const masterItemBlk = extractCssRuleBlock(css, 'button.pt-ctask-master-item {');
   assert.match(masterItemBlk, /padding:\s*9px 10px;/);
   const masterItemDivBlk = extractCssRuleBlock(css, '.pt-ctask-master-list > button.pt-ctask-master-item + button.pt-ctask-master-item::before {');
   assert.match(masterItemDivBlk, /height:\s*1px;/);
-  assert.match(masterItemDivBlk, /color-mix\(in srgb,\s*var\(--pt-line\)\s+55%,\s*transparent\)/);
+  assert.match(masterItemDivBlk, /color-mix\(in srgb,\s*var\(--pt-line\)\s+74%,\s*transparent\)/);
+  assert.match(extractCssRuleBlock(css, '.pt-threads-master > .pt-ctask-lane + button.pt-ctask-master-item::before {'), /color-mix\(in srgb,\s*var\(--pt-line\)\s+74%,\s*transparent\)/);
   assert.match(css, /\.pt-ctask-master-list > button\.pt-ctask-master-item\.is-selected \+ button\.pt-ctask-master-item::before[\s\S]*?opacity:\s*0;/);
 
-  // 2. 右侧详情头部分隔留白、活跃/已归档列表行间细间隔线与窄屏方案 C 同步空间感
+  // 2. 右侧详情头部分隔留白、活跃/已归档列表行间细间隔线与窄屏方案 C 同步空间感及防挤压折行
   const detailHdrBlk = extractCssRuleBlock(css, '.pt-ctask-detail-hdr {');
   assert.match(detailHdrBlk, /padding:\s*0 0 12px;/);
   assert.match(detailHdrBlk, /margin-bottom:\s*12px;/);
   assert.match(detailHdrBlk, /border-bottom:\s*1px solid var\(--pt-line\);/);
   assert.match(extractCssRuleBlock(css, '.pt-ctask-detail-body > .pt-ctask-threads {'), /gap:\s*0;/);
   assert.match(css, /\.pt-ctask-detail-arch-list\s*\{\s*display:\s*flex;\s*flex-direction:\s*column;\s*gap:\s*0;/);
+  assert.match(extractCssRuleBlock(css, '.o2-tht {'), /overflow:\s*hidden;/);
+  const taskThreadBadgeBlk = extractCssRuleBlock(css, '.pt-ctask-thread-badge {');
+  assert.match(taskThreadBadgeBlk, /border-radius:\s*var\(--pt-r-pill\);/);
+  assert.match(taskThreadBadgeBlk, /background:\s*var\(--pt-accent-soft\);/);
+  assert.match(extractCssRuleBlock(css, '.pt-ctask-thread-badge:hover:not(:disabled) {'), /border-color:\s*transparent;/);
+
+  assert.match(extractCssRuleBlock(css, '#coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th {'), /padding:\s*10px 8px;/);
+  assert.match(extractCssRuleBlock(css, '#coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th .o2-thh {'), /flex-wrap:\s*wrap;\s*row-gap:\s*4px;/);
+  assert.match(extractCssRuleBlock(css, '#coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th .o2-tht {'), /flex:\s*1 1 180px;/);
+  assert.match(extractCssRuleBlock(css, '.o2-threads {'), /container-type:\s*inline-size;\s*container-name:\s*pt-threads;/);
+  assert.match(css, /@container\s+pt-threads\s*\(max-width:\s*500px\)\s*\{[\s\S]*?\.o2-threads\s*>\s*\.o2-h\s*\{[^}]*flex-wrap:\s*wrap;[\s\S]*?\.o2-h-title\s*\{[^}]*flex:\s*1 1 100%;[\s\S]*?\.pt-ctask-hdr-right\s*\{[^}]*flex:\s*1 1 100%;[^}]*justify-content:\s*flex-start;/);
 
   const lanedCardBlk = extractCssRuleBlock(css, '.pt-ctask-groups.is-laned > .pt-ctask-card {');
   assert.match(lanedCardBlk, /padding:\s*10px 10px;[^}]*border-radius:\s*var\(--pt-r-md\);[^}]*border-color:\s*transparent;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;/s);
@@ -397,11 +411,17 @@ test('tsk-068 视觉精修：工作线程一体化容器与细间隔线、窄屏
   for (const sepSel of [
     '.decisions-list > .decision-card + .decision-card,\n.decisions-list > .decision-card + .decision-card.is-auto {',
     ':root[data-theme="light"] .decisions-list > .decision-card + .decision-card,\n:root[data-theme="light"] .decisions-list > .decision-card + .decision-card.is-auto {',
-    ':root[data-status-tint="off"] .decisions-list > .decision-card + .decision-card,\n:root[data-status-tint="off"] .decisions-list > .decision-card + .decision-card.is-auto,\n:root[data-theme="light"][data-status-tint="off"] .decisions-list > .decision-card + .decision-card,\n:root[data-theme="light"][data-status-tint="off"] .decisions-list > .decision-card + .decision-card.is-auto {',
   ]) {
     const blk = extractCssRuleBlock(css, sepSel);
-    assert.match(blk, /border-top:\s*1px solid var\(--pt-line\);/);
+    assert.match(blk, /border-top:\s*1px solid color-mix\(in srgb,\s*var\(--pt-warn\)\s+14%,\s*var\(--pt-line\)\);/);
   }
+  assert.match(
+    extractCssRuleBlock(
+      css,
+      ':root[data-status-tint="off"] .decisions-list > .decision-card + .decision-card,\n:root[data-status-tint="off"] .decisions-list > .decision-card + .decision-card.is-auto,\n:root[data-theme="light"][data-status-tint="off"] .decisions-list > .decision-card + .decision-card,\n:root[data-theme="light"][data-status-tint="off"] .decisions-list > .decision-card + .decision-card.is-auto {',
+    ),
+    /border-top:\s*1px solid var\(--pt-line\);/,
+  );
   for (const idPrefix of [
     '.decisions-list .decision-id-badge,\n:root[data-status-tint="off"] .decisions-list .decision-id-badge {',
     ':root[data-theme="light"] .decisions-list .decision-id-badge,\n:root[data-theme="light"][data-status-tint="off"] .decisions-list .decision-id-badge {',
@@ -413,5 +433,12 @@ test('tsk-068 视觉精修：工作线程一体化容器与细间隔线、窄屏
     assert.match(blk, /border-color:\s*transparent;/);
   }
   assert.match(extractCssRuleBlock(css, '.dec-btn {'), /height:\s*25px;\s*padding:\s*0 10px;/);
+  const lightDangerBlk = extractCssRuleBlock(css, ':root[data-theme="light"] .dec-btn.dec-btn-danger {');
+  assert.match(lightDangerBlk, /background:\s*color-mix\(in srgb,\s*var\(--pt-danger\)\s+10%,\s*#ffffff\);/);
+  assert.match(lightDangerBlk, /border-color:\s*color-mix\(in srgb,\s*var\(--pt-danger\)\s+34%,\s*var\(--pt-line\)\);/);
+  assert.match(lightDangerBlk, /color:\s*#b42318;/);
+  assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .dec-btn.dec-btn-danger:hover:not(:disabled) {'), /color:\s*#912018;/);
+  assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .dec-btn.dec-btn-custom {'), /color:\s*var\(--pt-sub\);/);
+  assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .dec-custom-input {'), /background:\s*#ffffff;/);
   assert.match(css, /:root\[data-status-tint="off"\]\s+\.decisions-hdr:hover:not\(:disabled\)/);
 });
