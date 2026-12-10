@@ -377,8 +377,20 @@ test('tsk-068 视觉精修：工作线程一体化容器与细间隔线、窄屏
   assert.match(extractCssRuleBlock(css, '.pt-ctask-thread-badge:hover:not(:disabled) {'), /border-color:\s*transparent;/);
 
   assert.match(extractCssRuleBlock(css, '#coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th {'), /padding:\s*10px 8px;/);
-  assert.match(extractCssRuleBlock(css, '#coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th .o2-thh {'), /flex-wrap:\s*wrap;\s*row-gap:\s*4px;/);
-  assert.match(extractCssRuleBlock(css, '#coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th .o2-tht {'), /flex:\s*1 1 180px;/);
+  assert.match(
+    extractCssRuleBlock(
+      css,
+      '#coord-tasks-detail-pane .pt-ctask-threads > .o2-th .o2-thh,\n#coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th .o2-thh {',
+    ),
+    /flex-wrap:\s*wrap;\s*row-gap:\s*4px;/,
+  );
+  assert.match(
+    extractCssRuleBlock(
+      css,
+      '#coord-tasks-detail-pane .pt-ctask-threads > .o2-th .o2-tht,\n#coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th .o2-tht {',
+    ),
+    /flex:\s*1 1 180px;/,
+  );
   assert.match(extractCssRuleBlock(css, '.o2-threads {'), /container-type:\s*inline-size;\s*container-name:\s*pt-threads;/);
   assert.match(css, /@container\s+pt-threads\s*\(max-width:\s*500px\)\s*\{[\s\S]*?\.o2-threads\s*>\s*\.o2-h\s*\{[^}]*flex-wrap:\s*wrap;[\s\S]*?\.o2-h-title\s*\{[^}]*flex:\s*1 1 100%;[\s\S]*?\.pt-ctask-hdr-right\s*\{[^}]*flex:\s*1 1 100%;[^}]*justify-content:\s*flex-start;/);
 
@@ -439,6 +451,13 @@ test('tsk-068 视觉精修：工作线程一体化容器与细间隔线、窄屏
   assert.match(lightDangerBlk, /color:\s*#b42318;/);
   assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .dec-btn.dec-btn-danger:hover:not(:disabled) {'), /color:\s*#912018;/);
   assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .dec-btn.dec-btn-custom {'), /color:\s*var\(--pt-sub\);/);
-  assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .dec-custom-input {'), /background:\s*#ffffff;/);
+  assert.match(
+    extractCssRuleBlock(
+      css,
+      ':root[data-theme="light"] input[type="text"].dec-custom-input,\n:root[data-theme="light"] .dec-custom-input {',
+    ),
+    /background:\s*#ffffff;/,
+  );
+  assert.match(css, /:root\[data-theme="light"\]\s+input\[type="text"\]\.dec-custom-input:focus/);
   assert.match(css, /:root\[data-status-tint="off"\]\s+\.decisions-hdr:hover:not\(:disabled\)/);
 });

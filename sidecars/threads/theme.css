@@ -11911,11 +11911,13 @@ a.btn-link-primary:hover {
   opacity: 0.55;
   cursor: not-allowed;
 }
+:root[data-theme="light"] input[type="text"].dec-custom-input,
 :root[data-theme="light"] .dec-custom-input {
   background: #ffffff;
   border-color: var(--pt-line);
   color: var(--pt-fg);
 }
+:root[data-theme="light"] input[type="text"].dec-custom-input:focus,
 :root[data-theme="light"] .dec-custom-input:focus {
   border-color: color-mix(in srgb, var(--pt-warn) 65%, transparent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--pt-warn) 18%, transparent);
@@ -21232,10 +21234,12 @@ button.pt-ctask-detail-arch-clear[hidden] {
 #coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th {
   padding: 10px 8px;
 }
+#coord-tasks-detail-pane .pt-ctask-threads > .o2-th .o2-thh,
 #coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th .o2-thh {
   flex-wrap: wrap;
   row-gap: 4px;
 }
+#coord-tasks-detail-pane .pt-ctask-threads > .o2-th .o2-tht,
 #coord-tasks-groups.pt-ctask-groups.is-laned .pt-ctask-threads > .o2-th .o2-tht {
   flex: 1 1 180px;
 }
