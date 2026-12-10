@@ -1293,7 +1293,7 @@ test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 38, 19
   const enAttachKeys = Object.keys(I18N.en).filter((k) => k.startsWith('attach')).sort();
   const zhCnAttachKeys = Object.keys(I18N['zh-CN']).filter((k) => k.startsWith('attach')).sort();
   const zhTwAttachKeys = Object.keys(I18N['zh-TW']).filter((k) => k.startsWith('attach')).sort();
-  assert.equal(enAttachKeys.length, 36);
+  assert.equal(enAttachKeys.length, 43);
   assert.deepEqual(zhCnAttachKeys, enAttachKeys);
   assert.deepEqual(zhTwAttachKeys, enAttachKeys);
 

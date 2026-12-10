@@ -369,6 +369,7 @@ function buildClientBootMetaPayload() {
     startedVersion: STARTED_VERSION,
     startedGitSha,
     apiRevision: SERVER_API_REVISION,
+    capabilities: SERVER_CAPABILITIES,
     bootToken: BOOT_TOKEN,
     locale: localeState.locale,
     uiLanguage: localeState.uiLanguage,
@@ -707,7 +708,7 @@ app.api(
   '/api/thread_messages',
   async (data = {}) => {
     try {
-      return await getThreadMessages({
+      const res = await getThreadMessages({
         threadId: data.threadId || '',
         clientStamp: data.stamp || '',
         markRead: data.markRead === '1' || data.markRead === 'true' || data.markRead === true,
@@ -717,6 +718,13 @@ app.api(
         conversationId: data.conversationId || '',
         projectId: data.projectId || '',
       });
+      if (res && typeof res === 'object' && res.ok) {
+        return {
+          ...res,
+          serverInfo: buildServerInfo(),
+        };
+      }
+      return res;
     } catch (err) {
       return { ok: false, error: err.message, locale: resolveAppLocale() };
     }
@@ -857,6 +865,7 @@ async function handleModels(data = {}) {
       defaultModelEnum: catalog.defaultModel?.modelEnum || '',
       error: catalog.error || '',
       locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
     };
   } catch (err) {
     return {

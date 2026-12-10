@@ -2191,6 +2191,8 @@
         typesText
           ? `Supports ${typesText} (max 4 MB)`
           : 'Binary uploads are not supported by this model',
+      attachMenuPasteTitle: 'Paste image from clipboard',
+      attachMenuPasteDesc: (shortcut) => `Insert screenshot directly (${shortcut})`,
       attachMenuWorkspaceTitle: 'Reference workspace file',
       attachMenuWorktreeTitle: 'Reference Worktree file',
       attachMenuWorkspaceDesc: (isWt) =>
@@ -2199,6 +2201,14 @@
           : 'Search files in the current workspace',
       attachMenuPasteDropHint: (shortcut) =>
         `Tip: Paste screenshot (${shortcut}) or drag & drop files`,
+      attachClipboardFallbackToast: (shortcut) =>
+        `Clipboard read unavailable here; input focused, press ${shortcut} to paste`,
+      attachClipboardEmptyToast: (shortcut) =>
+        `No image found in clipboard. Copy a screenshot and press ${shortcut}.`,
+      attachClipboardUnreadableToast:
+        'Clipboard image could not be read by the Webview. Try saving as PNG and uploading or dragging the file.',
+      attachArchivedBlockedToast: 'Archived threads are read-only and cannot attach files.',
+      attachReadonlyBlockedToast: 'Attachments cannot be added in this read-only thread view.',
       attachWsSearchHeader: 'Select file',
       attachWsBackTip: 'Back to attachment menu',
       attachWsSearchPh: 'Filter by file name or path…',
@@ -4581,6 +4591,8 @@
         typesText
           ? `支持 ${typesText}（单文件最大 4 MB）`
           : '当前模型不支持二进制文件上传',
+      attachMenuPasteTitle: '从剪贴板粘贴图片',
+      attachMenuPasteDesc: (shortcut) => `直接读取剪贴板截图（${shortcut}）`,
       attachMenuWorkspaceTitle: '引用工作区文件',
       attachMenuWorktreeTitle: '引用 Worktree 文件',
       attachMenuWorkspaceDesc: (isWt) =>
@@ -4589,6 +4601,14 @@
           : '在当前工作区目录中搜索并引用相对路径',
       attachMenuPasteDropHint: (shortcut) =>
         `支持 ${shortcut} 粘贴截图，或直接拖拽文件到输入框`,
+      attachClipboardFallbackToast: (shortcut) =>
+        `当前环境无法直接读取剪贴板，已聚焦输入框，请按 ${shortcut} 粘贴截图`,
+      attachClipboardEmptyToast: (shortcut) =>
+        `剪贴板中暂无图片，请先截图或复制图片后按 ${shortcut} 粘贴`,
+      attachClipboardUnreadableToast:
+        'Webview 暂未能读取剪贴板中的图片格式，请尝试截图保存为 PNG 后上传或拖拽文件。',
+      attachArchivedBlockedToast: '已归档线程为只读状态，无法添加附件。',
+      attachReadonlyBlockedToast: '当前只读线程视图暂不支持添加附件。',
       attachWsSearchHeader: '选择引用文件',
       attachWsBackTip: '返回附件菜单',
       attachWsSearchPh: '输入文件名或相对路径搜索…',
@@ -6952,6 +6972,8 @@
         typesText
           ? `支援 ${typesText}（單檔最大 4 MB）`
           : '目前模型不支援二進位檔案上傳',
+      attachMenuPasteTitle: '從剪貼簿貼上圖片',
+      attachMenuPasteDesc: (shortcut) => `直接讀取剪貼簿截圖（${shortcut}）`,
       attachMenuWorkspaceTitle: '引用工作區檔案',
       attachMenuWorktreeTitle: '引用 Worktree 檔案',
       attachMenuWorkspaceDesc: (isWt) =>
@@ -6960,6 +6982,14 @@
           : '在目前工作區目錄中搜尋並引用相對路徑',
       attachMenuPasteDropHint: (shortcut) =>
         `支援 ${shortcut} 貼上截圖，或直接拖曳檔案到輸入框`,
+      attachClipboardFallbackToast: (shortcut) =>
+        `目前環境無法直接讀取剪貼簿，已聚焦輸入框，請按 ${shortcut} 貼上截圖`,
+      attachClipboardEmptyToast: (shortcut) =>
+        `剪貼簿中目前沒有圖片，請先截圖或複製圖片後按 ${shortcut} 貼上`,
+      attachClipboardUnreadableToast:
+        'Webview 暫未能讀取剪貼簿中的圖片格式，請嘗試截圖儲存為 PNG 後上傳或拖曳檔案。',
+      attachArchivedBlockedToast: '已封存執行緒為唯讀狀態，無法新增附件。',
+      attachReadonlyBlockedToast: '目前唯讀執行緒檢視暫不支援新增附件。',
       attachWsSearchHeader: '選擇引用檔案',
       attachWsBackTip: '返回附件選單',
       attachWsSearchPh: '輸入檔名或相對路徑搜尋…',
@@ -7333,6 +7363,8 @@
       '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 11H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.5-1.5 4.5-4 5"/><path d="M19 11h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.5-1.5 4.5-4 5"/></svg>',
     image:
       '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+    clipboard:
+      '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>',
     close: '<svg class="ico ico-xs" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   };
 
@@ -26155,6 +26187,9 @@
         if (s === 'en') return 'en';
         return '';
       };
+      const capabilities = Array.isArray(parsed.capabilities)
+        ? parsed.capabilities.map((c) => String(c || '').trim()).filter(Boolean)
+        : [];
       return {
         startedVersion: String(parsed.startedVersion || '').trim(),
         startedGitSha: String(parsed.startedGitSha || '').trim(),
@@ -26163,6 +26198,7 @@
         locale: normBootLoc(parsed.locale),
         uiLanguage: normBootUiLang(parsed.uiLanguage),
         detectedLocale: normBootLoc(parsed.detectedLocale),
+        capabilities,
         fromMeta: true,
       };
     } catch {
@@ -26171,6 +26207,18 @@
   }
 
   let clientBootAnchor = readClientBootMeta();
+  if (
+    clientBootAnchor &&
+    typeof EXPECTED_SERVER_API_REVISION === 'number' &&
+    clientBootAnchor.apiRevision === EXPECTED_SERVER_API_REVISION &&
+    Array.isArray(clientBootAnchor.capabilities) &&
+    clientBootAnchor.capabilities.length > 0 &&
+    typeof serverCapabilities !== 'undefined' &&
+    serverCapabilities instanceof Set &&
+    serverCapabilities.size === 0
+  ) {
+    serverCapabilities = new Set(clientBootAnchor.capabilities);
+  }
   let lastServerInfoSnapshot = null;
 
   function buildBackendMismatchSignature(m) {
@@ -26748,14 +26796,39 @@
       if (appliedCurVer && typeof pluginUpdateAppliedVersion !== 'undefined') {
         pluginUpdateAppliedVersion = appliedCurVer;
       }
-    } else if (expectServerInfo || (fromState && !data.error && 'threads' in data)) {
-      serverCapabilities = new Set();
-      backendVersionMismatch = {
-        kind: 'stale_backend',
-        startedVersion: '',
-        diskVersion: '',
-        reason: 'missing_server_info',
-      };
+    } else {
+      const isErrorPayload = Boolean(
+        data.error ||
+          data.ok === false ||
+          data.errorCode ||
+          Number(data.statusCode) >= 400 ||
+          Number(data.status) >= 400 ||
+          (!('threads' in data) &&
+            data.ok !== true &&
+            ('message' in data || 'detail' in data || 'code' in data)),
+      );
+      const hasLegacySuccessShape = Boolean(
+        (fromState && !isErrorPayload && 'threads' in data) ||
+          (expectServerInfo &&
+            !isErrorPayload &&
+            (data.ok === true ||
+              'threads' in data ||
+              'currentVersion' in data ||
+              'action' in data ||
+              'settings' in data ||
+              'tasks' in data ||
+              'task' in data ||
+              'thread' in data)),
+      );
+      if (hasLegacySuccessShape) {
+        serverCapabilities = new Set();
+        backendVersionMismatch = {
+          kind: 'stale_backend',
+          startedVersion: '',
+          diskVersion: '',
+          reason: 'missing_server_info',
+        };
+      }
     }
 
     const nextKey = buildBackendMismatchSignature(backendVersionMismatch);
@@ -46588,6 +46661,9 @@
         } else if (data?.locale && typeof applyLocale === 'function') {
           applyLocale(data.locale);
         }
+        if (data && typeof data === 'object' && typeof inspectServerInfo === 'function') {
+          inspectServerInfo(data);
+        }
         if (Array.isArray(data?.models)) {
           selectableModels = data.models;
           selectableModelsLoadedAt = Date.now();
@@ -50035,6 +50111,9 @@
         applyServerLocaleHint(data, uiLangToken);
       } else if (data.locale && typeof applyLocale === 'function') {
         applyLocale(data.locale);
+      }
+      if (typeof inspectServerInfo === 'function') {
+        inspectServerInfo(data);
       }
       if (!data.ok) {
         renderThreadLoadError(data.error || L().threadLoadErrFallback);
@@ -54230,12 +54309,14 @@
       .split(';')[0]
       .trim();
     if (mime === 'image/jpg') mime = 'image/jpeg';
+    if (mime === 'image/x-ms-bmp' || mime === 'image/x-bmp') mime = 'image/bmp';
     if (mime) return mime;
     const lowerName = String(rawName || '').trim().toLowerCase();
     if (lowerName.endsWith('.png')) return 'image/png';
     if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
     if (lowerName.endsWith('.webp')) return 'image/webp';
     if (lowerName.endsWith('.gif')) return 'image/gif';
+    if (lowerName.endsWith('.bmp')) return 'image/bmp';
     if (lowerName.endsWith('.heic')) return 'image/heic';
     if (lowerName.endsWith('.heif')) return 'image/heif';
     if (lowerName.endsWith('.pdf')) return 'application/pdf';
@@ -54676,8 +54757,18 @@
     );
     const isArchived = Boolean(typeof openThreadObj !== 'undefined' && openThreadObj?.archived);
     if (!list.length || isExtCtx || isInternalDossier || isArchived) {
+      if (
+        bar.hidden &&
+        !bar.innerHTML &&
+        renderComposerAttachBar._renderKey === '__hidden__' &&
+        renderComposerAttachBar._lastBar === bar
+      ) {
+        return;
+      }
       bar.hidden = true;
       bar.innerHTML = '';
+      renderComposerAttachBar._renderKey = '__hidden__';
+      renderComposerAttachBar._lastBar = bar;
       return;
     }
 
@@ -54690,19 +54781,58 @@
       typeof getThreadAttachmentPolicy === 'function'
         ? getThreadAttachmentPolicy(typeof openThreadObj !== 'undefined' ? openThreadObj : null)
         : null;
+    const isInputDisabled = Boolean(
+      getAttachDomNode(
+        'chat-input',
+        typeof elChatInput !== 'undefined' ? elChatInput : null,
+      )?.disabled,
+    );
+    const loc = typeof curLocale !== 'undefined' ? String(curLocale || 'en') : 'en';
+    const sigItems = [];
+    const itemEntries = [];
 
-    bar.innerHTML = list
-      .map((att, idx) => {
-        if (!att) return '';
-        let compatErr = '';
-        if (
-          att.kind !== 'workspace_file' &&
-          activePolicy &&
-          typeof validateBinaryMimeAgainstPolicy === 'function'
-        ) {
-          const chk = validateBinaryMimeAgainstPolicy(att.mimeType, att.name, activePolicy, t);
-          if (chk && !chk.ok) compatErr = chk.error || '';
-        }
+    for (let idx = 0; idx < list.length; idx += 1) {
+      const att = list[idx];
+      if (!att) continue;
+      let compatErr = '';
+      if (
+        att.kind !== 'workspace_file' &&
+        activePolicy &&
+        typeof validateBinaryMimeAgainstPolicy === 'function'
+      ) {
+        const chk = validateBinaryMimeAgainstPolicy(att.mimeType, att.name, activePolicy, t);
+        if (chk && !chk.ok) compatErr = chk.error || '';
+      }
+      sigItems.push([
+        idx,
+        att.id || '',
+        att.kind || '',
+        att.name || '',
+        att.path || '',
+        att.ext || '',
+        att.mimeType || '',
+        Number(att.byteSize) || 0,
+        att.previewDataUrl ? String(att.previewDataUrl.length) : '',
+        compatErr,
+      ]);
+      itemEntries.push({ att, idx, compatErr });
+    }
+    const renderSig = JSON.stringify({
+      loc,
+      wt: isWtScope ? 1 : 0,
+      dis: isInputDisabled ? 1 : 0,
+      items: sigItems,
+    });
+    if (
+      renderComposerAttachBar._renderKey === renderSig &&
+      renderComposerAttachBar._lastBar === bar &&
+      !bar.hidden
+    ) {
+      return;
+    }
+
+    bar.innerHTML = itemEntries
+      .map(({ att, idx, compatErr }) => {
         const compatClass = compatErr ? ' is-incompatible' : '';
         const compatAttr = compatErr ? ` data-incompatible="1"` : '';
         if (att.kind === 'image' && att.previewDataUrl) {
@@ -54735,11 +54865,17 @@
       })
       .join('');
     bar.hidden = false;
+    renderComposerAttachBar._renderKey = renderSig;
+    renderComposerAttachBar._lastBar = bar;
   }
 
   function clearComposerAttachments({ render = true, syncSend = true } = {}) {
     if (typeof pendingComposerAttachments !== 'undefined' && Array.isArray(pendingComposerAttachments)) {
       pendingComposerAttachments.length = 0;
+    }
+    if (typeof renderComposerAttachBar === 'function') {
+      renderComposerAttachBar._renderKey = '';
+      renderComposerAttachBar._lastBar = null;
     }
     if (render) {
       renderComposerAttachBar();
@@ -54824,6 +54960,131 @@
     return true;
   }
 
+  async function transcodeImageFileToPng(file, fallbackName = 'pasted-image.bmp') {
+    if (
+      !file ||
+      typeof document === 'undefined' ||
+      typeof document.createElement !== 'function'
+    ) {
+      return null;
+    }
+    let canvas = null;
+    try {
+      canvas = document.createElement('canvas');
+    } catch {
+      return null;
+    }
+    if (
+      !canvas ||
+      typeof canvas.getContext !== 'function' ||
+      typeof canvas.toBlob !== 'function'
+    ) {
+      return null;
+    }
+    const drawToCanvas = (srcObj, w, h) => {
+      if (!w || !h || w <= 0 || h <= 0) return false;
+      canvas.width = w;
+      canvas.height = h;
+      const ctx2d = canvas.getContext('2d');
+      if (!ctx2d || typeof ctx2d.drawImage !== 'function') return false;
+      ctx2d.drawImage(srcObj, 0, 0);
+      return true;
+    };
+
+    let drawn = false;
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(file);
+        try {
+          drawn = drawToCanvas(bitmap, Number(bitmap?.width) || 0, Number(bitmap?.height) || 0);
+        } finally {
+          if (typeof bitmap?.close === 'function') {
+            try {
+              bitmap.close();
+            } catch {
+              // Ignore bitmap close errors
+            }
+          }
+        }
+      } catch {
+        drawn = false;
+      }
+    }
+
+    if (!drawn && typeof Image === 'function') {
+      let objUrl = '';
+      try {
+        if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+          objUrl = URL.createObjectURL(file);
+        } else {
+          const b64 = await readAttachmentFileAsBase64(file);
+          const mime = normalizeAttachmentMimeType(file.type, file.name) || 'image/bmp';
+          objUrl = `data:${mime};base64,${b64}`;
+        }
+        drawn = await new Promise((resolve) => {
+          try {
+            const img = new Image();
+            img.onload = () => {
+              resolve(
+                drawToCanvas(
+                  img,
+                  Number(img.naturalWidth || img.width) || 0,
+                  Number(img.naturalHeight || img.height) || 0,
+                ),
+              );
+            };
+            img.onerror = () => resolve(false);
+            img.src = objUrl;
+          } catch {
+            resolve(false);
+          }
+        });
+      } catch {
+        drawn = false;
+      } finally {
+        if (objUrl && objUrl.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          try {
+            URL.revokeObjectURL(objUrl);
+          } catch {
+            // Ignore revokeObjectURL errors
+          }
+        }
+      }
+    }
+
+    if (!drawn) return null;
+
+    const pngBlob = await new Promise((resolve) => {
+      try {
+        canvas.toBlob((blob) => resolve(blob || null), 'image/png');
+      } catch {
+        resolve(null);
+      }
+    });
+    if (!pngBlob) return null;
+
+    const cleanBase = String(file.name || fallbackName || 'pasted-image.bmp').trim();
+    const pngName = /\.bmp$/i.test(cleanBase)
+      ? cleanBase.replace(/\.bmp$/i, '.png')
+      : /\.png$/i.test(cleanBase)
+        ? cleanBase
+        : `${cleanBase}.png`;
+    if (typeof File === 'function') {
+      try {
+        return new File([pngBlob], pngName, { type: 'image/png' });
+      } catch {
+        // Fallback below if File constructor fails in mock runtime
+      }
+    }
+    return {
+      name: pngName,
+      type: 'image/png',
+      size: Number(pngBlob.size) || 0,
+      ...(pngBlob._dataUrl ? { _dataUrl: pngBlob._dataUrl } : {}),
+      arrayBuffer: typeof pngBlob.arrayBuffer === 'function' ? () => pngBlob.arrayBuffer() : undefined,
+    };
+  }
+
   async function addComposerAttachmentFiles(rawFiles) {
     if (!canUseThreadAttachments()) return 0;
     const files = Array.isArray(rawFiles) ? rawFiles : [...(rawFiles || [])];
@@ -54867,7 +55128,7 @@
     let addedCount = 0;
 
     for (let i = 0; i < files.length; i += 1) {
-      const file = files[i];
+      let file = files[i];
       if (!file) continue;
       if (
         openThreadId !== reqThreadId ||
@@ -54888,14 +55149,38 @@
         }
         break;
       }
-      const rawType = normalizeAttachmentMimeType(file.type, file.name);
-      const extHint = rawType.startsWith('image/')
+      let rawType = normalizeAttachmentMimeType(file.type, file.name);
+      let extHint = rawType.startsWith('image/')
         ? rawType.replace('image/', '').replace('jpeg', 'jpg')
         : rawType === 'application/pdf'
           ? 'pdf'
           : 'bin';
-      const fileName =
+      let fileName =
         String(file.name || '').trim() || `pasted-image-${Date.now()}-${i + 1}.${extHint}`;
+      if (
+        rawType === 'image/bmp' &&
+        policy?.allowImages &&
+        Array.isArray(policy.allowedImageMimes) &&
+        policy.allowedImageMimes.includes('image/png')
+      ) {
+        const bmpDeclared = Number(file.size);
+        if (!Number.isFinite(bmpDeclared) || bmpDeclared <= maxSingle * 6) {
+          const transcoded = await transcodeImageFileToPng(file, fileName);
+          if (
+            openThreadId !== reqThreadId ||
+            (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) !== reqEpoch ||
+            !canUseThreadAttachments(openThreadObj)
+          ) {
+            break;
+          }
+          if (transcoded) {
+            file = transcoded;
+            rawType = 'image/png';
+            extHint = 'png';
+            fileName = String(file.name || '').trim() || `pasted-image-${Date.now()}-${i + 1}.png`;
+          }
+        }
+      }
       const mimeCheck = validateBinaryMimeAgainstPolicy(rawType, fileName, policy, t);
       if (!mimeCheck.ok) {
         if (typeof flashToast === 'function') {
@@ -55050,6 +55335,13 @@
     if (pill) {
       pill.classList?.remove?.('is-drag-over');
     }
+    const threadScreenEl = getAttachDomNode(
+      'thread-screen',
+      typeof elThreadScreen !== 'undefined' ? elThreadScreen : null,
+    );
+    if (threadScreenEl) {
+      threadScreenEl.classList?.remove?.('is-drag-over');
+    }
   }
 
   function closeAttachMenu({ keepFocus = false, restoreTrigger = false, restoreHeader = true } = {}) {
@@ -55091,6 +55383,10 @@
   function resetThreadAttachmentsState({ clearAttachments = false } = {}) {
     closeAttachMenu({ restoreHeader: false });
     resetAttachDragState();
+    if (typeof renderComposerAttachBar === 'function') {
+      renderComposerAttachBar._renderKey = '';
+      renderComposerAttachBar._lastBar = null;
+    }
     if (clearAttachments) {
       clearComposerAttachments({ render: true, syncSend: true });
     }
@@ -55259,7 +55555,28 @@
         ? t.attachMenuPasteDropHint(shortcut)
         : `Paste (${shortcut}) or drag & drop`;
     const imageIco = typeof ICONS !== 'undefined' && ICONS.image ? ICONS.image : '+';
+    const clipboardIco =
+      typeof ICONS !== 'undefined' && (ICONS.clipboard || ICONS.copy)
+        ? ICONS.clipboard || ICONS.copy
+        : 'V';
     const folderIco = typeof ICONS !== 'undefined' && ICONS.folder ? ICONS.folder : 'F';
+    const pasteItemHtml = policy.allowImages
+      ? `
+          <button type="button" id="pt-attach-opt-paste" class="pt-attach-opt" role="menuitem" data-attach-action="clipboard">
+            <span class="pt-attach-opt-ico" aria-hidden="true">${clipboardIco}</span>
+            <span class="pt-attach-opt-body">
+              <span class="pt-attach-opt-top">
+                <span class="pt-attach-opt-title">${esc(t.attachMenuPasteTitle || 'Paste image from clipboard')}</span>
+                <span class="pt-attach-kbd">${esc(shortcut)}</span>
+              </span>
+              <span class="pt-attach-opt-desc">${esc(
+                typeof t.attachMenuPasteDesc === 'function'
+                  ? t.attachMenuPasteDesc(shortcut)
+                  : `Insert screenshot directly (${shortcut})`,
+              )}</span>
+            </span>
+          </button>`
+      : '';
 
     menuEl.innerHTML = `
       <div class="pt-attach-menu-card">
@@ -55273,7 +55590,7 @@
               <span class="pt-attach-opt-top"><span class="pt-attach-opt-title">${esc(t.attachMenuUploadTitle || 'Upload image / file')}</span></span>
               <span class="pt-attach-opt-desc">${esc(uploadDesc)}</span>
             </span>
-          </button>
+          </button>${pasteItemHtml}
           <button type="button" id="pt-attach-opt-workspace" class="pt-attach-opt" role="menuitem" data-attach-action="workspace">
             <span class="pt-attach-opt-ico" aria-hidden="true">${folderIco}</span>
             <span class="pt-attach-opt-body">
@@ -55352,16 +55669,21 @@
 
   function triggerAttachFileUpload() {
     if (!canUseThreadAttachments(openThreadObj)) return false;
+    const t = typeof L === 'function' ? L() : {};
     const policy = getThreadAttachmentPolicy(openThreadObj);
     if (!policy.allowImages && !policy.allowPdf) {
+      closeAttachMenu({ restoreHeader: true });
       if (typeof flashToast === 'function') {
-        flashToast(
-          typeof L().attachMenuUploadDesc === 'function'
-            ? L().attachMenuUploadDesc('')
-            : 'Binary uploads are not supported',
-          'warn',
-          3400,
-        );
+        const reasonMsg = policy.isClaudeSshRemoteMirror
+          ? t.claudeSshAttachMirrorNoImageToast ||
+            'SSH Incremental Mirror forbids image uploads. Reference repository file paths instead.'
+          : policy.isClaudeSshStdinReview
+            ? t.claudeSshAttachStdinNoImageToast ||
+              'SSH Isolated Stdin Review forbids image uploads. Use workspace file references or switch to Remote Workspace.'
+            : typeof t.attachMenuUploadDesc === 'function'
+              ? t.attachMenuUploadDesc('')
+              : 'Binary uploads are not supported';
+        flashToast(reasonMsg, 'warn', 3400);
       }
       return false;
     }
@@ -55369,18 +55691,162 @@
       'pt-attach-file-input',
       typeof elAttachFileInput !== 'undefined' ? elAttachFileInput : null,
     );
-    closeAttachMenu({ restoreHeader: true });
-    if (!fileInput) return false;
+    if (!fileInput) {
+      closeAttachMenu({ restoreHeader: true });
+      return false;
+    }
     fileInput.accept = policy.acceptAttr;
+    fileInput.classList?.add?.('sr-only');
+    if (fileInput.hidden) fileInput.hidden = false;
     try {
       fileInput.value = '';
     } catch {
       // Ignore read-only mock file input value resets
     }
-    if (typeof fileInput.click === 'function') {
-      fileInput.click();
+    const closeAfterTrigger = () => {
+      if (typeof attachMenuOpen !== 'undefined' && attachMenuOpen) {
+        closeAttachMenu({ restoreHeader: true });
+      }
+    };
+    try {
+      if (typeof fileInput.click === 'function') {
+        fileInput.click();
+      }
+    } finally {
+      Promise.resolve().then(closeAfterTrigger);
     }
     return true;
+  }
+
+  async function triggerAttachClipboardPaste() {
+    if (!canUseThreadAttachments(openThreadObj)) return false;
+    const t = typeof L === 'function' ? L() : {};
+    const policy = getThreadAttachmentPolicy(openThreadObj);
+    if (!policy.allowImages) {
+      closeAttachMenu({ keepFocus: true });
+      if (typeof flashToast === 'function') {
+        const reasonMsg = policy.isClaudeSshRemoteMirror
+          ? t.claudeSshAttachMirrorNoImageToast ||
+            'SSH Incremental Mirror forbids image uploads. Reference repository file paths instead.'
+          : policy.isClaudeSshStdinReview
+            ? t.claudeSshAttachStdinNoImageToast ||
+              'SSH Isolated Stdin Review forbids image uploads. Use workspace file references or switch to Remote Workspace.'
+            : typeof t.attachMenuUploadDesc === 'function'
+              ? t.attachMenuUploadDesc('')
+              : 'Image uploads are not supported';
+        flashToast(reasonMsg, 'warn', 3600);
+      }
+      return false;
+    }
+
+    const shortcut = getAttachPasteShortcutLabel();
+    const canReadApi =
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.read === 'function';
+    let readPromise = null;
+    let readFailed = false;
+    if (canReadApi) {
+      try {
+        readPromise = navigator.clipboard.read();
+      } catch {
+        readFailed = true;
+      }
+    } else {
+      readFailed = true;
+    }
+
+    closeAttachMenu({ keepFocus: true });
+
+    const extractedFiles = [];
+    if (readPromise && !readFailed) {
+      try {
+        const clipItems = await readPromise;
+        for (const item of clipItems || []) {
+          const itemTypes = item?.types ? [...item.types] : [];
+          if (!itemTypes.length || typeof item.getType !== 'function') continue;
+          const imgTypes = itemTypes.filter((tp) => String(tp || '').toLowerCase().startsWith('image/'));
+          if (imgTypes.length > 0) {
+            const preferredType =
+              imgTypes.find((tp) => {
+                const low = String(tp).toLowerCase();
+                return low !== 'image/bmp' && low !== 'image/x-ms-bmp' && low !== 'image/x-bmp';
+              }) || imgTypes[0];
+            try {
+              const blob = await item.getType(preferredType);
+              if (blob) {
+                const cleanType = normalizeAttachmentMimeType(blob.type || preferredType) || 'image/png';
+                const ext =
+                  cleanType.replace(/^image\//, '').replace('jpeg', 'jpg').replace(/[^a-z0-9]/gi, '') ||
+                  'png';
+                const fileName = `clipboard-image-${Date.now()}-${extractedFiles.length + 1}.${ext}`;
+                let fileObj = blob;
+                if (typeof File === 'function') {
+                  try {
+                    fileObj = new File([blob], fileName, { type: cleanType });
+                  } catch {
+                    fileObj = blob;
+                  }
+                }
+                if (fileObj && !fileObj.name) {
+                  try {
+                    Object.defineProperty(fileObj, 'name', { value: fileName, configurable: true });
+                  } catch {
+                    fileObj = {
+                      name: fileName,
+                      type: cleanType,
+                      size: Number(blob.size) || 0,
+                      ...(blob._dataUrl ? { _dataUrl: blob._dataUrl } : {}),
+                      arrayBuffer: typeof blob.arrayBuffer === 'function' ? () => blob.arrayBuffer() : undefined,
+                    };
+                  }
+                }
+                if (fileObj) extractedFiles.push(fileObj);
+                continue;
+              }
+            } catch {
+              // Fall through to text/html fallback if image blob read fails
+            }
+          }
+          if (itemTypes.includes('text/html')) {
+            try {
+              const htmlBlob = await item.getType('text/html');
+              const htmlText = typeof htmlBlob?.text === 'function' ? await htmlBlob.text() : '';
+              if (htmlText && typeof extractImagesFromHtmlClipboard === 'function') {
+                extractedFiles.push(...extractImagesFromHtmlClipboard(htmlText));
+              }
+            } catch {
+              // Ignore html fallback read errors
+            }
+          }
+        }
+      } catch {
+        readFailed = true;
+      }
+    }
+
+    const chatInputEl = getAttachDomNode(
+      'chat-input',
+      typeof elChatInput !== 'undefined' ? elChatInput : null,
+    );
+    if (extractedFiles.length > 0) {
+      const added = await addComposerAttachmentFiles(extractedFiles);
+      chatInputEl?.focus?.();
+      return added > 0;
+    }
+
+    chatInputEl?.focus?.();
+    if (typeof flashToast === 'function') {
+      const msg = readFailed
+        ? typeof t.attachClipboardFallbackToast === 'function'
+          ? t.attachClipboardFallbackToast(shortcut)
+          : `Clipboard read unavailable here; input focused, press ${shortcut} to paste`
+        : typeof t.attachClipboardEmptyToast === 'function'
+          ? t.attachClipboardEmptyToast(shortcut)
+          : `No image found in clipboard. Copy a screenshot and press ${shortcut}.`;
+      flashToast(msg, 'warn', 3600);
+    }
+    return false;
   }
 
   async function fetchAttachWorkspaceFiles(query = '') {
@@ -55696,26 +56162,128 @@
     }
   }
 
+  function extractImagesFromHtmlClipboard(htmlStr) {
+    const srcText = String(htmlStr || '');
+    if (!srcText || srcText.length > 12 * 1024 * 1024) return [];
+    const maxSingle =
+      typeof MAX_ATTACHMENT_SINGLE_BYTES === 'number'
+        ? MAX_ATTACHMENT_SINGLE_BYTES
+        : 4 * 1024 * 1024;
+    const maxCount = typeof MAX_COMPOSER_ATTACHMENTS === 'number' ? MAX_COMPOSER_ATTACHMENTS : 5;
+    const out = [];
+    const lowerHtml = srcText.toLowerCase();
+    let pos = 0;
+    while (pos < srcText.length && out.length < maxCount) {
+      const imgIdx = lowerHtml.indexOf('<img', pos);
+      if (imgIdx === -1) break;
+      const nextCh = lowerHtml[imgIdx + 4] || '';
+      if (nextCh && !/[\s/>]/.test(nextCh)) {
+        pos = imgIdx + 4;
+        continue;
+      }
+      const tagEnd = srcText.indexOf('>', imgIdx + 4);
+      if (tagEnd === -1) break;
+      pos = tagEnd + 1;
+      const tagSlice = srcText.slice(imgIdx, tagEnd + 1);
+      const srcMatch = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tagSlice);
+      if (!srcMatch) continue;
+      const rawSrc = String(srcMatch[1] ?? srcMatch[2] ?? '').trim();
+      if (!rawSrc || !rawSrc.toLowerCase().startsWith('data:image/')) continue;
+      const commaIdx = rawSrc.indexOf(',');
+      if (commaIdx <= 5) continue;
+      const header = rawSrc.slice(5, commaIdx).toLowerCase();
+      if (!header.endsWith(';base64')) continue;
+      const rawMime = header.slice(0, -7).split(';')[0].trim();
+      const mime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+      if (
+        mime !== 'image/png' &&
+        mime !== 'image/jpeg' &&
+        mime !== 'image/webp' &&
+        mime !== 'image/gif' &&
+        mime !== 'image/bmp'
+      ) {
+        continue;
+      }
+      const b64Clean = rawSrc.slice(commaIdx + 1).replace(/\s+/g, '');
+      if (!b64Clean || /[^A-Za-z0-9+/=]/.test(b64Clean)) continue;
+      const estBytes = decodeBase64ByteLength(b64Clean);
+      if (estBytes <= 0 || estBytes > maxSingle) continue;
+      let bytes = null;
+      try {
+        if (typeof atob === 'function') {
+          const bin = atob(b64Clean);
+          bytes = new Uint8Array(bin.length);
+          for (let k = 0; k < bin.length; k += 1) {
+            bytes[k] = bin.charCodeAt(k);
+          }
+        } else if (typeof Buffer === 'function') {
+          bytes = new Uint8Array(Buffer.from(b64Clean, 'base64'));
+        }
+      } catch {
+        bytes = null;
+      }
+      if (!bytes || !bytes.byteLength || bytes.byteLength > maxSingle) continue;
+      const ext = mime.replace('image/', '').replace('jpeg', 'jpg');
+      const fileName = `pasted-image-${Date.now()}-${out.length + 1}.${ext}`;
+      if (typeof File === 'function') {
+        try {
+          out.push(new File([bytes], fileName, { type: mime }));
+          continue;
+        } catch {
+          // Fallback below if File constructor is unavailable in mock DOM
+        }
+      }
+      const copyBuf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      out.push({
+        name: fileName,
+        type: mime,
+        size: bytes.byteLength,
+        arrayBuffer: async () => copyBuf,
+      });
+    }
+    return out;
+  }
+
   function extractFilesFromClipboard(clipboardData) {
     if (!clipboardData) return [];
     const out = [];
+    const seenRefs = new Set();
+    const seenKeys = new Set();
+    const fileSig = (f) =>
+      `${String(f?.name || '').trim()}|${Number(f?.size) || 0}|${normalizeAttachmentMimeType(f?.type, f?.name)}`;
     const items = clipboardData.items ? [...clipboardData.items] : [];
-    if (items.length > 0) {
-      for (const item of items) {
-        if (!item || item.kind !== 'file') continue;
-        const f = typeof item.getAsFile === 'function' ? item.getAsFile() : item.file || null;
-        if (f) out.push(f);
-      }
+    for (const item of items) {
+      if (!item || item.kind !== 'file') continue;
+      const f = typeof item.getAsFile === 'function' ? item.getAsFile() : item.file || null;
+      if (!f || seenRefs.has(f)) continue;
+      seenRefs.add(f);
+      seenKeys.add(fileSig(f));
+      out.push(f);
     }
-    if (!out.length && clipboardData.files) {
-      for (const f of [...clipboardData.files]) {
-        if (f) out.push(f);
+    const rawFiles = clipboardData.files ? [...clipboardData.files] : [];
+    for (const f of rawFiles) {
+      if (!f || seenRefs.has(f)) continue;
+      const sig = fileSig(f);
+      if (out.length > 0 && seenKeys.has(sig)) continue;
+      seenRefs.add(f);
+      seenKeys.add(sig);
+      out.push(f);
+    }
+    if (!out.length && typeof clipboardData.getData === 'function') {
+      const htmlStr = String(clipboardData.getData('text/html') || '');
+      if (htmlStr) {
+        out.push(...extractImagesFromHtmlClipboard(htmlStr));
       }
     }
     return out;
   }
 
   async function handleComposerPaste(e) {
+    const pasteOpts =
+      arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object'
+        ? arguments[1]
+        : {};
+    const fromDocumentFallback = Boolean(pasteOpts.fromDocumentFallback || e?._ptFromDocFallback);
     if (e?._ptPasteHandled) return false;
     if (e && typeof e === 'object') {
       e._ptPasteHandled = true;
@@ -55736,7 +56304,7 @@
       supportsThreadAttachments() &&
       typeof canUseThreadAttachments === 'function' &&
       canUseThreadAttachments(openThreadObj);
-    const files = canAttach ? extractFilesFromClipboard(cd) : [];
+    const files = extractFilesFromClipboard(cd);
     const hasImage = files.some((f) =>
       normalizeAttachmentMimeType(f?.type, f?.name).startsWith('image/'),
     );
@@ -55744,10 +56312,65 @@
       typeof cd?.getData === 'function'
         ? String(cd.getData('text/plain') || cd.getData('Text') || '')
         : '';
+    const hasHint =
+      typeof clipboardHasAttachmentHint === 'function' ? clipboardHasAttachmentHint(cd) : false;
+
+    if (!canAttach && (files.length > 0 || (!plainText && hasHint))) {
+      if (!plainText || fromDocumentFallback) {
+        e?.preventDefault?.();
+      }
+      if (isRich && plainText && !fromDocumentFallback) {
+        e?.preventDefault?.();
+        if (typeof insertComposerPlainTextAtSelection === 'function') {
+          insertComposerPlainTextAtSelection(chatInput, plainText);
+          if (typeof autoResizeInput === 'function') autoResizeInput();
+          if (typeof syncSlashMenuFromInput === 'function') syncSlashMenuFromInput();
+          if (typeof syncActiveSlashSkillWithInput === 'function') {
+            syncActiveSlashSkillWithInput();
+          }
+        }
+      }
+      if (typeof flashToast === 'function' && typeof getAttachBlockedReasonToast === 'function') {
+        flashToast(getAttachBlockedReasonToast(openThreadObj), 'warn', 4200);
+      }
+      return Boolean(isRich && plainText && !fromDocumentFallback);
+    }
+
+    if (canAttach && files.length === 0 && !plainText && hasHint) {
+      e?.preventDefault?.();
+      const t = typeof L === 'function' ? L() : {};
+      const policy =
+        typeof getThreadAttachmentPolicy === 'function'
+          ? getThreadAttachmentPolicy(openThreadObj)
+          : null;
+      if (policy && !policy.allowImages) {
+        if (typeof flashToast === 'function') {
+          const msg = policy.isClaudeSshRemoteMirror
+            ? t.claudeSshAttachMirrorNoImageToast ||
+              'SSH Incremental Mirror forbids image uploads. Reference repository file paths instead.'
+            : policy.isClaudeSshStdinReview
+              ? t.claudeSshAttachStdinNoImageToast ||
+                'SSH Isolated Stdin Review forbids image uploads. Use workspace file references or switch to Remote Workspace.'
+              : typeof t.attachMenuUploadDesc === 'function'
+                ? t.attachMenuUploadDesc('')
+                : 'Image uploads are not supported';
+          flashToast(msg, 'warn', 3800);
+        }
+      } else if (typeof flashToast === 'function') {
+        flashToast(
+          t.attachClipboardUnreadableToast ||
+            'Clipboard image could not be read by the Webview. Try saving as PNG and uploading or dragging the file.',
+          'warn',
+          4200,
+        );
+      }
+      return false;
+    }
 
     if (isRich) {
+      if (fromDocumentFallback && !files.length) return false;
       e?.preventDefault?.();
-      if (plainText && typeof insertComposerPlainTextAtSelection === 'function') {
+      if (plainText && !fromDocumentFallback && typeof insertComposerPlainTextAtSelection === 'function') {
         insertComposerPlainTextAtSelection(chatInput, plainText);
         if (typeof autoResizeInput === 'function') autoResizeInput();
         if (typeof syncSlashMenuFromInput === 'function') syncSlashMenuFromInput();
@@ -55757,16 +56380,51 @@
       }
       if (files.length && canAttach) {
         await addComposerAttachmentFiles(files);
+        if (fromDocumentFallback) chatInput?.focus?.();
       }
-      return Boolean(files.length || plainText);
+      return Boolean(files.length || (plainText && !fromDocumentFallback));
     }
 
     if (!canAttach || !files.length) return false;
-    if (hasImage && !plainText) {
+    if ((hasImage && !plainText) || fromDocumentFallback) {
       e?.preventDefault?.();
     }
     await addComposerAttachmentFiles(files);
+    if (fromDocumentFallback) chatInput?.focus?.();
     return true;
+  }
+
+  function clipboardHasAttachmentHint(cd) {
+    if (!cd) return false;
+    const types = cd.types ? [...cd.types].map((t) => String(t || '').toLowerCase()) : [];
+    if (types.some((t) => t === 'files' || t.startsWith('image/'))) return true;
+    const items = cd.items ? [...cd.items] : [];
+    return items.some(
+      (it) => it && (it.kind === 'file' || String(it.type || '').toLowerCase().startsWith('image/')),
+    );
+  }
+
+  function getAttachBlockedReasonToast(th = typeof openThreadObj !== 'undefined' ? openThreadObj : null) {
+    const t = typeof L === 'function' ? L() : {};
+    if (typeof supportsThreadAttachments !== 'function' || !supportsThreadAttachments()) {
+      return (
+        t.attachUnsupportedBackendErr ||
+        'Current Sidecar backend is outdated (missing thread_attachments capability). Please reopen APT or reload the Antigravity window.'
+      );
+    }
+    if (th?.archived) {
+      return t.attachArchivedBlockedToast || 'Archived threads are read-only and cannot attach files.';
+    }
+    if (
+      (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) ||
+      th?.purpose === 'task_dossier_refresh' ||
+      (typeof dossierReturnInternalThreadId !== 'undefined' &&
+        dossierReturnInternalThreadId &&
+        dossierReturnInternalThreadId === (th?.threadId || (typeof openThreadId !== 'undefined' ? openThreadId : '')))
+    ) {
+      return t.attachReadonlyBlockedToast || 'Attachments cannot be added in this read-only thread view.';
+    }
+    return t.attachReadonlyBlockedToast || 'Attachments cannot be added in this read-only thread view.';
   }
 
   function hasFilesInDataTransfer(dt) {
@@ -55794,17 +56452,34 @@
   }
 
   function handleComposerDragEnter(e) {
-    if (!canUseThreadAttachments(openThreadObj)) return false;
     if (!hasFilesInDataTransfer(e?.dataTransfer)) return false;
+    if (!canUseThreadAttachments(openThreadObj)) {
+      e?.preventDefault?.();
+      return false;
+    }
     e?.preventDefault?.();
     attachDragDepth += 1;
     getAttachComposerPillEl()?.classList?.add?.('is-drag-over');
+    getAttachDomNode(
+      'thread-screen',
+      typeof elThreadScreen !== 'undefined' ? elThreadScreen : null,
+    )?.classList?.add?.('is-drag-over');
     return true;
   }
 
   function handleComposerDragOver(e) {
-    if (!canUseThreadAttachments(openThreadObj)) return false;
     if (!hasFilesInDataTransfer(e?.dataTransfer)) return false;
+    if (!canUseThreadAttachments(openThreadObj)) {
+      e?.preventDefault?.();
+      if (e?.dataTransfer && 'dropEffect' in e.dataTransfer) {
+        try {
+          e.dataTransfer.dropEffect = 'none';
+        } catch {
+          // Ignore immutable dropEffect in mock events
+        }
+      }
+      return false;
+    }
     e?.preventDefault?.();
     if (e?.dataTransfer && 'dropEffect' in e.dataTransfer) {
       try {
@@ -55814,31 +56489,55 @@
       }
     }
     getAttachComposerPillEl()?.classList?.add?.('is-drag-over');
+    getAttachDomNode(
+      'thread-screen',
+      typeof elThreadScreen !== 'undefined' ? elThreadScreen : null,
+    )?.classList?.add?.('is-drag-over');
     return true;
   }
 
   function handleComposerDragLeave(e) {
     attachDragDepth = Math.max(0, attachDragDepth - 1);
     const pill = getAttachComposerPillEl();
-    if (!pill) {
-      attachDragDepth = 0;
+    const threadScreenEl = getAttachDomNode(
+      'thread-screen',
+      typeof elThreadScreen !== 'undefined' ? elThreadScreen : null,
+    );
+    const dragScope =
+      threadScreenEl && pill && typeof threadScreenEl.contains === 'function' && threadScreenEl.contains(pill)
+        ? threadScreenEl
+        : pill || threadScreenEl;
+    if (!dragScope) {
+      resetAttachDragState();
       return;
     }
     const relTarget = e?.relatedTarget;
     if (
       attachDragDepth === 0 ||
-      (relTarget && typeof pill.contains === 'function' && !pill.contains(relTarget))
+      (relTarget && typeof dragScope.contains === 'function' && !dragScope.contains(relTarget))
     ) {
-      attachDragDepth = 0;
-      pill.classList?.remove?.('is-drag-over');
+      resetAttachDragState();
     }
   }
 
   async function handleComposerDrop(e) {
     resetAttachDragState();
-    if (!canUseThreadAttachments(openThreadObj)) return false;
+    const hasHint = hasFilesInDataTransfer(e?.dataTransfer);
     const files = extractFilesFromDataTransfer(e?.dataTransfer);
-    if (!files.length) return false;
+    if (!canUseThreadAttachments(openThreadObj)) {
+      if (files.length || hasHint) {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        if (typeof flashToast === 'function' && typeof getAttachBlockedReasonToast === 'function') {
+          flashToast(getAttachBlockedReasonToast(openThreadObj), 'warn', 4200);
+        }
+      }
+      return false;
+    }
+    if (!files.length) {
+      if (hasHint) e?.preventDefault?.();
+      return false;
+    }
     e?.preventDefault?.();
     e?.stopPropagation?.();
     await addComposerAttachmentFiles(files);
@@ -55859,19 +56558,25 @@
       typeof elAttachFileInput !== 'undefined' ? elAttachFileInput : null,
     );
     if (fileInput && typeof fileInput.addEventListener === 'function') {
+      fileInput.addEventListener('click', (e) => {
+        e?.stopPropagation?.();
+      });
       fileInput.addEventListener('change', async () => {
         const files = fileInput.files ? [...fileInput.files] : [];
         try {
-          fileInput.value = '';
-        } catch {
-          // Ignore mock input resets
-        }
-        if (files.length > 0) {
-          await addComposerAttachmentFiles(files);
-          getAttachDomNode(
-            'chat-input',
-            typeof elChatInput !== 'undefined' ? elChatInput : null,
-          )?.focus?.();
+          if (files.length > 0) {
+            await addComposerAttachmentFiles(files);
+            getAttachDomNode(
+              'chat-input',
+              typeof elChatInput !== 'undefined' ? elChatInput : null,
+            )?.focus?.();
+          }
+        } finally {
+          try {
+            fileInput.value = '';
+          } catch {
+            // Ignore mock input resets
+          }
         }
       });
     }
@@ -55952,6 +56657,8 @@
         const act = actEl.dataset?.attachAction || '';
         if (act === 'upload') {
           triggerAttachFileUpload();
+        } else if (act === 'clipboard') {
+          triggerAttachClipboardPaste();
         } else if (act === 'workspace') {
           enterAttachWorkspaceSearchMode();
         } else if (act === 'ws-back') {
@@ -56032,24 +56739,93 @@
       });
     }
 
-    const pill = getAttachComposerPillEl();
-    if (pill && typeof pill.addEventListener === 'function') {
-      pill.addEventListener('dragenter', (e) => {
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('paste', (e) => {
+        if (e?._ptPasteHandled) return;
+        const threadScreenEl = getAttachDomNode(
+          'thread-screen',
+          typeof elThreadScreen !== 'undefined' ? elThreadScreen : null,
+        );
+        if (!threadScreenEl || threadScreenEl.hidden) return;
+        if (typeof activeModalCtx !== 'undefined' && activeModalCtx) return;
+        const modalBackdropEl = getAttachDomNode(
+          'pt-modal-backdrop',
+          typeof elModalBackdrop !== 'undefined' ? elModalBackdrop : null,
+        );
+        if (modalBackdropEl && !modalBackdropEl.hidden) return;
+        const active = document.activeElement;
+        const curChatInput =
+          typeof getComposerInputEl === 'function'
+            ? getComposerInputEl()
+            : getAttachDomNode(
+                'chat-input',
+                typeof elChatInput !== 'undefined' ? elChatInput : null,
+              );
+        const insideChatInput = Boolean(
+          active &&
+            curChatInput &&
+            (active === curChatInput ||
+              (typeof curChatInput.contains === 'function' && curChatInput.contains(active))),
+        );
+        if (active && !insideChatInput) {
+          const tag = String(active.tagName || '').toUpperCase();
+          const isOtherEditable = Boolean(
+            tag === 'INPUT' ||
+              tag === 'TEXTAREA' ||
+              tag === 'SELECT' ||
+              active.isContentEditable === true ||
+              String(active.getAttribute?.('contenteditable') || '').toLowerCase() === 'true',
+          );
+          if (isOtherEditable) return;
+        }
+        const cd = e?.clipboardData;
+        const files = extractFilesFromClipboard(cd);
+        const hasHint =
+          typeof clipboardHasAttachmentHint === 'function' && clipboardHasAttachmentHint(cd);
+        if (!files.length && !hasHint) return;
+        handleComposerPaste(e, { fromDocumentFallback: !insideChatInput });
+      });
+    }
+
+    const bindDragTarget = (el) => {
+      if (!el || typeof el.addEventListener !== 'function') return;
+      el.addEventListener('dragenter', (e) => {
         handleComposerDragEnter(e);
       });
-      pill.addEventListener('dragover', (e) => {
+      el.addEventListener('dragover', (e) => {
         handleComposerDragOver(e);
       });
-      pill.addEventListener('dragleave', (e) => {
+      el.addEventListener('dragleave', (e) => {
         handleComposerDragLeave(e);
       });
-      pill.addEventListener('drop', (e) => {
+      el.addEventListener('drop', (e) => {
         handleComposerDrop(e);
       });
+    };
+    const threadScreenDropZone = getAttachDomNode(
+      'thread-screen',
+      typeof elThreadScreen !== 'undefined' ? elThreadScreen : null,
+    );
+    const pill = getAttachComposerPillEl();
+    if (threadScreenDropZone) {
+      bindDragTarget(threadScreenDropZone);
+      if (
+        pill &&
+        pill !== threadScreenDropZone &&
+        (typeof threadScreenDropZone.contains !== 'function' ||
+          !threadScreenDropZone.contains(pill))
+      ) {
+        bindDragTarget(pill);
+      }
+    } else if (pill) {
+      bindDragTarget(pill);
     }
 
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('blur', () => {
+        resetAttachDragState();
+      });
+      window.addEventListener('dragend', () => {
         resetAttachDragState();
       });
     }

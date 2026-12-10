@@ -6755,6 +6755,9 @@ button.msg-user-att-thumb-btn.is-fallback:disabled {
 :root[data-theme="light"] .composer-pill.is-drag-over:focus-within {
   background: color-mix(in srgb, var(--pt-accent) 5.5%, #ffffff);
 }
+#thread-screen.is-drag-over {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--pt-accent) 44%, transparent);
+}
 
 .composer-model-banner {
   display: flex;
@@ -7285,6 +7288,17 @@ button.composer-attach-thumb-btn {
 button.composer-attach-thumb-btn:hover:not(:disabled) {
   border-color: var(--pt-line-strong);
 }
+.composer-attach-thumb-card.is-incompatible button.composer-attach-thumb-btn,
+.composer-attach-thumb-card.is-incompatible button.composer-attach-thumb-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--pt-warn) 68%, var(--pt-line));
+  background: var(--pt-warn-soft);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pt-warn) 36%, transparent);
+}
+:root[data-theme="light"] .composer-attach-thumb-card.is-incompatible button.composer-attach-thumb-btn,
+:root[data-theme="light"] .composer-attach-thumb-card.is-incompatible button.composer-attach-thumb-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--pt-warn) 62%, rgba(15, 23, 42, 0.16));
+  background: color-mix(in srgb, var(--pt-warn) 12%, #ffffff);
+}
 .composer-attach-thumb-img {
   width: 100%;
   height: 100%;
@@ -7309,6 +7323,16 @@ button.composer-attach-thumb-btn:hover:not(:disabled) {
 :root[data-theme="light"] .composer-attach-chip {
   background: color-mix(in srgb, var(--pt-fg) 3.8%, #ffffff);
   border-color: rgba(15, 23, 42, 0.11);
+}
+.composer-attach-chip.is-incompatible {
+  border-color: color-mix(in srgb, var(--pt-warn) 64%, var(--pt-line));
+  background: var(--pt-warn-soft);
+  color: var(--pt-fg);
+}
+:root[data-theme="light"] .composer-attach-chip.is-incompatible {
+  border-color: color-mix(in srgb, var(--pt-warn) 58%, rgba(15, 23, 42, 0.16));
+  background: color-mix(in srgb, var(--pt-warn) 11%, #ffffff);
+  color: var(--pt-fg);
 }
 .composer-attach-ext {
   display: inline-flex;
@@ -7864,6 +7888,22 @@ button.pt-attach-opt:disabled {
   background: var(--pt-accent-soft);
   color: var(--pt-accent);
   border: 1px solid color-mix(in srgb, var(--pt-accent) 32%, transparent);
+}
+.pt-attach-kbd {
+  font-family: var(--pt-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--pt-fg) 6%, transparent);
+  border: 1px solid var(--pt-line);
+  color: var(--pt-sub);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+:root[data-theme="light"] .pt-attach-kbd {
+  background: rgba(15, 23, 42, 0.045);
+  border-color: rgba(15, 23, 42, 0.12);
 }
 .pt-attach-hint {
   padding: 6px 10px 7px;
