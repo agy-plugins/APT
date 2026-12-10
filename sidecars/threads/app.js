@@ -16232,6 +16232,7 @@
         ? Math.max(0, Math.min(rmTotal, Math.floor(rawRmDone)))
         : 0;
     const rmPct = rmTotal > 0 ? Math.max(0, Math.min(100, Math.round((rmDone / rmTotal) * 100))) : 0;
+    const isRmDone = rmTotal > 0 && rmDone >= rmTotal;
     const stInfo =
       typeof getTaskStatusBadgeInfo === 'function'
         ? getTaskStatusBadgeInfo(task?.status, t)
@@ -16258,9 +16259,15 @@
       archivedCnt > 0 && typeof t.coordTaskCountArchived === 'function'
         ? `<span class="pt-ctask-master-arch tabular">${esc(t.coordTaskCountArchived(archivedCnt))}</span>`
         : '';
+    const todoText =
+      rmTotal > 0
+        ? typeof t?.coordTaskRoadmapBadge === 'function'
+          ? t.coordTaskRoadmapBadge(rmDone, rmTotal)
+          : `${rmDone}/${rmTotal}`
+        : '';
     const progressHtml =
       rmTotal > 0
-        ? `<span class="pt-ctask-master-progress" aria-hidden="true"><span class="pt-ctask-master-fill${rmDone >= rmTotal ? ' is-done' : ''}" style="width:${rmPct}%"></span></span>`
+        ? `<span class="pt-ctask-master-prog${isRmDone ? ' is-done' : ''}" data-todo-pct="${rmPct}"><span class="pt-ctask-master-prog-fill" style="width:${rmPct}%" aria-hidden="true"></span><span class="pt-ctask-master-prog-txt">${esc(todoText)}</span><span class="pt-ctask-master-prog-pct">${rmPct}%</span></span>`
         : '';
     return `<button type="button" class="pt-ctask-master-item is-${laneKey}${isSel ? ' is-selected' : ''}" data-action="coord-task-master-select" data-task-key="${esc(taskKey)}" data-task-visual-status="${esc(visual)}"${isSel ? ' aria-current="true"' : ''} title="${esc(tipParts.filter(Boolean).join(' | '))}"><span class="pt-ctask-master-top"><span class="pt-ctask-master-dot" aria-hidden="true"></span><span class="pt-ctask-master-id mono">${esc(localId)}</span>${badgeHtml}${archHtml}</span><span class="pt-ctask-master-title">${esc(title)}</span>${progressHtml}</button>`;
   }
@@ -42329,6 +42336,65 @@
     return `idx:${idx}`;
   }
 
+  function getThreadsMasterItemSlotKey(el, idx) {
+    const cl = el?.classList;
+    if (!cl || typeof cl.contains !== 'function') return `idx:${idx}`;
+    if (cl.contains('pt-ctask-master-top')) return 'slot:top';
+    if (cl.contains('pt-ctask-master-title')) return 'slot:title';
+    if (cl.contains('pt-ctask-master-prog')) return 'slot:prog';
+    return `idx:${idx}`;
+  }
+
+  function getThreadsMasterProgSlotKey(el, idx) {
+    const cl = el?.classList;
+    if (!cl || typeof cl.contains !== 'function') return `idx:${idx}`;
+    if (cl.contains('pt-ctask-master-prog-fill')) return 'slot:fill';
+    if (cl.contains('pt-ctask-master-prog-txt')) return 'slot:txt';
+    if (cl.contains('pt-ctask-master-prog-pct')) return 'slot:pct';
+    return `idx:${idx}`;
+  }
+
+  function patchThreadsMasterItem(existItem, nextItem) {
+    if (!existItem || !nextItem) return;
+    syncElementAttributes(existItem, nextItem);
+    if (
+      typeof existItem.outerHTML === 'string' &&
+      typeof nextItem.outerHTML === 'string' &&
+      existItem.outerHTML === nextItem.outerHTML
+    ) {
+      return;
+    }
+    reconcileKeyedChildren(
+      existItem,
+      nextItem.children ? [...nextItem.children] : [],
+      typeof getThreadsMasterItemSlotKey === 'function'
+        ? getThreadsMasterItemSlotKey
+        : (_el, idx) => `idx:${idx}`,
+      (existSlot, nextSlot) => {
+        if (existSlot.classList?.contains?.('pt-ctask-master-prog')) {
+          syncElementAttributes(existSlot, nextSlot);
+          if (
+            typeof existSlot.outerHTML === 'string' &&
+            typeof nextSlot.outerHTML === 'string' &&
+            existSlot.outerHTML === nextSlot.outerHTML
+          ) {
+            return;
+          }
+          reconcileKeyedChildren(
+            existSlot,
+            nextSlot.children ? [...nextSlot.children] : [],
+            typeof getThreadsMasterProgSlotKey === 'function'
+              ? getThreadsMasterProgSlotKey
+              : (_el, idx) => `idx:${idx}`,
+            patchElementInPlace,
+          );
+          return;
+        }
+        patchElementInPlace(existSlot, nextSlot);
+      },
+    );
+  }
+
   function patchThreadsMasterList(existMaster, nextMaster) {
     if (!existMaster || !nextMaster) return;
     syncElementAttributes(existMaster, nextMaster);
@@ -42363,7 +42429,9 @@
                 existPart,
                 nextPart.children ? [...nextPart.children] : [],
                 (el) => el?.getAttribute?.('data-task-key') || el?.dataset?.taskKey || '',
-                patchElementInPlace,
+                typeof patchThreadsMasterItem === 'function'
+                  ? patchThreadsMasterItem
+                  : patchElementInPlace,
               );
               return;
             }

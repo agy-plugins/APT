@@ -1966,12 +1966,56 @@ test('6. Static guardrails: zero layout-mode hacks, 19 infinite / 0 transition:a
     /:root\[data-theme="light"\]\s+\.pt-ctask-master-badge\s*\{/,
     /:root\[data-status-tint="off"\]\s+\.pt-ctask-master-badge\s*\{/,
     /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-ctask-master-badge\s*\{/,
-    /:root\[data-theme="light"\]\s+\.pt-ctask-master-fill,/,
-    /:root\[data-status-tint="off"\]\s+\.pt-ctask-master-fill,/,
-    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-ctask-master-fill,/,
+    /\.pt-ctask-master-prog\s*\{/,
+    /\.pt-ctask-master-prog-fill\s*\{/,
+    /\.pt-ctask-master-prog\.is-done\s+\.pt-ctask-master-prog-fill\s*\{/,
+    /\.pt-ctask-master-prog\.is-done\s+\.pt-ctask-master-prog-txt\s*\{/,
+    /:root\[data-theme="light"\]\s+\.pt-ctask-master-prog\s*\{/,
+    /:root\[data-theme="light"\]\s+\.pt-ctask-master-prog-fill\s*\{/,
+    /:root\[data-theme="light"\]\s+\.pt-ctask-master-prog\.is-done\s+\.pt-ctask-master-prog-fill\s*\{/,
+    /:root\[data-theme="light"\]\s+\.pt-ctask-master-prog\.is-done\s+\.pt-ctask-master-prog-txt\s*\{/,
+    /:root\[data-status-tint="off"\]\s+\.pt-ctask-master-prog,\s*:root\[data-status-tint="off"\]\s+\.pt-ctask-master-prog\.is-done\s*\{/,
+    /:root\[data-status-tint="off"\]\s+\.pt-ctask-master-prog-fill,\s*:root\[data-status-tint="off"\]\s+\.pt-ctask-master-prog\.is-done\s+\.pt-ctask-master-prog-fill\s*\{/,
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-ctask-master-prog,\s*:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-ctask-master-prog\.is-done\s*\{/,
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-ctask-master-prog-fill,\s*:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-ctask-master-prog\.is-done\s+\.pt-ctask-master-prog-fill\s*\{/,
+    /\.pt-ctask-master-item\.is-selected\s+\.pt-ctask-master-prog\s*\{/,
+    /:root\[data-theme="light"\]\s+\.pt-ctask-master-item\.is-selected\s+\.pt-ctask-master-prog\s*\{/,
+    /:root\[data-status-tint="off"\]\s+\.pt-ctask-master-item\.is-selected\s+\.pt-ctask-master-prog/,
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-ctask-master-item\.is-selected\s+\.pt-ctask-master-prog/,
+    /:root\[data-theme="light"\]\s+\.pt-ctask-detail-progress-fill\s*\{/,
+    /:root\[data-status-tint="off"\]\s+\.pt-ctask-detail-progress-fill\s*\{/,
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-ctask-detail-progress-fill\s*\{/,
   ]) {
     assert.match(cssNoComments, selectorPattern, `Missing 4-theme parity rule matching ${selectorPattern}`);
   }
+
+  // Scheme 1 master-rail capsule geometry, transition safety & wide fixed-height contract
+  assert.match(
+    cssNoComments,
+    /\.pt-ctask-master-prog\s*\{[^}]*height:\s*18px;[^}]*margin-top:\s*6px;[^}]*padding:\s*0 8px;[^}]*border-radius:\s*var\(--pt-r-pill\);[^}]*overflow:\s*hidden;/s,
+  );
+  assert.match(
+    cssNoComments,
+    /\.pt-ctask-master-prog-fill\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0 auto 0 0;[^}]*border-radius:\s*var\(--pt-r-pill\);[^}]*pointer-events:\s*none;[^}]*transition:\s*width 160ms ease;/s,
+  );
+  assert.match(
+    cssNoComments,
+    /\.pt-ctask-master-prog-txt,\s*\.pt-ctask-master-prog-pct\s*\{[^}]*position:\s*relative;[^}]*z-index:\s*1;[^}]*font-size:\s*11px;[^}]*line-height:\s*1;[^}]*font-variant-numeric:\s*tabular-nums;[^}]*white-space:\s*nowrap;/s,
+  );
+  const wide640Block = cssNoComments.match(/@container\s+pt-threads\s*\(min-width:\s*640px\)\s*\{([\s\S]*?)\n\}/);
+  assert.ok(wide640Block, 'Missing @container pt-threads (min-width: 640px) block');
+  assert.match(
+    wide640Block[1],
+    /\.pt-threads-master\s*\{[^}]*position:\s*sticky;[^}]*top:\s*12px;[^}]*height:\s*min\(640px,\s*calc\(100vh - 96px\)\);[^}]*max-height:\s*min\(640px,\s*calc\(100vh - 96px\)\);[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/s,
+  );
+  assert.match(
+    wide640Block[1],
+    /\.pt-threads-detail\s*\{[^}]*border-left:\s*1px solid var\(--pt-line\);[^}]*margin-left:\s*-1px;/s,
+  );
+  const baseMasterBlock = cssNoComments.match(/(?:^|\n)\.pt-threads-master\s*\{([\s\S]*?)\n\}/);
+  assert.ok(baseMasterBlock, 'Missing base .pt-threads-master block');
+  assert.match(baseMasterBlock[1], /max-height:\s*260px;/);
+  assert.doesNotMatch(baseMasterBlock[1], /\bheight:\s*min\(640px/);
 
   // Trilingual I18N 1:1 symmetry, zero U+00B7, Scheme C+D keys & pipe guard
   const i18n = extractConstObject(appSrc, 'const I18N = {');
@@ -2019,5 +2063,183 @@ test('6. Static guardrails: zero layout-mode hacks, 19 infinite / 0 transition:a
         `I18N ${lang}.${key} must not contain " | "`,
       );
     }
+  }
+});
+
+test('7. Scheme 1 left master-rail in-bar text capsule: rendering, 0..100 clamping, XSS safety, trilingual locale & in-place polling reconciliation', async () => {
+  const baseMs = Date.now();
+  let curSnap = makeSnap({
+    locale: 'en',
+    tasks: [
+      makeTask({ key: 'tsk-zero', title: 'No Todos', status: 'active', active: 1, roadmapDone: 0, roadmapTotal: 0, baseMs }),
+      makeTask({ key: 'tsk-part', title: 'Partial Todos', status: 'active', active: 1, roadmapDone: 3, roadmapTotal: 10, baseMs }),
+      makeTask({ key: 'tsk-done', title: 'Done Todos', status: 'active', active: 0, roadmapDone: 3, roadmapTotal: 3, baseMs }),
+      makeTask({ key: 'tsk-over', title: 'Clamped Over', status: 'active', active: 0, roadmapDone: 99, roadmapTotal: 4, baseMs }),
+      makeTask({ key: 'tsk-neg', title: 'Clamped Neg', status: 'active', active: 0, roadmapDone: -5, roadmapTotal: 4, baseMs }),
+      {
+        ...makeTask({ key: 'tsk-inj', title: 'Injection Guard', status: 'active', active: 0, roadmapDone: 0, roadmapTotal: 4, baseMs }),
+        roadmapSummary: { done: '100%;background:red', total: 4 },
+      },
+      {
+        ...makeTask({ key: 'tsk-badtot', title: 'NaN Total', status: 'active', active: 0, roadmapDone: 1, roadmapTotal: 1, baseMs }),
+        roadmapSummary: { done: 1, total: Number.NaN },
+      },
+    ],
+    threads: [
+      makeThread({ id: 'thr-p1', seq: 1, taskId: 'tsk-part', bucket: 'working', baseMs }),
+      makeThread({ id: 'thr-u1', seq: 2, taskId: '', bucket: 'idle', baseMs }),
+    ],
+  });
+
+  const env = await bootResponsiveVm({ getSnap: () => curSnap, initialWidth: 780, initialLocale: 'en' });
+  try {
+    const { doc, hooks } = env;
+    const masterEl = doc.querySelector('#coord-tasks-master');
+    assert.ok(masterEl);
+
+    const readProg = (taskKey) => {
+      const btn = masterEl.querySelector(`.pt-ctask-master-item[data-task-key="${taskKey}"]`);
+      assert.ok(btn, `Missing master item ${taskKey}`);
+      const prog = btn.querySelector('.pt-ctask-master-prog');
+      if (!prog) return null;
+      const fill = prog.querySelector('.pt-ctask-master-prog-fill');
+      const txt = prog.querySelector('.pt-ctask-master-prog-txt');
+      const pct = prog.querySelector('.pt-ctask-master-prog-pct');
+      assert.ok(fill && txt && pct, `${taskKey} must render fill, txt, and pct inside .pt-ctask-master-prog`);
+      return {
+        btn,
+        prog,
+        fill,
+        txt,
+        pct,
+        isDone: prog.classList.contains('is-done'),
+        todoPctAttr: prog.getAttribute('data-todo-pct'),
+        widthStyle: fill.getAttribute('style') || '',
+        txtText: txt.textContent,
+        pctText: pct.textContent,
+      };
+    };
+
+    // Total === 0, NaN total, and ungrouped omit .pt-ctask-master-prog
+    assert.equal(readProg('tsk-zero'), null, 'total === 0 must not render capsule progress bar');
+    assert.equal(readProg('tsk-badtot'), null, 'NaN total must not render capsule progress bar');
+    assert.equal(
+      masterEl.querySelector('#coord-tasks-ungrouped .pt-ctask-master-prog'),
+      null,
+      'Ungrouped directory item must not render progress bar',
+    );
+
+    // 3/10 -> 30%, Todos 3/10, not done
+    const part1 = readProg('tsk-part');
+    assert.equal(part1.isDone, false);
+    assert.equal(part1.todoPctAttr, '30');
+    assert.equal(part1.widthStyle, 'width:30%');
+    assert.equal(part1.txtText, 'Todos 3/10');
+    assert.equal(part1.pctText, '30%');
+
+    // 3/3 -> 100%, .is-done
+    const done1 = readProg('tsk-done');
+    assert.equal(done1.isDone, true);
+    assert.equal(done1.todoPctAttr, '100');
+    assert.equal(done1.widthStyle, 'width:100%');
+    assert.equal(done1.txtText, 'Todos 3/3');
+    assert.equal(done1.pctText, '100%');
+
+    // Clamping >100% and <0% and CSS injection guard
+    const over1 = readProg('tsk-over');
+    assert.equal(over1.isDone, true);
+    assert.equal(over1.todoPctAttr, '100');
+    assert.equal(over1.widthStyle, 'width:100%');
+    assert.equal(over1.txtText, 'Todos 4/4');
+    assert.equal(over1.pctText, '100%');
+
+    const neg1 = readProg('tsk-neg');
+    assert.equal(neg1.isDone, false);
+    assert.equal(neg1.todoPctAttr, '0');
+    assert.equal(neg1.widthStyle, 'width:0%');
+    assert.equal(neg1.txtText, 'Todos 0/4');
+    assert.equal(neg1.pctText, '0%');
+
+    const inj1 = readProg('tsk-inj');
+    assert.equal(inj1.isDone, false);
+    assert.equal(inj1.todoPctAttr, '0');
+    assert.equal(inj1.widthStyle, 'width:0%');
+    assert.equal(inj1.txtText, 'Todos 0/4');
+    assert.equal(inj1.pctText, '0%');
+
+    // Right detail pane retains original fine progress bar (.pt-ctask-detail-progress)
+    const detailProg = doc.querySelector('#coord-tasks-detail-pane .pt-ctask-detail-progress');
+    assert.ok(detailProg, 'Right detail pane must keep .pt-ctask-detail-progress');
+    assert.ok(detailProg.querySelector('.pt-ctask-detail-progress-track .pt-ctask-detail-progress-fill'));
+    assert.equal(doc.querySelector('#coord-tasks-detail-pane .pt-ctask-master-prog'), null);
+
+    // Polling update (3/10 -> 9/10 -> 10/10, 0 -> 2/5) keeps exact DOM nodes in-place!
+    const partBtnBefore = part1.btn;
+    const partProgBefore = part1.prog;
+    const partFillBefore = part1.fill;
+    const zeroBtnBefore = masterEl.querySelector('.pt-ctask-master-item[data-task-key="tsk-zero"]');
+
+    curSnap = makeSnap({
+      locale: 'en',
+      tasks: [
+        makeTask({ key: 'tsk-zero', title: 'No Todos', status: 'active', active: 1, roadmapDone: 2, roadmapTotal: 5, baseMs }),
+        makeTask({ key: 'tsk-part', title: 'Partial Todos', status: 'active', active: 1, roadmapDone: 9, roadmapTotal: 10, baseMs }),
+        makeTask({ key: 'tsk-done', title: 'Done Todos', status: 'active', active: 0, roadmapDone: 3, roadmapTotal: 3, baseMs }),
+      ],
+      threads: [makeThread({ id: 'thr-p1', seq: 1, taskId: 'tsk-part', bucket: 'working', baseMs })],
+    });
+    await hooks.refreshBoard(false);
+
+    const part2 = readProg('tsk-part');
+    assert.strictEqual(part2.btn, partBtnBefore, 'Master item button keeps exact DOM identity on progress poll');
+    assert.strictEqual(part2.prog, partProgBefore, '.pt-ctask-master-prog keeps exact DOM identity on progress poll');
+    assert.strictEqual(part2.fill, partFillBefore, '.pt-ctask-master-prog-fill keeps exact DOM identity for smooth width transition');
+    assert.equal(part2.isDone, false);
+    assert.equal(part2.todoPctAttr, '90');
+    assert.equal(part2.widthStyle, 'width:90%');
+    assert.equal(part2.txtText, 'Todos 9/10');
+    assert.equal(part2.pctText, '90%');
+
+    const zeroToNonZero = readProg('tsk-zero');
+    assert.strictEqual(zeroToNonZero.btn, zeroBtnBefore, 'Master item keeps identity when progress bar appears');
+    assert.equal(zeroToNonZero.widthStyle, 'width:40%');
+    assert.equal(zeroToNonZero.txtText, 'Todos 2/5');
+    assert.equal(zeroToNonZero.pctText, '40%');
+
+    // Complete 10/10 and switch locale -> zh-CN -> zh-TW in-place without node rebuild or stale text
+    curSnap = makeSnap({
+      locale: 'en',
+      tasks: [
+        makeTask({ key: 'tsk-zero', title: 'No Todos', status: 'active', active: 1, roadmapDone: 0, roadmapTotal: 0, baseMs }),
+        makeTask({ key: 'tsk-part', title: 'Partial Todos', status: 'active', active: 1, roadmapDone: 10, roadmapTotal: 10, baseMs }),
+      ],
+      threads: [makeThread({ id: 'thr-p1', seq: 1, taskId: 'tsk-part', bucket: 'working', baseMs })],
+    });
+    await hooks.refreshBoard(false);
+    assert.equal(readProg('tsk-zero'), null, 'Removing todos removes .pt-ctask-master-prog cleanly');
+
+    const partDone = readProg('tsk-part');
+    assert.strictEqual(partDone.prog, partProgBefore);
+    assert.strictEqual(partDone.fill, partFillBefore);
+    assert.equal(partDone.isDone, true);
+    assert.equal(partDone.widthStyle, 'width:100%');
+    assert.equal(partDone.pctText, '100%');
+
+    hooks.applyLocale('zh-CN');
+    const partCn = readProg('tsk-part');
+    assert.strictEqual(partCn.btn, partBtnBefore);
+    assert.strictEqual(partCn.prog, partProgBefore);
+    assert.strictEqual(partCn.fill, partFillBefore);
+    assert.equal(partCn.txtText, '待办 10/10');
+    assert.equal(partCn.pctText, '100%');
+    assert.equal(partCn.txtText.includes('\u00b7'), false);
+
+    hooks.applyLocale('zh-TW');
+    const partTw = readProg('tsk-part');
+    assert.strictEqual(partTw.prog, partProgBefore);
+    assert.equal(partTw.txtText, '待辦 10/10');
+    assert.equal(partTw.pctText, '100%');
+  } finally {
+    env.cleanup();
   }
 });

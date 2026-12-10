@@ -349,10 +349,13 @@ test('tsk-068 视觉精修：工作线程一体化容器与细间隔线、窄屏
   const wide640Css = wide640Match[1];
   assert.match(wide640Css, /\.pt-threads-master-detail\s*\{[^}]*gap:\s*0;[^}]*border-radius:\s*var\(--pt-r-lg\);[^}]*border:\s*1px solid var\(--pt-line\);/s);
   assert.match(wide640Css, /:root\[data-theme="light"\]\s+\.pt-threads-master-detail\s*\{[^}]*background:\s*#ffffff;[^}]*box-shadow:\s*0 1px 2px rgba\(15,\s*23,\s*42,\s*0\.04\);/s);
-  assert.match(wide640Css, /\.pt-threads-master\s*\{[^}]*padding:\s*10px 8px;[^}]*border:\s*0;[^}]*border-right:\s*1px solid var\(--pt-line\);[^}]*background:\s*color-mix\(in srgb,\s*var\(--pt-bg\)\s+34%,\s*transparent\);[^}]*box-shadow:\s*none;/s);
+  assert.match(wide640Css, /\.pt-threads-master\s*\{[^}]*position:\s*sticky;[^}]*top:\s*12px;[^}]*height:\s*min\(640px,\s*calc\(100vh - 96px\)\);[^}]*max-height:\s*min\(640px,\s*calc\(100vh - 96px\)\);[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable;[^}]*padding:\s*10px 8px;[^}]*border:\s*0;[^}]*border-right:\s*1px solid var\(--pt-line\);[^}]*background:\s*color-mix\(in srgb,\s*var\(--pt-bg\)\s+34%,\s*transparent\);[^}]*box-shadow:\s*none;/s);
   assert.match(wide640Css, /:root\[data-theme="light"\]\s+\.pt-threads-master\s*\{[^}]*background:\s*rgba\(15,\s*23,\s*42,\s*0\.018\);[^}]*border-right-color:\s*var\(--pt-line\);[^}]*box-shadow:\s*none;/s);
   assert.match(wide640Css, /\.pt-threads-detail\s*\{[^}]*padding:\s*14px 18px;[^}]*border-left:\s*1px solid var\(--pt-line\);[^}]*margin-left:\s*-1px;/s);
-  assert.match(extractCssRuleBlock(css, '.pt-threads-master {'), /background:\s*color-mix\(in srgb,\s*var\(--pt-bg\)\s+34%,\s*transparent\);/);
+  const baseMasterBlk = extractCssRuleBlock(css, '.pt-threads-master {');
+  assert.match(baseMasterBlk, /background:\s*color-mix\(in srgb,\s*var\(--pt-bg\)\s+34%,\s*transparent\);/);
+  assert.match(baseMasterBlk, /max-height:\s*260px;/);
+  assert.doesNotMatch(baseMasterBlk, /\bheight:\s*min\(640px/);
   assert.match(css, /@container\s+pt-threads\s*\(min-width:\s*840px\)\s*\{[^}]*\.pt-threads-master-detail\s*\{[^}]*gap:\s*0;/s);
 
   const masterItemBlk = extractCssRuleBlock(css, 'button.pt-ctask-master-item {');
