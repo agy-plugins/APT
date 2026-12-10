@@ -2258,26 +2258,27 @@ button.gc-pill:hover {
 
 /* Goal Companion Mini Parallel Tracks (.gc-tracks) */
 .gc-tracks {
-  margin-top: 2px;
-  padding-top: 7px;
-  border-top: 1px solid color-mix(in srgb, var(--gc-tone) 12%, var(--pt-line));
+  margin-top: 3px;
+  padding-top: 9px;
+  border-top: 1px solid color-mix(in srgb, var(--pt-line) 76%, transparent);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
 .gc-tracks-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   min-width: 0;
 }
 .gc-track-row {
+  position: relative;
   --gc-tr-tone: var(--pt-sub);
   appearance: none;
   width: 100%;
   margin: 0;
-  padding: 4px 7px;
+  padding: 5px 7px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2315,6 +2316,8 @@ button.gc-pill:hover {
   color: var(--pt-fg);
 }
 .gc-track-row.is-selected {
+  z-index: 1;
+  margin: 2px 0;
   border-color: color-mix(in srgb, var(--gc-tr-tone) 42%, var(--pt-line));
   background: color-mix(in srgb, var(--gc-tr-tone) 12%, var(--pt-surface-1));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--gc-tr-tone) 14%, transparent);
@@ -2330,6 +2333,21 @@ button.gc-pill:hover {
 }
 .gc-track-row:active:not(:disabled) {
   transform: none;
+}
+.gc-track-row + .gc-track-row::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--pt-line) 74%, transparent);
+  pointer-events: none;
+  transition: opacity 0.14s var(--pt-ease);
+}
+.gc-track-row:is(:hover:not(:disabled), :focus-visible:not(:disabled), .is-selected, .is-active)::before,
+.gc-track-row:is(:hover:not(:disabled), :focus-visible:not(:disabled), .is-selected, .is-active) + .gc-track-row::before {
+  opacity: 0;
 }
 .gc-track-dot {
   width: 6px;
@@ -2638,7 +2656,7 @@ button.gc-pill:hover {
   color: color-mix(in srgb, var(--gc-tone) 82%, #111827);
 }
 :root[data-theme="light"] .gc-tracks {
-  border-top-color: color-mix(in srgb, var(--gc-tone) 15%, var(--pt-line));
+  border-top-color: color-mix(in srgb, var(--pt-line) 76%, transparent);
 }
 :root[data-theme="light"] .gc-track-row[data-track-status="error"] {
   --gc-tr-tone: #dc2626;
@@ -3025,7 +3043,7 @@ button.gc-pill:hover {
   margin-top: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 0;
 }
 
 /* Soft hairline divider shown only when both Running and expanded Ready/Attention sections exist */
@@ -3221,11 +3239,11 @@ button.gc-pill:hover {
 .tasks-subsec {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 0;
 }
 
 .tasks-subsec + .tasks-subsec {
-  margin-top: 6px;
+  margin-top: 5px;
   padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, var(--pt-ol-accent, var(--pt-line)) 11%, var(--pt-line));
 }
@@ -3539,7 +3557,7 @@ button.gc-pill:hover {
   }
   .running-list,
   .tasks-subsec {
-    gap: 4px;
+    gap: 0;
   }
   .o2-h {
     gap: 6px;
@@ -4600,7 +4618,7 @@ svg.done-check-ico {
   background: transparent;
   box-shadow: none;
   margin: 0;
-  padding: 7px 10px;
+  padding: 9px 10px;
 }
 .running-list > .qrow:hover,
 .tasks-body .qrow:hover {
@@ -4664,6 +4682,29 @@ svg.done-check-ico {
 .qrow.active-main:hover {
   --pt-row-hover-boost: 2.4%;
   border-color: color-mix(in srgb, var(--pt-row-accent) 48%, var(--pt-line-strong));
+}
+.running-list > .qrow.active-main,
+.tasks-body .qrow.active-main {
+  z-index: 1;
+  margin: 2px 0;
+}
+.running-list > .qrow + .qrow::before,
+.tasks-body .qrow + .qrow::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--pt-line) 72%, transparent);
+  pointer-events: none;
+  transition: opacity 0.14s var(--pt-ease);
+}
+.running-list > .qrow:is(:hover, :focus-visible, :focus-within, .active-main)::before,
+.running-list > .qrow:is(:hover, :focus-visible, :focus-within, .active-main) + .qrow::before,
+.tasks-body .qrow:is(:hover, :focus-visible, :focus-within, .active-main)::before,
+.tasks-body .qrow:is(:hover, :focus-visible, :focus-within, .active-main) + .qrow::before {
+  opacity: 0;
 }
 :root[data-theme="light"] .qrow {
   --pt-row-accent: #6e7f94;
@@ -5291,10 +5332,11 @@ select option {
 .wt-grid {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0;
 }
 
 .wt-card {
+  position: relative;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--pt-r-md);
@@ -5308,6 +5350,24 @@ select option {
 .wt-card:hover {
   border-color: transparent;
   background: var(--pt-hover);
+}
+.wt-grid > .wt-card + .wt-card::before,
+.wt-card + .wt-card::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--pt-line) 74%, transparent);
+  pointer-events: none;
+  transition: opacity 0.14s var(--pt-ease);
+}
+.wt-grid > .wt-card:is(:hover, :focus-visible, :focus-within, .is-selected, .active-main)::before,
+.wt-grid > .wt-card:is(:hover, :focus-visible, :focus-within, .is-selected, .active-main) + .wt-card::before,
+.wt-card:is(:hover, :focus-visible, :focus-within, .is-selected, .active-main)::before,
+.wt-card:is(:hover, :focus-visible, :focus-within, .is-selected, .active-main) + .wt-card::before {
+  opacity: 0;
 }
 .wt-card-main {
   min-width: 0;
@@ -12227,13 +12287,14 @@ a.btn-link-primary:hover {
 .mem-topics-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0;
 }
 .mem-topic-card {
+  position: relative;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--pt-r-md);
-  padding: 8px 10px;
+  padding: 10px 10px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -12247,6 +12308,8 @@ a.btn-link-primary:hover {
   background: var(--pt-hover);
 }
 .mem-topic-card.is-active {
+  z-index: 1;
+  margin: 2px 0;
   border-color: color-mix(in srgb, var(--pt-accent) 30%, var(--pt-line));
   background: color-mix(in srgb, var(--pt-accent) 10%, var(--pt-surface-2));
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--pt-accent) 10%, transparent);
@@ -12255,6 +12318,24 @@ a.btn-link-primary:hover {
   border-color: color-mix(in srgb, var(--pt-accent) 28%, var(--pt-line));
   background: color-mix(in srgb, var(--pt-accent) 8%, #ffffff);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--pt-accent) 9%, transparent);
+}
+.mem-topics-list > .mem-topic-card + .mem-topic-card::before,
+.mem-topic-card + .mem-topic-card::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--pt-line) 74%, transparent);
+  pointer-events: none;
+  transition: opacity 0.14s var(--pt-ease);
+}
+.mem-topics-list > .mem-topic-card:is(:hover, :focus-visible, :focus-within, .is-active)::before,
+.mem-topics-list > .mem-topic-card:is(:hover, :focus-visible, :focus-within, .is-active) + .mem-topic-card::before,
+.mem-topic-card:is(:hover, :focus-visible, :focus-within, .is-active)::before,
+.mem-topic-card:is(:hover, :focus-visible, :focus-within, .is-active) + .mem-topic-card::before {
+  opacity: 0;
 }
 .mem-topic-card-top {
   display: flex;
@@ -12398,7 +12479,7 @@ button.row-act.act-legacy-split:disabled {
 }
 @media (max-width: 340px) {
   .mem-topic-card {
-    padding: 8px 9px;
+    padding: 9px 9px;
   }
   .mem-topic-acts {
     gap: 4px;
@@ -12849,6 +12930,8 @@ button.row-act.act-legacy-split:disabled {
   flex-wrap: wrap;
   min-height: 26px;
   margin: 0 0 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--pt-line) 76%, transparent);
 }
 
 .archived-card-toggle {
@@ -14707,7 +14790,7 @@ button.row-act.act-legacy-split:disabled {
 .ext-codex-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
 }
 .ext-codex-state {
   padding: 12px 14px;
@@ -14726,7 +14809,8 @@ button.row-act.act-legacy-split:disabled {
   color: var(--pt-danger);
 }
 .ext-codex-card {
-  padding: 9px 10px;
+  position: relative;
+  padding: 10px 10px;
   border-radius: var(--pt-r-md);
   background: transparent;
   border: 1px solid transparent;
@@ -14740,6 +14824,24 @@ button.row-act.act-legacy-split:disabled {
 .ext-codex-card:hover {
   border-color: transparent;
   background: var(--pt-hover);
+}
+.ext-codex-list > .ext-codex-card + .ext-codex-card::before,
+.ext-codex-card + .ext-codex-card::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--pt-line) 74%, transparent);
+  pointer-events: none;
+  transition: opacity 0.14s var(--pt-ease);
+}
+.ext-codex-list > .ext-codex-card:is(:hover, :focus-visible, :focus-within, .is-selected, .active-main)::before,
+.ext-codex-list > .ext-codex-card:is(:hover, :focus-visible, :focus-within, .is-selected, .active-main) + .ext-codex-card::before,
+.ext-codex-card:is(:hover, :focus-visible, :focus-within, .is-selected, .active-main)::before,
+.ext-codex-card:is(:hover, :focus-visible, :focus-within, .is-selected, .active-main) + .ext-codex-card::before {
+  opacity: 0;
 }
 .ext-codex-card-top {
   display: flex;
@@ -15957,8 +16059,57 @@ button.pt-ctask-cnt.is-review:focus-visible {
 .pt-ctask-arch-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0;
   min-width: 0;
+}
+.pt-ctask-arch-task-item > .pt-ctask-arch-list {
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--pt-line) 74%, transparent);
+}
+.pt-ctask-arch-list > .qrow {
+  position: relative;
+  border-radius: var(--pt-r-md);
+  padding: 9px 10px;
+}
+.pt-ctask-arch-list > .qrow:not(.active-main),
+:root[data-theme="light"] .pt-ctask-arch-list > .qrow:not(.active-main),
+:root[data-status-tint="off"] .pt-ctask-arch-list > .qrow:not(.active-main),
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-list > .qrow:not(.active-main) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.pt-ctask-arch-list > .qrow:not(.active-main):hover,
+.pt-ctask-arch-list > .qrow:not(.active-main):focus-within,
+:root[data-theme="light"] .pt-ctask-arch-list > .qrow:not(.active-main):hover,
+:root[data-theme="light"] .pt-ctask-arch-list > .qrow:not(.active-main):focus-within,
+:root[data-status-tint="off"] .pt-ctask-arch-list > .qrow:not(.active-main):hover,
+:root[data-status-tint="off"] .pt-ctask-arch-list > .qrow:not(.active-main):focus-within,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-list > .qrow:not(.active-main):hover,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-list > .qrow:not(.active-main):focus-within {
+  border-color: transparent;
+  background: var(--pt-hover);
+  box-shadow: none;
+}
+.pt-ctask-arch-list > .qrow.active-main {
+  z-index: 1;
+  margin: 2px 0;
+}
+.pt-ctask-arch-list > .qrow + .qrow::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--pt-line) 72%, transparent);
+  pointer-events: none;
+  transition: opacity 0.14s var(--pt-ease);
+}
+.pt-ctask-arch-list > .qrow:is(:hover, :focus-visible, :focus-within, .active-main)::before,
+.pt-ctask-arch-list > .qrow:is(:hover, :focus-visible, :focus-within, .active-main) + .qrow::before {
+  opacity: 0;
 }
 .pt-ctask-arch-sub.collapsed .pt-ctask-arch-list,
 .pt-ctask-arch-list[hidden] {
@@ -16138,6 +16289,8 @@ button.pt-ctask-cnt.is-review:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--pt-line) 76%, transparent);
   min-width: 0;
 }
 .pt-ctask-arch-sec.collapsed .pt-ctask-arch-sec-body,
@@ -16146,6 +16299,7 @@ button.pt-ctask-cnt.is-review:focus-visible {
 }
 
 .pt-ctask-arch-task-item {
+  position: relative;
   border: 1px solid transparent;
   border-radius: var(--pt-r-md);
   background: linear-gradient(
@@ -16210,16 +16364,17 @@ button.pt-ctask-cnt.is-review:focus-visible {
 .pt-ctask-modal-link-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 0;
   max-height: 230px;
   overflow-y: auto;
   padding: 2px 1px;
 }
 .pt-ctask-modal-link-item {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 7px 9px;
+  padding: 8.5px 9px;
   border-radius: var(--pt-r-md);
   border: 1px solid transparent;
   background: transparent;
@@ -16230,6 +16385,24 @@ button.pt-ctask-cnt.is-review:focus-visible {
 .pt-ctask-modal-link-item:hover {
   background: var(--pt-hover);
   border-color: transparent;
+}
+.pt-ctask-modal-link-list > .pt-ctask-modal-link-item + .pt-ctask-modal-link-item::before,
+.pt-ctask-modal-link-item + .pt-ctask-modal-link-item::before {
+  content: '';
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  top: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--pt-line) 74%, transparent);
+  pointer-events: none;
+  transition: opacity 0.14s var(--pt-ease);
+}
+.pt-ctask-modal-link-list > .pt-ctask-modal-link-item:is(:hover, :focus-visible, :focus-within, .is-selected, .is-active)::before,
+.pt-ctask-modal-link-list > .pt-ctask-modal-link-item:is(:hover, :focus-visible, :focus-within, .is-selected, .is-active) + .pt-ctask-modal-link-item::before,
+.pt-ctask-modal-link-item:is(:hover, :focus-visible, :focus-within, .is-selected, .is-active)::before,
+.pt-ctask-modal-link-item:is(:hover, :focus-visible, :focus-within, .is-selected, .is-active) + .pt-ctask-modal-link-item::before {
+  opacity: 0;
 }
 .pt-ctask-modal-link-item input[type="checkbox"] {
   margin-top: 2px;
@@ -17204,14 +17377,15 @@ input[type="text"].pt-arch-label-menu-input::placeholder,
   padding: 4px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
 }
 .pt-arch-label-pop-item {
+  position: relative;
   width: 100%;
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 8px;
+  padding: 6.5px 8px;
   border: 1px solid transparent;
   border-radius: var(--pt-r-sm);
   background: transparent;
@@ -17228,18 +17402,39 @@ input[type="text"].pt-arch-label-menu-input::placeholder,
   color: var(--pt-fg);
 }
 .pt-arch-label-pop-item.is-focused {
+  z-index: 1;
   border-color: color-mix(in srgb, var(--pt-accent) 44%, var(--pt-line));
 }
 .pt-arch-label-pop-item.is-selected {
+  z-index: 1;
   background: var(--pt-accent-soft);
   color: var(--pt-fg);
   font-weight: 500;
 }
 .pt-arch-label-pop-item.is-selected.is-focused {
+  z-index: 1;
   background: color-mix(in srgb, var(--pt-accent) 22%, var(--pt-surface-2));
   border-color: color-mix(in srgb, var(--pt-accent) 68%, var(--pt-line-strong));
   color: var(--pt-fg);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-accent) 30%, transparent);
+}
+.pt-arch-label-pop-list > .pt-arch-label-pop-item + .pt-arch-label-pop-item::before,
+.pt-arch-label-pop-item + .pt-arch-label-pop-item::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--pt-line) 74%, transparent);
+  pointer-events: none;
+  transition: opacity 0.14s var(--pt-ease);
+}
+.pt-arch-label-pop-list > .pt-arch-label-pop-item:is(:hover, :focus-visible, .is-focused, .is-selected)::before,
+.pt-arch-label-pop-list > .pt-arch-label-pop-item:is(:hover, :focus-visible, .is-focused, .is-selected) + .pt-arch-label-pop-item::before,
+.pt-arch-label-pop-item:is(:hover, :focus-visible, .is-focused, .is-selected)::before,
+.pt-arch-label-pop-item:is(:hover, :focus-visible, .is-focused, .is-selected) + .pt-arch-label-pop-item::before {
+  opacity: 0;
 }
 .pt-arch-label-pop-check {
   width: 14px;
@@ -17377,7 +17572,41 @@ input[type="text"].pt-arch-label-menu-input::placeholder,
 .pt-ctask-arch-tasks-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
+}
+.pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item,
+:root[data-theme="light"] .pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item {
+  position: relative;
+  padding: 10px 10px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item:hover,
+.pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item:focus-within,
+:root[data-theme="light"] .pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item:hover,
+:root[data-theme="light"] .pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item:focus-within {
+  border-color: transparent;
+  background: var(--pt-hover);
+  box-shadow: none;
+}
+.pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item + .pt-ctask-arch-task-item::before,
+.pt-ctask-arch-task-item + .pt-ctask-arch-task-item::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--pt-line) 74%, transparent);
+  pointer-events: none;
+  transition: opacity 0.14s var(--pt-ease);
+}
+.pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item:is(:hover, :focus-visible, :focus-within, .is-selected, .is-active)::before,
+.pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item:is(:hover, :focus-visible, :focus-within, .is-selected, .is-active) + .pt-ctask-arch-task-item::before,
+.pt-ctask-arch-task-item:is(:hover, :focus-visible, :focus-within, .is-selected, .is-active)::before,
+.pt-ctask-arch-task-item:is(:hover, :focus-visible, :focus-within, .is-selected, .is-active) + .pt-ctask-arch-task-item::before {
+  opacity: 0;
 }
 .pt-lazy-sentinel {
   width: 100%;
@@ -19279,7 +19508,7 @@ button.row-act.act-warn:hover:not(:disabled) {
     max-width: 48%;
   }
   .gc-track-row {
-    padding: 3.5px 6px;
+    padding: 4.5px 6px;
     gap: 5px;
   }
   .gc-track-badge {
@@ -19376,7 +19605,7 @@ button.row-act.act-warn:hover:not(:disabled) {
     max-width: 120px;
   }
   .gc-track-row {
-    padding: 3px 5px;
+    padding: 4px 5px;
     gap: 4px;
   }
   .gc-track-bar {
@@ -19535,7 +19764,7 @@ button.row-act.act-warn:hover:not(:disabled) {
   color: var(--pt-fg);
 }
 :root[data-status-tint="off"] .gc-tracks {
-  border-top-color: var(--pt-line);
+  border-top-color: color-mix(in srgb, var(--pt-line) 76%, transparent);
 }
 :root[data-status-tint="off"] .gc-track-row,
 :root[data-status-tint="off"] .gc-track-row[data-track-status] {
@@ -19573,7 +19802,7 @@ button.row-act.act-warn:hover:not(:disabled) {
   color: var(--pt-fg-2);
 }
 :root[data-theme="light"][data-status-tint="off"] .gc-tracks {
-  border-top-color: var(--pt-line);
+  border-top-color: color-mix(in srgb, var(--pt-line) 76%, transparent);
 }
 :root[data-theme="light"][data-status-tint="off"] .gc-track-row,
 :root[data-theme="light"][data-status-tint="off"] .gc-track-row[data-track-status],
@@ -19684,14 +19913,17 @@ button.row-act.act-warn:hover:not(:disabled) {
   box-shadow: none;
 }
 :root[data-status-tint="off"] .qrow:hover,
-:root[data-status-tint="off"] .qrow:focus-within,
-:root[data-status-tint="off"] .running-list > .qrow:hover,
-:root[data-status-tint="off"] .running-list > .qrow:focus-within,
-:root[data-status-tint="off"] .tasks-body .qrow:hover,
-:root[data-status-tint="off"] .tasks-body .qrow:focus-within {
+:root[data-status-tint="off"] .qrow:focus-within {
   --pt-row-hover: var(--pt-surface-2);
   border-color: var(--pt-line-strong);
   background: var(--pt-row-hover);
+}
+:root[data-status-tint="off"] .running-list > .qrow:not(.active-main):hover,
+:root[data-status-tint="off"] .running-list > .qrow:not(.active-main):focus-within,
+:root[data-status-tint="off"] .tasks-body .qrow:not(.active-main):hover,
+:root[data-status-tint="off"] .tasks-body .qrow:not(.active-main):focus-within {
+  border-color: transparent;
+  background: var(--pt-hover);
 }
 :root[data-status-tint="off"] .qrow.active-main,
 :root[data-status-tint="off"] .running-list > .qrow.active-main,
@@ -19730,14 +19962,17 @@ button.row-act.act-warn:hover:not(:disabled) {
   box-shadow: none;
 }
 :root[data-theme="light"][data-status-tint="off"] .qrow:hover,
-:root[data-theme="light"][data-status-tint="off"] .qrow:focus-within,
-:root[data-theme="light"][data-status-tint="off"] .running-list > .qrow:hover,
-:root[data-theme="light"][data-status-tint="off"] .running-list > .qrow:focus-within,
-:root[data-theme="light"][data-status-tint="off"] .tasks-body .qrow:hover,
-:root[data-theme="light"][data-status-tint="off"] .tasks-body .qrow:focus-within {
+:root[data-theme="light"][data-status-tint="off"] .qrow:focus-within {
   --pt-row-hover: var(--pt-surface-2);
   border-color: var(--pt-line-strong);
   background: var(--pt-row-hover);
+}
+:root[data-theme="light"][data-status-tint="off"] .running-list > .qrow:not(.active-main):hover,
+:root[data-theme="light"][data-status-tint="off"] .running-list > .qrow:not(.active-main):focus-within,
+:root[data-theme="light"][data-status-tint="off"] .tasks-body .qrow:not(.active-main):hover,
+:root[data-theme="light"][data-status-tint="off"] .tasks-body .qrow:not(.active-main):focus-within {
+  border-color: transparent;
+  background: var(--pt-hover);
 }
 :root[data-theme="light"][data-status-tint="off"] .qrow.active-main,
 :root[data-theme="light"][data-status-tint="off"] .running-list > .qrow.active-main,
@@ -20041,6 +20276,17 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: transparent;
   background: var(--pt-hover);
 }
+:root[data-status-tint="off"] .pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-status-tint="off"] .pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item:hover,
+:root[data-status-tint="off"] .pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item:focus-within {
+  border-color: transparent;
+  background: var(--pt-hover);
+  box-shadow: none;
+}
 :root[data-theme="light"][data-status-tint="off"] .pt-ctask-card,
 :root[data-theme="light"][data-status-tint="off"] .pt-ctask-card[data-task-visual-status],
 :root[data-theme="light"][data-status-tint="off"] .pt-ctask-card.is-blocked,
@@ -20075,6 +20321,17 @@ button.row-act.act-warn:hover:not(:disabled) {
 :root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-task-item:hover {
   border-color: transparent;
   background: var(--pt-hover);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item:hover,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-tasks-list > .pt-ctask-arch-task-item:focus-within {
+  border-color: transparent;
+  background: var(--pt-hover);
+  box-shadow: none;
 }
 
 /* 5. Pending Decisions Cards & ID Badge (.decision-card, .decision-id-badge) */
