@@ -4693,4 +4693,52 @@ test('thr-761 regression: hide locked Worktree permission mode in Settings (#cla
   }
   assert.equal(dispatchCalls.length, beforeLocalCount + 1);
   assert.equal(dispatchCalls.at(-1).permissionMode, 'auto');
+
+  // Defense-in-depth 1 (stale DOM): effective settings switched to writable ssh + remote_mirror (auto_apply),
+  // WITHOUT calling syncDispatchClaudePermissionUi -> DOM artificially stale (disabled=false, hidden=false, value='bypassPermissions')
+  // Submit handler's isSshPermLockedNow MUST still omit permissionMode from /api/dispatch payload.
+  statePayload.effective.claude.transport = 'ssh';
+  statePayload.effective.claude.ssh = {
+    ...statePayload.effective.claude.ssh,
+    mode: 'remote_mirror',
+    mirrorWriteMode: 'auto_apply',
+  };
+  api.loadedSettingsData = statePayload;
+  fPermField.hidden = false;
+  fPermSel.disabled = false;
+  fPermSel.value = 'bypassPermissions';
+  getEl('f-title').value = 'Stale DOM writable mirror defense';
+  getEl('f-prompt').value = 'Verify isSshPermLockedNow guard';
+  const beforeStaleCount = dispatchCalls.length;
+  submitBtn.click();
+  for (let i = 0; i < 20 && dispatchCalls.length === beforeStaleCount; i += 1) {
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(dispatchCalls.length, beforeStaleCount + 1);
+  assert.equal(
+    'permissionMode' in dispatchCalls.at(-1),
+    false,
+    'isSshPermLockedNow must omit permissionMode even when DOM is stale',
+  );
+
+  // Defense-in-depth 2 (explicit hidden field guard): under local + worktree where isSshPermLockedNow=false and disabled=false,
+  // setting #f-claude-perm-field.hidden = true MUST independently omit permissionMode from /api/dispatch payload.
+  statePayload.effective.claude.transport = 'local';
+  api.loadedSettingsData = statePayload;
+  fPermField.hidden = true;
+  fPermSel.disabled = false;
+  fPermSel.value = 'bypassPermissions';
+  getEl('f-title').value = 'Hidden field guard defense';
+  getEl('f-prompt').value = 'Verify hidden field guard';
+  const beforeHiddenGuardCount = dispatchCalls.length;
+  submitBtn.click();
+  for (let i = 0; i < 20 && dispatchCalls.length === beforeHiddenGuardCount; i += 1) {
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(dispatchCalls.length, beforeHiddenGuardCount + 1);
+  assert.equal(
+    'permissionMode' in dispatchCalls.at(-1),
+    false,
+    'Hidden #f-claude-perm-field must independently omit permissionMode even if select is not disabled',
+  );
 });

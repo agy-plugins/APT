@@ -945,8 +945,14 @@ test('Static UI consistency contracts: sticky #settings-tabs mask, scroll-paddin
     assert.ok(cssStripped.includes(sel), `theme.css missing ${sel}`);
   }
   assert.match(
+    cssStripped,
+    /\.settings-model-group\s*\+\s*\.settings-model-group\s*\{[^}]*border-top:\s*1px solid var\(--pt-line\);/,
+    'theme.css must define border-top divider for adjacent .settings-model-group blocks',
+  );
+  assert.match(
     html,
-    /<div id="claude-ssh-section"[^>]*>[\s\S]*?<\/div>\s*<div id="claude-perm-field" class="field settings-model-group">[\s\S]*?<\/div>\s*<div class="field settings-model-group">/,
+    /<div id="claude-ssh-section"[^>]*>[\s\S]*?<\/div>\s*<div id="claude-perm-field" class="field settings-model-group">[\s\S]*?<\/div>\s*<div class="field settings-model-group">\s*<div id="lbl-claude-defaults-grp"/,
+    '#claude-perm-field and trailing Claude defaults block must both carry .settings-model-group so hiding #claude-perm-field keeps a single divider',
   );
   assert.match(cssStripped, /\[hidden\][\s\S]*?display:\s*none\s*!important;/);
   const sshSecBlock = cssStripped.match(/\.claude-ssh-section\s*\{[^}]*\}/)?.[0] || '';

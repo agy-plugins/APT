@@ -43993,6 +43993,7 @@
       for (const opt of permSelectEl.options || []) {
         opt.disabled = isMirrorWritableWt ? opt.value !== 'acceptEdits' : false;
       }
+      // 隐藏态下的纵深防御状态同步：即便整块已 hidden，仍保留 disabled 锁定与备选值备份，切回可选模式时无损恢复
       if (!isWt) {
         if (typeof claudePermLockedByMirrorWrite !== 'undefined') claudePermLockedByMirrorWrite = false;
         if (typeof claudePermBeforeMirrorLock !== 'undefined') claudePermBeforeMirrorLock = '';
@@ -60913,10 +60914,17 @@
       (typeof supportsClaudeSshTransport !== 'function' || supportsClaudeSshTransport()) &&
       effTrNow === 'ssh' &&
       (effSshModeNow === 'remote_mirror' || effSshModeNow === 'stdin_review');
+    const elFClaudePermFieldNow =
+      typeof elFClaudePermField !== 'undefined' && elFClaudePermField
+        ? elFClaudePermField
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('f-claude-perm-field')
+          : null;
     const permissionMode =
       engine === 'claude' &&
       createWorktree &&
       !isSshPermLockedNow &&
+      !(elFClaudePermFieldNow && elFClaudePermFieldNow.hidden) &&
       typeof elFClaudePerm !== 'undefined' &&
       elFClaudePerm &&
       !elFClaudePerm.disabled
