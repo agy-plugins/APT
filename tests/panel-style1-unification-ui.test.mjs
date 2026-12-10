@@ -1,0 +1,340 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const WORKTREE_ROOT = join(__dirname, '..');
+const THEME_CSS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'theme.css');
+const INDEX_HTML_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'index.html');
+const APP_JS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'app.js');
+
+function readLf(filePath) {
+  const raw = readFileSync(filePath, 'utf8');
+  assert.equal(raw.charCodeAt(0) === 0xfeff, false, `${filePath} 不允许包含 UTF-8 BOM`);
+  if (filePath.endsWith('.mjs')) {
+    assert.equal(raw.includes('\r\n'), false, `${filePath} 必须严格使用 LF 行尾`);
+  }
+  return raw.replace(/\r\n/g, '\n');
+}
+
+function stripCssComments(css) {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+function extractCssRuleBlock(css, selectorPrefix) {
+  const escaped = selectorPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = new RegExp(`(?:^|\\n)${escaped}`).exec(css);
+  assert.ok(m, `缺少预期 CSS 规则头: ${selectorPrefix}`);
+  const open = css.indexOf('{', m.index);
+  assert.notEqual(open, -1, `CSS 规则缺少开括号: ${selectorPrefix}`);
+  let depth = 0;
+  for (let i = open; i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(open + 1, i);
+    }
+  }
+  assert.fail(`CSS 规则括号未闭合: ${selectorPrefix}`);
+}
+
+function calcSelectorSpecificity(selector) {
+  const cleaned = selector.replace(/::[a-zA-Z0-9_-]+/g, ' ');
+  const ids = (cleaned.match(/#[A-Za-z0-9_-]+/g) || []).length;
+  const classesAttrsPseudo = (cleaned.match(/\.[A-Za-z0-9_-]+|\[[^\]]+\]|:(?!not\(|has\(|is\(|where\()[a-zA-Z0-9_-]+/g) || []).length;
+  return ids * 100 + classesAttrsPseudo * 10;
+}
+
+function maxSpecificityFor(cssNoComments, matcherFn) {
+  const ruleRe = /([^{}]+)\{([^{}]*)\}/g;
+  let maxSpec = -1;
+  let match;
+  while ((match = ruleRe.exec(cssNoComments)) !== null) {
+    const selectors = match[1].split(',').map((s) => s.trim()).filter(Boolean);
+    const body = match[2];
+    for (const sel of selectors) {
+      if (matcherFn(sel, body)) {
+        const spec = calcSelectorSpecificity(sel);
+        if (spec > maxSpec) maxSpec = spec;
+      }
+    }
+  }
+  return maxSpec;
+}
+
+test('tsk-068 风格 1 柔雾细线：覆盖全盘容器、嵌套块、扁平行、无框编号、微胶囊与交互控件', () => {
+  const cssRaw = readLf(THEME_CSS_PATH);
+  const css = stripCssComments(cssRaw);
+  const html = readLf(INDEX_HTML_PATH);
+
+  // 1. 外层容器统一：10px 圆角 (--pt-r-lg) + 1px 细线 + 浅色 #ffffff 与克制浅影
+  assert.match(css, /:root\[data-theme="light"\]\s+\.pt-card:not\(\.goal-card\):not\(\.overview-live-card\)\s*\{[^}]*background:\s*#ffffff;[^}]*border-color:\s*var\(--pt-line\);[^}]*box-shadow:\s*0 1px 2px rgba\(15,\s*23,\s*42,\s*0\.04\);/);
+  for (const outerPrefix of [
+    '.decisions-panel {',
+    '.lib-card {',
+    '.drawer {',
+    '.mem-migrate-banner {',
+    '.migration-transition-banner {',
+    '.pt-arch-search-toolbar {',
+    '.pt-dossier-bg-bar {'
+  ]) {
+    const blk = extractCssRuleBlock(css, outerPrefix);
+    assert.match(blk, /border-radius:\s*var\(--pt-r-lg\);/, `${outerPrefix} 应收敛为 10px 圆角 (--pt-r-lg)`);
+  }
+  assert.match(css, /:root\[data-theme="light"\]\s+\.decisions-panel\s*\{[^}]*box-shadow:\s*0 1px 2px rgba\(15,\s*23,\s*42,\s*0\.04\);/);
+  assert.match(css, /:root\[data-theme="light"\]\s+\.drawer\s*\{[^}]*background:\s*#ffffff;[^}]*box-shadow:\s*0 1px 2px rgba\(15,\s*23,\s*42,\s*0\.04\);/);
+  assert.match(css, /:root\[data-theme="light"\]\s+\.pt-dossier-bg-bar\s*\{[^}]*background:\s*#ffffff;[^}]*box-shadow:\s*0 1px 2px rgba\(15,\s*23,\s*42,\s*0\.04\);/);
+  assert.match(extractCssRuleBlock(css, '.pt-modal {'), /border:\s*1px solid var\(--pt-line\);/);
+  assert.match(extractCssRuleBlock(css, '.gc-skin-popover {'), /border-radius:\s*var\(--pt-r-lg\);[^}]*border:\s*1px solid var\(--pt-line\);/s);
+  assert.match(extractCssRuleBlock(css, '.pt-ctx-popover {'), /border-radius:\s*var\(--pt-r-lg\);[^}]*border:\s*1px solid var\(--pt-line\);/s);
+  assert.match(extractCssRuleBlock(css, '.pt-arch-label-popover {'), /border-radius:\s*var\(--pt-r-lg\);[^}]*border:\s*1px solid var\(--pt-line\);/s);
+  assert.match(css, /\.goal-card\[data-mood="working"\]/);
+  assert.match(css, /:root\[data-theme="light"\]\s+\.goal-card:not\(\[data-mood="unbound"\]\)\s+#goal-kicker-text/);
+
+  // 2. 内层嵌套块去硬双框：柔和透明细线或分层底色
+  assert.match(extractCssRuleBlock(css, '.goal-companion {'), /border:\s*1px solid color-mix\(in srgb,\s*var\(--gc-accent\)\s*14%,\s*var\(--pt-line\)\);/);
+  assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .goal-companion {'), /border-color:\s*color-mix\(in srgb,\s*var\(--gc-accent\)\s*14%,\s*var\(--pt-line\)\);/);
+  for (const nestedPrefix of [
+    '.update-detail-box {',
+    '.claude-ssh-context-box {',
+    '.codex-probe-box {',
+    '.pt-dossier-diff-box {'
+  ]) {
+    const blk = extractCssRuleBlock(css, nestedPrefix);
+    assert.match(blk, /border:\s*1px solid color-mix\(in srgb,\s*var\(--pt-line\)\s*76%,\s*transparent\);/, `${nestedPrefix} 应柔化内层双框描边`);
+  }
+  assert.match(extractCssRuleBlock(css, '.pt-merge-route {'), /border:\s*1px solid color-mix\(in srgb,\s*var\(--pt-line\)\s*82%,\s*transparent\);/);
+  assert.match(extractCssRuleBlock(css, '.pt-rebind-route {'), /border:\s*1px solid color-mix\(in srgb,\s*var\(--pt-line\)\s*82%,\s*transparent\);/);
+
+  // 3. 全盘列表行扁平悬停化：8px 圆角 + 透明 idle 边 + 轻柔悬停 + 保留选中高亮
+  for (const rowPrefix of [
+    '.gc-track-row {',
+    '.wt-card {',
+    '.mem-topic-card {',
+    '.ext-codex-card {',
+    '.pt-ctask-modal-link-item {',
+    '.pt-dossier-todo-item {'
+  ]) {
+    const blk = extractCssRuleBlock(css, rowPrefix);
+    assert.match(blk, /border-radius:\s*var\(--pt-r-md\);/, `${rowPrefix} 应统一为 8px 圆角`);
+    assert.match(blk, /border:\s*1px solid transparent;/, `${rowPrefix} 应采用透明 1px 细线`);
+    assert.match(blk, /background:\s*transparent;/, `${rowPrefix} 闲置态应保持透明底`);
+  }
+  assert.match(extractCssRuleBlock(css, '.running-list > .qrow,\n.tasks-body .qrow {'), /border-color:\s*transparent;[^}]*background:\s*transparent;/);
+  assert.match(extractCssRuleBlock(css, '.pt-ctask-arch-task-item {'), /border:\s*1px solid transparent;[^}]*border-radius:\s*var\(--pt-r-md\);/);
+  assert.match(css, /\.pt-card\.pt-dossier-tl-item,\s*\n\.pt-dossier-tl-item\s*\{[^}]*border-radius:\s*var\(--pt-r-md\);[^}]*border:\s*1px solid transparent;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;/);
+  assert.match(css, /\.pt-card\.pt-dossier-doc-item,\s*\n\.pt-dossier-doc-item\s*\{[^}]*border-radius:\s*var\(--pt-r-md\);[^}]*border:\s*1px solid transparent;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;/);
+  assert.match(css, /\.qrow\.active-main\s*\{[^}]*box-shadow:/);
+
+  // 4. 编号去框化与徽章柔底化
+  for (const idPrefix of [
+    '.gc-track-badge {',
+    '.o2-tid {',
+    '.tid-pill {',
+    '.hdr-tid {',
+    '.decision-id-badge {',
+    '.mem-topic-id-pill {',
+    '.ext-codex-sid-pill {',
+    '.pt-ctask-id {'
+  ]) {
+    const blk = extractCssRuleBlock(css, idPrefix);
+    assert.match(blk, /background:\s*transparent;/, `${idPrefix} 编号应去底色`);
+    assert.match(blk, /border(?:-color)?:\s*(?:0|1px solid transparent|transparent);/, `${idPrefix} 编号应去硬描边`);
+  }
+  for (const pillPrefix of [
+    '.goal-stat-chip {',
+    '.gc-pill {',
+    '.o2-wchip {',
+    '.meta-pill {',
+    '.lib-path-pill {',
+    '.update-badge {',
+    '.update-pill {',
+    '.dec-thread-badge {',
+    '.dec-auto-tag {',
+    '.o2-dec-badge {',
+    '.mem-size-pill {',
+    '.mem-kw-pill {',
+    '.o2-stall-badge {',
+    '.o2-snooze-badge {',
+    '.o2-engine-badge {',
+    '.o2-ssh-pill {',
+    '.o2-err-badge {',
+    '.o2-sandbox-badge {',
+    '.pt-subagent-pill {',
+    '.ext-readonly-badge {',
+    '.ext-archived-badge {',
+    '.ext-missing-badge {',
+    '.ext-codex-badge {',
+    '.ext-origin-badge {',
+    '.ext-codex-branch-pill {',
+    '.pt-ctask-status {',
+    '.pt-ctask-issue {',
+    '.pt-ctask-cnt {',
+    '.pt-ctask-doc-pill {',
+    '.pt-ctask-label {',
+    '.pt-ctask-label-chip {',
+    '.pt-dossier-tl-status {'
+  ]) {
+    const blk = extractCssRuleBlock(css, pillPrefix);
+    assert.match(blk, /border(?:-color)?:\s*(?:0|1px solid transparent|transparent);/, `${pillPrefix} 微胶囊应无硬描边`);
+  }
+
+  // 5. 交互控件对齐：8px 分段槽 + 6px 滑块 + 6px 按钮 + 8px 输入框（严守 #settings-tabs / .settings-body）
+  for (const segTrayPrefix of [
+    '.seg-group {',
+    '.archived-subtabs {',
+    '.archived-filter-bar {',
+    '.ext-codex-view-seg,\n.ext-engine-filter-seg {',
+    '.pt-ctask-view-seg {',
+    '.pt-ctask-detail-tabs {',
+    '.nav-tabs.pt-dossier-tabs {'
+  ]) {
+    const blk = extractCssRuleBlock(css, segTrayPrefix);
+    assert.match(blk, /border-radius:\s*var\(--pt-r-md\);/, `${segTrayPrefix} 槽应为 8px 圆角`);
+  }
+  for (const segBtnPrefix of [
+    '.seg-btn {',
+    '.archived-subtab-btn {',
+    '.arch-filter-btn {',
+    '.ext-codex-view-seg .seg-btn,\n.ext-engine-filter-seg .seg-btn {',
+    '.pt-ctask-view-btn {',
+    'button.pt-ctask-detail-tab {',
+    '.pt-dossier-tabs > .nav-tab {'
+  ]) {
+    const blk = extractCssRuleBlock(css, segBtnPrefix);
+    assert.match(blk, /border-radius:\s*var\(--pt-r-sm\);/, `${segBtnPrefix} 滑块按钮应为 6px 圆角`);
+  }
+  assert.match(css, /\.pt-dossier-tabs > \.nav-tab::after\s*\{\s*display:\s*none;\s*\}/);
+  assert.ok(html.includes('id="dossier-nav-tabs" class="nav-tabs pt-dossier-tabs"'));
+
+  // 严守 #settings-tabs 与 .settings-body 既有单测契约
+  const settingsTabsSticky = extractCssRuleBlock(css, '#settings-tabs {');
+  assert.match(settingsTabsSticky, /border:\s*0;\s*border-radius:\s*0;\s*background:\s*transparent;/);
+  const settingsTabsTray = extractCssRuleBlock(css, '#settings-tabs::after {');
+  assert.match(settingsTabsTray, /border-radius:\s*var\(--pt-r-md\);\s*background:\s*color-mix\(in srgb,\s*var\(--pt-fg\) 10%,\s*var\(--pt-bg\)\);\s*border:\s*1px solid var\(--pt-line-strong\);/);
+  const settingsBody = extractCssRuleBlock(css, '.settings-body {');
+  assert.match(settingsBody, /padding:\s*0 var\(--pt-inline\) 32px;\s*scroll-padding-top:\s*56px;/);
+
+  // 按钮与输入框圆角对齐
+  assert.match(extractCssRuleBlock(css, '.btn-list-load-more {'), /border-radius:\s*var\(--pt-r-sm\);/);
+  assert.match(extractCssRuleBlock(css, '.pt-ctask-new-btn {'), /border-radius:\s*var\(--pt-r-sm\);/);
+  for (const inputPrefix of [
+    '.dec-custom-input {',
+    '.pt-ctask-labels-editor {',
+    'input[type="text"].pt-arch-search-input,\n.pt-arch-search-input {',
+    'input[type="text"].pt-arch-label-menu-input,\n.pt-arch-label-menu-input {',
+    '.pt-dossier-todo-input {',
+    'input[type="text"].pt-ctask-detail-arch-input {'
+  ]) {
+    const blk = extractCssRuleBlock(css, inputPrefix);
+    assert.match(blk, /border-radius:\s*var\(--pt-r-md\);/, `${inputPrefix} 输入容器应统一为 8px 圆角`);
+  }
+});
+
+test('tsk-068 四态主题对称（深/浅 × Tint ON/OFF）与 .gc-pill 轻量语义色契约', () => {
+  const css = stripCssComments(readLf(THEME_CSS_PATH));
+
+  const requiredSelectors = [
+    ':root[data-status-tint="off"] .decisions-panel',
+    ':root[data-theme="light"][data-status-tint="off"] .decisions-panel',
+    ':root[data-status-tint="off"] .gc-track-row',
+    ':root[data-theme="light"][data-status-tint="off"] .gc-track-row',
+    ':root[data-status-tint="off"] .running-list > .qrow',
+    ':root[data-theme="light"][data-status-tint="off"] .running-list > .qrow',
+    ':root[data-status-tint="off"] .pt-ctask-arch-task-item',
+    ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-task-item',
+    ':root[data-status-tint="off"] .decision-id-badge',
+    ':root[data-theme="light"][data-status-tint="off"] .decision-id-badge',
+    ':root[data-theme="light"][data-status-tint="off"] .o2-th .o2-tid',
+    ':root[data-theme="light"][data-status-tint="off"] .o2-th .o2-wchip',
+    ':root[data-theme="light"][data-status-tint="off"] .qrow .tid-pill',
+    ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-card .pt-ctask-id',
+    ':root[data-status-tint="off"] .o2-engine-badge.is-claude',
+    ':root[data-theme="light"][data-status-tint="off"] .o2-engine-badge.is-claude'
+  ];
+  for (const sel of requiredSelectors) {
+    assert.equal(css.includes(sel), true, `缺少四态对称规则: ${sel}`);
+  }
+
+  // .gc-pill.* 在 data-status-tint="off" 下绝不抹除轻量语义色
+  assert.equal(/\[data-status-tint="off"\]\s+\.gc-pill\b/.test(css), false, '.gc-pill.* 应在 Tint OFF 下保留轻量语义色');
+
+  // 验证四态特异度：off-mode 严格高于同条件 on-mode
+  const gcTrackLightOn = maxSpecificityFor(css, (s) => /^:root\[data-theme="light"\](?!\[data-status-tint\])\s+\.gc-track-row:not\(\.is-selected\)/.test(s));
+  const gcTrackLightOff = maxSpecificityFor(css, (s) => /^:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.gc-track-row/.test(s));
+  assert.ok(gcTrackLightOff > gcTrackLightOn, `light off .gc-track-row (${gcTrackLightOff}) 须高于 light on (${gcTrackLightOn})`);
+
+  const qrowInnerLightOn = maxSpecificityFor(css, (s) => /^:root\[data-theme="light"\](?!\[data-status-tint\])\s+\.running-list\s*>\s*\.qrow/.test(s));
+  const qrowInnerLightOff = maxSpecificityFor(css, (s) => /^:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.running-list\s*>\s*\.qrow/.test(s));
+  assert.ok(qrowInnerLightOff > qrowInnerLightOn, `light off inner .qrow (${qrowInnerLightOff}) 须高于 light on (${qrowInnerLightOn})`);
+
+  const decPanelLightOn = maxSpecificityFor(css, (s) => s === ':root[data-theme="light"] .decisions-panel');
+  const decPanelLightOff = maxSpecificityFor(css, (s) => s === ':root[data-theme="light"][data-status-tint="off"] .decisions-panel');
+  assert.ok(decPanelLightOff > decPanelLightOn, `light off .decisions-panel (${decPanelLightOff}) 须高于 light on (${decPanelLightOn})`);
+});
+
+test('tsk-068 动效零退化、9 类受护卡红线与零中间点/layoutMode 守恒', () => {
+  const cssRaw = readLf(THEME_CSS_PATH);
+  const css = stripCssComments(cssRaw);
+  const html = readLf(INDEX_HTML_PATH);
+  const js = readLf(APP_JS_PATH);
+
+  // 1. 精确 19 处非注释 infinite、0 transition: all、0 裸 --pt-surface
+  const infMatches = css.match(/\binfinite\b/g) || [];
+  assert.equal(infMatches.length, 19, `theme.css 非注释 infinite 必须精确等于 19，当前为 ${infMatches.length}`);
+  assert.equal(/transition\s*:\s*[^;]*\ball\b/i.test(css), false, '禁止 transition: all');
+  assert.equal(/--pt-surface\b(?!-)/.test(css), false, '禁止使用裸 --pt-surface 变量');
+
+  // 2. 既有关键动画与门控 100% 完整保留
+  for (const token of [
+    '.gc-orb-ring',
+    '.gc-px-eyes',
+    '.gc-geo-core',
+    '.gc-seg.is-active',
+    '.gc-poke-burst',
+    '.gc-enter-ready',
+    '.gc-enter-alert',
+    '.is-just-filled',
+    '.is-boosted',
+    '.animate-shimmer-text::after',
+    '.pt-reveal-in',
+    '.pt-slash-menu.is-entering',
+    ':root.pt-anim-paused',
+    ':root.pt-all-idle',
+    ':root[data-motion="soft"]',
+    ':root[data-motion="off"]',
+    '@media (prefers-reduced-motion: reduce)'
+  ]) {
+    assert.equal(css.includes(token), true, `动画或降效门控选择器丢失: ${token}`);
+  }
+  assert.match(css, /\.o2-time\s*\{\s*color:\s*var\(--pt-dim\);/);
+  assert.match(css, /overflow-anchor:\s*none;/);
+
+  // 3. 9 类受护卡片零 border-left* 与零横向 inset
+  const nineCards = [
+    'overview-live-card', 'running-card', 'tasks-card', 'qrow', 'o2-th',
+    'pt-ctask-card', 'pt-ctask-arch-task-item', 'decision-card', 'ext-codex-card'
+  ];
+  const ruleRe = /([^{}]+)\{([^{}]*)\}/g;
+  let m;
+  while ((m = ruleRe.exec(css)) !== null) {
+    const sels = m[1].split(',').map((s) => s.trim()).filter(Boolean);
+    const body = m[2];
+    for (const sel of sels) {
+      const lastSeg = sel.split(/[\s>+~]+/).pop() || '';
+      if (nineCards.some((c) => new RegExp(`\\.${c}(?![A-Za-z0-9_-])`).test(lastSeg))) {
+        assert.equal(/border-left/i.test(body), false, `受护卡片禁用 border-left*: ${sel}`);
+        assert.equal(/box-shadow:[^;]*inset\s+[1-9]\d*(?:\.\d+)?px\s+0/i.test(body), false, `受护卡片禁用横向 inset: ${sel}`);
+      }
+    }
+  }
+
+  // 4. 禁止引入 data-layout-mode / apt.layoutMode 与 U+00B7
+  for (const [label, src] of [['theme.css', cssRaw], ['index.html', html], ['app.js', js]]) {
+    assert.equal(src.includes('\u00b7'), false, `${label} 严禁包含中圆点 U+00B7`);
+    assert.equal(src.includes('data-layout-mode'), false, `${label} 严禁引入 data-layout-mode`);
+    assert.equal(src.includes('apt.layoutMode'), false, `${label} 严禁引入 apt.layoutMode`);
+  }
+});
