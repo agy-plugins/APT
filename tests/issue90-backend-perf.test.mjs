@@ -173,8 +173,23 @@ async function runWithSpyLoader({ geminiDir, appDataDir, scriptBody }) {
     "import * as realFs from 'node:fs';",
     "export * from 'node:fs';",
     'export function readFileSync(p, ...rest) {',
-    '  globalThis.__fsReadPaths.push(String(p));',
+    '  const key = String(p);',
+    '  globalThis.__fsReadPaths.push(key);',
+    '  if (globalThis.__fsReadFailPaths && globalThis.__fsReadFailPaths.has(key)) {',
+    "    const err = new Error('EACCES: permission denied');",
+    "    err.code = 'EACCES';",
+    '    throw err;',
+    '  }',
     '  return realFs.readFileSync(p, ...rest);',
+    '}',
+    'export function writeFileSync(p, ...rest) {',
+    '  const key = String(p);',
+    '  if (globalThis.__fsWriteFailPaths && globalThis.__fsWriteFailPaths.has(key)) {',
+    "    const err = new Error('EBUSY: resource busy or locked');",
+    "    err.code = 'EBUSY';",
+    '    throw err;',
+    '  }',
+    '  return realFs.writeFileSync(p, ...rest);',
     '}',
     'export function existsSync(p) {',
     '  globalThis.__fsExistsPaths.push(String(p));',
@@ -193,6 +208,55 @@ async function runWithSpyLoader({ geminiDir, appDataDir, scriptBody }) {
     '}',
     'export default realCrypto;',
   ].join('\n');
+  const lsRealUrl = pathToFileURL(join(WORKTREE_ROOT, 'lib', 'ls-client.mjs')).href;
+  const lsSource = [
+    `import * as realLs from ${JSON.stringify(lsRealUrl)};`,
+    `export * from ${JSON.stringify(lsRealUrl)};`,
+    'export async function sendUserCascadeMessage(ep, convId, ...rest) {',
+    '  if (globalThis.__lsInterceptSend) {',
+    '    return globalThis.__lsInterceptSend(ep, convId, ...rest);',
+    '  }',
+    '  return realLs.sendUserCascadeMessage(ep, convId, ...rest);',
+    '}',
+    'export async function getConversation(ep, convId, ...rest) {',
+    '  if (globalThis.__lsInterceptGetConv) {',
+    '    return globalThis.__lsInterceptGetConv(ep, convId, ...rest);',
+    '  }',
+    '  return realLs.getConversation(ep, convId, ...rest);',
+    '}',
+    'export async function resolveLsEndpoint(...rest) {',
+    '  if (globalThis.__lsInterceptResolveEp) {',
+    '    return globalThis.__lsInterceptResolveEp(...rest);',
+    '  }',
+    '  return realLs.resolveLsEndpoint(...rest);',
+    '}',
+    'export function resolveAgentApiExe(...rest) {',
+    '  if (globalThis.__lsInterceptAgentApiExe) {',
+    '    return globalThis.__lsInterceptAgentApiExe(...rest);',
+    '  }',
+    '  return realLs.resolveAgentApiExe(...rest);',
+    '}',
+    'export async function listConversations(...rest) {',
+    '  if (globalThis.__lsInterceptListConvs) {',
+    '    return globalThis.__lsInterceptListConvs(...rest);',
+    '  }',
+    '  return realLs.listConversations(...rest);',
+    '}',
+  ].join('\n');
+  const cpSource = [
+    "import * as realCp from 'node:child_process';",
+    "export * from 'node:child_process';",
+    'export function execFile(file, args, opts, cb) {',
+    '  let callback = cb;',
+    '  let options = opts;',
+    "  if (typeof options === 'function') { callback = options; options = undefined; }",
+    '  if (globalThis.__cpInterceptExecFile && globalThis.__cpInterceptExecFile(file, args, options, callback)) {',
+    '    return { pid: 99999, kill() {} };',
+    '  }',
+    '  return realCp.execFile(file, args, opts, cb);',
+    '}',
+    'export default realCp;',
+  ].join('\n');
   const loaderSrc = [
     'export async function resolve(specifier, context, nextResolve) {',
     "  if (specifier === 'node:fs' && context.parentURL && /\\/(?:lib\\/(?:memory|store)\\.mjs)$/.test(context.parentURL)) {",
@@ -200,6 +264,12 @@ async function runWithSpyLoader({ geminiDir, appDataDir, scriptBody }) {
     '  }',
     "  if (specifier === 'node:crypto' && context.parentURL && /\\/lib\\/store\\.mjs$/.test(context.parentURL)) {",
     "    return { shortCircuit: true, url: 'pt-spy-crypto:wrap' };",
+    '  }',
+    "  if (specifier === './ls-client.mjs' && context.parentURL && /\\/lib\\/store\\.mjs$/.test(context.parentURL)) {",
+    "    return { shortCircuit: true, url: 'pt-spy-ls:wrap' };",
+    '  }',
+    "  if (specifier === 'node:child_process' && context.parentURL && /\\/lib\\/store\\.mjs$/.test(context.parentURL)) {",
+    "    return { shortCircuit: true, url: 'pt-spy-cp:wrap' };",
     '  }',
     '  return nextResolve(specifier, context);',
     '}',
@@ -210,14 +280,25 @@ async function runWithSpyLoader({ geminiDir, appDataDir, scriptBody }) {
     "  if (url === 'pt-spy-crypto:wrap') {",
     `    return { format: 'module', shortCircuit: true, source: ${JSON.stringify(cryptoSource)} };`,
     '  }',
+    "  if (url === 'pt-spy-ls:wrap') {",
+    `    return { format: 'module', shortCircuit: true, source: ${JSON.stringify(lsSource)} };`,
+    '  }',
+    "  if (url === 'pt-spy-cp:wrap') {",
+    `    return { format: 'module', shortCircuit: true, source: ${JSON.stringify(cpSource)} };`,
+    '  }',
     '  return nextLoad(url, context);',
     '}',
   ].join('\n');
   const script = `
     import { register } from 'node:module';
     globalThis.__fsReadPaths = [];
+    globalThis.__fsReadFailPaths = new Set();
+    globalThis.__fsWriteFailPaths = new Set();
     globalThis.__fsExistsPaths = [];
     globalThis.__cryptoSha1Calls = 0;
+    globalThis.__nowOffsetMs = 0;
+    const __origNow = Date.now;
+    Date.now = () => __origNow() + globalThis.__nowOffsetMs;
     register('data:text/javascript,' + encodeURIComponent(${JSON.stringify(loaderSrc)}));
     ${scriptBody}
   `;
@@ -317,12 +398,21 @@ test('Issue #90 P1: compact memory summary reads 0 topic files, filters invalid/
       const readsAfterCompactSummary = [...globalThis.__fsReadPaths];
       const fullRes = mem.readProjectMemory(repoDir, '');
 
-      // 2. First syncThreads(compact=true) upgrades v1 -> v2 & writes git exclude, populating hygiene cache
+      // 2. First syncThreads(compact=true) within <3000ms racy window upgrades v1 -> v2 & writes exclude, WITHOUT caching yet
       store.resetStorePerfCaches();
       const s1 = await store.syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-90', compact: true });
       const upgradedContent = readFileSync(memPath, 'utf8');
 
-      // 3. Steady-state syncThreads(compact=true) & buildCachedStateSnapshot(compact=true): ZERO .md or exclude reads!
+      // 2b. Second syncThreads still within <3000ms racy window MUST NOT hit cache (still reads memPath)
+      globalThis.__fsReadPaths = [];
+      await store.syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-90', compact: true });
+      const readsInsideRacyWindow = [...globalThis.__fsReadPaths];
+
+      // 2c. Advance wall clock beyond 3000ms racy window -> primes hygiene cache once
+      globalThis.__nowOffsetMs = 5000;
+      await store.syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-90', compact: true });
+
+      // 3. Steady-state syncThreads(compact=true) & buildCachedStateSnapshot(compact=true) past 3000ms: ZERO .md or exclude reads!
       globalThis.__fsReadPaths = [];
       const s2 = await store.syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-90', compact: true });
       const readsSteadySync = [...globalThis.__fsReadPaths];
@@ -335,29 +425,30 @@ test('Issue #90 P1: compact memory summary reads 0 topic files, filters invalid/
       const sFull = await store.syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-90', compact: false });
       const cachedFull = store.buildCachedStateSnapshot({ workspacePath: repoDir, coordinatorId: 'conv-coord-90', compact: false });
 
-      // 5. Mutating project-memory.md back to v1 invalidates hygiene cache via stat(mtimeMs:size:ino)
-      writeFileSync(memPath, upgradedContent.replace('pt:managed:merge-hygiene:v2', 'pt:managed:merge-hygiene:v1') + '\\n', 'utf8');
-      const futureSec = Date.now() / 1000 + 5;
-      utimesSync(memPath, futureSec, futureSec);
-      const v1Legacy = [
-        '# Issue 90 Repo Memory',
-        '',
-        '## Worktree Merge & Archive Conventions',
-        '<!-- project-threads:merge-hygiene:v1 -->',
-        '<!-- project-threads:merge-conventions -->',
-      ].join('\\n');
-      // Actually use exact known v1 text from memory.mjs
+      // 5. Mutating project-memory.md back to v1 invalidates hygiene cache via stat(mtimeMs:ctimeMs:size:ino)
       const v1Text = '# Issue 90 Repo Memory\\n\\n' + mem.buildLegacyV1MergeConventionsSection() + '\\n';
       writeFileSync(memPath, v1Text, 'utf8');
-      utimesSync(memPath, futureSec + 2, futureSec + 2);
       await store.syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-90', compact: true });
       const reUpgradedContent = readFileSync(memPath, 'utf8');
 
-      // 6. Mutating .git/info/exclude invalidates hygiene cache and restores exclude pattern
+      // 6. Mutating .git/info/exclude + simulated EBUSY failure -> excludeOk=false prevents poisoning cache!
       writeFileSync(excludePath, '# wiped\\n', 'utf8');
-      utimesSync(excludePath, futureSec + 4, futureSec + 4);
+      globalThis.__fsWriteFailPaths.add(excludePath);
+      globalThis.__nowOffsetMs += 5000; // past racy window when sync runs after retry
+      const failedHygieneDirect = mem.refreshExistingProjectMemoryHygiene(repoDir, '');
+      await store.syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-90', compact: true });
+      const excludeStillBroken = readFileSync(excludePath, 'utf8');
+      // Clear fault and age clock without touching exclude file -> since failure wasn't cached, next sync heals exclude!
+      globalThis.__fsWriteFailPaths.delete(excludePath);
+      globalThis.__nowOffsetMs += 5000;
       await store.syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-90', compact: true });
       const restoredExclude = readFileSync(excludePath, 'utf8');
+
+      // 6b. listMemoryTopics skips an unreadable single topic file rather than throwing
+      const alphaPath = join(repoDir, '.agents', 'memory', 'alpha.md');
+      globalThis.__fsReadFailPaths.add(alphaPath);
+      const tolerantTopics = mem.listMemoryTopics(repoDir, '');
+      globalThis.__fsReadFailPaths.delete(alphaPath);
 
       // 7. Direct refreshExistingProjectMemoryHygiene remains uncached (always reads memPath)
       globalThis.__fsReadPaths = [];
@@ -371,6 +462,7 @@ test('Issue #90 P1: compact memory summary reads 0 topic files, filters invalid/
         compactRes,
         fullTopicsLen: fullRes.topics.length,
         readsAfterCompactSummary,
+        readsInsideRacyWindow,
         s1Mem: s1.memory,
         s2Mem: s2.memory,
         readsSteadySync,
@@ -379,7 +471,10 @@ test('Issue #90 P1: compact memory summary reads 0 topic files, filters invalid/
         sFullHasContent: Boolean(sFull.memory?.content),
         cachedFullHasContent: Boolean(cachedFull.memory?.content),
         reUpgradedOk: reUpgradedContent.includes('pt:managed:merge-hygiene:v2'),
+        failedHygieneExcludeOk: failedHygieneDirect.excludeOk,
+        excludeBrokenBeforeHeal: !excludeStillBroken.includes('.agents/memory/'),
         restoredExcludeOk: restoredExclude.includes('.agents/memory/'),
+        tolerantTopicIds: tolerantTopics.map((x) => x.id),
         directHygieneReads1,
         directHygieneReads2,
       }));
@@ -392,6 +487,11 @@ test('Issue #90 P1: compact memory summary reads 0 topic files, filters invalid/
     probeOut.readsAfterCompactSummary.some((p) => p.endsWith('.md')),
     false,
     `readProjectMemoryCompactSummary must not read any .md file: ${probeOut.readsAfterCompactSummary}`,
+  );
+  assert.equal(
+    probeOut.readsInsideRacyWindow.includes(memPath),
+    true,
+    'Racy <3000ms window must NOT write memPath into hygiene cache prematurely',
   );
   assert.deepEqual(probeOut.s2Mem, { path: memPath, topicsCount: 2 });
   assert.deepEqual(probeOut.cachedCompactMem, { path: memPath, topicsCount: 2 });
@@ -408,7 +508,10 @@ test('Issue #90 P1: compact memory summary reads 0 topic files, filters invalid/
   assert.equal(probeOut.sFullHasContent, true);
   assert.equal(probeOut.cachedFullHasContent, true);
   assert.equal(probeOut.reUpgradedOk, true);
+  assert.equal(probeOut.failedHygieneExcludeOk, false);
+  assert.equal(probeOut.excludeBrokenBeforeHeal, true);
   assert.equal(probeOut.restoredExcludeOk, true);
+  assert.deepEqual(probeOut.tolerantTopicIds, ['beta-topic']);
   assert.equal(probeOut.directHygieneReads1.includes(memPath), true);
   assert.equal(probeOut.directHygieneReads2.includes(memPath), true);
 
@@ -615,11 +718,64 @@ test('Issue #90 P2: archivedDigestCache bitmask O(1)/O(K) hit, BigInt >30 worktr
   assert.equal(out.sha1OnArchOnlyWarm, 0);
 });
 
-test('Issue #90 P3: syncThreads(skipSnapshotBuild=true) performs sync/prune without snapshot queries and never coalesces with skipSnapshotBuild=false', async (t) => {
+test('Issue #90 P3: syncThreads(skipSnapshotBuild=true) skips snapshot queries, runs pendingAutoSyncIds callbacks, and matches completionSyncTimer contract', async (t) => {
   const env = makeIsolatedEnv(t, 'pt-i90-skip-');
   writeFileSync(join(env.repoDir, '.agents', 'rules', 'project-memory.md'), '# Skip Snapshot Test\n', 'utf8');
+  const mainMjsSrc = readFileSync(join(WORKTREE_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
+  assert.match(
+    mainMjsSrc,
+    /completionSyncTimer\s*=\s*setInterval\([\s\S]*?syncThreads\(\{[\s\S]*?allWorkspaces:\s*true,[\s\S]*?backgroundSideEffects:\s*true,[\s\S]*?skipGitInspect:\s*true,[\s\S]*?compact:\s*true,[\s\S]*?skipSnapshotBuild:\s*true,[\s\S]*?\}\)/,
+    'sidecars/threads/main.mjs completionSyncTimer must call syncThreads with compact: true and skipSnapshotBuild: true',
+  );
+
+  const codexRunDir = join(env.stateDir, 'codex-runs', 'thr-codex-auto-sync');
+  mkdirSync(codexRunDir, { recursive: true });
+  const codexEventsPath = join(codexRunDir, 'events.jsonl');
+  writeFileSync(
+    codexEventsPath,
+    [
+      JSON.stringify({ type: 'thread.started', thread_id: 'codex-sess-90-skip' }),
+      JSON.stringify({ type: 'turn.started' }),
+      JSON.stringify({
+        type: 'item.completed',
+        item: { type: 'agent_message', text: 'Codex background result\n\n### Thread Summary\nFinished cleanly.' },
+      }),
+      JSON.stringify({ type: 'turn.completed' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
   const reg = buildBasicReg({ repoDir: env.repoDir, activeCount: 2, archivedCount: 5 });
   const keyA = normalizeKey(env.repoDir);
+  reg.threads['thr-codex-auto-sync'] = {
+    threadId: 'thr-codex-auto-sync',
+    localId: 'thr-003',
+    projectSeq: 3,
+    projectId: 'proj-90',
+    scopeKey: keyA,
+    workspacePath: env.repoDir,
+    workspaceKey: keyA,
+    coordinatorId: 'conv-coord-90',
+    engine: 'codex',
+    conversationId: 'codex:codex-sess-90-skip',
+    title: 'Codex Auto Sync Under skipSnapshotBuild',
+    taskPrompt: 'Run codex check',
+    model: 'gpt-5-codex',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    status: 'IDLE',
+    archived: false,
+    lastSyncedStepIndex: -1,
+    codex: {
+      sessionId: 'codex-sess-90-skip',
+      eventsFile: codexEventsPath,
+      exitedAt: makeIsoOffset(-1500),
+      exitCode: 0,
+    },
+    createdAt: makeIsoOffset(-2000),
+    updatedAt: makeIsoOffset(-1500),
+  };
+  reg.projectSeqs[keyA] = 10;
   reg.tasks = {
     'tsk-skip-001': {
       taskKey: 'tsk-skip-001',
@@ -648,6 +804,24 @@ test('Issue #90 P3: syncThreads(skipSnapshotBuild=true) performs sync/prune with
       const dbMod = await import(${JSON.stringify(DB_URL)});
       const repoDir = ${JSON.stringify(env.repoDir)};
 
+      const sentCoords = [];
+      globalThis.__lsInterceptResolveEp = () => ({
+        host: '127.0.0.1',
+        port: 19999,
+        address: '127.0.0.1:19999',
+        csrfToken: 'test-csrf',
+        useTls: false,
+      });
+      globalThis.__lsInterceptAgentApiExe = () => '__FAKE_AGENT_API__';
+      globalThis.__lsInterceptListConvs = async () => ({ conversations: [] });
+      globalThis.__cpInterceptExecFile = (file, args, _opts, cb) => {
+        if (file !== '__FAKE_AGENT_API__') return false;
+        const convArg = Array.isArray(args) ? args.find((a) => String(a).startsWith('conv-')) : '';
+        if (convArg) sentCoords.push(convArg);
+        if (typeof cb === 'function') process.nextTick(() => cb(null, '', ''));
+        return true;
+      };
+
       // Seed an expired sync claim so pruneSyncClaims executes during background skipSnapshotBuild sync
       const db = dbMod.openStoreDb();
       dbMod.claimInFlightLockInDb(db, {
@@ -674,6 +848,14 @@ test('Issue #90 P3: syncThreads(skipSnapshotBuild=true) performs sync/prune with
       const lightMdReads = globalThis.__fsReadPaths.filter((p) => p.endsWith('.md'));
       const remainingOrphanClaims = dbMod.queryCompletionSyncLocksByThread(dbMod.openStoreDb(), 'thr-999').length;
 
+      // Wait briefly for detached backgroundSideEffects runSideEffects() -> syncCompletionToCoordinator to settle
+      for (let i = 0; i < 40; i += 1) {
+        const curThread = dbMod.queryThreadById(dbMod.openStoreDb(), 'thr-codex-auto-sync');
+        if (sentCoords.length > 0 && curThread?.lastSyncedStepIndex === 0) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      const syncedThreadRow = dbMod.queryThreadById(dbMod.openStoreDb(), 'thr-codex-auto-sync');
+
       // Concurrent anti-coalesce check: skipSnapshotBuild=true and skipSnapshotBuild=false have distinct syncSig
       const [pLight, pFull] = await Promise.all([
         store.syncThreads({
@@ -695,6 +877,8 @@ test('Issue #90 P3: syncThreads(skipSnapshotBuild=true) performs sync/prune with
         lightPerf,
         lightMdReads,
         remainingOrphanClaims,
+        sentCoords,
+        syncedStepIndex: syncedThreadRow?.lastSyncedStepIndex ?? -99,
         pLightSkipped: Boolean(pLight.skipSnapshotBuild),
         pFullSkipped: Boolean(pFull.skipSnapshotBuild),
         pFullThreadCount: Array.isArray(pFull.threads) ? pFull.threads.length : -1,
@@ -713,11 +897,13 @@ test('Issue #90 P3: syncThreads(skipSnapshotBuild=true) performs sync/prune with
   assert.equal(probeOut.lightPerf.dbFullSnapshotReads, 0);
   assert.equal(probeOut.lightMdReads.length, 0);
   assert.equal(probeOut.remainingOrphanClaims, 0, 'skipSnapshotBuild=true still prunes stale sync claims');
+  assert.ok(probeOut.sentCoords.includes('conv-coord-90'), 'skipSnapshotBuild=true must still execute pendingAutoSyncIds callbacks');
+  assert.ok(Number.isInteger(probeOut.syncedStepIndex) && probeOut.syncedStepIndex >= 0);
 
   // syncSig keeps skipSnapshotBuild=true isolated from real frontend skipSnapshotBuild=false
   assert.equal(probeOut.pLightSkipped, true);
   assert.equal(probeOut.pFullSkipped, false);
-  assert.equal(probeOut.pFullThreadCount, 2);
+  assert.equal(probeOut.pFullThreadCount, 3);
   assert.equal(probeOut.pFullTaskCount, 1);
   assert.equal(probeOut.pFullArchivedCount, 5);
 });
@@ -796,6 +982,45 @@ test('Issue #90 P4: O(T + M) task-linked thread pre-index & shared scopeSeqCache
     }
   }
 
+  // Explicit edge cases for #90 R1 P1:
+  // (a) Overlay unlinks thread by clearing taskId WITHOUT taskLinkUpdatedAt -> must NOT remain in old task bucket
+  const unlinkedNoTsBase = {
+    threadId: 'thr-overlay-unlink-no-ts',
+    localId: 'thr-901',
+    projectSeq: 901,
+    workspaceKey: scopeKey,
+    projectId: 'proj-tasks-90',
+    coordinatorId: 'conv-coord-tasks',
+    title: 'Unlinked Without Timestamp',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+    taskId: 'tsk-scale-002',
+    taskLinkUpdatedAt: '',
+    createdAt: new Date(baseTs + 901_000).toISOString(),
+    updatedAt: new Date(baseTs + 901_000).toISOString(),
+  };
+  rawThreads[unlinkedNoTsBase.threadId] = unlinkedNoTsBase;
+  overlayList.push({ ...unlinkedNoTsBase, taskId: '', taskLinkUpdatedAt: '' });
+
+  // (b) Overlay-only thread absent from reg.threads
+  overlayList.push({
+    threadId: 'thr-overlay-only-new',
+    localId: 'thr-902',
+    projectSeq: 902,
+    workspaceKey: scopeKey,
+    projectId: 'proj-tasks-90',
+    coordinatorId: 'conv-coord-tasks',
+    title: 'Overlay Only Thread',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+    taskId: 'tsk-scale-003',
+    taskLinkUpdatedAt: '',
+    createdAt: new Date(baseTs + 902_000).toISOString(),
+    updatedAt: new Date(baseTs + 902_000).toISOString(),
+  });
+
   // Proxy reg.threads so every Object.values() property read on threads counts accesses
   let threadPropGets = 0;
   const countedThreads = new Proxy(rawThreads, {
@@ -840,6 +1065,33 @@ test('Issue #90 P4: O(T + M) task-linked thread pre-index & shared scopeSeqCache
     });
     assert.deepEqual(summary, ref, `Field-by-field parity failed for ${summary.taskKey}`);
   }
+  const tsk2Summary = payload.tasks.find((x) => x.taskKey === 'tsk-scale-002');
+  const tsk3Summary = payload.tasks.find((x) => x.taskKey === 'tsk-scale-003');
+  assert.equal(
+    tsk2Summary.threadIds.includes('thr-overlay-unlink-no-ts'),
+    false,
+    'Overlay-unlinked thread without taskLinkUpdatedAt must NOT remain in old task bucket',
+  );
+  assert.equal(
+    tsk3Summary.threadIds.includes('thr-overlay-only-new'),
+    true,
+    'Overlay-only thread must be indexed into its target task',
+  );
+
+  // 2b. Negative check: when threadsOverride is non-empty, stale external opts.threadsByTaskKey MUST be ignored
+  const staleExternalMap = new Map([
+    ['tsk-scale-002', [unlinkedNoTsBase]],
+    ['tsk-scale-003', []],
+  ]);
+  const payloadWithStaleIndex = buildStateTasksPayload(reg, scopeKey, overlayList, {
+    threadsByTaskKey: staleExternalMap,
+    decorateThread: mockDecorate,
+  });
+  assert.deepEqual(
+    payloadWithStaleIndex.tasks,
+    payload.tasks,
+    'buildStateTasksPayload must rebuild index and ignore external threadsByTaskKey when threadsOverride is present',
+  );
 
   // 3. buildScopedTaskListResult via createTaskService also runs O(T + M) & matches single-task formatting
   let svcDecorateCalls = 0;

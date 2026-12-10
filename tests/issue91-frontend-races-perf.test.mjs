@@ -37,6 +37,7 @@ function makeServerInfo(extraCaps = []) {
       'coordinator_task_archive_threads',
       'coordinator_task_dossier',
       'compact_state_payload',
+      'external_codex_sessions',
       ...extraCaps,
     ],
   };
@@ -737,7 +738,9 @@ async function bootIssue91AppSandbox({
     `
   const __origBuildArchivedTaskLookupMaps = buildArchivedTaskLookupMaps;
   const __origSyncArchivedSearchToolbar = syncArchivedSearchToolbar;
+  const __origCaptureUiLanguageHintToken = captureUiLanguageHintToken;
   const __perfStats = { lookupCalls: 0, toolbarCalls: 0, toolbarOpts: [] };
+  let __throwOnCaptureUiLang = false;
   buildArchivedTaskLookupMaps = function (...args) {
     __perfStats.lookupCalls += 1;
     return __origBuildArchivedTaskLookupMaps.apply(this, args);
@@ -746,6 +749,12 @@ async function bootIssue91AppSandbox({
     __perfStats.toolbarCalls += 1;
     __perfStats.toolbarOpts.push(args[1] || null);
     return __origSyncArchivedSearchToolbar.apply(this, args);
+  };
+  captureUiLanguageHintToken = function (...args) {
+    if (__throwOnCaptureUiLang) {
+      throw new Error('Injected captureUiLanguageHintToken failure');
+    }
+    return __origCaptureUiLanguageHintToken.apply(this, args);
   };
 
   globalThis.__PT_TEST_91 = {
@@ -756,8 +765,12 @@ async function bootIssue91AppSandbox({
       __perfStats.toolbarCalls = 0;
       __perfStats.toolbarOpts = [];
     },
+    setThrowOnCaptureUiLang: (flag) => {
+      __throwOnCaptureUiLang = Boolean(flag);
+    },
     origBuildArchivedTaskLookupMaps: __origBuildArchivedTaskLookupMaps,
     origSyncArchivedSearchToolbar: __origSyncArchivedSearchToolbar,
+    fetchJsonWithTimeout,
     openMemoryTopic,
     loadMemory,
     switchToThinIndexView,
@@ -783,6 +796,10 @@ async function bootIssue91AppSandbox({
       memoryEditorDirty,
       memoryReqSeq: typeof memoryReqSeq !== 'undefined' ? memoryReqSeq : undefined,
       hasMemoryAbortCtrl: Boolean(typeof memoryAbortController !== 'undefined' && memoryAbortController),
+      memoryAbortControllerRef:
+        typeof memoryAbortController !== 'undefined' ? memoryAbortController : null,
+      memorySaveInFlight: typeof memorySaveInFlight !== 'undefined' ? memorySaveInFlight : undefined,
+      memorySaveSeq: typeof memorySaveSeq !== 'undefined' ? memorySaveSeq : undefined,
       scopeEpoch,
       workspace,
       lastSnap,
@@ -831,6 +848,13 @@ async function bootIssue91AppSandbox({
       if ('archivedThreadsCollapsed' in patch) archivedThreadsCollapsed = patch.archivedThreadsCollapsed;
       if ('archivedFilterMode' in patch) archivedFilterMode = patch.archivedFilterMode;
       if ('archivedTaskFilter' in patch) archivedTaskFilter = patch.archivedTaskFilter;
+      if ('cachedAllTasks' in patch) cachedAllTasks = patch.cachedAllTasks;
+      if ('archivedTasksListLoaded' in patch) archivedTasksListLoaded = patch.archivedTasksListLoaded;
+      if ('archivedTasksSectionExpanded' in patch) archivedTasksSectionExpanded = patch.archivedTasksSectionExpanded;
+      if ('archivedTasksVisibleLimit' in patch) archivedTasksVisibleLimit = patch.archivedTasksVisibleLimit;
+      if ('lastArchivedTasksSecRenderKey' in patch) lastArchivedTasksSecRenderKey = patch.lastArchivedTasksSecRenderKey;
+      if ('archivedTasksListLoading' in patch) archivedTasksListLoading = patch.archivedTasksListLoading;
+      if ('archivedTasksListError' in patch) archivedTasksListError = patch.archivedTasksListError;
       if ('currentTab' in patch) currentTab = patch.currentTab;
     },
   };
@@ -1727,23 +1751,28 @@ test('Issue #91 (3/4): loadArchivedThreads coalesces identical key, aborts lock 
   }
 });
 
-test('Issue #91 (4/4): 600 archived threads renderArchivedPane constructs lookupMaps once & syncs toolbar once per branch with identical output', async () => {
+test('Issue #91 (4/4): 600 archived threads renderArchivedPane constructs lookupMaps once, hits cache & filters accurately, skips scans on external_codex', async () => {
   const now = Date.now();
   const tasks = [];
   const labelPool = ['bug', 'enhancement', 'frontend', 'perf', 'v3.x'];
   for (let i = 1; i <= 20; i += 1) {
-    const tId = `tsk-${String(i).padStart(3, '0')}`;
+    const pad = String(i).padStart(3, '0');
+    const tkKey = `tsk-perf-${pad}`;
+    const localId = `tsk-${pad}`;
     tasks.push({
-      id: tId,
+      taskKey: tkKey,
+      localId,
+      id: localId,
+      projectSeq: i,
+      workspaceKey: '/repo-perf|coord-perf',
       title: `Archived Task ${i}`,
-      status: 'completed',
-      archived: true,
+      status: 'archived',
       labels: [labelPool[i % labelPool.length], i % 2 === 0 ? 'ui' : 'api'],
       issueRef: `#${80 + i}`,
       createdAt: new Date(now - i * 60_000).toISOString(),
       archivedAt: new Date(now - i * 30_000).toISOString(),
       updatedAt: new Date(now - i * 30_000).toISOString(),
-      threadCount: 30,
+      counts: { total: 30, active: 0, running: 0, waiting: 0, idle: 0, archived: 30, pendingWorktree: 10 },
     });
   }
 
@@ -1751,14 +1780,22 @@ test('Issue #91 (4/4): 600 archived threads renderArchivedPane constructs lookup
   for (let i = 1; i <= 600; i += 1) {
     const hasTask = i <= 540;
     const taskIdx = ((i - 1) % 20) + 1;
+    const taskPad = String(taskIdx).padStart(3, '0');
+    const tid = `thr-${String(i).padStart(3, '0')}`;
     archived600.push({
-      id: `thr-${String(i).padStart(3, '0')}`,
+      threadId: tid,
+      id: tid,
+      localId: tid,
+      projectSeq: i,
       title: `Thread item ${i} ${i % 5 === 0 ? 'alpha-match' : 'routine'}`,
-      taskId: hasTask ? `tsk-${String(taskIdx).padStart(3, '0')}` : '',
+      taskId: hasTask ? `tsk-perf-${taskPad}` : '',
+      taskLocalId: hasTask ? `tsk-${taskPad}` : '',
       archived: true,
-      status: 'completed',
+      runState: 'RUN_STATE_IDLE',
+      bucket: 'archived',
+      status: 'COMPLETED',
       worktreePath: i % 3 === 0 ? `/tmp/wt-${i}` : '',
-      git: { exists: i % 3 === 0, clean: true, ahead: 0, behind: 0 },
+      git: { exists: i % 3 === 0, clean: true, aheadCount: 0, dirtyCount: 0 },
       archivedAt: new Date(now - i * 1000).toISOString(),
       updatedAt: new Date(now - i * 1000).toISOString(),
     });
@@ -1767,7 +1804,10 @@ test('Issue #91 (4/4): 600 archived threads renderArchivedPane constructs lookup
   const fullSnap = {
     ok: true,
     scopeKey: '/repo-perf|coord-perf',
+    scopeKind: 'workspace',
     workspace: '/repo-perf',
+    workspacePath: '/repo-perf',
+    hasGitRepo: true,
     coordinator: { conversationId: 'coord-perf' },
     threads: [],
     archivedCount: 600,
@@ -1804,6 +1844,11 @@ test('Issue #91 (4/4): 600 archived threads renderArchivedPane constructs lookup
       cachedArchivedScopeKey: '/repo-perf|coord-perf',
       cachedArchivedDigest: 'digest-600',
       cachedArchivedThreads: archived600,
+      cachedAllTasks: tasks,
+      archivedTasksListLoaded: true,
+      archivedTasksSectionExpanded: true,
+      archivedTasksVisibleLimit: 15,
+      lastArchivedTasksSecRenderKey: '',
       lastSnap: {
         ...fullSnap,
         archivedThreads: [],
@@ -1815,7 +1860,7 @@ test('Issue #91 (4/4): 600 archived threads renderArchivedPane constructs lookup
       lastArchivedRenderKey: '',
     });
 
-    // Branch 1: Normal 600-item archived render
+    // Branch 1: Normal 600-item archived render -> non-empty archived task body + 1x lookup + 1x toolbar
     api.resetPerfStats();
     api.renderArchivedPane(archived600, 600, api.getArchivedState().lastSnap);
     assert.equal(api.perfStats.lookupCalls, 1, 'Normal render must build lookupMaps strictly 1 time');
@@ -1823,33 +1868,52 @@ test('Issue #91 (4/4): 600 archived threads renderArchivedPane constructs lookup
     assert.ok(api.perfStats.toolbarOpts[0]?.lookupMaps, 'Toolbar must receive shared lookupMaps');
     const renderedNormalHtml = doc.getElementById('archived-list').innerHTML;
     const statsNormalText = doc.getElementById('archived-search-stats').textContent;
-    const tasksSectionNormalHtml = doc.getElementById('archived-tasks-body').innerHTML;
+    const tasksSecBody = doc.getElementById('coord-tasks-arch-sec-body');
+    const tasksSectionNormalHtml = tasksSecBody.innerHTML;
+    assert.ok(tasksSectionNormalHtml.length > 0, '#coord-tasks-arch-sec-body must render non-empty archived tasks');
+    assert.match(tasksSectionNormalHtml, /Archived Task 1/, 'Must render seeded archived task title');
+    assert.match(tasksSectionNormalHtml, /tsk-001/, 'Must render seeded archived task localId');
     assert.match(renderedNormalHtml, /btn-arch-load-more/);
 
-    // Verify 100% output equivalence against direct unbatched calls
+    // Verify 100% byte-for-byte equivalence against fresh standalone unbatched calls (force rebuild by clearing render key & DOM)
     api.origSyncArchivedSearchToolbar(api.getArchivedState().lastSnap);
-    api.origSyncArchivedSearchToolbar(api.getArchivedState().lastSnap); // idempotency sanity
     assert.equal(doc.getElementById('archived-search-stats').textContent, statsNormalText);
-    const directTasksElBefore = tasksSectionNormalHtml;
+    tasksSecBody.innerHTML = '';
+    api.setArchivedState({ lastArchivedTasksSecRenderKey: '' });
     api.renderArchivedTasksSection(api.getArchivedState().lastSnap);
-    assert.equal(doc.getElementById('archived-tasks-body').innerHTML, directTasksElBefore);
+    assert.equal(tasksSecBody.innerHTML, tasksSectionNormalHtml, 'Batched and standalone #coord-tasks-arch-sec-body HTML must match byte-for-byte');
 
-    // Branch 2: Cache hit (second frame with unchanged state)
+    // Branch 2: Cache hit (second frame with unchanged state must preserve DOM nodes without rebuild)
+    const archListEl = doc.getElementById('archived-list');
+    const firstRenderedChildBefore = archListEl.children[0];
+    assert.ok(firstRenderedChildBefore);
     api.resetPerfStats();
     api.renderArchivedPane(archived600, 600, api.getArchivedState().lastSnap);
     assert.equal(api.perfStats.lookupCalls, 1, 'Cache-hit branch must build lookupMaps strictly 1 time');
     assert.equal(api.perfStats.toolbarCalls, 1, 'Cache-hit branch must call syncArchivedSearchToolbar strictly 1 time');
+    assert.equal(
+      archListEl.children[0],
+      firstRenderedChildBefore,
+      'Branch 2 must genuinely hit renderKey cache and keep existing DOM node identity',
+    );
 
-    // Branch 3: Active search query + label filter across 600 threads & 20 tasks
+    // Branch 3: Active search query + label filter across 600 threads & 20 archived tasks
     api.setArchivedState({
       archivedSearchQuery: 'label:bug alpha-match',
       archivedSelectedLabels: ['bug'],
       lastArchivedRenderKey: '',
+      lastArchivedTasksSecRenderKey: '',
     });
     api.resetPerfStats();
     api.renderArchivedPane(archived600, 600, api.getArchivedState().lastSnap);
     assert.equal(api.perfStats.lookupCalls, 1, 'Filtered render must build lookupMaps strictly 1 time');
     assert.equal(api.perfStats.toolbarCalls, 1, 'Filtered render must call syncArchivedSearchToolbar strictly 1 time');
+    const filteredListHtml = doc.getElementById('archived-list').innerHTML;
+    const filteredTasksHtml = tasksSecBody.innerHTML;
+    assert.match(filteredListHtml, /thr-005|thr-025|thr-045/, 'Filtered threads must include bug-task alpha-match threads');
+    assert.equal(/thr-001\b/.test(filteredListHtml), false, 'Filtered threads must exclude non-matching routine/non-bug threads');
+    assert.match(filteredTasksHtml, /Archived Task 5\b/, 'Filtered archived tasks must include bug-labeled task');
+    assert.equal(/Archived Task 1\b/.test(filteredTasksHtml), false, 'Filtered archived tasks must exclude non-bug tasks');
 
     // Branch 4: Loading state (!isLoadedForScope && displayCount > 0)
     api.setArchivedState({
@@ -1869,15 +1933,353 @@ test('Issue #91 (4/4): 600 archived threads renderArchivedPane constructs lookup
     assert.equal(api.perfStats.lookupCalls, 1, 'Loading branch must build lookupMaps strictly 1 time');
     assert.equal(api.perfStats.toolbarCalls, 1, 'Loading branch must call syncArchivedSearchToolbar strictly 1 time');
 
-    // Branch 5: external_codex subtab exit
+    // Branch 5: external_codex subtab exit -> ZERO buildArchivedTaskLookupMaps scans!
     api.setArchivedState({
       archivedSubtab: 'external_codex',
       lastArchivedRenderKey: '',
     });
     api.resetPerfStats();
     api.renderArchivedPane(archived600, 600, api.getArchivedState().lastSnap);
-    assert.equal(api.perfStats.lookupCalls, 1, 'external_codex branch must build lookupMaps strictly 1 time');
+    assert.equal(api.getArchivedState().archivedSubtab, 'external_codex', 'Must stay on external_codex subtab');
+    assert.equal(api.perfStats.lookupCalls, 0, 'external_codex branch must perform ZERO buildArchivedTaskLookupMaps scans');
     assert.equal(api.perfStats.toolbarCalls, 1, 'external_codex branch must call syncArchivedSearchToolbar strictly 1 time');
+    assert.equal(doc.getElementById('archived-search-toolbar').hidden, true);
+    assert.equal(doc.getElementById('archived-tasks-section').hidden, true);
+  } finally {
+    sb.cleanup();
+  }
+});
+
+test('Issue #91 (5/5): fetchJsonWithTimeout signal behavior + loadMemory focus/recursive ctrl + #btn-save-mem mutex/draft/unlock + loadArchivedThreads error/zero unlock', async () => {
+  // Part A: fetchJsonWithTimeout signal handling, timeout vs abort distinction, and listener cleanup
+  const pendingFetches = [];
+  const sbFetch = await bootIssue91AppSandbox({
+    onFetch: async ({ url, signal }) => {
+      if (url.startsWith('/api/state')) {
+        return { ok: true, scopeKey: '/repo-fetch|c1', threads: [], archivedCount: 0, serverInfo: makeServerInfo() };
+      }
+      if (url.startsWith('/api/models') || url.startsWith('/api/update')) return { ok: true, serverInfo: makeServerInfo() };
+      if (url.startsWith('/api/test-fetch')) {
+        const d = createDeferred();
+        pendingFetches.push({ url, signal, deferred: d });
+        return d.promise;
+      }
+      return { ok: true, serverInfo: makeServerInfo() };
+    },
+  });
+  try {
+    const { api } = sbFetch;
+    // 1. Pre-aborted signal rejects immediately with code === 'aborted' and issues ZERO fetches
+    const preCtrl = new AbortController();
+    preCtrl.abort();
+    await assert.rejects(
+      () => api.fetchJsonWithTimeout('/api/test-fetch?case=pre', { method: 'GET' }, { signal: preCtrl.signal }),
+      (err) => err?.code === 'aborted' && err?.name === 'AbortError',
+    );
+    assert.equal(pendingFetches.length, 0);
+
+    const trackSpySignal = () => {
+      const ctrl = new AbortController();
+      const origAdd = ctrl.signal.addEventListener.bind(ctrl.signal);
+      const origRem = ctrl.signal.removeEventListener.bind(ctrl.signal);
+      let adds = 0;
+      let removes = 0;
+      ctrl.signal.addEventListener = (t, fn, o) => {
+        if (t === 'abort') adds += 1;
+        return origAdd(t, fn, o);
+      };
+      ctrl.signal.removeEventListener = (t, fn, o) => {
+        if (t === 'abort') removes += 1;
+        return origRem(t, fn, o);
+      };
+      return { ctrl, counts: () => ({ adds, removes }) };
+    };
+
+    // 2. Normal resolve cleans up abort listener
+    const sResolve = trackSpySignal();
+    const pRes = api.fetchJsonWithTimeout('/api/test-fetch?case=ok', { method: 'GET' }, { timeoutMs: 5000, signal: sResolve.ctrl.signal });
+    await flushMicrotasks();
+    pendingFetches.pop().deferred.resolve({ ok: true, val: 1 });
+    await pRes;
+    assert.deepEqual(sResolve.counts(), { adds: 1, removes: 1 });
+
+    // 3. Reject cleans up abort listener
+    const sReject = trackSpySignal();
+    const pRej = api.fetchJsonWithTimeout('/api/test-fetch?case=err', { method: 'GET' }, { timeoutMs: 5000, signal: sReject.ctrl.signal });
+    await flushMicrotasks();
+    pendingFetches.pop().deferred.reject(new Error('network boom'));
+    await assert.rejects(() => pRej, /network boom/);
+    assert.deepEqual(sReject.counts(), { adds: 1, removes: 1 });
+
+    // 4. Internal timeout rejects with code === 'timeout' (NOT 'aborted') & cleans up listener
+    const sTimeout = trackSpySignal();
+    const pTo = api.fetchJsonWithTimeout('/api/test-fetch?case=to', { method: 'GET' }, { timeoutMs: 55, signal: sTimeout.ctrl.signal });
+    await assert.rejects(
+      () => pTo,
+      (err) => err?.code === 'timeout',
+    );
+    pendingFetches.pop();
+    assert.deepEqual(sTimeout.counts(), { adds: 1, removes: 1 });
+
+    // 5. External abort rejects with code === 'aborted' (distinct from 'timeout') & cleans up listener
+    const sAbort = trackSpySignal();
+    const pExt = api.fetchJsonWithTimeout('/api/test-fetch?case=abort', { method: 'GET' }, { timeoutMs: 5000, signal: sAbort.ctrl.signal });
+    await flushMicrotasks();
+    sAbort.ctrl.abort();
+    await assert.rejects(
+      () => pExt,
+      (err) => err?.code === 'aborted' && err?.name === 'AbortError',
+    );
+    pendingFetches.pop();
+    assert.deepEqual(sAbort.counts(), { adds: 1, removes: 1 });
+  } finally {
+    sbFetch.cleanup();
+  }
+
+  // Part B: loadMemory recursive openMemoryTopic ctrl non-collision, focus not stuck blank, preserveDraft, #btn-save-mem mutex/new_topic/typing/instant-unlock, & archivedCount===0/sync-throw
+  let curWs = '/repo-r1';
+  let curConv = 'coord-r1';
+  let metaDeferred = null;
+  const memGets = [];
+  const memPosts = [];
+  const archGets = [];
+  let archivedCountNow = 2;
+
+  const sb = await bootIssue91AppSandbox({
+    workspaceUris: ['/repo-r1'],
+    getConversationId: async () => curConv,
+    getConversationMetadata: async () => {
+      if (metaDeferred) return metaDeferred.promise;
+      return { projectId: 'proj-r1' };
+    },
+    onFetch: async ({ url, init, signal }) => {
+      if (url.startsWith('/api/state')) {
+        const u = new URL(`http://localhost${url}`);
+        if (u.searchParams.get('archivedOnly') === '1') {
+          const d = createDeferred();
+          archGets.push({ deferred: d, signal });
+          return d.promise;
+        }
+        return {
+          ok: true,
+          scopeKey: `${curWs}|${curConv}`,
+          workspace: curWs,
+          coordinator: { conversationId: curConv },
+          threads: [],
+          archivedCount: archivedCountNow,
+          archivedDigest: archivedCountNow ? 'dig-r1' : '0:empty',
+          tasks: [],
+          stateTasks: [],
+          serverInfo: makeServerInfo(),
+        };
+      }
+      if (url.startsWith('/api/models') || url.startsWith('/api/update')) return { ok: true, serverInfo: makeServerInfo() };
+      if (url.startsWith('/api/memory_save')) {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        const d = createDeferred();
+        memPosts.push({ body, deferred: d });
+        return d.promise;
+      }
+      if (url.startsWith('/api/memory')) {
+        const u = new URL(`http://localhost${url}`);
+        const d = createDeferred();
+        memGets.push({ topic: u.searchParams.get('topic') || '', deferred: d, signal });
+        return d.promise;
+      }
+      return { ok: true, serverInfo: makeServerInfo() };
+    },
+  });
+
+  try {
+    const { api, doc, setHostConversationId } = sb;
+
+    // 1. Focus while topicDataMissing + loadMemory recursive openMemoryTopic keeps child controller & populates empty focused box
+    api.setMemoryState({
+      currentTab: 'library',
+      memoryActiveView: 'topic',
+      memoryActiveTopicId: 'topic-focus',
+      memoryActiveTopicData: null,
+      memoryEditorDirty: false,
+      memorySnapshot: { ok: true, content: '# Index', topics: [{ id: 'topic-focus' }] },
+    });
+    const editorEl = doc.getElementById('mem-editor');
+    editorEl.value = '';
+    editorEl.focus();
+    const pLoadFocus = api.loadMemory({ forceSyncEditor: false });
+    await flushMicrotasks();
+    const indexGet = memGets.pop();
+    indexGet.deferred.resolve({
+      ok: true,
+      path: '/repo-r1/.agents/rules/project-memory.md',
+      content: '# Index',
+      topics: [{ id: 'topic-focus' }],
+      serverInfo: makeServerInfo(),
+    });
+    await flushMicrotasks();
+    // Recursive openMemoryTopic('topic-focus') must now hold an active controller!
+    const topicGet = memGets.pop();
+    assert.equal(topicGet.topic, 'topic-focus');
+    assert.equal(api.getMemoryState().hasMemoryAbortCtrl, true, 'loadMemory finally must NOT clear child openMemoryTopic controller');
+    topicGet.deferred.resolve({
+      ok: true,
+      topic: { id: 'topic-focus', title: 'Focus Topic', keywords: 'k', summary: 's', content: 'LOADED_EVEN_WHEN_FOCUSED' },
+      topics: [{ id: 'topic-focus' }],
+      serverInfo: makeServerInfo(),
+    });
+    await pLoadFocus;
+    assert.equal(editorEl.value, 'LOADED_EVEN_WHEN_FOCUSED', 'Empty focused editor must not get stuck blank');
+
+    // 2. preserveDraft when user DID type draft while topic was loading
+    api.setMemoryState({
+      memoryActiveView: 'topic',
+      memoryActiveTopicId: 'topic-focus',
+      memoryActiveTopicData: null,
+      memoryEditorDirty: true,
+    });
+    editorEl.value = 'TYPED_WHILE_LOADING';
+    editorEl.focus();
+    const pLoadDraft = api.loadMemory({ forceSyncEditor: false });
+    await flushMicrotasks();
+    memGets.pop().deferred.resolve({
+      ok: true,
+      content: '# Index',
+      topics: [{ id: 'topic-focus' }],
+      serverInfo: makeServerInfo(),
+    });
+    await flushMicrotasks();
+    memGets.pop().deferred.resolve({
+      ok: true,
+      topic: { id: 'topic-focus', title: 'Focus Topic', content: 'SERVER_WOULD_OVERWRITE' },
+      topics: [{ id: 'topic-focus' }],
+      serverInfo: makeServerInfo(),
+    });
+    await pLoadDraft;
+    assert.equal(editorEl.value, 'TYPED_WHILE_LOADING', 'preserveDraft must keep typed content intact when dirty/focused with draft');
+
+    // 3. #btn-save-mem concurrency mutex + typing during save preserves dirty & text
+    const saveBtn = doc.getElementById('btn-save-mem');
+    api.setMemoryState({
+      memoryActiveView: 'topic',
+      memoryActiveTopicId: 'topic-focus',
+      memoryEditorDirty: true,
+      memorySnapshot: { ok: true, content: '# Index', topics: [{ id: 'topic-focus' }] },
+    });
+    doc.getElementById('mem-topic-id').value = 'topic-focus';
+    doc.getElementById('mem-topic-title').value = 'Title v1';
+    editorEl.value = 'SAVED_SNAPSHOT_V1';
+
+    saveBtn.click();
+    saveBtn.click(); // rapid double click while in flight!
+    await flushMicrotasks();
+    assert.equal(memPosts.length, 1, '#btn-save-mem concurrency mutex must reject second click while save is in flight');
+
+    // User types more while POST is in flight
+    editorEl.value = 'SAVED_SNAPSHOT_V1 + NEW_CHAR';
+    doc.getElementById('mem-topic-title').value = 'Title v1 + edit';
+    memPosts.pop().deferred.resolve({
+      ok: true,
+      action: 'save_topic',
+      topic: { id: 'topic-focus', title: 'Title v1', content: 'SAVED_SNAPSHOT_V1' },
+      memory: { ok: true, content: '# Index', topics: [{ id: 'topic-focus' }] },
+      serverInfo: makeServerInfo(),
+    });
+    await flushMicrotasks();
+    assert.equal(api.getMemoryState().memoryEditorDirty, true, 'Typing during save must preserve dirty flag');
+    assert.equal(editorEl.value, 'SAVED_SNAPSHOT_V1 + NEW_CHAR', 'Typing during save must not be clobbered');
+    assert.equal(doc.getElementById('mem-topic-title').value, 'Title v1 + edit');
+
+    // 4. new_topic changing #mem-topic-id mid syncHostConversationScope blocks POST
+    api.openNewMemoryTopic();
+    doc.getElementById('mem-topic-id').value = 'draft-new-a';
+    editorEl.value = 'Draft A';
+    setHostConversationId('conv-new-topic-pause');
+    metaDeferred = createDeferred();
+    saveBtn.click();
+    await flushMicrotasks();
+    assert.equal(memPosts.length, 0);
+    doc.getElementById('mem-topic-id').value = 'draft-new-b';
+    const mRef = metaDeferred;
+    metaDeferred = null;
+    mRef.resolve({ projectId: 'proj-r1' });
+    await flushMicrotasks();
+    assert.equal(memPosts.length, 0, 'Changing new_topic ID during syncHostConversationScope must abort save POST');
+    assert.equal(saveBtn.disabled, false);
+
+    // 5. Slow POST + resetScopeOnWorkspaceChange IMMEDIATELY unlocks #btn-save-mem, allows immediate save in new ws, and old POST settling does not unlock new save
+    api.setMemoryState({
+      memoryActiveView: 'index',
+      memoryActiveTopicId: '',
+      memorySnapshot: { ok: true, content: '# Old', topics: [] },
+    });
+    editorEl.value = 'SLOW_POST_OLD_WS';
+    saveBtn.click();
+    await flushMicrotasks();
+    assert.equal(memPosts.length, 1);
+    const slowOldPost = memPosts.pop();
+    assert.equal(saveBtn.disabled, true);
+    assert.equal(api.getMemoryState().memorySaveInFlight, true);
+
+    curWs = '/repo-r2';
+    api.resetScopeOnWorkspaceChange('/repo-r2');
+    assert.equal(saveBtn.disabled, false, 'Workspace switch must IMMEDIATELY unlock #btn-save-mem');
+    assert.equal(api.getMemoryState().memorySaveInFlight, false);
+
+    // Start new save in /repo-r2 before slowOldPost fails
+    api.setMemoryState({
+      memoryActiveView: 'index',
+      memorySnapshot: { ok: true, content: '# New', topics: [] },
+    });
+    editorEl.value = 'SAVE_IN_REPO_R2';
+    saveBtn.click();
+    await flushMicrotasks();
+    assert.equal(memPosts.length, 1);
+    const activeNewPost = memPosts.pop();
+    assert.equal(saveBtn.disabled, true);
+
+    // Stale old POST rejects now -> must NOT unlock new save in /repo-r2!
+    slowOldPost.deferred.reject(new Error('old ws network error'));
+    await flushMicrotasks();
+    assert.equal(saveBtn.disabled, true, 'Stale save finally must not clobber active save in new workspace');
+    assert.equal(api.getMemoryState().memorySaveInFlight, true);
+    activeNewPost.deferred.resolve({ ok: true, action: 'save_index', content: 'SAVE_IN_REPO_R2', topics: [], serverInfo: makeServerInfo() });
+    await flushMicrotasks();
+    assert.equal(saveBtn.disabled, false);
+    assert.equal(api.getMemoryState().memorySaveInFlight, false);
+
+    // 6. loadArchivedThreads synchronous throw before/inside try never deadlocks archivedLoadInFlight, and archivedCount===0 aborts in-flight archived load
+    api.setThrowOnCaptureUiLang(true);
+    await api.loadArchivedThreads({ scopeKey: '/repo-r2|coord-r1', expectedDigest: 'd-sync-err' });
+    api.setThrowOnCaptureUiLang(false);
+    assert.equal(api.getArchivedState().archivedLoadInFlight, false, 'Sync throw inside loadArchivedThreads must never wedge lock');
+
+    const pArchInFlight = api.loadArchivedThreads({ scopeKey: '/repo-r2|coord-r1', expectedDigest: 'd-live' });
+    await flushMicrotasks();
+    assert.equal(archGets.length, 1);
+    const archReq1 = archGets.pop();
+    archivedCountNow = 0;
+    api.setArchivedState({ currentTab: 'archived' });
+    await api.refreshBoard(true);
+    assert.equal(archReq1.signal.aborted, true, 'refreshBoard seeing archivedCount === 0 must abort in-flight archived load');
+    assert.equal(api.getArchivedState().archivedLoadInFlight, false);
+    archReq1.deferred.resolve({ ok: true, archivedThreads: [], serverInfo: makeServerInfo() });
+    await pArchInFlight;
+
+    // Also switchBoardTab('archived') when lastSnap.archivedCount === 0 aborts in-flight archived load
+    api.setArchivedState({
+      currentTab: 'threads',
+      cachedArchivedLoaded: false,
+      lastSnap: { ok: true, scopeKey: '/repo-r2|coord-r1', archivedCount: 2, archivedDigest: 'dig-2', threads: [], tasks: [], stateTasks: [] },
+    });
+    const pArch2 = api.loadArchivedThreads({ scopeKey: '/repo-r2|coord-r1', expectedDigest: 'dig-2' });
+    await flushMicrotasks();
+    const archReq2 = archGets.pop();
+    api.setArchivedState({
+      lastSnap: { ok: true, scopeKey: '/repo-r2|coord-r1', archivedCount: 0, archivedDigest: '0:empty', threads: [], tasks: [], stateTasks: [] },
+    });
+    api.switchBoardTab('archived');
+    assert.equal(archReq2.signal.aborted, true, 'switchBoardTab(archived) with archivedCount === 0 must abort in-flight archived load');
+    assert.equal(api.getArchivedState().archivedLoadInFlight, false);
+    await pArch2;
   } finally {
     sb.cleanup();
   }

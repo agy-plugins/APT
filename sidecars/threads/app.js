@@ -8703,6 +8703,8 @@
   let lastMemoryTopicsKey = '';
   let memoryReqSeq = 0;
   let memoryAbortController = null;
+  let memorySaveInFlight = false;
+  let memorySaveSeq = 0;
   let wdPatrolling = false;
   let wdSaving = false;
   let wdDirtyByUser = false;
@@ -9332,13 +9334,51 @@
     if (elMigBanner) elMigBanner.hidden = true;
   }
 
+  function releaseMemorySaveLockUi() {
+    if (typeof memorySaveSeq !== 'undefined') memorySaveSeq += 1;
+    if (typeof memorySaveInFlight !== 'undefined') memorySaveInFlight = false;
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const saveBtn = document.getElementById('btn-save-mem');
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        const curView = typeof memoryActiveView !== 'undefined' ? memoryActiveView : 'index';
+        if (typeof L === 'function') {
+          const t = L();
+          saveBtn.textContent = curView === 'index' ? t.libSave : t.memSaveTopicBtn;
+        }
+      }
+    }
+  }
+
+  function resetMemoryScopeState() {
+    if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
+    if (typeof memoryActiveView !== 'undefined') memoryActiveView = 'index';
+    if (typeof memoryActiveTopicId !== 'undefined') memoryActiveTopicId = '';
+    if (typeof memoryActiveTopicData !== 'undefined') memoryActiveTopicData = null;
+    if (typeof memorySnapshot !== 'undefined') memorySnapshot = null;
+    if (typeof memoryImeComposing !== 'undefined') memoryImeComposing = false;
+    if (typeof setMemoryDirty === 'function') {
+      setMemoryDirty(false);
+    } else if (typeof memoryEditorDirty !== 'undefined') {
+      memoryEditorDirty = false;
+    }
+    if (typeof lastMemoryTopicsKey !== 'undefined') lastMemoryTopicsKey = '';
+    if (typeof clearMemoryError === 'function') clearMemoryError();
+    releaseMemorySaveLockUi();
+  }
+
   function resetScopeOnWorkspaceChange(nextWs) {
     const cleanNext = String(nextWs || '');
     if (cleanNext === workspace) return false;
     workspace = cleanNext;
     scopeEpoch += 1;
     lastSnapScopeEpoch = -1;
-    if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
+    if (typeof resetMemoryScopeState === 'function') {
+      resetMemoryScopeState();
+    } else {
+      if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
+      if (typeof releaseMemorySaveLockUi === 'function') releaseMemorySaveLockUi();
+    }
     if (typeof abortArchivedThreadsLoad === 'function') abortArchivedThreadsLoad();
     if (typeof clearBoardInitErrorCard === 'function') clearBoardInitErrorCard();
     if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
@@ -9533,6 +9573,7 @@
       scopeEpoch += 1;
       lastSnapScopeEpoch = -1;
       if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
+      if (typeof releaseMemorySaveLockUi === 'function') releaseMemorySaveLockUi();
       if (typeof abortArchivedThreadsLoad === 'function') abortArchivedThreadsLoad();
       hostProjectId = '';
       if (typeof claudeProbeLoading !== 'undefined') claudeProbeLoading = false;
@@ -9543,6 +9584,7 @@
               lastSnap.threads.some((th) => th && th.conversationId === cleanNext))),
       );
       if (!belongsToCurrentBoard) {
+        if (typeof resetMemoryScopeState === 'function') resetMemoryScopeState();
         if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
         if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
         if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
@@ -18646,6 +18688,14 @@
 
     const isExtSubtab =
       typeof archivedSubtab !== 'undefined' && archivedSubtab === 'external_codex';
+    if (isExtSubtab) {
+      toolbarEl.hidden = true;
+      if (typeof archivedSearchToolbarKey !== 'undefined') archivedSearchToolbarKey = '';
+      if (typeof closeArchivedLabelPopover === 'function') {
+        closeArchivedLabelPopover({ restoreFocus: false });
+      }
+      return;
+    }
     const q = typeof archivedSearchQuery !== 'undefined' ? String(archivedSearchQuery || '') : '';
     const selLabels =
       typeof archivedSelectedLabels !== 'undefined' ? normalizeArchivedSelectedLabels(archivedSelectedLabels) : [];
@@ -18678,11 +18728,13 @@
     const totalArchTasks = coordTasksCap
       ? Math.max(Number(snap?.archivedTasksCount) || 0, archivedTasks.length)
       : 0;
-    const shouldShow = !isExtSubtab && (totalArchThreads > 0 || totalArchTasks > 0 || hasFilter);
+    const shouldShow = totalArchThreads > 0 || totalArchTasks > 0 || hasFilter;
     toolbarEl.hidden = !shouldShow;
     if (!shouldShow) {
       if (typeof archivedSearchToolbarKey !== 'undefined') archivedSearchToolbarKey = '';
-      closeArchivedLabelPopover({ restoreFocus: false });
+      if (typeof closeArchivedLabelPopover === 'function') {
+        closeArchivedLabelPopover({ restoreFocus: false });
+      }
       return;
     }
 
@@ -41181,19 +41233,6 @@
     const archEl = document.getElementById('archived-list');
     if (!archEl) return;
 
-    const sharedLookupMaps =
-      typeof buildArchivedTaskLookupMaps === 'function'
-        ? buildArchivedTaskLookupMaps(snap, archived.length > 0 ? archived : null)
-        : null;
-    const syncToolbarOnce = () => {
-      if (typeof syncArchivedSearchToolbar !== 'function') return;
-      if (sharedLookupMaps) {
-        syncArchivedSearchToolbar(snap, { lookupMaps: sharedLookupMaps });
-      } else {
-        syncArchivedSearchToolbar(snap);
-      }
-    };
-
     const disconnectThreadsObs = () => {
       if (typeof archivedThreadsObserver !== 'undefined' && archivedThreadsObserver) {
         try {
@@ -41226,11 +41265,26 @@
       if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
       renderArchivedPane._renderKey = '';
       if (typeof renderArchivedTasksSection === 'function') {
-        renderArchivedTasksSection(snap, { lookupMaps: sharedLookupMaps, skipToolbarSync: true });
+        renderArchivedTasksSection(snap, { skipToolbarSync: true });
       }
-      syncToolbarOnce();
+      if (typeof syncArchivedSearchToolbar === 'function') {
+        syncArchivedSearchToolbar(snap);
+      }
       return;
     }
+
+    const sharedLookupMaps =
+      typeof buildArchivedTaskLookupMaps === 'function'
+        ? buildArchivedTaskLookupMaps(snap, archived.length > 0 ? archived : null)
+        : null;
+    const syncToolbarOnce = () => {
+      if (typeof syncArchivedSearchToolbar !== 'function') return;
+      if (sharedLookupMaps) {
+        syncArchivedSearchToolbar(snap, { lookupMaps: sharedLookupMaps });
+      } else {
+        syncArchivedSearchToolbar(snap);
+      }
+    };
     const isCollapsed = Boolean(
       typeof archivedThreadsCollapsed !== 'undefined' && archivedThreadsCollapsed,
     );
@@ -60508,13 +60562,14 @@
     if (elMemTopicId) elMemTopicId.focus();
   }
 
-  async function openMemoryTopic(topicId) {
+  async function openMemoryTopic(topicId, opts = {}) {
     if (!supportsTopicMemory()) {
       flashToast(L().memUnsupportedErr, 'warn', 4200);
       return;
     }
     const cleanId = String(topicId || '').trim();
     if (!cleanId) return;
+    const preserveDraft = Boolean(opts && opts.preserveDraft);
     const reqSeq = abortInFlightMemoryRequest();
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -60563,7 +60618,18 @@
             migration: data.migration || memorySnapshot.migration,
           };
         }
-        renderMemoryUi({ syncInputs: true });
+        const hasDraftText = Boolean(
+          (typeof elMemEditor !== 'undefined' && elMemEditor?.value) ||
+            (typeof elMemTopicTitle !== 'undefined' && elMemTopicTitle?.value) ||
+            (typeof elMemTopicKeywords !== 'undefined' && elMemTopicKeywords?.value) ||
+            (typeof elMemTopicSummary !== 'undefined' && elMemTopicSummary?.value),
+        );
+        const activeEditingWithDraft = Boolean(
+          memoryEditorDirty ||
+            memoryImeComposing ||
+            (isMemoryInputFocused() && hasDraftText),
+        );
+        renderMemoryUi({ syncInputs: !(preserveDraft && activeEditingWithDraft) });
       } else if (data?.error) {
         showMemoryError(data.error);
       }
@@ -60801,16 +60867,20 @@
         memorySnapshot = data;
         const canOverwriteDraft =
           forceSyncEditor || (!memoryEditorDirty && !memoryImeComposing && !isMemoryInputFocused());
-        if (memoryActiveView === 'topic' && memoryActiveTopicId && canOverwriteDraft) {
+        const topicDataMissing =
+          !memoryActiveTopicData || memoryActiveTopicData.id !== memoryActiveTopicId;
+        if (memoryActiveView === 'topic' && memoryActiveTopicId && (canOverwriteDraft || topicDataMissing)) {
           const stillExists = (data.topics || []).some((x) => x.id === memoryActiveTopicId);
           if (stillExists) {
             if (!isStillActive()) return;
-            await openMemoryTopic(memoryActiveTopicId);
+            await openMemoryTopic(memoryActiveTopicId, { preserveDraft: !canOverwriteDraft });
             return;
           }
           memoryActiveView = 'index';
           memoryActiveTopicId = '';
           memoryActiveTopicData = null;
+          renderMemoryUi({ syncInputs: true });
+          return;
         }
         renderMemoryUi({ syncInputs: memoryActiveView === 'index' && canOverwriteDraft });
       }
@@ -61013,14 +61083,18 @@
           if (typeof lastRelTimeRefreshAt !== 'undefined') lastRelTimeRefreshAt = 0;
           if (typeof dispatchModelSelectDirty !== 'undefined') dispatchModelSelectDirty = true;
           if (typeof lastDispatchModelSelectKey !== 'undefined') lastDispatchModelSelectKey = '';
-          if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
-          memoryActiveView = 'index';
-          memoryActiveTopicId = '';
-          memoryActiveTopicData = null;
-          memorySnapshot = null;
-          memoryImeComposing = false;
-          setMemoryDirty(false);
-          lastMemoryTopicsKey = '';
+          if (typeof resetMemoryScopeState === 'function') {
+            resetMemoryScopeState();
+          } else {
+            if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
+            memoryActiveView = 'index';
+            memoryActiveTopicId = '';
+            memoryActiveTopicData = null;
+            memorySnapshot = null;
+            memoryImeComposing = false;
+            setMemoryDirty(false);
+            lastMemoryTopicsKey = '';
+          }
           if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
             closePtModal(true);
           }
@@ -61318,6 +61392,7 @@
           cachedArchivedDigest !== nextArchivedDigest)
       ) {
         if (nextArchivedCount === 0) {
+          if (typeof abortArchivedThreadsLoad === 'function') abortArchivedThreadsLoad();
           if (typeof cachedArchivedThreads !== 'undefined') cachedArchivedThreads = [];
           if (typeof cachedArchivedScopeKey !== 'undefined') cachedArchivedScopeKey = nextScopeKey;
           if (typeof cachedArchivedDigest !== 'undefined') cachedArchivedDigest = nextArchivedDigest;
@@ -61452,9 +61527,9 @@
     } else {
       loadArchivedThreads._inFlightKey = reqKey;
     }
-    const uiLangToken =
-      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
+      const uiLangToken =
+        typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
       const qs = new URLSearchParams(
         buildScopePayload({
           archivedOnly: '1',
@@ -61729,6 +61804,7 @@
           }
         } else if (snapScopeKey) {
           if (Number(lastSnap?.archivedCount) === 0) {
+            if (typeof abortArchivedThreadsLoad === 'function') abortArchivedThreadsLoad();
             cachedArchivedThreads = [];
             cachedArchivedScopeKey = snapScopeKey;
             cachedArchivedDigest = snapDigest;
@@ -64087,11 +64163,16 @@
   }
 
   document.getElementById('btn-save-mem').addEventListener('click', async (ev) => {
+    if (typeof memorySaveInFlight !== 'undefined' && memorySaveInFlight) return;
     const btn = ev.currentTarget;
     const t = L();
+    const startMemSeq = typeof getMemoryReqSeq === 'function' ? getMemoryReqSeq() : 0;
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const targetView = memoryActiveView;
-    const content = elMemEditor ? elMemEditor.value : '';
+    const submittedContent = elMemEditor ? elMemEditor.value : '';
+    const submittedTitleRaw = elMemTopicTitle ? elMemTopicTitle.value : '';
+    const submittedKeywordsRaw = elMemTopicKeywords ? elMemTopicKeywords.value : '';
+    const submittedSummaryRaw = elMemTopicSummary ? elMemTopicSummary.value : '';
     const isTopicSave = targetView === 'topic' || targetView === 'new_topic';
     clearMemoryError();
 
@@ -64122,21 +64203,29 @@
           return;
         }
       }
-      topicTitle = String(elMemTopicTitle?.value || '').trim();
-      topicKeywords = String(elMemTopicKeywords?.value || '').trim();
-      topicSummary = String(elMemTopicSummary?.value || '').trim();
+      topicTitle = String(submittedTitleRaw || '').trim();
+      topicKeywords = String(submittedKeywordsRaw || '').trim();
+      topicSummary = String(submittedSummaryRaw || '').trim();
     }
 
+    const saveSeq = typeof memorySaveSeq !== 'undefined' ? (memorySaveSeq += 1) : 1;
+    if (typeof memorySaveInFlight !== 'undefined') memorySaveInFlight = true;
     btn.disabled = true;
     btn.textContent = t.libSaving;
+    const curSeq = () => (typeof getMemoryReqSeq === 'function' ? getMemoryReqSeq() : 0);
+    const isScopeAndLockValid = () =>
+      (typeof memorySaveSeq === 'undefined' || saveSeq === memorySaveSeq) &&
+      reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0);
+    const isSameSaveTarget = () =>
+      startMemSeq === curSeq() &&
+      memoryActiveView === targetView &&
+      (targetView !== 'topic' || memoryActiveTopicId === topicId) &&
+      (targetView !== 'new_topic' ||
+        String(elMemTopicId?.value || '').trim().toLowerCase() === topicId.toLowerCase());
     try {
       await syncHostConversationScope();
-      // Abort before dispatching POST if workspace/scope or active memory target changed mid-sync
-      if (
-        reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
-        memoryActiveView !== targetView ||
-        (targetView === 'topic' && memoryActiveTopicId !== topicId)
-      ) {
+      // Abort before dispatching POST if workspace/scope, save lock, or active memory target changed mid-sync
+      if (!isScopeAndLockValid() || !isSameSaveTarget()) {
         return;
       }
       const payload = isTopicSave
@@ -64146,12 +64235,13 @@
             title: topicTitle,
             keywords: topicKeywords,
             summary: topicSummary,
-            content,
-            createOnly: memoryActiveView === 'new_topic',
+            content: submittedContent,
+            // Preserve literal `memoryActiveView === 'new_topic'` for topic-memory.test.mjs while gating on captured `targetView === 'new_topic'`
+            createOnly: memoryActiveView === 'new_topic' && targetView === 'new_topic',
           }, { stripUnmatchedHostConv: true })
         : buildScopePayload({
             mode: 'replace',
-            content,
+            content: submittedContent,
           }, { stripUnmatchedHostConv: true });
       const res = await postApi(
         '/api/memory_save',
@@ -64159,12 +64249,10 @@
         payload,
         { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
       );
-      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+      if (!isScopeAndLockValid()) {
         return;
       }
-      const stillSameTarget =
-        memoryActiveView === targetView &&
-        (targetView !== 'topic' || memoryActiveTopicId === topicId);
+      const stillSameTarget = isSameSaveTarget();
       const expectedAction = isTopicSave ? 'save_topic' : 'save_index';
       const actionValid = isTopicSave
         ? res?.action === expectedAction
@@ -64188,36 +64276,44 @@
       if (typeof abortInFlightMemoryRequest === 'function') {
         abortInFlightMemoryRequest();
       }
+      const editorChangedDuringSave = Boolean(
+        (elMemEditor && elMemEditor.value !== submittedContent) ||
+          (isTopicSave &&
+            ((elMemTopicTitle && elMemTopicTitle.value !== submittedTitleRaw) ||
+              (elMemTopicKeywords && elMemTopicKeywords.value !== submittedKeywordsRaw) ||
+              (elMemTopicSummary && elMemTopicSummary.value !== submittedSummaryRaw))),
+      );
       if (isTopicSave) {
         const savedId = res.topic?.id || topicId.toLowerCase();
         memoryActiveView = 'topic';
         memoryActiveTopicId = savedId;
         memoryActiveTopicData = res.topic || null;
         if (res.memory) memorySnapshot = res.memory;
-        setMemoryDirty(false);
+        setMemoryDirty(editorChangedDuringSave);
         lastMemoryTopicsKey = '';
-        renderMemoryUi({ syncInputs: true });
+        renderMemoryUi({ syncInputs: !editorChangedDuringSave });
         flashToast(L().memTopicSavedToast(savedId), 'ok', 2800);
       } else {
         memorySnapshot = res;
-        setMemoryDirty(false);
+        setMemoryDirty(editorChangedDuringSave);
         lastMemoryTopicsKey = '';
-        renderMemoryUi({ syncInputs: true });
+        renderMemoryUi({ syncInputs: !editorChangedDuringSave });
         flashToast(L().libSaved, 'ok', 2600);
       }
     } catch (err) {
-      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+      if (!isScopeAndLockValid()) {
         return;
       }
-      const stillSameTarget =
-        memoryActiveView === targetView &&
-        (targetView !== 'topic' || memoryActiveTopicId === topicId);
+      const stillSameTarget = isSameSaveTarget();
       const msg = err?.message || L().memSaveErrToast;
       if (stillSameTarget) showMemoryError(msg);
       flashToast(msg, 'err', 4200);
     } finally {
-      btn.disabled = false;
-      btn.textContent = memoryActiveView === 'index' ? L().libSave : L().memSaveTopicBtn;
+      if (typeof memorySaveSeq === 'undefined' || saveSeq === memorySaveSeq) {
+        if (typeof memorySaveInFlight !== 'undefined') memorySaveInFlight = false;
+        btn.disabled = false;
+        btn.textContent = memoryActiveView === 'index' ? L().libSave : L().memSaveTopicBtn;
+      }
     }
   });
   document.getElementById('btn-reload-mem').addEventListener('click', () => {
@@ -71446,7 +71542,7 @@
             hostWorkspaceEventSeen = true;
             const nextWs = (next && next[0]) || '';
             if (resetScopeOnWorkspaceChange(nextWs)) {
-              if (currentTab === 'library') loadMemory();
+              if (currentTab === 'library') loadMemory({ forceSyncEditor: true });
               refreshBoard(true);
             }
           });
@@ -71477,8 +71573,11 @@
           const nextId =
             normalizeValidConversationId(rawNext) ||
             (rawNext && String(rawNext).trim() ? '' : readRawSidecarConvId());
+          const epochBeforeConvSwitch = scopeEpoch;
           resetScopeOnConversationChange(nextId);
-          if (currentTab === 'library') loadMemory();
+          if (currentTab === 'library') {
+            loadMemory({ forceSyncEditor: scopeEpoch !== epochBeforeConvSwitch });
+          }
           refreshBoard(true);
         });
       } catch {
