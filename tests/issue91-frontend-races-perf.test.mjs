@@ -2284,3 +2284,81 @@ test('Issue #91 (5/5): fetchJsonWithTimeout signal behavior + loadMemory focus/r
     sb.cleanup();
   }
 });
+
+test('Issue #91 R2 P2: workspace-less onConversationChange preserves dirty draft on same-board switch & force-syncs focused editor on cross-project switch', async () => {
+  let memContent = 'SERVER_SAME_BOARD_INDEX';
+  let curCoord = 'conv-coord-same';
+  let curScopeKey = 'project:p-same';
+  const sb = await bootIssue91AppSandbox({
+    workspaceUris: [''],
+    initialConversationId: 'conv-coord-same',
+    onFetch: async ({ url }) => {
+      if (url.startsWith('/api/state')) {
+        return {
+          ok: true,
+          scopeKey: curScopeKey,
+          scopeKind: 'project',
+          workspace: '',
+          coordinator: { conversationId: curCoord },
+          threads: [
+            { threadId: 'thr-same-1', conversationId: 'conv-worker-same', archived: false },
+          ],
+          archivedCount: 0,
+          tasks: [],
+          stateTasks: [],
+          serverInfo: makeServerInfo(),
+        };
+      }
+      if (url.startsWith('/api/models') || url.startsWith('/api/update')) {
+        return { ok: true, serverInfo: makeServerInfo() };
+      }
+      if (url.startsWith('/api/memory')) {
+        return {
+          ok: true,
+          path: '/state/memories/project_p-same.md',
+          content: memContent,
+          topics: [],
+          budget: { overBudget: false, lines: 2, bytes: 32 },
+          serverInfo: makeServerInfo(),
+        };
+      }
+      return { ok: true, serverInfo: makeServerInfo() };
+    },
+  });
+
+  try {
+    const { api, doc, triggerConversationChange } = sb;
+    const editorEl = doc.getElementById('mem-editor');
+
+    // Switch to library tab and compose a dirty draft on the active same-board project
+    api.setMemoryState({
+      currentTab: 'library',
+      memoryActiveView: 'index',
+      memoryEditorDirty: true,
+      memorySnapshot: { ok: true, content: 'SERVER_SAME_BOARD_INDEX', topics: [] },
+    });
+    editorEl.value = 'UNSAVED_SAME_BOARD_DRAFT';
+    editorEl.focus();
+
+    // 1. Same-board conversation switch (belongsToCurrentBoard === true) bumps scopeEpoch, NOT memoryScopeResetSeq -> draft MUST survive!
+    triggerConversationChange('conv-worker-same');
+    await flushMicrotasks(12);
+    assert.equal(editorEl.value, 'UNSAVED_SAME_BOARD_DRAFT', 'Same-board conversation switch must preserve dirty draft');
+    assert.equal(api.getMemoryState().memoryEditorDirty, true);
+
+    // 2. Cross-project conversation switch (!belongsToCurrentBoard) bumps memoryScopeResetSeq -> forceSyncEditor overwrites even while focused!
+    memContent = 'FOREIGN_PROJECT_INDEX';
+    curCoord = 'conv-foreign-coord';
+    curScopeKey = 'project:p-foreign';
+    editorEl.value = 'OLD_PROJECT_STALE_DRAFT';
+    editorEl.focus();
+    api.setMemoryState({ memoryEditorDirty: true });
+
+    triggerConversationChange('conv-foreign-conv');
+    await flushMicrotasks(12);
+    assert.equal(editorEl.value, 'FOREIGN_PROJECT_INDEX', 'Cross-project conversation switch must force-sync focused editor');
+    assert.equal(api.getMemoryState().memoryEditorDirty, false);
+  } finally {
+    sb.cleanup();
+  }
+});

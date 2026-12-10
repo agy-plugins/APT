@@ -8705,6 +8705,7 @@
   let memoryAbortController = null;
   let memorySaveInFlight = false;
   let memorySaveSeq = 0;
+  let memoryScopeResetSeq = 0;
   let wdPatrolling = false;
   let wdSaving = false;
   let wdDirtyByUser = false;
@@ -9352,6 +9353,7 @@
 
   function resetMemoryScopeState() {
     if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
+    if (typeof memoryScopeResetSeq !== 'undefined') memoryScopeResetSeq += 1;
     if (typeof memoryActiveView !== 'undefined') memoryActiveView = 'index';
     if (typeof memoryActiveTopicId !== 'undefined') memoryActiveTopicId = '';
     if (typeof memoryActiveTopicData !== 'undefined') memoryActiveTopicData = null;
@@ -71573,10 +71575,14 @@
           const nextId =
             normalizeValidConversationId(rawNext) ||
             (rawNext && String(rawNext).trim() ? '' : readRawSidecarConvId());
-          const epochBeforeConvSwitch = scopeEpoch;
+          const memResetBefore =
+            typeof memoryScopeResetSeq !== 'undefined' ? memoryScopeResetSeq : 0;
           resetScopeOnConversationChange(nextId);
           if (currentTab === 'library') {
-            loadMemory({ forceSyncEditor: scopeEpoch !== epochBeforeConvSwitch });
+            const didResetMemoryScope =
+              typeof memoryScopeResetSeq !== 'undefined' &&
+              memoryScopeResetSeq !== memResetBefore;
+            loadMemory({ forceSyncEditor: didResetMemoryScope });
           }
           refreshBoard(true);
         });
