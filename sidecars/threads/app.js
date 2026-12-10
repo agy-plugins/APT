@@ -28,6 +28,9 @@
   const THREAD_HISTORY_PAGE_SIZE = 40;
   const ARCHIVED_TASKS_PAGE_SIZE = 15;
   const ARCHIVED_PAGE_SIZE = 20;
+  const COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE = 20;
+  const COORD_TASK_DETAIL_ARCH_SEARCH_DEBOUNCE_MS = 180;
+  const THREADS_WIDE_LAYOUT_MIN_WIDTH = 640;
   const TASK_LABELS_MAX_COUNT = 12;
   const TASK_LABEL_MAX_LEN = 32;
   const EXTERNAL_CODEX_PAGE_SIZE = 40;
@@ -1753,6 +1756,28 @@
       coordTaskArchEmpty: 'No archived threads linked to this task.',
       coordTaskArchLoadErr: 'Failed to load linked archived threads',
       coordTaskArchRetryBtn: 'Retry',
+      coordTaskLaneBlocked: 'Needs attention',
+      coordTaskLaneActive: 'In progress',
+      coordTaskLaneCompleted: 'Completed',
+      coordTaskLaneAria: (label, n) => `${label}: ${n} tasks`,
+      coordTaskMasterAria: 'Task directory',
+      coordTaskMasterActiveTip: (n) => `${n} active threads`,
+      coordTaskMasterAlertTip: 'Has threads awaiting a decision or in error',
+      coordTaskDetailAria: (id) => `Task ${id} workspace`,
+      coordTaskDetailTabsAria: 'Task thread views',
+      coordTaskDetailTabActive: (n) => `Active threads (${n})`,
+      coordTaskDetailTabArchived: (n) => `Archived linked threads (${n})`,
+      coordTaskDetailFoldCollapseTip: 'Collapse active threads',
+      coordTaskDetailFoldExpandTip: 'Expand active threads',
+      coordTaskDetailArchSearchPh: 'Filter by title, ID or branch…',
+      coordTaskDetailArchSearchAria: 'Filter archived linked threads',
+      coordTaskDetailArchClearTip: 'Clear filter',
+      coordTaskDetailArchCount: (shown, total) => `Showing ${shown} / ${total}`,
+      coordTaskDetailArchMore: (remaining) => `Show more archived threads (${remaining} left)`,
+      coordTaskDetailArchNoMatch: 'No archived threads match this filter.',
+      coordTaskDetailUngroupedHint:
+        'These active threads are not linked to any task yet. Use the Task button on a thread card to assign one.',
+      coordTaskDetailProgressAria: (done, total) => `Todo progress ${done} of ${total}`,
       archivedTaskFilterLabel: 'Filter by task',
       archivedTaskFilterAll: 'All tasks',
       archivedTaskFilterUngrouped: 'Ungrouped',
@@ -4166,6 +4191,28 @@
       coordTaskArchEmpty: '该任务下暂无已归档关联线程。',
       coordTaskArchLoadErr: '加载已归档关联线程失败',
       coordTaskArchRetryBtn: '重试',
+      coordTaskLaneBlocked: '待关注',
+      coordTaskLaneActive: '进行中',
+      coordTaskLaneCompleted: '已完成',
+      coordTaskLaneAria: (label, n) => `${label}：${n} 个任务`,
+      coordTaskMasterAria: '任务目录',
+      coordTaskMasterActiveTip: (n) => `${n} 个活跃线程`,
+      coordTaskMasterAlertTip: '含待决策或异常的线程',
+      coordTaskDetailAria: (id) => `任务 ${id} 工作台`,
+      coordTaskDetailTabsAria: '任务线程视图',
+      coordTaskDetailTabActive: (n) => `活跃线程 (${n})`,
+      coordTaskDetailTabArchived: (n) => `已归档关联线程 (${n})`,
+      coordTaskDetailFoldCollapseTip: '折叠当前活跃线程',
+      coordTaskDetailFoldExpandTip: '展开当前活跃线程',
+      coordTaskDetailArchSearchPh: '按标题、编号或分支过滤…',
+      coordTaskDetailArchSearchAria: '过滤已归档关联线程',
+      coordTaskDetailArchClearTip: '清除过滤',
+      coordTaskDetailArchCount: (shown, total) => `显示 ${shown} / ${total}`,
+      coordTaskDetailArchMore: (remaining) => `展开更多已归档线程（还有 ${remaining} 条）`,
+      coordTaskDetailArchNoMatch: '没有匹配该过滤条件的已归档线程。',
+      coordTaskDetailUngroupedHint:
+        '这些活跃线程尚未关联任何任务，可在线程卡片上点击「归属任务」进行归类。',
+      coordTaskDetailProgressAria: (done, total) => `待办进度 ${done}/${total}`,
       archivedTaskFilterLabel: '按任务筛选',
       archivedTaskFilterAll: '全部任务',
       archivedTaskFilterUngrouped: '未归类',
@@ -6547,6 +6594,28 @@
       coordTaskArchEmpty: '此任務下暫無已封存關聯執行緒。',
       coordTaskArchLoadErr: '載入已封存關聯執行緒失敗',
       coordTaskArchRetryBtn: '重試',
+      coordTaskLaneBlocked: '待關注',
+      coordTaskLaneActive: '進行中',
+      coordTaskLaneCompleted: '已完成',
+      coordTaskLaneAria: (label, n) => `${label}：${n} 個任務`,
+      coordTaskMasterAria: '任務目錄',
+      coordTaskMasterActiveTip: (n) => `${n} 個活躍執行緒`,
+      coordTaskMasterAlertTip: '含待決策或異常的執行緒',
+      coordTaskDetailAria: (id) => `任務 ${id} 工作台`,
+      coordTaskDetailTabsAria: '任務執行緒檢視',
+      coordTaskDetailTabActive: (n) => `活躍執行緒 (${n})`,
+      coordTaskDetailTabArchived: (n) => `已封存關聯執行緒 (${n})`,
+      coordTaskDetailFoldCollapseTip: '收起當前活躍執行緒',
+      coordTaskDetailFoldExpandTip: '展開當前活躍執行緒',
+      coordTaskDetailArchSearchPh: '依標題、編號或分支篩選…',
+      coordTaskDetailArchSearchAria: '篩選已封存關聯執行緒',
+      coordTaskDetailArchClearTip: '清除篩選',
+      coordTaskDetailArchCount: (shown, total) => `顯示 ${shown} / ${total}`,
+      coordTaskDetailArchMore: (remaining) => `展開更多已封存執行緒（還有 ${remaining} 條）`,
+      coordTaskDetailArchNoMatch: '沒有符合此篩選條件的已封存執行緒。',
+      coordTaskDetailUngroupedHint:
+        '這些活躍執行緒尚未關聯任何任務，可在執行緒卡片上點擊「歸屬任務」進行歸類。',
+      coordTaskDetailProgressAria: (done, total) => `待辦進度 ${done}/${total}`,
       archivedTaskFilterLabel: '依任務篩選',
       archivedTaskFilterAll: '全部任務',
       archivedTaskFilterUngrouped: '未歸類',
@@ -7338,6 +7407,10 @@
       '<svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="7 4 12 9 17 4"/><polyline points="7 20 12 15 17 20"/></svg>',
     unfoldAll:
       '<svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="7 10 12 5 17 10"/><polyline points="7 14 12 19 17 14"/></svg>',
+    detailFoldAll:
+      '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="7 4 12 9 17 4"/><polyline points="7 20 12 15 17 20"/></svg>',
+    detailUnfoldAll:
+      '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="7 10 12 5 17 10"/><polyline points="7 14 12 19 17 14"/></svg>',
     check: '<svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
     plus: '<svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
     arrowUp:
@@ -7491,6 +7564,20 @@
   const ARCHIVED_QUICK_LABELS_LIMIT = 6;
   const TASK_CARD_VISIBLE_LABELS_LIMIT = 4;
   let ungroupedTasksCollapsed = false;
+  // tsk-066 Scheme C+D responsive threads workspace: layout follows the #o2-threads-list container width
+  // (ResizeObserver >= THREADS_WIDE_LAYOUT_MIN_WIDTH), never persisted and never reset on project switch.
+  let threadsWideLayout = false;
+  let threadsLayoutObserver = null;
+  let threadsLayoutObservedEl = null;
+  let threadsLayoutMeasured = false;
+  let threadsLayoutRerenderPending = false;
+  // Wide master/detail selection & right-pane archived tab state (reset by resetTasksUiState()).
+  let selectedMasterTaskKey = ''; // '' (auto) | <taskKey> | '__ungrouped__'
+  let selectedDetailTab = 'active'; // 'active' | 'archived'
+  let detailArchivedQuery = '';
+  let detailArchivedImeComposing = false;
+  let detailArchivedDebounceTimer = null;
+  let detailArchivedVisibleLimit = COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE;
   let archivedTaskFilter = 'all'; // 'all' | 'ungrouped' | <taskKey>
   let archivedTasksSectionExpanded = false;
   let archivedTasksListLoading = false;
@@ -14330,6 +14417,23 @@
       expandedTaskLabelKeys.clear();
     }
     if (typeof ungroupedTasksCollapsed !== 'undefined') ungroupedTasksCollapsed = false;
+    // tsk-066: threadsWideLayout follows container width (kept); only the wide selection/detail state resets.
+    if (typeof selectedMasterTaskKey !== 'undefined') selectedMasterTaskKey = '';
+    if (typeof selectedDetailTab !== 'undefined') selectedDetailTab = 'active';
+    if (typeof detailArchivedDebounceTimer !== 'undefined' && detailArchivedDebounceTimer) {
+      if (typeof clearTimeout === 'function') clearTimeout(detailArchivedDebounceTimer);
+      detailArchivedDebounceTimer = null;
+    }
+    if (typeof detailArchivedQuery !== 'undefined') detailArchivedQuery = '';
+    if (typeof detailArchivedImeComposing !== 'undefined') detailArchivedImeComposing = false;
+    if (typeof detailArchivedVisibleLimit !== 'undefined') {
+      detailArchivedVisibleLimit =
+        typeof COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE === 'number' ? COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE : 20;
+    }
+    if (typeof findCoordTaskDetailArchInput === 'function') {
+      const detailArchInput = findCoordTaskDetailArchInput();
+      if (detailArchInput) detailArchInput.value = '';
+    }
     if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = 'all';
     if (typeof archivedTasksSectionExpanded !== 'undefined') {
       archivedTasksSectionExpanded = false;
@@ -15812,11 +15916,30 @@
         ungrouped.push(th);
       }
     }
-    const cardsHtml = activeTasks
-      .map((tk) =>
-        renderCoordTaskCardHtml(tk, threadsByTask.get(tk.taskKey) || [], decisionThreadIds),
-      )
-      .join('');
+    // tsk-066 Scheme D: wide container (>= 640px) renders ONE master/detail workspace (single-source .o2-th).
+    if (
+      typeof threadsWideLayout !== 'undefined' &&
+      threadsWideLayout &&
+      typeof renderCoordTasksMasterDetailHtml === 'function'
+    ) {
+      return renderCoordTasksMasterDetailHtml(activeTasks, threadsByTask, ungrouped, decisionThreadIds);
+    }
+    const renderTaskCard = (tk) =>
+      renderCoordTaskCardHtml(tk, threadsByTask.get(tk.taskKey) || [], decisionThreadIds);
+    // tsk-066 Scheme C: flat status lane segments keep every .pt-ctask-card a direct child of #coord-tasks-groups.
+    const lanes =
+      typeof groupCoordTasksIntoLanes === 'function' &&
+      typeof renderCoordTaskLaneHeaderHtml === 'function'
+        ? groupCoordTasksIntoLanes(activeTasks)
+        : null;
+    const cardsHtml = lanes
+      ? lanes
+          .map(
+            (laneInfo) =>
+              `${renderCoordTaskLaneHeaderHtml(laneInfo.lane, laneInfo.tasks.length, t)}${laneInfo.tasks.map(renderTaskCard).join('')}`,
+          )
+          .join('')
+      : activeTasks.map(renderTaskCard).join('');
 
     let ungroupedHtml = '';
     if (ungrouped.length > 0) {
@@ -15838,7 +15961,1110 @@
         </div>
       `;
     }
-    return `<div id="coord-tasks-groups" class="pt-ctask-groups">${cardsHtml}</div>${ungroupedHtml}`;
+    return `<div id="coord-tasks-groups" class="pt-ctask-groups${lanes ? ' is-laned' : ''}"${lanes ? ' data-threads-layout="narrow"' : ''}>${cardsHtml}</div>${ungroupedHtml}`;
+  }
+
+  // ---------- tsk-066 Scheme C+D: status lanes (narrow) & master/detail workspace (wide) ----------
+  function isThreadsWideLayoutActive() {
+    return typeof threadsWideLayout !== 'undefined' && Boolean(threadsWideLayout);
+  }
+
+  function resolveCoordTaskLaneKey(task) {
+    const st = String(task?.status || 'active').trim().toLowerCase();
+    if (st === 'blocked') return 'blocked';
+    if (st === 'completed') return 'completed';
+    return 'active';
+  }
+
+  function groupCoordTasksIntoLanes(activeTasks = []) {
+    const buckets = { blocked: [], active: [], completed: [] };
+    for (const tk of Array.isArray(activeTasks) ? activeTasks : []) {
+      if (!tk || typeof tk !== 'object') continue;
+      buckets[resolveCoordTaskLaneKey(tk)].push(tk);
+    }
+    return ['blocked', 'active', 'completed']
+      .filter((lane) => buckets[lane].length > 0)
+      .map((lane) => ({ lane, tasks: buckets[lane] }));
+  }
+
+  function getCoordTaskLaneLabel(lane, t = L()) {
+    if (lane === 'blocked') return t.coordTaskLaneBlocked || t.coordTaskStatusBlocked || 'Blocked';
+    if (lane === 'completed') {
+      return t.coordTaskLaneCompleted || t.coordTaskStatusCompleted || 'Completed';
+    }
+    return t.coordTaskLaneActive || t.coordTaskStatusActive || 'Active';
+  }
+
+  function renderCoordTaskLaneHeaderHtml(lane, count, t = L()) {
+    const laneKey = lane === 'blocked' || lane === 'completed' ? lane : 'active';
+    const label = getCoordTaskLaneLabel(laneKey, t);
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    const aria =
+      typeof t.coordTaskLaneAria === 'function' ? t.coordTaskLaneAria(label, n) : `${label} ${n}`;
+    return `<div class="pt-ctask-lane-hdr is-${laneKey}" data-lane="${laneKey}" role="heading" aria-level="4" aria-label="${esc(aria)}"><span class="pt-ctask-lane-label">${esc(label)}<em class="pt-ctask-lane-count tabular">${n}</em></span></div>`;
+  }
+
+  function resolveCoordThreadsAlertKind(threads = [], decisionThreadIds = null) {
+    let kind = '';
+    for (const th of Array.isArray(threads) ? threads : []) {
+      if (!th || th.archived) continue;
+      const isWorking = th.bucket === 'working';
+      const isErrorState =
+        !isWorking &&
+        (th.waitingReason === 'error' ||
+          (Boolean(th.codex?.abnormalExit || th.claude?.abnormalExit) && !th.canceledAt));
+      if (isErrorState || Boolean(th.watchdog?.stalled)) return 'error';
+      if (
+        decisionThreadIds &&
+        typeof decisionThreadIds.has === 'function' &&
+        decisionThreadIds.has(th.threadId)
+      ) {
+        kind = 'waiting';
+      }
+    }
+    return kind;
+  }
+
+  function hasCoordTaskHotThreads(threads = [], decisionThreadIds = null) {
+    for (const th of Array.isArray(threads) ? threads : []) {
+      if (!th || th.archived) continue;
+      if (th.bucket === 'working' || th.bucket === 'waiting') return true;
+    }
+    return Boolean(resolveCoordThreadsAlertKind(threads, decisionThreadIds));
+  }
+
+  function buildCoordTaskThreadsIndex(activeTasks = [], activeThreads = []) {
+    const keySet = new Set(
+      (Array.isArray(activeTasks) ? activeTasks : []).map((tk) => tk?.taskKey).filter(Boolean),
+    );
+    const threadsByTask = new Map();
+    for (const k of keySet) threadsByTask.set(k, []);
+    const ungrouped = [];
+    for (const th of Array.isArray(activeThreads) ? activeThreads : []) {
+      if (!th || typeof th !== 'object' || th.archived || th.purpose === 'task_dossier_refresh') continue;
+      const tidKey = String(th.taskId || '').trim();
+      if (tidKey && keySet.has(tidKey)) threadsByTask.get(tidKey).push(th);
+      else ungrouped.push(th);
+    }
+    return { threadsByTask, ungrouped };
+  }
+
+  function resolveSelectedMasterKey(
+    activeTasks = [],
+    hasUngrouped = false,
+    threadsByTask = null,
+    decisionThreadIds = null,
+  ) {
+    const list = Array.isArray(activeTasks)
+      ? activeTasks.filter((tk) => tk && typeof tk === 'object' && String(tk.taskKey || '').trim())
+      : [];
+    const ordered = groupCoordTasksIntoLanes(list).reduce(
+      (acc, laneInfo) => acc.concat(laneInfo.tasks),
+      [],
+    );
+    const cur =
+      typeof selectedMasterTaskKey !== 'undefined' ? String(selectedMasterTaskKey || '').trim() : '';
+    if (cur) {
+      const stillExists =
+        cur === '__ungrouped__' ? Boolean(hasUngrouped) : ordered.some((tk) => tk.taskKey === cur);
+      if (stillExists) return cur;
+    }
+    const threadsOf = (tk) =>
+      threadsByTask && typeof threadsByTask.get === 'function' ? threadsByTask.get(tk.taskKey) || [] : [];
+    const hotTask = ordered.find((tk) => hasCoordTaskHotThreads(threadsOf(tk), decisionThreadIds));
+    if (hotTask) return hotTask.taskKey;
+    const activeTask = ordered.find((tk) => resolveCoordTaskLaneKey(tk) === 'active');
+    if (activeTask) return activeTask.taskKey;
+    if (hasUngrouped) return '__ungrouped__';
+    return ordered.length ? ordered[0].taskKey : '';
+  }
+
+  function findCoordTaskDetailArchInput(root = null) {
+    const scope =
+      root && typeof root.querySelector === 'function'
+        ? root
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('threads-cards')
+          : null;
+    if (!scope || typeof scope.querySelector !== 'function') return null;
+    return scope.querySelector('input.pt-ctask-detail-arch-input') || null;
+  }
+
+  function findThreadsMasterItem(rawKey, root = null) {
+    const key = String(rawKey || '').trim();
+    if (!key) return null;
+    const scope =
+      root && typeof root.querySelectorAll === 'function'
+        ? root
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('threads-cards')
+          : null;
+    if (!scope || typeof scope.querySelectorAll !== 'function') return null;
+    for (const el of scope.querySelectorAll('.pt-ctask-master-item') || []) {
+      if ((el.getAttribute?.('data-task-key') || el.dataset?.taskKey || '') === key) return el;
+    }
+    return null;
+  }
+
+  function resetCoordTaskDetailArchivedFilter() {
+    if (typeof detailArchivedDebounceTimer !== 'undefined' && detailArchivedDebounceTimer) {
+      if (typeof clearTimeout === 'function') clearTimeout(detailArchivedDebounceTimer);
+      detailArchivedDebounceTimer = null;
+    }
+    if (typeof detailArchivedQuery !== 'undefined') detailArchivedQuery = '';
+    if (typeof detailArchivedImeComposing !== 'undefined') detailArchivedImeComposing = false;
+    if (typeof detailArchivedVisibleLimit !== 'undefined') {
+      detailArchivedVisibleLimit =
+        typeof COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE === 'number' ? COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE : 20;
+    }
+    const inputEl = findCoordTaskDetailArchInput();
+    if (inputEl) inputEl.value = '';
+  }
+
+  function selectThreadsMasterTask(rawKey, { tab = '' } = {}) {
+    const key = String(rawKey || '').trim();
+    let changed = false;
+    if (typeof selectedMasterTaskKey !== 'undefined' && key !== selectedMasterTaskKey) {
+      selectedMasterTaskKey = key;
+      changed = true;
+      resetCoordTaskDetailArchivedFilter();
+    }
+    if (
+      (tab === 'active' || tab === 'archived') &&
+      typeof selectedDetailTab !== 'undefined' &&
+      selectedDetailTab !== tab
+    ) {
+      selectedDetailTab = tab;
+      changed = true;
+    }
+    return changed;
+  }
+
+  function syncThreadsMasterSelection(activeTasks = [], activeThreads = [], decisionThreadIds = null) {
+    const curKey = typeof selectedMasterTaskKey !== 'undefined' ? selectedMasterTaskKey : '';
+    if (!isThreadsWideLayoutActive()) return curKey;
+    const { threadsByTask, ungrouped } = buildCoordTaskThreadsIndex(activeTasks, activeThreads);
+    const resolved = resolveSelectedMasterKey(
+      activeTasks,
+      ungrouped.length > 0,
+      threadsByTask,
+      decisionThreadIds,
+    );
+    if (resolved !== curKey) selectThreadsMasterTask(resolved);
+    return resolved;
+  }
+
+  function syncWideMasterSelectionForTask(rawKey) {
+    if (!isThreadsWideLayoutActive()) return false;
+    const key = String(rawKey || '').trim();
+    if (!key) return false;
+    if (key !== '__ungrouped__') {
+      const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+      const tasks = typeof getActiveSnapTasks === 'function' ? getActiveSnapTasks(snap) : [];
+      if (!tasks.some((tk) => tk && tk.taskKey === key)) return false;
+    }
+    return selectThreadsMasterTask(key, { tab: 'active' });
+  }
+
+  function isCoordTaskDetailArchivedTabActive(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    if (!isThreadsWideLayoutActive()) return false;
+    if (typeof selectedDetailTab === 'undefined' || selectedDetailTab !== 'archived') return false;
+    const key = typeof selectedMasterTaskKey !== 'undefined' ? String(selectedMasterTaskKey || '') : '';
+    if (!key || key === '__ungrouped__') return false;
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) return false;
+    return typeof resolveBoardGroupMode === 'function' ? resolveBoardGroupMode(snap) === 'grouped' : true;
+  }
+
+  function getThreadsWideDetailFoldTargets(activeList = [], activeTasks = []) {
+    if (!isThreadsWideLayoutActive()) return null;
+    const { threadsByTask, ungrouped } = buildCoordTaskThreadsIndex(activeTasks, activeList);
+    const selKey = resolveSelectedMasterKey(activeTasks, ungrouped.length > 0, threadsByTask, null);
+    const tab =
+      typeof selectedDetailTab !== 'undefined' && selectedDetailTab === 'archived' ? 'archived' : 'active';
+    if (selKey === '__ungrouped__') return { selKey, tab: 'active', threads: ungrouped };
+    if (tab === 'archived') return { selKey, tab, threads: [] };
+    return { selKey, tab, threads: threadsByTask.get(selKey) || [] };
+  }
+
+  function buildThreadsLayoutRenderSig(activeGroupMode = 'grouped') {
+    if (!isThreadsWideLayoutActive()) return 'narrow';
+    if (activeGroupMode !== 'grouped') return 'wide:flat';
+    const key = typeof selectedMasterTaskKey !== 'undefined' ? String(selectedMasterTaskKey || '') : '';
+    const tab =
+      typeof selectedDetailTab !== 'undefined' && selectedDetailTab === 'archived' ? 'archived' : 'active';
+    let detailSig = '';
+    if (
+      tab === 'archived' &&
+      key &&
+      key !== '__ungrouped__' &&
+      typeof cachedTaskDetailByKey !== 'undefined'
+    ) {
+      const entry = cachedTaskDetailByKey.get(key) || null;
+      detailSig = JSON.stringify([
+        entry?.loading ? 1 : 0,
+        entry?.loaded ? 1 : 0,
+        entry?.error || '',
+        entry?.stamp || '',
+        Array.isArray(entry?.task?.threads) ? entry.task.threads.length : -1,
+      ]);
+    }
+    return JSON.stringify([
+      'wide',
+      key,
+      tab,
+      typeof detailArchivedQuery !== 'undefined' ? String(detailArchivedQuery || '') : '',
+      typeof detailArchivedVisibleLimit !== 'undefined' ? Number(detailArchivedVisibleLimit) || 0 : 0,
+      detailSig,
+    ]);
+  }
+
+  function renderCoordTaskMasterItemHtml(task, threads = [], selKey = '', decisionThreadIds = null, t = L()) {
+    const taskKey = String(task?.taskKey || '').trim();
+    const localId =
+      typeof getTaskLocalDisplayId === 'function'
+        ? getTaskLocalDisplayId(task)
+        : String(task?.localId || taskKey);
+    const laneKey = resolveCoordTaskLaneKey(task);
+    const list = Array.isArray(threads) ? threads : [];
+    const visual =
+      typeof resolveTaskVisualStatus === 'function'
+        ? resolveTaskVisualStatus(task, list, decisionThreadIds)
+        : laneKey;
+    const isSel = Boolean(taskKey) && taskKey === selKey;
+    const activeCnt = list.length;
+    const alertKind = resolveCoordThreadsAlertKind(list, decisionThreadIds);
+    const archivedCnt = Math.max(0, Number(task?.counts?.archived) || 0);
+    const rawRmTotal = Number(task?.roadmapSummary?.total);
+    const rmTotal = Number.isFinite(rawRmTotal) && rawRmTotal > 0 ? Math.floor(rawRmTotal) : 0;
+    const rawRmDone = Number(task?.roadmapSummary?.done);
+    const rmDone =
+      rmTotal > 0 && Number.isFinite(rawRmDone)
+        ? Math.max(0, Math.min(rmTotal, Math.floor(rawRmDone)))
+        : 0;
+    const rmPct = rmTotal > 0 ? Math.max(0, Math.min(100, Math.round((rmDone / rmTotal) * 100))) : 0;
+    const isRmDone = rmTotal > 0 && rmDone >= rmTotal;
+    const stInfo =
+      typeof getTaskStatusBadgeInfo === 'function'
+        ? getTaskStatusBadgeInfo(task?.status, t)
+        : { cls: `is-${laneKey}`, label: '' };
+    const title = String(task?.title || localId);
+    const tipParts = [`${localId} ${title}`, stInfo.label];
+    if (activeCnt > 0 && typeof t.coordTaskCountActive === 'function') {
+      tipParts.push(t.coordTaskCountActive(activeCnt));
+    }
+    if (archivedCnt > 0 && typeof t.coordTaskCountArchived === 'function') {
+      tipParts.push(t.coordTaskCountArchived(archivedCnt));
+    }
+    if (rmTotal > 0 && typeof t.coordTaskRoadmapBadge === 'function') {
+      tipParts.push(t.coordTaskRoadmapBadge(rmDone, rmTotal));
+    }
+    const alertHtml = alertKind
+      ? `<span class="pt-ctask-master-alert is-${alertKind}" title="${esc(t.coordTaskMasterAlertTip || '')}" aria-hidden="true"></span>`
+      : '';
+    const badgeHtml =
+      activeCnt > 0
+        ? `<span class="pt-ctask-master-badge tabular" title="${esc(typeof t.coordTaskMasterActiveTip === 'function' ? t.coordTaskMasterActiveTip(activeCnt) : String(activeCnt))}">${activeCnt}${alertHtml}</span>`
+        : '';
+    const archHtml =
+      archivedCnt > 0 && typeof t.coordTaskCountArchived === 'function'
+        ? `<span class="pt-ctask-master-arch tabular">${esc(t.coordTaskCountArchived(archivedCnt))}</span>`
+        : '';
+    const todoText =
+      rmTotal > 0
+        ? typeof t?.coordTaskRoadmapBadge === 'function'
+          ? t.coordTaskRoadmapBadge(rmDone, rmTotal)
+          : `${rmDone}/${rmTotal}`
+        : '';
+    const progressHtml =
+      rmTotal > 0
+        ? `<span class="pt-ctask-master-prog${isRmDone ? ' is-done' : ''}" data-todo-pct="${rmPct}"><span class="pt-ctask-master-prog-fill" style="width:${rmPct}%" aria-hidden="true"></span><span class="pt-ctask-master-prog-txt">${esc(todoText)}</span><span class="pt-ctask-master-prog-pct">${rmPct}%</span></span>`
+        : '';
+    return `<button type="button" class="pt-ctask-master-item is-${laneKey}${isSel ? ' is-selected' : ''}" data-action="coord-task-master-select" data-task-key="${esc(taskKey)}" data-task-visual-status="${esc(visual)}"${isSel ? ' aria-current="true"' : ''} title="${esc(tipParts.filter(Boolean).join(' | '))}"><span class="pt-ctask-master-top"><span class="pt-ctask-master-dot" aria-hidden="true"></span><span class="pt-ctask-master-id mono">${esc(localId)}</span>${badgeHtml}${archHtml}</span><span class="pt-ctask-master-title">${esc(title)}</span>${progressHtml}</button>`;
+  }
+
+  function renderCoordTasksMasterListHtml(
+    activeTasks = [],
+    threadsByTask = null,
+    ungrouped = [],
+    selKey = '',
+    decisionThreadIds = null,
+    t = L(),
+  ) {
+    const threadsOf = (tk) =>
+      threadsByTask && typeof threadsByTask.get === 'function' ? threadsByTask.get(tk.taskKey) || [] : [];
+    const lanesHtml = groupCoordTasksIntoLanes(activeTasks)
+      .map(
+        (laneInfo) =>
+          `<div class="pt-ctask-lane pt-ctask-master-lane is-${laneInfo.lane}" data-lane="${laneInfo.lane}">${renderCoordTaskLaneHeaderHtml(laneInfo.lane, laneInfo.tasks.length, t)}<div class="pt-ctask-master-list">${laneInfo.tasks.map((tk) => renderCoordTaskMasterItemHtml(tk, threadsOf(tk), selKey, decisionThreadIds, t)).join('')}</div></div>`,
+      )
+      .join('');
+    const ungroupedList = Array.isArray(ungrouped) ? ungrouped : [];
+    let ungroupedHtml = '';
+    if (ungroupedList.length > 0) {
+      const isSel = selKey === '__ungrouped__';
+      const alertKind = resolveCoordThreadsAlertKind(ungroupedList, decisionThreadIds);
+      const alertHtml = alertKind
+        ? `<span class="pt-ctask-master-alert is-${alertKind}" title="${esc(t.coordTaskMasterAlertTip || '')}" aria-hidden="true"></span>`
+        : '';
+      ungroupedHtml = `<button type="button" id="coord-tasks-ungrouped" class="pt-ctask-master-item is-master-item is-ungrouped${isSel ? ' is-selected' : ''}" data-action="coord-task-master-select" data-task-key="__ungrouped__"${isSel ? ' aria-current="true"' : ''} title="${esc(`${t.coordTasksUngroupedTitle} (${ungroupedList.length})`)}"><span class="pt-ctask-master-top"><span class="pt-ctask-master-dot" aria-hidden="true"></span><span class="pt-ctask-master-title">${esc(t.coordTasksUngroupedTitle)}</span><span class="pt-ctask-master-badge tabular">${ungroupedList.length}${alertHtml}</span></span></button>`;
+    }
+    return `<nav id="coord-tasks-master" class="pt-threads-master" aria-label="${esc(t.coordTaskMasterAria || '')}">${lanesHtml}${ungroupedHtml}</nav>`;
+  }
+
+  function renderCoordTaskDetailActionsHtml(task, taskKey, isBusy = false, t = L()) {
+    const dis = isBusy ? ' disabled' : '';
+    const k = esc(taskKey);
+    const acts = [
+      `<button type="button" class="row-act act-primary" data-action="coord-task-dispatch" data-task-key="${k}" title="${esc(t.coordTaskActDispatchTip)}"${dis}>${esc(t.coordTaskActDispatch)}</button>`,
+    ];
+    if (typeof supportsCoordinatorTaskDossier === 'function' && supportsCoordinatorTaskDossier()) {
+      acts.push(
+        `<button type="button" class="row-act act-dossier" data-action="coord-task-dossier" data-task-key="${k}" title="${esc(t.coordTaskActDossierTip)}"${dis}>${esc(t.coordTaskActDossier)}</button>`,
+      );
+    }
+    acts.push(
+      `<button type="button" class="row-act" data-action="coord-task-edit" data-task-key="${k}"${dis}>${esc(t.coordTaskActEdit)}</button>`,
+      `<button type="button" class="row-act" data-action="coord-task-link" data-task-key="${k}"${dis}>${esc(t.coordTaskActLink)}</button>`,
+    );
+    if (String(task?.status || '').toLowerCase() === 'completed') {
+      acts.push(
+        `<button type="button" class="row-act" data-action="coord-task-reopen" data-task-key="${k}"${dis}>${esc(t.coordTaskActReopen)}</button>`,
+      );
+    } else {
+      acts.push(
+        `<button type="button" class="row-act act-check" data-action="coord-task-complete" data-task-key="${k}"${dis}>${esc(t.coordTaskActComplete)}</button>`,
+      );
+    }
+    acts.push(
+      `<button type="button" class="row-act" data-action="coord-task-archive" data-task-key="${k}"${dis}>${esc(t.coordTaskActArchive)}</button>`,
+    );
+    return `<div class="pt-ctask-actions pt-ctask-detail-actions">${acts.join('')}</div>`;
+  }
+
+  function renderCoordTaskDetailHeaderHtml(task, taskKey, localId, t = L()) {
+    const stInfo =
+      typeof getTaskStatusBadgeInfo === 'function'
+        ? getTaskStatusBadgeInfo(task?.status, t)
+        : { cls: 'is-active', label: '' };
+    const isBusy = typeof taskBusyKeys !== 'undefined' && taskBusyKeys.has(taskKey);
+    const issueHtml =
+      typeof renderTaskIssueRefHtml === 'function' ? renderTaskIssueRefHtml(task?.issueRef) : '';
+    const labelsHtml =
+      typeof renderTaskLabelsHtml === 'function'
+        ? renderTaskLabelsHtml(task, {
+            maxVisible:
+              typeof TASK_CARD_VISIBLE_LABELS_LIMIT === 'number' ? TASK_CARD_VISIBLE_LABELS_LIMIT : 4,
+            taskKey,
+          })
+        : '';
+    const tagsHtml =
+      issueHtml || labelsHtml
+        ? `<div class="pt-ctask-hdr-tags pt-ctask-detail-tags">${issueHtml}${labelsHtml}</div>`
+        : '';
+    const reviewCap =
+      typeof supportsTaskDossierReviewApproval === 'function' && supportsTaskDossierReviewApproval();
+    const hasPendingReview = Boolean(
+      reviewCap &&
+        (task?.dossierPendingReview?.status === 'pending_review' ||
+          (task?.lastDossierRefresh?.status === 'pending_review' &&
+            !String(task?.lastDossierRefresh?.dismissedAt || '').trim())),
+    );
+    const reviewHtml =
+      hasPendingReview && t.coordTaskPendingReviewBadge
+        ? `<button type="button" class="pt-ctask-cnt is-review" data-action="coord-task-dossier-review" data-task-key="${esc(taskKey)}" title="${esc(t.coordTaskPendingReviewTip || t.coordTaskPendingReviewBadge)}">${esc(t.coordTaskPendingReviewBadge)}</button>`
+        : '';
+    const title = String(task?.title || localId);
+    const summaryHtml = task?.summary
+      ? `<div class="pt-ctask-summary pt-ctask-detail-summary">${esc(task.summary)}</div>`
+      : '';
+    const docsHtml =
+      typeof renderCoordTaskDocsHtml === 'function' ? renderCoordTaskDocsHtml(task, taskKey, t) : '';
+    const rawRmTotal = Number(task?.roadmapSummary?.total);
+    const rmTotal = Number.isFinite(rawRmTotal) && rawRmTotal > 0 ? Math.floor(rawRmTotal) : 0;
+    const rawRmDone = Number(task?.roadmapSummary?.done);
+    const rmDone =
+      rmTotal > 0 && Number.isFinite(rawRmDone)
+        ? Math.max(0, Math.min(rmTotal, Math.floor(rawRmDone)))
+        : 0;
+    const rmPct = rmTotal > 0 ? Math.max(0, Math.min(100, Math.round((rmDone / rmTotal) * 100))) : 0;
+    let progressHtml = '';
+    if (rmTotal > 0) {
+      const badgeTxt =
+        typeof t.coordTaskRoadmapBadge === 'function' ? t.coordTaskRoadmapBadge(rmDone, rmTotal) : `${rmDone}/${rmTotal}`;
+      const ariaTxt =
+        typeof t.coordTaskDetailProgressAria === 'function'
+          ? t.coordTaskDetailProgressAria(rmDone, rmTotal)
+          : badgeTxt;
+      progressHtml = `<div class="pt-ctask-detail-progress${rmDone >= rmTotal ? ' is-done' : ''}" data-todo-pct="${rmPct}" role="progressbar" aria-valuemin="0" aria-valuemax="${rmTotal}" aria-valuenow="${rmDone}" aria-label="${esc(ariaTxt)}"><span class="pt-ctask-detail-progress-label tabular">${esc(badgeTxt)}</span><span class="pt-ctask-detail-progress-track" aria-hidden="true"><span class="pt-ctask-detail-progress-fill" style="width:${rmPct}%"></span></span></div>`;
+    }
+    return `<div class="pt-ctask-detail-hdr" data-detail-slot="hdr"><div class="pt-ctask-detail-hdr-top"><span class="pt-ctask-detail-id mono">${esc(localId)}</span><span class="pt-ctask-status ${stInfo.cls}">${esc(stInfo.label)}</span>${reviewHtml}${tagsHtml}</div><h4 class="pt-ctask-detail-title" title="${esc(title)}">${esc(title)}</h4>${renderCoordTaskDetailActionsHtml(task, taskKey, isBusy, t)}${summaryHtml}${docsHtml}${progressHtml}</div>`;
+  }
+
+  function buildCoordTaskDetailArchivedView(task, taskKey, archivedCnt = 0, t = L()) {
+    const pageSize =
+      typeof COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE === 'number' && COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE > 0
+        ? COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE
+        : 20;
+    const query = typeof detailArchivedQuery !== 'undefined' ? String(detailArchivedQuery || '') : '';
+    const rawLimit = typeof detailArchivedVisibleLimit === 'number' ? detailArchivedVisibleLimit : pageSize;
+    const limit = Math.max(pageSize, Math.floor(rawLimit) || pageSize);
+    const stateView = (cls, innerHtml, extra = {}) => ({
+      html: `<div class="pt-ctask-detail-arch-list"><div class="pt-ctask-arch-state${cls}">${innerHtml}</div></div>`,
+      shown: 0,
+      total: 0,
+      all: 0,
+      loaded: true,
+      ...extra,
+    });
+    if (archivedCnt <= 0) return stateView('', esc(t.coordTaskArchEmpty));
+    const entry =
+      typeof cachedTaskDetailByKey !== 'undefined' ? cachedTaskDetailByKey.get(taskKey) || null : null;
+    const curStamp =
+      typeof buildTaskDetailCacheStamp === 'function'
+        ? buildTaskDetailCacheStamp(typeof lastSnap !== 'undefined' ? lastSnap : null)
+        : '';
+    if (
+      !entry ||
+      (!entry.task && entry.loading) ||
+      (!entry.task && !entry.error && entry.stamp !== curStamp)
+    ) {
+      return stateView('', esc(t.coordTaskArchLoading), { loaded: false });
+    }
+    if (entry.error) {
+      return stateView(
+        ' is-err',
+        `${esc(entry.error)} <button type="button" class="row-act" data-action="coord-task-arch-retry" data-task-key="${esc(taskKey)}">${esc(t.coordTaskArchRetryBtn)}</button>`,
+        { loaded: false },
+      );
+    }
+    const archThreads = (Array.isArray(entry.task?.threads) ? entry.task.threads : []).filter(
+      (th) => th && th.archived && th.purpose !== 'task_dossier_refresh',
+    );
+    if (!archThreads.length) return stateView('', esc(t.coordTaskArchEmpty));
+    const taskLookup = new Map();
+    for (const ref of [task?.taskKey, task?.localId, task?.id]) {
+      const cleanRef = String(ref || '').trim();
+      if (cleanRef) taskLookup.set(cleanRef, task);
+    }
+    const filtered =
+      query.trim() && typeof filterArchivedThreadsBySearch === 'function'
+        ? filterArchivedThreadsBySearch(archThreads, { query, selectedLabels: [], taskByKey: taskLookup })
+        : archThreads;
+    if (!filtered.length) {
+      return stateView('', esc(t.coordTaskDetailArchNoMatch), { all: archThreads.length });
+    }
+    const visible = filtered.slice(0, limit);
+    const remaining = Math.max(0, filtered.length - visible.length);
+    const moreHtml =
+      remaining > 0
+        ? `<div class="pt-ctask-detail-arch-more-wrap"><button type="button" class="btn-list-load-more pt-ctask-detail-arch-more" data-action="coord-task-detail-arch-more" data-task-key="${esc(taskKey)}">${esc(typeof t.coordTaskDetailArchMore === 'function' ? t.coordTaskDetailArchMore(remaining) : String(remaining))}</button></div>`
+        : '';
+    return {
+      html: `<div class="pt-ctask-detail-arch-list">${visible.map((th) => renderSwarmRow(th)).join('')}</div>${moreHtml}`,
+      shown: visible.length,
+      total: filtered.length,
+      all: archThreads.length,
+      loaded: true,
+    };
+  }
+
+  function renderCoordTaskDetailArchToolbarHtml(taskKey, archView = null, isHidden = false, t = L()) {
+    const query = typeof detailArchivedQuery !== 'undefined' ? String(detailArchivedQuery || '') : '';
+    const countText =
+      !isHidden && archView && archView.loaded && (Number(archView.all) || 0) > 0
+        ? typeof t.coordTaskDetailArchCount === 'function'
+          ? t.coordTaskDetailArchCount(archView.shown, archView.total)
+          : `${archView.shown} / ${archView.total}`
+        : '';
+    const clearTip = t.coordTaskDetailArchClearTip || '';
+    return `<div class="pt-ctask-detail-arch-search" data-detail-slot="arch-toolbar"${isHidden ? ' hidden' : ''}><div class="pt-ctask-detail-arch-field"><span class="pt-ctask-detail-arch-ico" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></span><input type="text" id="coord-task-detail-arch-input" class="pt-ctask-detail-arch-input" data-task-key="${esc(taskKey)}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="${esc(t.coordTaskDetailArchSearchPh || '')}" aria-label="${esc(t.coordTaskDetailArchSearchAria || '')}" value="${esc(query)}"><button type="button" class="pt-ctask-detail-arch-clear" data-action="coord-task-detail-arch-clear" title="${esc(clearTip)}" aria-label="${esc(clearTip)}"${query ? '' : ' hidden'}>×</button></div><span class="pt-ctask-detail-arch-count tabular" aria-live="polite">${esc(countText)}</span></div>`;
+  }
+
+  function getCoordTaskDetailFoldState(threads = [], t = L()) {
+    const list = Array.isArray(threads) ? threads.filter((th) => th && th.threadId) : [];
+    if (!list.length) {
+      return { visible: false, mode: 'collapse', tip: '', iconHtml: '' };
+    }
+    const anyExpanded = list.some((th) =>
+      typeof isThreadCardOpen === 'function'
+        ? Boolean(isThreadCardOpen(th))
+        : typeof threadOpenState !== 'undefined' && threadOpenState.has(th.threadId)
+          ? Boolean(threadOpenState.get(th.threadId))
+          : th.bucket === 'working' || th.bucket === 'waiting',
+    );
+    const mode = anyExpanded ? 'collapse' : 'expand';
+    const tip =
+      mode === 'collapse'
+        ? t?.coordTaskDetailFoldCollapseTip || t?.threadsCollapseAllFlatTip || ''
+        : t?.coordTaskDetailFoldExpandTip || t?.threadsExpandAllFlatTip || '';
+    const iconHtml =
+      typeof ICONS !== 'undefined'
+        ? mode === 'collapse'
+          ? ICONS.detailFoldAll || ICONS.foldAll || ''
+          : ICONS.detailUnfoldAll || ICONS.unfoldAll || ''
+        : '';
+    return { visible: true, mode, tip, iconHtml };
+  }
+
+  function syncCoordTaskDetailFoldButton(rootEl = null, snap = null) {
+    const root =
+      rootEl && typeof rootEl.querySelector === 'function'
+        ? rootEl
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('threads-cards')
+          : null;
+    if (!root) return false;
+    const foldBtn = root.querySelector?.('.pt-ctask-detail-fold-btn') || null;
+    if (!foldBtn) return false;
+    const effectiveSnap =
+      snap && typeof snap === 'object'
+        ? snap
+        : typeof lastSnap !== 'undefined'
+          ? lastSnap
+          : null;
+    const active = (Array.isArray(effectiveSnap?.threads)
+      ? effectiveSnap.threads
+      : typeof cachedThreads !== 'undefined' && Array.isArray(cachedThreads)
+        ? cachedThreads
+        : []
+    ).filter((x) => x && !x.archived && x.purpose !== 'task_dossier_refresh');
+    const activeTasks =
+      typeof getActiveSnapTasks === 'function' ? getActiveSnapTasks(effectiveSnap) : [];
+    const foldCtx =
+      typeof getThreadsWideDetailFoldTargets === 'function'
+        ? getThreadsWideDetailFoldTargets(active, activeTasks)
+        : null;
+    if (
+      !foldCtx ||
+      foldCtx.tab !== 'active' ||
+      !Array.isArray(foldCtx.threads) ||
+      !foldCtx.threads.length
+    ) {
+      return false;
+    }
+    const foldState =
+      typeof getCoordTaskDetailFoldState === 'function'
+        ? getCoordTaskDetailFoldState(foldCtx.threads, L())
+        : null;
+    if (!foldState || !foldState.visible) return false;
+    const prevMode = foldBtn.dataset?.foldMode || foldBtn.getAttribute?.('data-fold-mode') || '';
+    if (foldBtn.dataset) foldBtn.dataset.foldMode = foldState.mode;
+    else foldBtn.setAttribute?.('data-fold-mode', foldState.mode);
+    foldBtn.title = foldState.tip;
+    foldBtn.setAttribute?.('aria-label', foldState.tip);
+    if (prevMode !== foldState.mode) {
+      foldBtn.innerHTML = foldState.iconHtml;
+    }
+    return true;
+  }
+
+  function renderCoordTaskDetailPaneHtml(selKey = '', task = null, threads = [], decisionThreadIds = null, t = L()) {
+    const list = Array.isArray(threads) ? threads : [];
+    const threadsHtml = list.length
+      ? `<div class="pt-ctask-threads">${list.map((th) => renderO2ThreadCard(th, decisionThreadIds)).join('')}</div>`
+      : '';
+    if (selKey === '__ungrouped__' || !task) {
+      const emptyHtml = `<div class="pt-ctask-detail-empty"><span class="pt-ctask-detail-empty-txt">${esc(t.coordTaskEmptyThreads)}</span></div>`;
+      return `<section id="coord-tasks-detail-pane" class="pt-threads-detail is-ungrouped" data-task-key="__ungrouped__" data-detail-tab="active" aria-label="${esc(t.coordTasksUngroupedTitle)}"><div class="pt-ctask-detail-hdr is-ungrouped" data-detail-slot="hdr"><h4 class="pt-ctask-detail-title">${esc(t.coordTasksUngroupedTitle)}</h4><div class="pt-ctask-summary pt-ctask-detail-summary">${esc(t.coordTaskDetailUngroupedHint || '')}</div></div><div id="coord-task-detail-body" class="pt-ctask-detail-body" data-detail-slot="body">${threadsHtml || emptyHtml}</div></section>`;
+    }
+    const taskKey = String(task.taskKey || '').trim();
+    const localId =
+      typeof getTaskLocalDisplayId === 'function' ? getTaskLocalDisplayId(task) : String(task.localId || taskKey);
+    const tab =
+      typeof selectedDetailTab !== 'undefined' && selectedDetailTab === 'archived' ? 'archived' : 'active';
+    const archivedCnt = Math.max(0, Number(task.counts?.archived) || 0);
+    const isBusy = typeof taskBusyKeys !== 'undefined' && taskBusyKeys.has(taskKey);
+    const renderTab = (key, label) => {
+      const isActive = tab === key;
+      return `<button type="button" role="tab" id="coord-task-detail-tab-${key}" class="pt-ctask-detail-tab${isActive ? ' is-active' : ''}" data-action="coord-task-detail-tab" data-detail-tab="${key}" aria-selected="${isActive ? 'true' : 'false'}" aria-controls="coord-task-detail-body" tabindex="${isActive ? '0' : '-1'}">${esc(label)}</button>`;
+    };
+    const foldState =
+      tab === 'active' && list.length > 0 && typeof getCoordTaskDetailFoldState === 'function'
+        ? getCoordTaskDetailFoldState(list, t)
+        : { visible: false, mode: 'collapse', tip: '', iconHtml: '' };
+    const foldBtnHtml = foldState.visible
+      ? `<button type="button" class="pt-ctask-detail-fold-btn" data-action="coord-detail-fold-threads" data-fold-mode="${esc(foldState.mode)}" data-task-key="${esc(taskKey)}" title="${esc(foldState.tip)}" aria-label="${esc(foldState.tip)}">${foldState.iconHtml}</button>`
+      : '';
+    const tabsHtml = `<div class="pt-ctask-detail-tabs-row" data-detail-slot="tabs"><div class="pt-ctask-detail-tabs" role="tablist" aria-label="${esc(t.coordTaskDetailTabsAria || '')}">${renderTab('active', typeof t.coordTaskDetailTabActive === 'function' ? t.coordTaskDetailTabActive(list.length) : String(list.length))}${renderTab('archived', typeof t.coordTaskDetailTabArchived === 'function' ? t.coordTaskDetailTabArchived(archivedCnt) : String(archivedCnt))}</div>${foldBtnHtml}</div>`;
+    let toolbarHtml = '';
+    let bodyInnerHtml = '';
+    if (tab === 'archived') {
+      const archView = buildCoordTaskDetailArchivedView(task, taskKey, archivedCnt, t);
+      toolbarHtml = renderCoordTaskDetailArchToolbarHtml(taskKey, archView, false, t);
+      bodyInnerHtml = archView.html;
+    } else {
+      toolbarHtml = renderCoordTaskDetailArchToolbarHtml(taskKey, null, true, t);
+      bodyInnerHtml =
+        threadsHtml ||
+        `<div class="pt-ctask-detail-empty"><span class="pt-ctask-detail-empty-txt">${esc(t.coordTaskEmptyThreads)}</span><button type="button" class="row-act act-primary" data-action="coord-task-dispatch" data-task-key="${esc(taskKey)}" title="${esc(t.coordTaskActDispatchTip)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActDispatch)}</button></div>`;
+    }
+    const detailAria =
+      typeof t.coordTaskDetailAria === 'function' ? t.coordTaskDetailAria(localId) : localId;
+    return `<section id="coord-tasks-detail-pane" class="pt-threads-detail" data-task-key="${esc(taskKey)}" data-detail-tab="${tab}" aria-label="${esc(detailAria)}">${renderCoordTaskDetailHeaderHtml(task, taskKey, localId, t)}${tabsHtml}${toolbarHtml}<div id="coord-task-detail-body" class="pt-ctask-detail-body" data-detail-slot="body" role="tabpanel" aria-labelledby="coord-task-detail-tab-${tab}">${bodyInnerHtml}</div></section>`;
+  }
+
+  function renderCoordTasksMasterDetailHtml(
+    activeTasks = [],
+    threadsByTask = null,
+    ungrouped = [],
+    decisionThreadIds = null,
+  ) {
+    const t = L();
+    const tasks = Array.isArray(activeTasks) ? activeTasks : [];
+    const ungroupedList = Array.isArray(ungrouped) ? ungrouped : [];
+    const selKey = resolveSelectedMasterKey(tasks, ungroupedList.length > 0, threadsByTask, decisionThreadIds);
+    if (typeof selectedMasterTaskKey !== 'undefined' && selKey !== selectedMasterTaskKey) {
+      selectThreadsMasterTask(selKey);
+    }
+    const selTask =
+      selKey && selKey !== '__ungrouped__' ? tasks.find((tk) => tk && tk.taskKey === selKey) || null : null;
+    const selThreads =
+      selKey === '__ungrouped__'
+        ? ungroupedList
+        : selTask && threadsByTask && typeof threadsByTask.get === 'function'
+          ? threadsByTask.get(selKey) || []
+          : [];
+    return `<div id="coord-tasks-master-detail" class="pt-threads-master-detail" data-threads-layout="wide">${renderCoordTasksMasterListHtml(tasks, threadsByTask, ungroupedList, selKey, decisionThreadIds, t)}${renderCoordTaskDetailPaneHtml(selKey, selTask, selThreads, decisionThreadIds, t)}</div>`;
+  }
+
+  function rerenderThreadsWorkspace() {
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    const tab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
+    if (tab !== 'threads') {
+      if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = true;
+      return false;
+    }
+    if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+      renderBoard(lastSnap);
+      return true;
+    }
+    return false;
+  }
+
+  function focusThreadsElementSafely(el) {
+    if (!el || typeof el.focus !== 'function') return false;
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      el.focus();
+    }
+    return true;
+  }
+
+  function syncCoordTaskDetailArchClearButton(inputEl) {
+    const fieldEl = inputEl?.closest?.('.pt-ctask-detail-arch-field') || null;
+    const clearBtn = fieldEl?.querySelector?.('.pt-ctask-detail-arch-clear') || null;
+    if (!clearBtn) return;
+    const nextHidden = !String(inputEl?.value ?? '').length;
+    if (Boolean(clearBtn.hidden) !== nextHidden) clearBtn.hidden = nextHidden;
+  }
+
+  function commitDetailArchivedQuery(rawValue, { force = false } = {}) {
+    if (typeof detailArchivedDebounceTimer !== 'undefined' && detailArchivedDebounceTimer) {
+      if (typeof clearTimeout === 'function') clearTimeout(detailArchivedDebounceTimer);
+      detailArchivedDebounceTimer = null;
+    }
+    // eslint-disable-next-line no-control-regex
+    const nextQuery = String(rawValue ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, 200);
+    if (typeof detailArchivedQuery === 'undefined') return false;
+    if (!force && nextQuery === detailArchivedQuery) return false;
+    detailArchivedQuery = nextQuery;
+    if (typeof detailArchivedVisibleLimit !== 'undefined') {
+      detailArchivedVisibleLimit =
+        typeof COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE === 'number' ? COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE : 20;
+    }
+    rerenderThreadsWorkspace();
+    return true;
+  }
+
+  function scheduleDetailArchivedQueryCommit(inputEl = null) {
+    if (typeof detailArchivedDebounceTimer === 'undefined') return false;
+    if (detailArchivedDebounceTimer && typeof clearTimeout === 'function') {
+      clearTimeout(detailArchivedDebounceTimer);
+    }
+    detailArchivedDebounceTimer = null;
+    if (typeof setTimeout !== 'function') {
+      commitDetailArchivedQuery(inputEl?.value ?? '');
+      return true;
+    }
+    const scheduledTaskKey = String(inputEl?.getAttribute?.('data-task-key') || '');
+    const delayMs =
+      typeof COORD_TASK_DETAIL_ARCH_SEARCH_DEBOUNCE_MS === 'number' ? COORD_TASK_DETAIL_ARCH_SEARCH_DEBOUNCE_MS : 180;
+    detailArchivedDebounceTimer = setTimeout(() => {
+      detailArchivedDebounceTimer = null;
+      if (typeof detailArchivedImeComposing !== 'undefined' && detailArchivedImeComposing) return;
+      const liveInput = findCoordTaskDetailArchInput();
+      if (!liveInput) return;
+      if (
+        scheduledTaskKey &&
+        String(liveInput.getAttribute?.('data-task-key') || '') !== scheduledTaskKey
+      ) {
+        return;
+      }
+      commitDetailArchivedQuery(liveInput.value);
+    }, delayMs);
+    return true;
+  }
+
+  function captureThreadsDetailFocusState(rootEl = null) {
+    if (typeof document === 'undefined') return null;
+    const activeEl = document.activeElement || null;
+    if (!activeEl || !activeEl.classList?.contains?.('pt-ctask-detail-arch-input')) return null;
+    if (rootEl && typeof rootEl.contains === 'function' && !rootEl.contains(activeEl)) return null;
+    return {
+      el: activeEl,
+      value: String(activeEl.value ?? ''),
+      selStart: typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null,
+      selEnd: typeof activeEl.selectionEnd === 'number' ? activeEl.selectionEnd : null,
+      taskKey: String(activeEl.getAttribute?.('data-task-key') || ''),
+    };
+  }
+
+  function restoreThreadsDetailFocusState(state, rootEl = null) {
+    if (!state) return false;
+    const liveInput = findCoordTaskDetailArchInput(rootEl);
+    if (!liveInput || liveInput === state.el) return false;
+    if (state.taskKey && String(liveInput.getAttribute?.('data-task-key') || '') !== state.taskKey) {
+      return false;
+    }
+    if (liveInput.closest?.('[hidden]')) return false;
+    if (String(liveInput.value ?? '') !== state.value) liveInput.value = state.value;
+    focusThreadsElementSafely(liveInput);
+    if (state.selStart !== null && typeof liveInput.setSelectionRange === 'function') {
+      try {
+        liveInput.setSelectionRange(state.selStart, state.selEnd ?? state.selStart);
+      } catch {
+        // Ignore selection restore failures
+      }
+    }
+    syncCoordTaskDetailArchClearButton(liveInput);
+    return true;
+  }
+
+  function scheduleCoordTaskDetailArchivedRefresh(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    if (!isCoordTaskDetailArchivedTabActive(snap)) return false;
+    const key = String(selectedMasterTaskKey || '');
+    const task =
+      typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(snap).find((tk) => tk && tk.taskKey === key) || null
+        : null;
+    if (!task || Math.max(0, Number(task.counts?.archived) || 0) <= 0) return false;
+    if (typeof needsCoordTaskDetailReload !== 'function' || !needsCoordTaskDetailReload(key, snap)) {
+      return false;
+    }
+    if (scheduleCoordTaskDetailArchivedRefresh._pending) return false;
+    scheduleCoordTaskDetailArchivedRefresh._pending = true;
+    Promise.resolve().then(() => {
+      scheduleCoordTaskDetailArchivedRefresh._pending = false;
+      const latestSnap = typeof lastSnap !== 'undefined' ? lastSnap : snap;
+      if (String(selectedMasterTaskKey || '') !== key) return;
+      if (!isCoordTaskDetailArchivedTabActive(latestSnap)) return;
+      if (!needsCoordTaskDetailReload(key, latestSnap)) return;
+      if (typeof loadCoordTaskDetail === 'function') loadCoordTaskDetail(key, { force: false });
+    });
+    return true;
+  }
+
+  function handleThreadsDetailAction(action, actionEl, container = null) {
+    if (action === 'coord-task-master-select') {
+      const key = String(
+        actionEl?.dataset?.taskKey || actionEl?.getAttribute?.('data-task-key') || '',
+      ).trim();
+      if (!key) return true;
+      if (selectThreadsMasterTask(key)) {
+        if (
+          key !== '__ungrouped__' &&
+          typeof selectedDetailTab !== 'undefined' &&
+          selectedDetailTab === 'archived' &&
+          typeof scheduleCoordTaskDetailArchivedRefresh === 'function'
+        ) {
+          scheduleCoordTaskDetailArchivedRefresh();
+        }
+        rerenderThreadsWorkspace();
+      }
+      focusThreadsElementSafely(findThreadsMasterItem(key, container));
+      return true;
+    }
+    if (action === 'coord-task-detail-tab') {
+      const nextTab = actionEl?.dataset?.detailTab === 'archived' ? 'archived' : 'active';
+      if (typeof selectedDetailTab !== 'undefined' && selectedDetailTab !== nextTab) {
+        selectedDetailTab = nextTab;
+        rerenderThreadsWorkspace();
+        if (nextTab === 'archived') scheduleCoordTaskDetailArchivedRefresh();
+      }
+      const scope = container && typeof container.querySelector === 'function' ? container : null;
+      focusThreadsElementSafely(
+        scope?.querySelector?.(`#coord-task-detail-tab-${nextTab}`) || actionEl || null,
+      );
+      return true;
+    }
+    if (action === 'coord-task-detail-arch-more') {
+      const pageSize =
+        typeof COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE === 'number' ? COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE : 20;
+      if (typeof detailArchivedVisibleLimit !== 'undefined') {
+        detailArchivedVisibleLimit =
+          Math.max(pageSize, Math.floor(Number(detailArchivedVisibleLimit) || pageSize)) + pageSize;
+      }
+      rerenderThreadsWorkspace();
+      return true;
+    }
+    if (action === 'coord-task-detail-arch-clear') {
+      const inputEl = findCoordTaskDetailArchInput(container);
+      if (inputEl) {
+        inputEl.value = '';
+        syncCoordTaskDetailArchClearButton(inputEl);
+      }
+      commitDetailArchivedQuery('', { force: true });
+      focusThreadsElementSafely(findCoordTaskDetailArchInput(container));
+      return true;
+    }
+    if (action === 'coord-detail-fold-threads') {
+      if (actionEl?.disabled || actionEl?.hidden) return true;
+      const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+      if (!snap) return true;
+      const active = (Array.isArray(snap.threads) ? snap.threads : []).filter(
+        (x) => x && !x.archived && x.purpose !== 'task_dossier_refresh',
+      );
+      const activeTasks =
+        typeof getActiveSnapTasks === 'function' ? getActiveSnapTasks(snap) : [];
+      const foldCtx =
+        typeof getThreadsWideDetailFoldTargets === 'function'
+          ? getThreadsWideDetailFoldTargets(active, activeTasks)
+          : null;
+      if (
+        !foldCtx ||
+        foldCtx.tab !== 'active' ||
+        !Array.isArray(foldCtx.threads) ||
+        !foldCtx.threads.length
+      ) {
+        return true;
+      }
+      const foldState =
+        typeof getCoordTaskDetailFoldState === 'function'
+          ? getCoordTaskDetailFoldState(foldCtx.threads, L())
+          : null;
+      const nextOpen = foldState ? foldState.mode !== 'collapse' : false;
+      if (typeof threadOpenState !== 'undefined') {
+        for (const th of foldCtx.threads) {
+          if (th?.threadId) threadOpenState.set(th.threadId, nextOpen);
+        }
+      }
+      const shouldRestoreFocus = Boolean(
+        actionEl && typeof document !== 'undefined' && document.activeElement === actionEl,
+      );
+      rerenderThreadsWorkspace();
+      const liveRoot =
+        container && typeof container.querySelector === 'function'
+          ? container
+          : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+            ? document.getElementById('threads-cards')
+            : null;
+      if (nextOpen) {
+        if (typeof refreshRelativeTimeElements === 'function') {
+          refreshRelativeTimeElements(liveRoot || null);
+        }
+        if (typeof refreshLiveThreadDurations === 'function') {
+          refreshLiveThreadDurations();
+        }
+      }
+      if (shouldRestoreFocus) {
+        focusThreadsElementSafely(
+          liveRoot?.querySelector?.('.pt-ctask-detail-fold-btn') || null,
+        );
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function bindThreadsDetailEvents(container) {
+    if (!container || typeof container.addEventListener !== 'function') return false;
+    if (container.dataset?.threadsDetailDelegated === '1') return false;
+    if (container.dataset) container.dataset.threadsDetailDelegated = '1';
+    const pickArchInput = (e) => e?.target?.closest?.('input.pt-ctask-detail-arch-input') || null;
+    container.addEventListener('input', (e) => {
+      const inputEl = pickArchInput(e);
+      if (!inputEl) return;
+      syncCoordTaskDetailArchClearButton(inputEl);
+      if (e.isComposing || detailArchivedImeComposing) return;
+      scheduleDetailArchivedQueryCommit(inputEl);
+    });
+    container.addEventListener('compositionstart', (e) => {
+      if (!pickArchInput(e)) return;
+      detailArchivedImeComposing = true;
+      if (detailArchivedDebounceTimer && typeof clearTimeout === 'function') {
+        clearTimeout(detailArchivedDebounceTimer);
+      }
+      detailArchivedDebounceTimer = null;
+    });
+    container.addEventListener('compositionend', (e) => {
+      const inputEl = pickArchInput(e);
+      if (!inputEl) return;
+      detailArchivedImeComposing = false;
+      syncCoordTaskDetailArchClearButton(inputEl);
+      scheduleDetailArchivedQueryCommit(inputEl);
+    });
+    container.addEventListener('keydown', (e) => {
+      const inputEl = pickArchInput(e);
+      if (inputEl) {
+        if (e.isComposing || detailArchivedImeComposing) return;
+        if (e.key === 'Escape' && String(inputEl.value || '')) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          inputEl.value = '';
+          syncCoordTaskDetailArchClearButton(inputEl);
+          commitDetailArchivedQuery('', { force: true });
+        } else if (e.key === 'Enter') {
+          e.preventDefault?.();
+          commitDetailArchivedQuery(inputEl.value);
+        }
+        return;
+      }
+      const navKeys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+      if (!navKeys.includes(e.key)) return;
+      const tabEl = e?.target?.closest?.('.pt-ctask-detail-tab');
+      const itemEl = !tabEl ? e?.target?.closest?.('.pt-ctask-master-item') : null;
+      const groupEl = tabEl
+        ? tabEl.closest?.('.pt-ctask-detail-tabs')
+        : itemEl
+          ? itemEl.closest?.('.pt-threads-master')
+          : null;
+      if (!groupEl) return;
+      const items = [
+        ...(groupEl.querySelectorAll?.(tabEl ? '.pt-ctask-detail-tab' : '.pt-ctask-master-item') || []),
+      ];
+      const curIdx = items.indexOf(tabEl || itemEl);
+      if (curIdx < 0 || !items.length) return;
+      const backKeys = tabEl ? ['ArrowLeft'] : ['ArrowUp'];
+      const fwdKeys = tabEl ? ['ArrowRight'] : ['ArrowDown'];
+      let nextIdx = curIdx;
+      if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = items.length - 1;
+      else if (backKeys.includes(e.key)) nextIdx = (curIdx - 1 + items.length) % items.length;
+      else if (fwdKeys.includes(e.key)) nextIdx = (curIdx + 1) % items.length;
+      else return;
+      e.preventDefault?.();
+      const nextEl = items[nextIdx];
+      if (tabEl) {
+        nextEl?.click?.();
+      } else {
+        focusThreadsElementSafely(nextEl);
+      }
+    });
+    return true;
+  }
+
+  function measureThreadsLayoutWidth(el) {
+    if (!el) return 0;
+    const clientW = Number(el.clientWidth);
+    if (Number.isFinite(clientW) && clientW > 0) return clientW;
+    if (typeof el.getBoundingClientRect === 'function') {
+      try {
+        const rectW = Number(el.getBoundingClientRect()?.width);
+        if (Number.isFinite(rectW) && rectW > 0) return rectW;
+      } catch {
+        return 0;
+      }
+    }
+    return 0;
+  }
+
+  function resolveThreadsWideLayoutFromWidth(width) {
+    const w = Number(width);
+    if (!Number.isFinite(w) || w <= 0) return null;
+    const minW =
+      typeof THREADS_WIDE_LAYOUT_MIN_WIDTH === 'number' && THREADS_WIDE_LAYOUT_MIN_WIDTH > 0
+        ? THREADS_WIDE_LAYOUT_MIN_WIDTH
+        : 640;
+    return w >= minW;
+  }
+
+  function scheduleThreadsLayoutRerender() {
+    if (typeof threadsLayoutRerenderPending === 'undefined' || threadsLayoutRerenderPending) return false;
+    threadsLayoutRerenderPending = true;
+    const run = () => {
+      threadsLayoutRerenderPending = false;
+      rerenderThreadsWorkspace();
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    else if (typeof setTimeout === 'function') setTimeout(run, 0);
+    else run();
+    return true;
+  }
+
+  function applyThreadsLayoutWidth(width, { rerender = true } = {}) {
+    const nextWide = resolveThreadsWideLayoutFromWidth(width);
+    if (nextWide === null || typeof threadsWideLayout === 'undefined') return false;
+    if (typeof threadsLayoutMeasured !== 'undefined') threadsLayoutMeasured = true;
+    if (nextWide === Boolean(threadsWideLayout)) return false;
+    threadsWideLayout = nextWide;
+    if (rerender) scheduleThreadsLayoutRerender();
+    return true;
+  }
+
+  function primeThreadsLayoutFromDom(cardsEl = null) {
+    if (typeof ResizeObserver !== 'function') return false;
+    if (typeof threadsLayoutMeasured === 'undefined' || threadsLayoutMeasured) return false;
+    const root =
+      cardsEl && typeof cardsEl.querySelector === 'function'
+        ? cardsEl
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('threads-cards')
+          : null;
+    if (!root) return false;
+    const listEl = root.querySelector?.('#o2-threads-list') || null;
+    const target = listEl && !listEl.hidden ? listEl : root;
+    return applyThreadsLayoutWidth(measureThreadsLayoutWidth(target), { rerender: false });
+  }
+
+  function handleThreadsLayoutResize(entries) {
+    let width = 0;
+    for (const entry of entries ? [...entries] : []) {
+      if (!entry) continue;
+      if (threadsLayoutObservedEl && entry.target && entry.target !== threadsLayoutObservedEl) continue;
+      const rectW = Number(entry.contentRect?.width);
+      width = Number.isFinite(rectW) && rectW > 0 ? rectW : measureThreadsLayoutWidth(entry.target);
+    }
+    return applyThreadsLayoutWidth(width, { rerender: true });
+  }
+
+  function syncThreadsLayoutObserver(cardsEl = null) {
+    if (typeof ResizeObserver !== 'function' || typeof threadsLayoutObserver === 'undefined') return false;
+    const root =
+      cardsEl && typeof cardsEl.querySelector === 'function'
+        ? cardsEl
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('threads-cards')
+          : null;
+    const listEl = root?.querySelector?.('#o2-threads-list') || null;
+    if (!threadsLayoutObserver) {
+      try {
+        threadsLayoutObserver = new ResizeObserver((entries) => {
+          handleThreadsLayoutResize(entries);
+        });
+      } catch {
+        threadsLayoutObserver = null;
+        return false;
+      }
+    }
+    if (threadsLayoutObservedEl === listEl) return Boolean(listEl);
+    if (threadsLayoutObservedEl && typeof threadsLayoutObserver.unobserve === 'function') {
+      try {
+        threadsLayoutObserver.unobserve(threadsLayoutObservedEl);
+      } catch {
+        // Ignore stale observer targets
+      }
+    }
+    threadsLayoutObservedEl = listEl;
+    if (listEl) {
+      try {
+        threadsLayoutObserver.observe(listEl);
+      } catch {
+        threadsLayoutObservedEl = null;
+        return false;
+      }
+    }
+    return Boolean(listEl);
   }
 
   function syncDispatchTaskSelect({ presetTaskId = '', force = false } = {}) {
@@ -21025,8 +22251,8 @@
               : `
                 <div class="pt-dossier-todo-acts">
                   ${todoAdvCap && !isDone ? `<button type="button" class="row-act act-primary pt-dossier-todo-act-adv${isAdvOpen ? ' is-active' : ''}" data-action="dossier-todo-open-advance" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoAdvanceBtn)}</button>` : ''}
-                  <button type="button" class="row-act" data-action="dossier-todo-start-edit" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoEditBtn)}</button>
-                  <button type="button" class="row-act act-danger" data-action="dossier-todo-delete" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoDeleteBtn)}</button>
+                  <button type="button" class="row-act pt-dossier-todo-edit" data-action="dossier-todo-start-edit" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoEditBtn)}</button>
+                  <button type="button" class="row-act act-danger pt-dossier-todo-del" data-action="dossier-todo-delete" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoDeleteBtn)}</button>
                 </div>`;
             const advTrayHtml = isAdvOpen
               ? `
@@ -28850,12 +30076,19 @@
         ...(t.subWaitingReviewAction ? [{ kind: 'hint', text: t.subWaitingReviewAction }] : []),
       ];
     }
+    const isArchivedWtMissing = Boolean(
+      th.archived &&
+        (typeof hasPendingCleanupWorktree === 'function'
+          ? !hasPendingCleanupWorktree(th)
+          : !String(th.worktreePath || '').trim() || th.git?.exists === false),
+    );
     const synced = Boolean(th.pushedToCoordinatorAt || th.notifiedCoordinatorAt);
-    const isCherryPicked = Boolean(th.git?.merged && th.git?.mergeMethod === 'cherry-pick');
+    const isCherryPicked =
+      !isArchivedWtMissing && Boolean(th.git?.merged && th.git?.mergeMethod === 'cherry-pick');
     const isMerged =
       typeof th.git?.merged === 'boolean' ? th.git.merged : (Number(th.git?.aheadCount) || 0) === 0;
-    const unmergedCommits = isMerged ? 0 : Number(th.git?.aheadCount) || 0;
-    const dirtyCount = Number(th.git?.dirtyCount) || 0;
+    const unmergedCommits = isArchivedWtMissing || isMerged ? 0 : Number(th.git?.aheadCount) || 0;
+    const dirtyCount = isArchivedWtMissing ? 0 : Number(th.git?.dirtyCount) || 0;
 
     if (unmergedCommits > 0 && dirtyCount > 0) {
       return [
@@ -29060,6 +30293,16 @@
       }`;
     }
 
+    const hasPendingArchivedWt = isArchived
+      ? typeof hasPendingCleanupWorktree === 'function'
+        ? hasPendingCleanupWorktree(th)
+        : Boolean(
+            th &&
+              th.archived &&
+              String(th.worktreePath || '').trim() &&
+              th.git?.exists !== false,
+          )
+      : false;
     const acts = [];
     if (isWaiting && !isArchived && !isErrorState) {
       acts.push(
@@ -29078,7 +30321,7 @@
         `<button type="button" class="row-act" data-action="popout" data-id="${esc(th.threadId)}" title="${esc(t.popoutTip)}">${ICONS.popout}</button>`,
       );
     }
-    if (th.worktreePath) {
+    if (isArchived ? hasPendingArchivedWt : Boolean(th.worktreePath)) {
       acts.push(
         `<button type="button" class="row-act" data-action="copy-wt" data-wt="${esc(th.worktreePath)}">${esc(t.actFolder)}</button>`,
       );
@@ -29088,7 +30331,7 @@
         `<button type="button" class="row-act" data-action="archive" data-id="${esc(th.threadId)}" data-wt="${th.worktreePath ? '1' : '0'}">${esc(t.actArchive)}</button>`,
       );
     } else {
-      if (th.worktreePath) {
+      if (hasPendingArchivedWt) {
         acts.push(
           `<button type="button" class="row-act act-clean-wt" data-action="clean-wt" data-id="${esc(th.threadId)}" title="${esc(t.actCleanWtTip)}">${esc(t.actCleanWt)}</button>`,
         );
@@ -29122,7 +30365,7 @@
               : isWorking
                 ? 'running'
                 : 'ready';
-    const rowCls = `qrow two-line${isActiveMain ? ' active-main' : ''}${isErrorState ? ' is-error' : ''}${isStalled ? ' is-stalled' : ''}${isArchived && th.worktreePath ? ' arch-has-wt' : ''}`;
+    const rowCls = `qrow two-line${isActiveMain ? ' active-main' : ''}${isErrorState ? ' is-error' : ''}${isStalled ? ' is-stalled' : ''}${hasPendingArchivedWt ? ' arch-has-wt' : ''}`;
 
     const rowTitleTip = displayId ? `[${displayId}] ${th.title || ''}` : th.displayTitle || th.title;
     return `
@@ -30195,9 +31438,24 @@
             collapsedTaskIds.delete(tidKey);
             stateChanged = true;
           }
-        } else if (typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed) {
-          ungroupedTasksCollapsed = false;
-          stateChanged = true;
+          // tsk-066 Scheme D: wide workspace selects the owning task & switches to the 'active' tab.
+          if (
+            typeof syncWideMasterSelectionForTask === 'function' &&
+            syncWideMasterSelectionForTask(tidKey)
+          ) {
+            stateChanged = true;
+          }
+        } else {
+          if (typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed) {
+            ungroupedTasksCollapsed = false;
+            stateChanged = true;
+          }
+          if (
+            typeof syncWideMasterSelectionForTask === 'function' &&
+            syncWideMasterSelectionForTask('__ungrouped__')
+          ) {
+            stateChanged = true;
+          }
         }
       }
 
@@ -31107,6 +32365,12 @@
           : 'flat';
     const activeGroupMode =
       coordTasksCap && hasActiveTasks && requestedGroupMode === 'grouped' ? 'grouped' : 'flat';
+    // tsk-066 Scheme D: wide grouped workspace folds ONLY the right-pane active .o2-th cards.
+    const wideFoldCtx =
+      activeGroupMode === 'grouped' && typeof getThreadsWideDetailFoldTargets === 'function'
+        ? getThreadsWideDetailFoldTargets(activeList, activeTasks)
+        : null;
+    const wideTargets = wideFoldCtx && Array.isArray(wideFoldCtx.threads) ? wideFoldCtx.threads : null;
 
     const activeTaskKeySet = new Set(activeTasks.map((tk) => tk?.taskKey).filter(Boolean));
     const hasUngrouped =
@@ -31115,13 +32379,22 @@
         const tidKey = String(th?.taskId || '').trim();
         return !(tidKey && activeTaskKeySet.has(tidKey));
       });
-    const hasTargets =
-      activeGroupMode === 'grouped'
+    const hasTargets = wideTargets
+      ? wideTargets.length > 0
+      : activeGroupMode === 'grouped'
         ? activeTasks.length > 0 || activeList.length > 0
         : activeList.length > 0;
 
     let anyVisibleExpanded = false;
-    if (activeGroupMode === 'grouped') {
+    if (wideTargets) {
+      anyVisibleExpanded = wideTargets.some((th) =>
+        typeof isThreadCardOpen === 'function'
+          ? Boolean(isThreadCardOpen(th))
+          : typeof threadOpenState !== 'undefined' && threadOpenState.has(th?.threadId)
+            ? Boolean(threadOpenState.get(th.threadId))
+            : th?.bucket === 'working' || th?.bucket === 'waiting',
+      );
+    } else if (activeGroupMode === 'grouped') {
       const anyTaskOpen = activeTasks.some(
         (tk) =>
           tk?.taskKey &&
@@ -31145,7 +32418,7 @@
     const t = L();
     const label = mode === 'collapse' ? t.threadsCollapseAllBtn : t.threadsExpandAllBtn;
     const tip =
-      activeGroupMode === 'grouped'
+      activeGroupMode === 'grouped' && !wideTargets
         ? mode === 'collapse'
           ? t.threadsCollapseAllTip
           : t.threadsExpandAllTip
@@ -31168,6 +32441,7 @@
       label,
       tip,
       iconHtml,
+      wideTargets,
     };
   }
 
@@ -31250,7 +32524,15 @@
     const state = computeThreadsBulkFoldState(active, snap);
     if (!state.hasTargets) return false;
 
-    if (state.mode === 'collapse') {
+    if (Array.isArray(state.wideTargets)) {
+      // tsk-066 Scheme D: wide master/detail scope = right-pane active thread cards only.
+      const nextOpen = state.mode !== 'collapse';
+      if (typeof threadOpenState !== 'undefined') {
+        for (const th of state.wideTargets) {
+          if (th?.threadId) threadOpenState.set(th.threadId, nextOpen);
+        }
+      }
+    } else if (state.mode === 'collapse') {
       if (state.activeGroupMode === 'grouped') {
         for (const tk of state.activeTasks) {
           if (!tk?.taskKey) continue;
@@ -31438,6 +32720,13 @@
       typeof t.threadsToggleAria === 'function'
         ? t.threadsToggleAria(active.length)
         : `${t.secThreads} (${active.length})`;
+    const isMasterDetail = Boolean(
+      coordTasksCap &&
+        hasActiveTasks &&
+        activeGroupMode === 'grouped' &&
+        typeof isThreadsWideLayoutActive === 'function' &&
+        isThreadsWideLayoutActive(),
+    );
     const bulkMeta =
       typeof computeThreadsBulkFoldState === 'function'
         ? computeThreadsBulkFoldState(active, effectiveSnap, {
@@ -31469,6 +32758,7 @@
         coordTasksCap,
         hasActiveTasks,
         activeGroupMode,
+        isMasterDetail,
         bulkMeta,
       };
     }
@@ -31487,7 +32777,7 @@
       : batchBtnHtml;
 
     return `
-      <section id="o2-threads-section" class="o2-threads${isCollapsed ? ' collapsed' : ''}">
+      <section id="o2-threads-section" class="o2-threads${isCollapsed ? ' collapsed' : ''}${isMasterDetail ? ' is-master-detail' : ''}">
         <div class="o2-h">
           <h3 class="o2-h-title">
             <button type="button" id="btn-threads-toggle" class="o2-h-toggle" data-action="toggle-threads-section" aria-expanded="${isCollapsed ? 'false' : 'true'}" aria-controls="o2-threads-list" title="${esc(toggleTip)}" aria-label="${esc(toggleAriaLabel)}">
@@ -31523,6 +32813,11 @@
       metaOnly: true,
     });
     if (!meta) return;
+    const secEl =
+      cardsEl.id === 'o2-threads-section' ? cardsEl : cardsEl.querySelector('#o2-threads-section');
+    if (secEl?.classList?.toggle) {
+      secEl.classList.toggle('is-master-detail', Boolean(meta.isMasterDetail));
+    }
     const toggleBtn = cardsEl.querySelector('#btn-threads-toggle');
     if (toggleBtn) {
       toggleBtn.title = meta.toggleTip;
@@ -33592,6 +34887,15 @@
     if (!container || typeof container.addEventListener !== 'function') return;
     if (container.dataset?.overviewDelegated === '1') return;
     if (container.dataset) container.dataset.overviewDelegated = '1';
+    const containerId = String(container.id || '');
+    if (
+      typeof bindThreadsDetailEvents === 'function' &&
+      containerId !== 'archived-list' &&
+      containerId !== 'archived-tasks-body' &&
+      containerId !== 'lib-wt-list'
+    ) {
+      bindThreadsDetailEvents(container);
+    }
 
     container.addEventListener('click', async (e) => {
       const actionEl =
@@ -33711,6 +35015,12 @@
           if (typeof syncThreadsBulkFoldButton === 'function') {
             syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
           }
+          if (typeof syncCoordTaskDetailFoldButton === 'function') {
+            syncCoordTaskDetailFoldButton(
+              container,
+              typeof lastSnap !== 'undefined' ? lastSnap : null,
+            );
+          }
           return;
         }
         if (action === 'threads-bulk-fold' || actionEl.id === 'btn-threads-bulk-fold') {
@@ -33814,6 +35124,12 @@
           if (typeof syncThreadsBulkFoldButton === 'function') {
             syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
           }
+          if (typeof syncCoordTaskDetailFoldButton === 'function') {
+            syncCoordTaskDetailFoldButton(
+              container,
+              typeof lastSnap !== 'undefined' ? lastSnap : null,
+            );
+          }
           return;
         }
         if (action === 'coord-task-toggle') {
@@ -33852,6 +35168,19 @@
           if (typeof syncThreadsBulkFoldButton === 'function') {
             syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
           }
+          if (typeof syncCoordTaskDetailFoldButton === 'function') {
+            syncCoordTaskDetailFoldButton(
+              container,
+              typeof lastSnap !== 'undefined' ? lastSnap : null,
+            );
+          }
+          return;
+        }
+        if (
+          typeof handleThreadsDetailAction === 'function' &&
+          handleThreadsDetailAction(action, actionEl, container)
+        ) {
+          e.stopPropagation?.();
           return;
         }
         if (action === 'coord-task-create') {
@@ -34025,6 +35354,11 @@
           const targetKey = tk?.taskKey || tkKey;
           if (!targetKey) return;
           if (typeof collapsedTaskIds !== 'undefined') collapsedTaskIds.delete(targetKey);
+          const isWideBadgeLocate =
+            typeof isThreadsWideLayoutActive === 'function' && isThreadsWideLayoutActive();
+          if (isWideBadgeLocate && typeof selectThreadsMasterTask === 'function') {
+            selectThreadsMasterTask(targetKey, { tab: 'active' });
+          }
           if (typeof threadsSectionCollapsed !== 'undefined' && threadsSectionCollapsed) {
             threadsSectionCollapsed = false;
             if (typeof writeThreadsSectionCollapsedPref === 'function') {
@@ -34043,7 +35377,11 @@
                   (el) => el.dataset?.taskKey === targetKey,
                 )
               : null;
-          const targetHdr = targetCard?.querySelector?.('.pt-ctask-hdr');
+          const wideMasterItem =
+            !targetCard && isWideBadgeLocate && typeof findThreadsMasterItem === 'function'
+              ? findThreadsMasterItem(targetKey)
+              : null;
+          const targetHdr = targetCard?.querySelector?.('.pt-ctask-hdr') || wideMasterItem;
           if (targetHdr && typeof targetHdr.scrollIntoView === 'function') {
             try {
               targetHdr.scrollIntoView({ block: 'nearest' });
@@ -34230,6 +35568,12 @@
           }
           if (typeof syncThreadsBulkFoldButton === 'function') {
             syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
+          }
+          if (typeof syncCoordTaskDetailFoldButton === 'function') {
+            syncCoordTaskDetailFoldButton(
+              container,
+              typeof lastSnap !== 'undefined' ? lastSnap : null,
+            );
           }
           return;
         }
@@ -38664,6 +40008,13 @@
         collapsedTaskIds.delete(taskKey);
         if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
       }
+      if (
+        taskKey &&
+        typeof syncWideMasterSelectionForTask === 'function' &&
+        syncWideMasterSelectionForTask(taskKey)
+      ) {
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      }
       expandWorkingThreadsSectionForJump();
       if (taskKey && typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
         renderBoard(lastSnap);
@@ -38674,8 +40025,17 @@
               (n) => (n.dataset?.taskKey || n.getAttribute?.('data-task-key')) === taskKey,
             )
           : null;
+      const wideDetailPane =
+        !taskCard &&
+        taskKey &&
+        typeof isThreadsWideLayoutActive === 'function' &&
+        isThreadsWideLayoutActive() &&
+        typeof document.querySelector === 'function'
+          ? document.querySelector('#coord-tasks-detail-pane')
+          : null;
       const target =
         taskCard ||
+        wideDetailPane ||
         document.getElementById('o2-threads-section') ||
         document.getElementById('threads-cards');
       scrollElementSmoothly(target, 'start');
@@ -41170,6 +42530,340 @@
     patchElementInPlace(existingCard, nextCard);
   }
 
+  // ---------- tsk-066 Scheme D keyed reconciliation: master | detail -> 4 slots (single-source .o2-th) ----------
+  function getThreadsDetailSlotKey(el, idx) {
+    const cl = el?.classList;
+    if (!cl || typeof cl.contains !== 'function') return `idx:${idx}`;
+    if (cl.contains('pt-ctask-detail-hdr')) return 'slot:detail-hdr';
+    if (cl.contains('pt-ctask-detail-tabs-row') || cl.contains('pt-ctask-detail-tabs')) {
+      return 'slot:detail-tabs';
+    }
+    if (cl.contains('pt-ctask-detail-arch-search')) return 'slot:detail-arch-toolbar';
+    if (cl.contains('pt-ctask-detail-body')) return 'slot:detail-body';
+    return `idx:${idx}`;
+  }
+
+  function getThreadsMasterItemSlotKey(el, idx) {
+    const cl = el?.classList;
+    if (!cl || typeof cl.contains !== 'function') return `idx:${idx}`;
+    if (cl.contains('pt-ctask-master-top')) return 'slot:top';
+    if (cl.contains('pt-ctask-master-title')) return 'slot:title';
+    if (cl.contains('pt-ctask-master-prog')) return 'slot:prog';
+    return `idx:${idx}`;
+  }
+
+  function getThreadsMasterProgSlotKey(el, idx) {
+    const cl = el?.classList;
+    if (!cl || typeof cl.contains !== 'function') return `idx:${idx}`;
+    if (cl.contains('pt-ctask-master-prog-fill')) return 'slot:fill';
+    if (cl.contains('pt-ctask-master-prog-txt')) return 'slot:txt';
+    if (cl.contains('pt-ctask-master-prog-pct')) return 'slot:pct';
+    return `idx:${idx}`;
+  }
+
+  function patchThreadsMasterItem(existItem, nextItem) {
+    if (!existItem || !nextItem) return;
+    syncElementAttributes(existItem, nextItem);
+    if (
+      typeof existItem.outerHTML === 'string' &&
+      typeof nextItem.outerHTML === 'string' &&
+      existItem.outerHTML === nextItem.outerHTML
+    ) {
+      return;
+    }
+    reconcileKeyedChildren(
+      existItem,
+      nextItem.children ? [...nextItem.children] : [],
+      typeof getThreadsMasterItemSlotKey === 'function'
+        ? getThreadsMasterItemSlotKey
+        : (_el, idx) => `idx:${idx}`,
+      (existSlot, nextSlot) => {
+        if (existSlot.classList?.contains?.('pt-ctask-master-prog')) {
+          syncElementAttributes(existSlot, nextSlot);
+          if (
+            typeof existSlot.outerHTML === 'string' &&
+            typeof nextSlot.outerHTML === 'string' &&
+            existSlot.outerHTML === nextSlot.outerHTML
+          ) {
+            return;
+          }
+          reconcileKeyedChildren(
+            existSlot,
+            nextSlot.children ? [...nextSlot.children] : [],
+            typeof getThreadsMasterProgSlotKey === 'function'
+              ? getThreadsMasterProgSlotKey
+              : (_el, idx) => `idx:${idx}`,
+            patchElementInPlace,
+          );
+          return;
+        }
+        patchElementInPlace(existSlot, nextSlot);
+      },
+    );
+  }
+
+  function patchThreadsMasterList(existMaster, nextMaster) {
+    if (!existMaster || !nextMaster) return;
+    syncElementAttributes(existMaster, nextMaster);
+    reconcileKeyedChildren(
+      existMaster,
+      nextMaster.children ? [...nextMaster.children] : [],
+      (el, idx) => {
+        const laneKey = el?.getAttribute?.('data-lane') || '';
+        if (laneKey && el?.classList?.contains?.('pt-ctask-master-lane')) return `lane:${laneKey}`;
+        if (el?.id) return `id:${el.id}`;
+        return `idx:${idx}`;
+      },
+      (existLane, nextLane) => {
+        if (!existLane.classList?.contains?.('pt-ctask-master-lane')) {
+          patchElementInPlace(existLane, nextLane);
+          return;
+        }
+        syncElementAttributes(existLane, nextLane);
+        reconcileKeyedChildren(
+          existLane,
+          nextLane.children ? [...nextLane.children] : [],
+          (el, idx) =>
+            el?.classList?.contains?.('pt-ctask-lane-hdr')
+              ? 'hdr'
+              : el?.classList?.contains?.('pt-ctask-master-list')
+                ? 'list'
+                : `idx:${idx}`,
+          (existPart, nextPart) => {
+            if (existPart.classList?.contains?.('pt-ctask-master-list')) {
+              syncElementAttributes(existPart, nextPart);
+              reconcileKeyedChildren(
+                existPart,
+                nextPart.children ? [...nextPart.children] : [],
+                (el) => el?.getAttribute?.('data-task-key') || el?.dataset?.taskKey || '',
+                typeof patchThreadsMasterItem === 'function'
+                  ? patchThreadsMasterItem
+                  : patchElementInPlace,
+              );
+              return;
+            }
+            patchElementInPlace(existPart, nextPart);
+          },
+        );
+      },
+    );
+  }
+
+  function patchThreadsDetailHeader(existHdr, nextHdr) {
+    if (!existHdr || !nextHdr) return;
+    syncElementAttributes(existHdr, nextHdr);
+    reconcileKeyedChildren(
+      existHdr,
+      nextHdr.children ? [...nextHdr.children] : [],
+      (el, idx) => {
+        const cl = el?.classList;
+        for (const cls of [
+          'pt-ctask-detail-hdr-top',
+          'pt-ctask-detail-title',
+          'pt-ctask-detail-actions',
+          'pt-ctask-detail-summary',
+          'pt-ctask-docs',
+          'pt-ctask-detail-progress',
+        ]) {
+          if (cl?.contains?.(cls)) return `slot:${cls}`;
+        }
+        return `idx:${idx}`;
+      },
+      (existPart, nextPart) => {
+        if (existPart.classList?.contains?.('pt-ctask-detail-actions')) {
+          syncElementAttributes(existPart, nextPart);
+          reconcileKeyedChildren(
+            existPart,
+            nextPart.children ? [...nextPart.children] : [],
+            (el, idx) => el?.getAttribute?.('data-action') || `idx:${idx}`,
+            patchElementInPlace,
+          );
+          return;
+        }
+        patchElementInPlace(existPart, nextPart);
+      },
+    );
+  }
+
+  function patchThreadsDetailArchToolbar(existBar, nextBar) {
+    if (!existBar || !nextBar) return;
+    syncElementAttributes(existBar, nextBar);
+    reconcileKeyedChildren(
+      existBar,
+      nextBar.children ? [...nextBar.children] : [],
+      (el, idx) =>
+        el?.classList?.contains?.('pt-ctask-detail-arch-field')
+          ? 'field'
+          : el?.classList?.contains?.('pt-ctask-detail-arch-count')
+            ? 'count'
+            : `idx:${idx}`,
+      (existPart, nextPart) => {
+        if (!existPart.classList?.contains?.('pt-ctask-detail-arch-field')) {
+          patchElementInPlace(existPart, nextPart);
+          return;
+        }
+        const liveInput = existPart.querySelector?.('input.pt-ctask-detail-arch-input') || null;
+        const nextInput = nextPart.querySelector?.('input.pt-ctask-detail-arch-input') || null;
+        if (!liveInput || !nextInput) {
+          patchElementInPlace(existPart, nextPart);
+          return;
+        }
+        // Never rebuild or re-value the live <input>: polling keeps focus, caret and IME composition intact.
+        syncElementAttributes(existPart, nextPart);
+        for (const attr of ['placeholder', 'aria-label', 'data-task-key', 'maxlength']) {
+          const nextVal = nextInput.getAttribute?.(attr);
+          if (
+            nextVal !== null &&
+            nextVal !== undefined &&
+            liveInput.getAttribute?.(attr) !== nextVal &&
+            typeof liveInput.setAttribute === 'function'
+          ) {
+            liveInput.setAttribute(attr, nextVal);
+            if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
+          }
+        }
+        const liveClear = existPart.querySelector?.('.pt-ctask-detail-arch-clear') || null;
+        const nextClear = nextPart.querySelector?.('.pt-ctask-detail-arch-clear') || null;
+        if (liveClear && nextClear) {
+          syncElementAttributes(liveClear, nextClear);
+          liveClear.hidden = !String(liveInput.value ?? '').length;
+        }
+      },
+    );
+  }
+
+  function patchThreadsDetailBody(existBody, nextBody) {
+    if (!existBody || !nextBody) return;
+    syncElementAttributes(existBody, nextBody);
+    reconcileKeyedChildren(
+      existBody,
+      nextBody.children ? [...nextBody.children] : [],
+      (el, idx) => {
+        const cl = el?.classList;
+        if (cl?.contains?.('pt-ctask-threads')) return 'threads';
+        if (cl?.contains?.('pt-ctask-detail-arch-list')) return 'arch-list';
+        if (cl?.contains?.('pt-ctask-detail-arch-more-wrap')) return 'arch-more';
+        if (cl?.contains?.('pt-ctask-detail-empty')) return 'empty';
+        return `idx:${idx}`;
+      },
+      (existPart, nextPart) => {
+        if (existPart.classList?.contains?.('pt-ctask-threads')) {
+          syncElementAttributes(existPart, nextPart);
+          reconcileKeyedChildren(
+            existPart,
+            nextPart.children ? [...nextPart.children] : [],
+            (el) => el?.getAttribute?.('data-th-card') || el?.dataset?.thCard || '',
+            patchO2ThreadCard,
+          );
+          return;
+        }
+        if (existPart.classList?.contains?.('pt-ctask-detail-arch-list')) {
+          syncElementAttributes(existPart, nextPart);
+          reconcileKeyedChildren(
+            existPart,
+            nextPart.children ? [...nextPart.children] : [],
+            (el, idx) => {
+              const tid = el?.getAttribute?.('data-tid') || el?.dataset?.tid || '';
+              if (tid) return `tid:${tid}`;
+              if (el?.classList?.contains?.('pt-ctask-arch-state')) {
+                return el.classList.contains('is-err') ? 'state:err' : 'state:info';
+              }
+              return `idx:${idx}`;
+            },
+            (existRow, nextRow) => {
+              if (existRow.classList?.contains?.('qrow') && typeof patchQrowInPlace === 'function') {
+                patchQrowInPlace(existRow, nextRow);
+                return;
+              }
+              patchElementInPlace(existRow, nextRow);
+            },
+          );
+          return;
+        }
+        patchElementInPlace(existPart, nextPart);
+      },
+    );
+  }
+
+  function patchThreadsDetailPane(existPane, nextPane) {
+    if (!existPane || !nextPane) return;
+    syncElementAttributes(existPane, nextPane);
+    reconcileKeyedChildren(
+      existPane,
+      nextPane.children ? [...nextPane.children] : [],
+      getThreadsDetailSlotKey,
+      (existSlot, nextSlot) => {
+        const slotKey = getThreadsDetailSlotKey(existSlot, -1);
+        if (slotKey === 'slot:detail-hdr') {
+          patchThreadsDetailHeader(existSlot, nextSlot);
+        } else if (slotKey === 'slot:detail-tabs') {
+          syncElementAttributes(existSlot, nextSlot);
+          reconcileKeyedChildren(
+            existSlot,
+            nextSlot.children ? [...nextSlot.children] : [],
+            (el, idx) =>
+              el?.classList?.contains?.('pt-ctask-detail-tabs')
+                ? 'tablist'
+                : el?.classList?.contains?.('pt-ctask-detail-fold-btn')
+                  ? 'fold-btn'
+                  : el?.getAttribute?.('data-detail-tab') || `idx:${idx}`,
+            (existChild, nextChild) => {
+              if (existChild.classList?.contains?.('pt-ctask-detail-tabs')) {
+                syncElementAttributes(existChild, nextChild);
+                reconcileKeyedChildren(
+                  existChild,
+                  nextChild.children ? [...nextChild.children] : [],
+                  (el, idx) => el?.getAttribute?.('data-detail-tab') || `idx:${idx}`,
+                  patchElementInPlace,
+                );
+                return;
+              }
+              if (existChild.classList?.contains?.('pt-ctask-detail-fold-btn')) {
+                const prevMode = existChild.getAttribute?.('data-fold-mode') || '';
+                const nextMode = nextChild.getAttribute?.('data-fold-mode') || '';
+                if (prevMode && prevMode === nextMode && existChild.children?.length > 0) {
+                  syncElementAttributes(existChild, nextChild);
+                  return;
+                }
+              }
+              patchElementInPlace(existChild, nextChild);
+            },
+          );
+        } else if (slotKey === 'slot:detail-arch-toolbar') {
+          patchThreadsDetailArchToolbar(existSlot, nextSlot);
+        } else if (slotKey === 'slot:detail-body') {
+          patchThreadsDetailBody(existSlot, nextSlot);
+        } else {
+          patchElementInPlace(existSlot, nextSlot);
+        }
+      },
+    );
+  }
+
+  function reconcileThreadsMasterDetailDom(existRoot, nextRoot) {
+    if (!existRoot || !nextRoot) return;
+    syncElementAttributes(existRoot, nextRoot);
+    reconcileKeyedChildren(
+      existRoot,
+      nextRoot.children ? [...nextRoot.children] : [],
+      (el, idx) =>
+        el?.classList?.contains?.('pt-threads-master')
+          ? 'master'
+          : el?.classList?.contains?.('pt-threads-detail')
+            ? 'detail'
+            : `idx:${idx}`,
+      (existPart, nextPart) => {
+        if (existPart.classList?.contains?.('pt-threads-master')) {
+          patchThreadsMasterList(existPart, nextPart);
+        } else if (existPart.classList?.contains?.('pt-threads-detail')) {
+          patchThreadsDetailPane(existPart, nextPart);
+        } else {
+          patchElementInPlace(existPart, nextPart);
+        }
+      },
+    );
+  }
+
   function updateThreadsListDom(listEl, html, { preferInPlace = true } = {}) {
     if (!listEl) return;
     if (!preferInPlace || !canReconcileDom(listEl) || !(listEl.children && listEl.children.length > 0)) {
@@ -41181,6 +42875,28 @@
     tmp.innerHTML = html;
     const nextChildren = tmp.children ? [...tmp.children] : [];
     const existingChildren = listEl.children ? [...listEl.children] : [];
+    // tsk-066 Scheme D: wide master/detail workspace -> master | detail -> 4 keyed slots.
+    const nextHasMasterDetail = nextChildren.some((c) => c.id === 'coord-tasks-master-detail');
+    const prevHasMasterDetail = existingChildren.some((c) => c.id === 'coord-tasks-master-detail');
+    if (
+      nextHasMasterDetail &&
+      prevHasMasterDetail &&
+      typeof reconcileThreadsMasterDetailDom === 'function'
+    ) {
+      reconcileKeyedChildren(
+        listEl,
+        nextChildren,
+        (el) => el?.id || '',
+        (existingSec, nextSec) => {
+          if (existingSec.id === 'coord-tasks-master-detail') {
+            reconcileThreadsMasterDetailDom(existingSec, nextSec);
+          } else {
+            patchElementInPlace(existingSec, nextSec);
+          }
+        },
+      );
+      return;
+    }
     const nextHasGroups = nextChildren.some((c) => c.id === 'coord-tasks-groups');
     const prevHasGroups = existingChildren.some((c) => c.id === 'coord-tasks-groups');
     if (nextHasGroups && prevHasGroups) {
@@ -41191,11 +42907,23 @@
         (existingSec, nextSec) => {
           if (existingSec.id === 'coord-tasks-groups') {
             syncElementAttributes(existingSec, nextSec);
+            // tsk-066 Scheme C: data-lane headers + data-task-key cards (direct-child no-lane fallback kept).
             reconcileKeyedChildren(
               existingSec,
               nextSec.children ? [...nextSec.children] : [],
-              (el) => el?.getAttribute?.('data-task-key') || el?.dataset?.taskKey || '',
-              patchCoordTaskCard,
+              (el) => {
+                const tkKey = el?.getAttribute?.('data-task-key') || el?.dataset?.taskKey || '';
+                if (tkKey) return tkKey;
+                const laneKey = el?.getAttribute?.('data-lane') || el?.dataset?.lane || '';
+                return laneKey ? `lane:${laneKey}` : '';
+              },
+              (existNode, nextNode) => {
+                if (existNode.classList?.contains?.('pt-ctask-lane-hdr')) {
+                  patchElementInPlace(existNode, nextNode);
+                  return;
+                }
+                patchCoordTaskCard(existNode, nextNode);
+              },
             );
           } else if (existingSec.id === 'coord-tasks-ungrouped') {
             syncElementAttributes(existingSec, nextSec);
@@ -41647,6 +43375,13 @@
         coordTasksCap && hasActiveTasks && typeof resolveBoardGroupMode === 'function'
           ? resolveBoardGroupMode(snap)
           : 'flat';
+      // tsk-066: prime container-width layout once (pre-RO) and persist the wide master selection.
+      if (typeof primeThreadsLayoutFromDom === 'function') {
+        primeThreadsLayoutFromDom(cardsEl);
+      }
+      if (activeGroupMode === 'grouped' && typeof syncThreadsMasterSelection === 'function') {
+        syncThreadsMasterSelection(activeTasksList, active, decisionThreadIds);
+      }
       const nextCardsKey = JSON.stringify({
         locale: curLocale,
         scopeKey: snapScopeKey,
@@ -41657,6 +43392,10 @@
         coordTasksCap,
         dossierCap,
         boardGroupMode: activeGroupMode,
+        threadsLayout:
+          typeof buildThreadsLayoutRenderSig === 'function'
+            ? buildThreadsLayoutRenderSig(activeGroupMode)
+            : '',
         tasksDigest: String(snap?.tasksDigest || ''),
         archivedTasksCount: Number(snap?.archivedTasksCount) || 0,
         collapsedTaskIds: typeof collapsedTaskIds !== 'undefined' ? [...collapsedTaskIds].sort() : [],
@@ -41857,9 +43596,11 @@
         archivedTasksListErrorStamp = '';
       }
       if (activeBoardTab === 'threads') {
+        // tsk-066: in-place fast path also covers "0 active threads + active tasks" (no #o2-overview-top),
+        // so polling never rewrites cardsEl.innerHTML under a focused wide archived-search input.
         if (
-          active.length > 0 &&
-          topEl &&
+          (active.length > 0 ? Boolean(topEl) : !topEl) &&
+          (active.length > 0 || hasActiveTasks) &&
           secEl &&
           listEl &&
           hasCardsCache &&
@@ -41867,7 +43608,10 @@
           prevHasRightHdr === coordTasksCap &&
           (!coordTasksCap || prevHasViewSeg === hasActiveTasks)
         ) {
-          if (!hasOverviewTopCache || lastOverviewTopRenderKey !== nextOverviewTopKey || !topEl.innerHTML) {
+          if (
+            topEl &&
+            (!hasOverviewTopCache || lastOverviewTopRenderKey !== nextOverviewTopKey || !topEl.innerHTML)
+          ) {
             const nextTopHtml =
               typeof renderOverviewLiveCard === 'function'
                 ? renderOverviewLiveCard(working, waiting, idle, active.length, decisionThreadIds)
@@ -41909,6 +43653,10 @@
               !hasRenderedThreadsList ||
               wasThreadsListDirty;
             if (shouldUpdateThreadsList) {
+              const listFocusState =
+                typeof captureThreadsDetailFocusState === 'function'
+                  ? captureThreadsDetailFocusState(cardsEl)
+                  : null;
               const preferInPlace = Boolean(hasRenderedThreadsList && !wasThreadsListDirty);
               const prevListHidden = Boolean(listEl.hidden);
               if (typeof syncO2ThreadsHeaderInPlace === 'function') {
@@ -41936,6 +43684,9 @@
               if (typeof threadsCardsRenderedExpanded !== 'undefined') {
                 threadsCardsRenderedExpanded = true;
               }
+              if (listFocusState && typeof restoreThreadsDetailFocusState === 'function') {
+                restoreThreadsDetailFocusState(listFocusState, cardsEl);
+              }
             }
           }
         } else {
@@ -41948,6 +43699,10 @@
               typeof threadsCardsDirty !== 'undefined' &&
               Boolean(threadsCardsDirty));
           if (shouldRenderCards) {
+            const cardsFocusState =
+              typeof captureThreadsDetailFocusState === 'function'
+                ? captureThreadsDetailFocusState(cardsEl)
+                : null;
             if (!active.length && !hasActiveTasks) {
               const emptyTaskBarHtml = coordTasksCap
                 ? `<div class="pt-ctask-empty-bar"><button type="button" id="coord-tasks-btn-new" class="pt-ctask-new-btn" data-action="coord-task-create" title="${esc(t.coordTasksNewTip)}">${esc(t.coordTasksNewBtn)}</button></div>`
@@ -41991,6 +43746,9 @@
             if (typeof threadsCardsRenderedExpanded !== 'undefined') {
               threadsCardsRenderedExpanded = !isThreadsSecCollapsed && (active.length > 0 || hasActiveTasks);
             }
+            if (cardsFocusState && typeof restoreThreadsDetailFocusState === 'function') {
+              restoreThreadsDetailFocusState(cardsFocusState, cardsEl);
+            }
           }
         }
         if (
@@ -42003,6 +43761,17 @@
             activeTasksList.map((tk) => tk.taskKey),
             snap,
           );
+        }
+        if (
+          coordTasksCap &&
+          hasActiveTasks &&
+          !isThreadsSecCollapsed &&
+          typeof scheduleCoordTaskDetailArchivedRefresh === 'function'
+        ) {
+          scheduleCoordTaskDetailArchivedRefresh(snap);
+        }
+        if (typeof syncThreadsLayoutObserver === 'function') {
+          syncThreadsLayoutObserver(cardsEl);
         }
       } else if (typeof threadsCardsDirty !== 'undefined' && nextCardsKey !== lastThreadsCardsRenderKey) {
         threadsCardsDirty = true;
@@ -48001,9 +49770,15 @@
       mergeWtCurBtn.textContent = t.btnMergeWt;
       mergeWtCurBtn.title = mergeBtnState.title || t.mergeWtTip;
     }
+    const hasPendingArchivedWt = Boolean(
+      th?.archived &&
+        (typeof hasPendingCleanupWorktree === 'function'
+          ? hasPendingCleanupWorktree(th)
+          : String(th.worktreePath || '').trim() && th.git?.exists !== false),
+    );
     const cleanWtCurBtn = document.getElementById('btn-clean-wt-cur');
     if (cleanWtCurBtn) {
-      cleanWtCurBtn.hidden = isInternalDossierReadOnly || !(th.archived && th.worktreePath);
+      cleanWtCurBtn.hidden = isInternalDossierReadOnly || !hasPendingArchivedWt;
       cleanWtCurBtn.textContent = t.actCleanWt;
       cleanWtCurBtn.title = t.actCleanWtTip;
     }
@@ -48085,7 +49860,8 @@
       th.toolStepCount > 0
         ? `<span class="comp-steps-pill">◌ ${esc(t.stepsUnit(th.toolStepCount))}</span>`
         : '';
-    const wtBtn = th.worktreePath
+    const showCompWtBtn = Boolean(th?.worktreePath && (!th.archived || hasPendingArchivedWt));
+    const wtBtn = showCompWtBtn
       ? `<button type="button" id="btn-comp-wt" class="ghost" title="${esc(th.worktreePath)}" aria-label="${esc(t.actFolder)}">${ICONS.folder} <span>${esc(t.actFolder)}</span></button>`
       : '';
     const modelBtnCls = `comp-model-pill${pendingModel ? ' pending' : ''}${modelMenuOpen ? ' open' : ''}`;

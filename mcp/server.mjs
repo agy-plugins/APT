@@ -225,7 +225,7 @@ const DRIFT_NOTICE_TOOLS = new Set([
 
 const SERVER_INFO = {
   name: 'apt-coordinator',
-  version: '2.8.0',
+  version: '3.0.0',
 };
 
 const TOOLS = [
