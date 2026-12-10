@@ -120,6 +120,15 @@ function makeFakeFile({ name, type = '', bytes = [137, 80, 78, 71], dataUrl = ''
     size: arr.byteLength,
     _bytes: arr,
     _dataUrl: resolvedDataUrl,
+    slice(start = 0, end = arr.byteLength) {
+      const sub = arr.slice(start, end);
+      return {
+        size: sub.byteLength,
+        async arrayBuffer() {
+          return sub.buffer.slice(sub.byteOffset, sub.byteOffset + sub.byteLength);
+        },
+      };
+    },
     async arrayBuffer() {
       return arr.buffer.slice(arr.byteOffset, arr.byteOffset + arr.byteLength);
     },
@@ -756,14 +765,16 @@ function createResilienceSandbox(options = {}) {
     Error,
     RegExp,
     Uint8Array,
+    DataView,
+    ArrayBuffer,
     URLSearchParams,
     AbortController,
     CSS: { escape: (x) => String(x) },
     FileReader: SmartFakeFileReader,
     btoa: (str) => Buffer.from(str, 'binary').toString('base64'),
     atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
-    setTimeout,
-    clearTimeout,
+    setTimeout: options.setTimeout || setTimeout,
+    clearTimeout: options.clearTimeout || clearTimeout,
     requestAnimationFrame: (fn) => {
       fn();
       return 1;
@@ -992,13 +1003,16 @@ function createResilienceSandbox(options = {}) {
       closeAttachMenu,
       triggerAttachFileUpload,
       triggerAttachClipboardPaste,
+      extractImagesFromHtmlClipboard,
       extractFilesFromClipboard,
+      transcodeImageFileToPng,
       handleComposerPaste,
       handleComposerDragEnter,
       handleComposerDragOver,
       handleComposerDragLeave,
       handleComposerDrop,
       addComposerAttachmentFiles,
+      ...(typeof buildUserMessageBubbleHtml === 'function' ? { buildUserMessageBubbleHtml } : {}),
       setCapabilities: (caps) => { serverCapabilities = new Set(caps); },
       getCapabilities: () => [...serverCapabilities],
       setOpenThread: (obj) => {
@@ -1764,4 +1778,263 @@ test('Global View B paste, items+files merge, text/html data:image decode, Windo
   assert.equal(attachBar.innerHtmlWriteCount, writesAfterDrop + 1, 'Locale switch invalidates signature & re-renders');
   sb.api.renderComposerAttachBar();
   assert.equal(attachBar.innerHtmlWriteCount, writesAfterDrop + 1);
+  assert.match(attachBar.innerHTML, /<img[^>]*class="composer-attach-thumb-img"[^>]*\bdraggable="false"/);
+});
+
+test('Review hardening (thr-777): rich-text/Office paste guards, data-src rejection, clipboard.read race/timeout, BMP dimension bomb, error-envelope tightening, and draggable="false"', async () => {
+  const smallPngB64 = Buffer.from([137, 80, 78, 71, 1, 2, 3, 4]).toString('base64');
+  let createBitmapCalls = 0;
+  let lastCanvas = null;
+  let forceTimeoutOnce = false;
+  const sb = createResilienceSandbox({
+    initialCapabilities: ['thread_attachments', 'slash_commands'],
+    setTimeout: (fn, ms, ...args) => {
+      if (forceTimeoutOnce && ms >= 5000) {
+        forceTimeoutOnce = false;
+        return setTimeout(fn, 1, ...args);
+      }
+      return setTimeout(fn, ms, ...args);
+    },
+    clearTimeout,
+    createImageBitmap: async () => {
+      createBitmapCalls += 1;
+      return { width: 4, height: 4, closed: false, close() { this.closed = true; } };
+    },
+    canvasHooks: {
+      createCanvas() {
+        lastCanvas = {
+          width: 0,
+          height: 0,
+          getContext: () => ({ drawImage() {} }),
+          toBlob: (cb) =>
+            cb({
+              size: 8,
+              type: 'image/png',
+              _dataUrl: `data:image/png;base64,${smallPngB64}`,
+              async arrayBuffer() {
+                return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer;
+              },
+            }),
+        };
+        return lastCanvas;
+      },
+    },
+  });
+
+  // 1. P1-1: Feishu/web rich-text paste with non-empty text/plain + HTML inline emoji MUST extract 0 images and fire 0 false toasts (even in remote_mirror)
+  sb.toastCalls.length = 0;
+  const feishuCd = {
+    types: ['text/plain', 'text/html'],
+    items: [],
+    files: [],
+    getData: (t) => {
+      if (t === 'text/plain') return 'Hello Feishu text';
+      if (t === 'text/html') {
+        return `<p>Hello <img src="data:image/png;base64,${smallPngB64}" alt="emoji"></p>`;
+      }
+      return '';
+    },
+  };
+  assert.equal(sb.api.extractFilesFromClipboard(feishuCd).length, 0);
+
+  sb.api.setOpenThread({
+    threadId: 'pt-ssh-mirror-rich',
+    engine: 'claude',
+    claude: { transport: 'ssh', ssh: { mode: 'remote_mirror' } },
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  });
+  await sb.api.handleComposerPaste({ clipboardData: feishuCd });
+  assert.equal(sb.toastCalls.length, 0, 'Rich-text paste in remote_mirror must not trigger image warning toast');
+  assert.equal(sb.api.getState().pendingComposerAttachments.length, 0);
+
+  // Switch back to normal thread for remaining paste checks
+  sb.api.setOpenThread({
+    threadId: 'pt-thr-001',
+    engine: 'antigravity',
+    model: 'gemini-3-pro',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  });
+
+  // 1b. Empty/whitespace text/plain + HTML <img> extracts image while rejecting lazy data-src= placeholder
+  const htmlOnlyCd = {
+    types: ['text/plain', 'text/html'],
+    items: [],
+    files: [],
+    getData: (t) => {
+      if (t === 'text/plain') return '   \n  ';
+      if (t === 'text/html') {
+        return `<div><IMG data-src="data:image/png;base64,${smallPngB64}"><img class="shot" src="data:image/png;base64,${smallPngB64}"></div>`;
+      }
+      return '';
+    },
+  };
+  const htmlOnlyFiles = sb.api.extractFilesFromClipboard(htmlOnlyCd);
+  assert.equal(htmlOnlyFiles.length, 1);
+  assert.equal(htmlOnlyFiles[0].type, 'image/png');
+
+  // 1c. Document fallback paste reuses extractedFiles without double-parsing clipboard
+  let htmlGetCount = 0;
+  const streamEl = sb.dom.getEl('chat-stream');
+  streamEl.focus();
+  sb.api.clearComposerAttachments();
+  const reuseEvt = streamEl.dispatchEvent({
+    type: 'paste',
+    bubbles: true,
+    clipboardData: {
+      types: ['text/html'],
+      items: [],
+      files: [],
+      getData: (t) => {
+        if (t === 'text/html') {
+          htmlGetCount += 1;
+          return `<img src="data:image/png;base64,${smallPngB64}">`;
+        }
+        return '';
+      },
+    },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(reuseEvt.defaultPrevented, true);
+  assert.equal(htmlGetCount, 1, 'document paste listener + handleComposerPaste must parse clipboard only once');
+  assert.equal(sb.api.getState().pendingComposerAttachments.length, 1);
+  sb.api.clearComposerAttachments();
+
+  // 2. P2-3: Word/Excel/WPS copy (non-empty text/plain + text/rtf OR Office XML + synthesized image/png) ignores synthesized snapshot
+  const officeRtfCd = {
+    types: ['text/plain', 'text/rtf', 'Files'],
+    items: [
+      {
+        kind: 'file',
+        type: 'image/png',
+        getAsFile: () => makeFakeFile({ name: 'word-snapshot.png', type: 'image/png', bytes: [1, 2, 3, 4] }),
+      },
+    ],
+    files: [makeFakeFile({ name: 'word-snapshot.png', type: 'image/png', bytes: [1, 2, 3, 4] })],
+    getData: (t) => (t === 'text/plain' ? 'Copied Word paragraph' : ''),
+  };
+  assert.equal(sb.api.extractFilesFromClipboard(officeRtfCd).length, 0);
+
+  const officeXmlCd = {
+    types: ['text/plain', 'text/html', 'image/png'],
+    items: [
+      {
+        kind: 'file',
+        type: 'image/png',
+        getAsFile: () => makeFakeFile({ name: 'excel-range.png', type: 'image/png', bytes: [5, 6, 7] }),
+      },
+    ],
+    files: [],
+    getData: (t) => {
+      if (t === 'text/plain') return 'CellA1\tCellB1';
+      if (t === 'text/html') {
+        return '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><body><table></table></body></html>';
+      }
+      return '';
+    },
+  };
+  assert.equal(sb.api.extractFilesFromClipboard(officeXmlCd).length, 0);
+
+  sb.toastCalls.length = 0;
+  const officeDropEvt = streamEl.dispatchEvent({
+    type: 'paste',
+    bubbles: true,
+    clipboardData: officeRtfCd,
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(officeDropEvt.defaultPrevented, false);
+  assert.equal(sb.api.getState().pendingComposerAttachments.length, 0);
+  assert.equal(sb.toastCalls.length, 0);
+
+  // 3. P2-1: triggerAttachClipboardPaste aborts cleanly if user switches openThreadId while clipboard.read() is in flight
+  let resolveClipboardRead = null;
+  sb.setClipboardReadImpl(
+    () =>
+      new Promise((resolve) => {
+        resolveClipboardRead = resolve;
+      }),
+  );
+  sb.toastCalls.length = 0;
+  const pastePendingPromise = sb.api.triggerAttachClipboardPaste();
+  sb.api.setOpenThread({
+    threadId: 'pt-thr-switched',
+    engine: 'antigravity',
+    model: 'gemini-3-pro',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  });
+  resolveClipboardRead([
+    {
+      types: ['image/png'],
+      getType: async () => makeFakeFile({ name: 'late.png', type: 'image/png', bytes: [137, 80, 78, 71] }),
+    },
+  ]);
+  const switchedOk = await pastePendingPromise;
+  assert.equal(switchedOk, false);
+  assert.equal(sb.api.getState().pendingComposerAttachments.length, 0);
+  assert.equal(sb.toastCalls.length, 0);
+
+  // 3b. triggerAttachClipboardPaste falls back cleanly when clipboard.read() hangs past timeout
+  forceTimeoutOnce = true;
+  sb.setClipboardReadImpl(() => new Promise(() => {}));
+  sb.toastCalls.length = 0;
+  const timeoutOk = await sb.api.triggerAttachClipboardPaste();
+  assert.equal(timeoutOk, false);
+  assert.equal(sb.toastCalls.at(-1)?.msg, sb.api.I18N['zh-CN'].attachClipboardFallbackToast('Ctrl+V'));
+
+  // 4. P2-2: Oversized BMP header (20000x20000) is blocked pre-decode; valid 4x4 BMP transcodes & resets canvas dimensions
+  const makeBmpBytes = (w, h) => {
+    const buf = new Uint8Array(54);
+    buf[0] = 0x42;
+    buf[1] = 0x4d;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(2, 54, true);
+    dv.setUint32(10, 54, true);
+    dv.setUint32(14, 40, true);
+    dv.setInt32(18, w, true);
+    dv.setInt32(22, h, true);
+    return buf;
+  };
+  createBitmapCalls = 0;
+  const bombBmp = makeFakeFile({ name: 'bomb.bmp', type: 'image/bmp', bytes: makeBmpBytes(20000, 20000) });
+  const bombRes = await sb.api.transcodeImageFileToPng(bombBmp);
+  assert.equal(bombRes, null);
+  assert.equal(createBitmapCalls, 0, 'Oversized BMP header must reject before createImageBitmap');
+
+  const validBmp = makeFakeFile({ name: 'valid-4x4.bmp', type: 'image/bmp', bytes: makeBmpBytes(4, 4) });
+  const validRes = await sb.api.transcodeImageFileToPng(validBmp);
+  assert.equal(validRes?.type, 'image/png');
+  assert.equal(createBitmapCalls, 1);
+  assert.equal(lastCanvas.width, 0, 'canvas.width must reset to 0 after transcode');
+  assert.equal(lastCanvas.height, 0, 'canvas.height must reset to 0 after transcode');
+
+  // 5. P3-1 & P3-8: Legacy success payload WITH message still detects missing_server_info; message-stream user img has draggable="false"
+  sb.api.inspectServerInfo(
+    { ok: true, message: 'legacy done', thread: { threadId: 'pt-thr-1' } },
+    { expectServerInfo: true },
+  );
+  assert.equal(sb.api.getState().backendVersionMismatch?.reason, 'missing_server_info');
+  assert.equal(sb.api.supportsThreadAttachments(), false);
+
+  sb.api.setCapabilities(['thread_attachments']);
+  if (typeof sb.api.buildUserMessageBubbleHtml === 'function') {
+    const bubble = sb.api.buildUserMessageBubbleHtml({
+      id: 'u1',
+      text: 'hi',
+      attachments: [
+        {
+          kind: 'image',
+          name: 'shot.png',
+          mimeType: 'image/png',
+          byteSize: 12,
+          previewDataUrl: `data:image/png;base64,${smallPngB64}`,
+        },
+      ],
+    });
+    assert.match(bubble.html, /<img[^>]*class="msg-user-att-thumb"[^>]*\bdraggable="false"/);
+  }
+  const appJsSrc = readFileSync(APP_JS_PATH, 'utf8');
+  assert.match(appJsSrc, /<img class="msg-user-att-thumb"[^>]*\bdraggable="false"/);
+  assert.match(appJsSrc, /<img class="composer-attach-thumb-img"[^>]*\bdraggable="false"/);
 });

@@ -26797,15 +26797,34 @@
         pluginUpdateAppliedVersion = appliedCurVer;
       }
     } else {
+      const ERROR_ENVELOPE_KEYS = new Set([
+        'ok',
+        'error',
+        'errorCode',
+        'message',
+        'detail',
+        'code',
+        'status',
+        'statusCode',
+        'locale',
+      ]);
+      const dataKeys = Object.keys(data);
+      const isOnlyErrorEnvelope =
+        dataKeys.length > 0 &&
+        data.ok !== true &&
+        dataKeys.every((k) => ERROR_ENVELOPE_KEYS.has(k)) &&
+        ('error' in data ||
+          'errorCode' in data ||
+          'message' in data ||
+          'detail' in data ||
+          'code' in data);
       const isErrorPayload = Boolean(
         data.error ||
           data.ok === false ||
           data.errorCode ||
           Number(data.statusCode) >= 400 ||
           Number(data.status) >= 400 ||
-          (!('threads' in data) &&
-            data.ok !== true &&
-            ('message' in data || 'detail' in data || 'code' in data)),
+          isOnlyErrorEnvelope,
       );
       const hasLegacySuccessShape = Boolean(
         (fromState && !isErrorPayload && 'threads' in data) ||
@@ -28402,7 +28421,7 @@
                   (att.mediaName && canFetchMedia ? buildThreadMediaUrl(att.mediaName) : '')
                 : '';
               if (imgSrc) {
-                return `<button type="button" class="msg-user-att-thumb-btn" data-media-src="${esc(imgSrc)}" data-media-name="${esc(att.name)}" data-media-mime="${esc(att.mimeType)}" data-media-bytes="${att.byteSize > 0 ? att.byteSize : ''}" title="${esc(att.name)}" aria-label="${esc(`${previewTip}: ${att.name}`)}"><img class="msg-user-att-thumb" src="${esc(imgSrc)}" alt="${esc(att.name)}" loading="lazy" data-att-fallback="${esc(att.name)}" /><span class="msg-user-att-badge is-image-fallback" hidden><span class="msg-user-att-ico" aria-hidden="true">${imageIconHtml}</span><span class="msg-user-att-name">${esc(att.name)}</span></span></button>`;
+                return `<button type="button" class="msg-user-att-thumb-btn" data-media-src="${esc(imgSrc)}" data-media-name="${esc(att.name)}" data-media-mime="${esc(att.mimeType)}" data-media-bytes="${att.byteSize > 0 ? att.byteSize : ''}" title="${esc(att.name)}" aria-label="${esc(`${previewTip}: ${att.name}`)}"><img class="msg-user-att-thumb" src="${esc(imgSrc)}" alt="${esc(att.name)}" loading="lazy" draggable="false" data-att-fallback="${esc(att.name)}" /><span class="msg-user-att-badge is-image-fallback" hidden><span class="msg-user-att-ico" aria-hidden="true">${imageIconHtml}</span><span class="msg-user-att-name">${esc(att.name)}</span></span></button>`;
               }
               return `<span class="msg-user-att-badge is-readonly-image" title="${esc(att.name)}"><span class="msg-user-att-ico" aria-hidden="true">${imageIconHtml}</span><span class="msg-user-att-name">${esc(att.name)}</span></span>`;
             }
@@ -54837,7 +54856,7 @@
         const compatAttr = compatErr ? ` data-incompatible="1"` : '';
         if (att.kind === 'image' && att.previewDataUrl) {
           const ariaPreview = `${previewTip}: ${att.name || 'image'}`;
-          return `<div class="composer-attach-thumb-card${compatClass}" data-att-id="${esc(att.id || idx)}"${compatAttr}${compatErr ? ` title="${esc(compatErr)}"` : ''}><button type="button" class="composer-attach-thumb-btn" data-preview-attach-idx="${idx}" title="${esc(compatErr || att.name || previewTip)}" aria-label="${esc(ariaPreview)}"><img class="composer-attach-thumb-img" src="${esc(att.previewDataUrl)}" alt="${esc(att.name || 'image')}" /></button><button type="button" class="composer-attach-remove-btn is-thumb" data-remove-attach-idx="${idx}" title="${esc(removeTip)}" aria-label="${esc(removeTip)}">${closeIconHtml}</button></div>`;
+          return `<div class="composer-attach-thumb-card${compatClass}" data-att-id="${esc(att.id || idx)}"${compatAttr}${compatErr ? ` title="${esc(compatErr)}"` : ''}><button type="button" class="composer-attach-thumb-btn" data-preview-attach-idx="${idx}" title="${esc(compatErr || att.name || previewTip)}" aria-label="${esc(ariaPreview)}"><img class="composer-attach-thumb-img" src="${esc(att.previewDataUrl)}" alt="${esc(att.name || 'image')}" draggable="false" /></button><button type="button" class="composer-attach-remove-btn is-thumb" data-remove-attach-idx="${idx}" title="${esc(removeTip)}" aria-label="${esc(removeTip)}">${closeIconHtml}</button></div>`;
         }
         const isWs = att.kind === 'workspace_file';
         const displayLabel = isWs ? att.path || att.name : att.name;
@@ -54968,6 +54987,54 @@
     ) {
       return null;
     }
+    const MAX_DIM = 8192;
+    const MAX_PIXELS = 40_000_000;
+    const TRANSCODE_TIMEOUT_MS = 5000;
+    let headBuf = null;
+    try {
+      if (typeof file.slice === 'function') {
+        const headSlice = file.slice(0, 26);
+        if (headSlice && typeof headSlice.arrayBuffer === 'function') {
+          headBuf = await headSlice.arrayBuffer();
+        }
+      }
+      if (!headBuf && typeof file.arrayBuffer === 'function') {
+        headBuf = await file.arrayBuffer();
+      }
+    } catch {
+      headBuf = null;
+    }
+    if (headBuf && headBuf.byteLength >= 26) {
+      const headBytes = new Uint8Array(headBuf, 0, 26);
+      if (headBytes[0] === 0x42 && headBytes[1] === 0x4d) {
+        let bmpW = 0;
+        let bmpH = 0;
+        if (typeof DataView === 'function') {
+          const dv = new DataView(headBytes.buffer, headBytes.byteOffset, 26);
+          bmpW = Math.abs(dv.getInt32(18, true));
+          bmpH = Math.abs(dv.getInt32(22, true));
+        } else {
+          const readI32Le = (off) =>
+            (headBytes[off] |
+              (headBytes[off + 1] << 8) |
+              (headBytes[off + 2] << 16) |
+              (headBytes[off + 3] << 24)) |
+            0;
+          bmpW = Math.abs(readI32Le(18));
+          bmpH = Math.abs(readI32Le(22));
+        }
+        if (
+          bmpW <= 0 ||
+          bmpH <= 0 ||
+          bmpW > MAX_DIM ||
+          bmpH > MAX_DIM ||
+          bmpW * bmpH > MAX_PIXELS
+        ) {
+          return null;
+        }
+      }
+    }
+
     let canvas = null;
     try {
       canvas = document.createElement('canvas');
@@ -54981,86 +55048,142 @@
     ) {
       return null;
     }
-    const drawToCanvas = (srcObj, w, h) => {
-      if (!w || !h || w <= 0 || h <= 0) return false;
-      canvas.width = w;
-      canvas.height = h;
-      const ctx2d = canvas.getContext('2d');
-      if (!ctx2d || typeof ctx2d.drawImage !== 'function') return false;
-      ctx2d.drawImage(srcObj, 0, 0);
-      return true;
-    };
 
-    let drawn = false;
-    if (typeof createImageBitmap === 'function') {
-      try {
-        const bitmap = await createImageBitmap(file);
-        try {
-          drawn = drawToCanvas(bitmap, Number(bitmap?.width) || 0, Number(bitmap?.height) || 0);
-        } finally {
-          if (typeof bitmap?.close === 'function') {
+    let timeoutId = null;
+    let timedOut = false;
+    let pngBlob = null;
+    try {
+      const runWork = async () => {
+        const drawToCanvas = (srcObj, w, h) => {
+          if (
+            timedOut ||
+            !w ||
+            !h ||
+            w <= 0 ||
+            h <= 0 ||
+            w > MAX_DIM ||
+            h > MAX_DIM ||
+            w * h > MAX_PIXELS
+          ) {
+            return false;
+          }
+          canvas.width = w;
+          canvas.height = h;
+          const ctx2d = canvas.getContext('2d');
+          if (!ctx2d || typeof ctx2d.drawImage !== 'function') return false;
+          ctx2d.drawImage(srcObj, 0, 0);
+          return true;
+        };
+
+        let drawn = false;
+        if (typeof createImageBitmap === 'function') {
+          try {
+            const bitmap = await createImageBitmap(file);
             try {
-              bitmap.close();
-            } catch {
-              // Ignore bitmap close errors
+              if (!timedOut) {
+                drawn = drawToCanvas(
+                  bitmap,
+                  Number(bitmap?.width) || 0,
+                  Number(bitmap?.height) || 0,
+                );
+              }
+            } finally {
+              if (typeof bitmap?.close === 'function') {
+                try {
+                  bitmap.close();
+                } catch {
+                  // Ignore bitmap close errors
+                }
+              }
+            }
+          } catch {
+            drawn = false;
+          }
+        }
+
+        if (!drawn && !timedOut && typeof Image === 'function') {
+          let objUrl = '';
+          try {
+            if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+              objUrl = URL.createObjectURL(file);
+            } else {
+              const b64 = await readAttachmentFileAsBase64(file);
+              const mime = normalizeAttachmentMimeType(file.type, file.name) || 'image/bmp';
+              objUrl = `data:${mime};base64,${b64}`;
+            }
+            if (!timedOut) {
+              drawn = await new Promise((resolve) => {
+                try {
+                  const img = new Image();
+                  img.onload = () => {
+                    try {
+                      resolve(
+                        drawToCanvas(
+                          img,
+                          Number(img.naturalWidth || img.width) || 0,
+                          Number(img.naturalHeight || img.height) || 0,
+                        ),
+                      );
+                    } catch {
+                      resolve(false);
+                    }
+                  };
+                  img.onerror = () => resolve(false);
+                  img.src = objUrl;
+                } catch {
+                  resolve(false);
+                }
+              });
+            }
+          } catch {
+            drawn = false;
+          } finally {
+            if (
+              objUrl &&
+              objUrl.startsWith('blob:') &&
+              typeof URL !== 'undefined' &&
+              typeof URL.revokeObjectURL === 'function'
+            ) {
+              try {
+                URL.revokeObjectURL(objUrl);
+              } catch {
+                // Ignore revokeObjectURL errors
+              }
             }
           }
         }
-      } catch {
-        drawn = false;
-      }
-    }
 
-    if (!drawn && typeof Image === 'function') {
-      let objUrl = '';
-      try {
-        if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-          objUrl = URL.createObjectURL(file);
-        } else {
-          const b64 = await readAttachmentFileAsBase64(file);
-          const mime = normalizeAttachmentMimeType(file.type, file.name) || 'image/bmp';
-          objUrl = `data:${mime};base64,${b64}`;
-        }
-        drawn = await new Promise((resolve) => {
+        if (!drawn || timedOut) return null;
+
+        return await new Promise((resolve) => {
           try {
-            const img = new Image();
-            img.onload = () => {
-              resolve(
-                drawToCanvas(
-                  img,
-                  Number(img.naturalWidth || img.width) || 0,
-                  Number(img.naturalHeight || img.height) || 0,
-                ),
-              );
-            };
-            img.onerror = () => resolve(false);
-            img.src = objUrl;
+            canvas.toBlob((blob) => resolve(blob || null), 'image/png');
           } catch {
-            resolve(false);
+            resolve(null);
           }
         });
+      };
+
+      const workPromise = runWork();
+      workPromise.catch(() => {});
+      pngBlob = await Promise.race([
+        workPromise,
+        new Promise((resolve) => {
+          timeoutId = setTimeout(() => {
+            timedOut = true;
+            resolve(null);
+          }, TRANSCODE_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      if (timeoutId !== null) clearTimeout(timeoutId);
+      try {
+        canvas.width = 0;
+        canvas.height = 0;
       } catch {
-        drawn = false;
-      } finally {
-        if (objUrl && objUrl.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-          try {
-            URL.revokeObjectURL(objUrl);
-          } catch {
-            // Ignore revokeObjectURL errors
-          }
-        }
+        // Ignore canvas cleanup errors
       }
     }
-
-    if (!drawn) return null;
-
-    const pngBlob = await new Promise((resolve) => {
-      try {
-        canvas.toBlob((blob) => resolve(blob || null), 'image/png');
-      } catch {
-        resolve(null);
-      }
-    });
     if (!pngBlob) return null;
 
     const cleanBase = String(file.name || fallbackName || 'pasted-image.bmp').trim();
@@ -55739,6 +55862,13 @@
       return false;
     }
 
+    const reqThreadId = typeof openThreadId !== 'undefined' ? openThreadId : '';
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const isStaleScope = () =>
+      (typeof openThreadId !== 'undefined' ? openThreadId : '') !== reqThreadId ||
+      (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) !== reqEpoch;
+
+    const CLIPBOARD_READ_TIMEOUT_MS = 8000;
     const shortcut = getAttachPasteShortcutLabel();
     const canReadApi =
       typeof navigator !== 'undefined' &&
@@ -55760,9 +55890,21 @@
 
     const extractedFiles = [];
     if (readPromise && !readFailed) {
+      let clipTimeoutId = null;
       try {
-        const clipItems = await readPromise;
+        const rawRead = Promise.resolve(readPromise);
+        rawRead.catch(() => {});
+        const clipItems = await Promise.race([
+          rawRead,
+          new Promise((_, reject) => {
+            clipTimeoutId = setTimeout(() => {
+              reject(new Error('clipboard_read_timeout'));
+            }, CLIPBOARD_READ_TIMEOUT_MS);
+          }),
+        ]);
+        if (isStaleScope()) return false;
         for (const item of clipItems || []) {
+          if (isStaleScope()) return false;
           const itemTypes = item?.types ? [...item.types] : [];
           if (!itemTypes.length || typeof item.getType !== 'function') continue;
           const imgTypes = itemTypes.filter((tp) => String(tp || '').toLowerCase().startsWith('image/'));
@@ -55774,6 +55916,7 @@
               }) || imgTypes[0];
             try {
               const blob = await item.getType(preferredType);
+              if (isStaleScope()) return false;
               if (blob) {
                 const cleanType = normalizeAttachmentMimeType(blob.type || preferredType) || 'image/png';
                 const ext =
@@ -55812,6 +55955,7 @@
             try {
               const htmlBlob = await item.getType('text/html');
               const htmlText = typeof htmlBlob?.text === 'function' ? await htmlBlob.text() : '';
+              if (isStaleScope()) return false;
               if (htmlText && typeof extractImagesFromHtmlClipboard === 'function') {
                 extractedFiles.push(...extractImagesFromHtmlClipboard(htmlText));
               }
@@ -55822,8 +55966,12 @@
         }
       } catch {
         readFailed = true;
+      } finally {
+        if (clipTimeoutId !== null) clearTimeout(clipTimeoutId);
       }
     }
+
+    if (isStaleScope()) return false;
 
     const chatInputEl = getAttachDomNode(
       'chat-input',
@@ -55831,10 +55979,12 @@
     );
     if (extractedFiles.length > 0) {
       const added = await addComposerAttachmentFiles(extractedFiles);
+      if (isStaleScope()) return false;
       chatInputEl?.focus?.();
       return added > 0;
     }
 
+    if (isStaleScope()) return false;
     chatInputEl?.focus?.();
     if (typeof flashToast === 'function') {
       const msg = readFailed
@@ -56171,21 +56321,14 @@
         : 4 * 1024 * 1024;
     const maxCount = typeof MAX_COMPOSER_ATTACHMENTS === 'number' ? MAX_COMPOSER_ATTACHMENTS : 5;
     const out = [];
-    const lowerHtml = srcText.toLowerCase();
-    let pos = 0;
-    while (pos < srcText.length && out.length < maxCount) {
-      const imgIdx = lowerHtml.indexOf('<img', pos);
-      if (imgIdx === -1) break;
-      const nextCh = lowerHtml[imgIdx + 4] || '';
-      if (nextCh && !/[\s/>]/.test(nextCh)) {
-        pos = imgIdx + 4;
-        continue;
-      }
-      const tagEnd = srcText.indexOf('>', imgIdx + 4);
+    const imgTagRe = /<img(?=[\s/>])/gi;
+    let match = null;
+    while (out.length < maxCount && (match = imgTagRe.exec(srcText)) !== null) {
+      const tagEnd = srcText.indexOf('>', match.index + 4);
       if (tagEnd === -1) break;
-      pos = tagEnd + 1;
-      const tagSlice = srcText.slice(imgIdx, tagEnd + 1);
-      const srcMatch = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tagSlice);
+      imgTagRe.lastIndex = tagEnd + 1;
+      const tagSlice = srcText.slice(match.index, tagEnd + 1);
+      const srcMatch = /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tagSlice);
       if (!srcMatch) continue;
       const rawSrc = String(srcMatch[1] ?? srcMatch[2] ?? '').trim();
       if (!rawSrc || !rawSrc.toLowerCase().startsWith('data:image/')) continue;
@@ -56244,8 +56387,37 @@
     return out;
   }
 
+  function isOfficeRichClipboardWithText(clipboardData, plainText) {
+    if (!clipboardData || !String(plainText || '').trim()) return false;
+    const types = clipboardData.types
+      ? [...clipboardData.types].map((t) => String(t || '').toLowerCase())
+      : [];
+    if (types.some((t) => t === 'text/rtf' || t === 'rich text format' || t.includes('rtf'))) {
+      return true;
+    }
+    if (typeof clipboardData.getData === 'function') {
+      const htmlHead = String(clipboardData.getData('text/html') || '').slice(0, 16384);
+      if (
+        htmlHead &&
+        /(?:urn:schemas-microsoft-com:office|xmlns:w=|xmlns:x=)/i.test(htmlHead)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function extractFilesFromClipboard(clipboardData) {
     if (!clipboardData) return [];
+    const plainText =
+      typeof clipboardData.getData === 'function'
+        ? String(clipboardData.getData('text/plain') || clipboardData.getData('Text') || '')
+        : '';
+    const hasPlainText = Boolean(plainText.trim());
+    const suppressOfficeImages =
+      hasPlainText && isOfficeRichClipboardWithText(clipboardData, plainText);
+    const isImageCandidate = (f) =>
+      normalizeAttachmentMimeType(f?.type, f?.name).startsWith('image/');
     const out = [];
     const seenRefs = new Set();
     const seenKeys = new Set();
@@ -56256,6 +56428,7 @@
       if (!item || item.kind !== 'file') continue;
       const f = typeof item.getAsFile === 'function' ? item.getAsFile() : item.file || null;
       if (!f || seenRefs.has(f)) continue;
+      if (suppressOfficeImages && isImageCandidate(f)) continue;
       seenRefs.add(f);
       seenKeys.add(fileSig(f));
       out.push(f);
@@ -56263,13 +56436,14 @@
     const rawFiles = clipboardData.files ? [...clipboardData.files] : [];
     for (const f of rawFiles) {
       if (!f || seenRefs.has(f)) continue;
+      if (suppressOfficeImages && isImageCandidate(f)) continue;
       const sig = fileSig(f);
       if (out.length > 0 && seenKeys.has(sig)) continue;
       seenRefs.add(f);
       seenKeys.add(sig);
       out.push(f);
     }
-    if (!out.length && typeof clipboardData.getData === 'function') {
+    if (!out.length && !hasPlainText && typeof clipboardData.getData === 'function') {
       const htmlStr = String(clipboardData.getData('text/html') || '');
       if (htmlStr) {
         out.push(...extractImagesFromHtmlClipboard(htmlStr));
@@ -56304,7 +56478,9 @@
       supportsThreadAttachments() &&
       typeof canUseThreadAttachments === 'function' &&
       canUseThreadAttachments(openThreadObj);
-    const files = extractFilesFromClipboard(cd);
+    const files = Array.isArray(pasteOpts.extractedFiles)
+      ? pasteOpts.extractedFiles
+      : extractFilesFromClipboard(cd);
     const hasImage = files.some((f) =>
       normalizeAttachmentMimeType(f?.type, f?.name).startsWith('image/'),
     );
@@ -56458,7 +56634,7 @@
       return false;
     }
     e?.preventDefault?.();
-    attachDragDepth += 1;
+    if (typeof attachDragDepth !== 'undefined') attachDragDepth += 1;
     getAttachComposerPillEl()?.classList?.add?.('is-drag-over');
     getAttachDomNode(
       'thread-screen',
@@ -56497,7 +56673,11 @@
   }
 
   function handleComposerDragLeave(e) {
-    attachDragDepth = Math.max(0, attachDragDepth - 1);
+    const nextDragDepth =
+      typeof attachDragDepth !== 'undefined' ? Math.max(0, attachDragDepth - 1) : 0;
+    if (typeof attachDragDepth !== 'undefined') {
+      attachDragDepth = nextDragDepth;
+    }
     const pill = getAttachComposerPillEl();
     const threadScreenEl = getAttachDomNode(
       'thread-screen',
@@ -56513,7 +56693,7 @@
     }
     const relTarget = e?.relatedTarget;
     if (
-      attachDragDepth === 0 ||
+      nextDragDepth === 0 ||
       (relTarget && typeof dragScope.contains === 'function' && !dragScope.contains(relTarget))
     ) {
       resetAttachDragState();
@@ -56558,6 +56738,7 @@
       typeof elAttachFileInput !== 'undefined' ? elAttachFileInput : null,
     );
     if (fileInput && typeof fileInput.addEventListener === 'function') {
+      // Prevent synthetic fileInput.click() from bubbling to document click-outside and tearing down the menu mid-gesture
       fileInput.addEventListener('click', (e) => {
         e?.stopPropagation?.();
       });
@@ -56780,10 +56961,17 @@
         }
         const cd = e?.clipboardData;
         const files = extractFilesFromClipboard(cd);
+        const plainText =
+          typeof cd?.getData === 'function'
+            ? String(cd.getData('text/plain') || cd.getData('Text') || '')
+            : '';
         const hasHint =
           typeof clipboardHasAttachmentHint === 'function' && clipboardHasAttachmentHint(cd);
-        if (!files.length && !hasHint) return;
-        handleComposerPaste(e, { fromDocumentFallback: !insideChatInput });
+        if (!files.length && (!hasHint || (Boolean(plainText.trim()) && !insideChatInput))) return;
+        handleComposerPaste(e, {
+          fromDocumentFallback: !insideChatInput,
+          extractedFiles: files,
+        });
       });
     }
 
