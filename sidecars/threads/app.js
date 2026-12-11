@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 38;
+  const EXPECTED_SERVER_API_REVISION = 39;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -2590,6 +2590,39 @@
       settingsTabDriftTip: 'Reload or MCP sync required',
       settingsGeneralGlobalNote:
         'Appearance, language, and plugin update settings always apply globally.',
+      settingsFbModeToggleLabel: 'Fallback model & engine',
+      settingsFbGlobalLabel: 'Global Ultimate Fallback',
+      settingsFbNoneOption: 'Disabled (no fallback)',
+      settingsFbProjFollowGlobal: (lbl) =>
+        lbl ? `Follow Global (${lbl})` : 'Follow Global (Disabled)',
+      settingsFbProjDisable: 'Disable fallback for this project',
+      settingsFbPillNone: 'Off',
+      settingsFbPillInherit: (lbl) => (lbl ? `Global: ${lbl}` : 'Global: Off'),
+      settingsFbPillDisabledProj: 'Disabled (Project)',
+      settingsFbPillConfigured: (lbl) => lbl || '',
+      settingsFbModeHintEmpty:
+        'Auto-switches here if the primary engine/model hits quota limits or fails before producing output.',
+      settingsFbModeHintDisabledProj:
+        'Explicitly disabled for this project; blocks inheriting the global fallback rule for this slot.',
+      settingsFbModeHintActive: (targetLabel) =>
+        `Auto-fallback target on quota/fast-fail: ${targetLabel}.`,
+      settingsFbGlobalHintEmpty:
+        'Last-resort engine/model after mode fallback fails or when no mode fallback is set.',
+      settingsFbGlobalHintActive: (targetLabel) =>
+        `Ultimate last-resort fallback: ${targetLabel} (max 3 hops total, auto-dispatch only).`,
+      settingsFbWarnSameTarget:
+        'Matches the primary engine and model; skipped automatically as a duplicate.',
+      settingsFbWarnClaudeSshWorktree:
+        'Note: Claude SSH stdin_review / remote_mirror cannot run Git Worktree threads and is skipped in worktree mode.',
+      settingsFbAutoSelectModel: 'Auto (CLI / Default)',
+      fbBadgeLabel: (fromEng, toEng) => `Fallback: ${fromEng || '?'} -> ${toEng || '?'}`,
+      fbBadgeExhaustedLabel: 'Fallback exhausted',
+      fbBadgeTip: (fromDisp, toDisp, reasonLabel, phase) =>
+        `Auto-fallback (Phase ${phase}): ${fromDisp} -> ${toDisp}${reasonLabel ? ` [${reasonLabel}]` : ''}`,
+      fbBannerApplied: (fromDisp, toDisp, reasonLabel, phase) =>
+        `Auto-fallback (Phase ${phase}) switched from ${fromDisp} to ${toDisp}${reasonLabel ? ` (${reasonLabel})` : ''}.`,
+      fbBannerExhausted: (detail) =>
+        `All auto-fallback hops failed before completion${detail ? `: ${detail}` : '.'}`,
     },
 
     'zh-CN': {
@@ -5000,6 +5033,36 @@
       settingsTabReloadTip: '需要重载生效',
       settingsTabDriftTip: '检测到漂移，需重载或热重载 MCP',
       settingsGeneralGlobalNote: '外观、语言与插件更新配置始终全局生效。',
+      settingsFbModeToggleLabel: '自动回退引擎与模型',
+      settingsFbGlobalLabel: '全局最终兜底',
+      settingsFbNoneOption: '不启用（无回退）',
+      settingsFbProjFollowGlobal: (lbl) => (lbl ? `跟随全局 (${lbl})` : '跟随全局（未启用）'),
+      settingsFbProjDisable: '本项目显式禁用回退',
+      settingsFbPillNone: '未启用',
+      settingsFbPillInherit: (lbl) => (lbl ? `跟随全局: ${lbl}` : '跟随全局: 关'),
+      settingsFbPillDisabledProj: '本项目禁用',
+      settingsFbPillConfigured: (lbl) => lbl || '',
+      settingsFbModeHintEmpty:
+        '主选引擎或模型配额耗尽、不可用或首轮快败无产出时，将自动切换至此回退配置。',
+      settingsFbModeHintDisabledProj: '当前项目已显式禁用该槽位回退，并阻断全局回退规则继承。',
+      settingsFbModeHintActive: (targetLabel) =>
+        `配额耗尽或首轮快败时自动切换至: ${targetLabel}。`,
+      settingsFbGlobalHintEmpty:
+        '当分模式回退仍失败或未配置时，作为最终兜底尝试。仅限自动或默认派发触发。',
+      settingsFbGlobalHintActive: (targetLabel) =>
+        `最终兜底目标: ${targetLabel}（整条链路最多 3 跳，仅自动/默认派发触发）。`,
+      settingsFbWarnSameTarget: '与当前主选引擎和模型一致，运行时将自动去重跳过。',
+      settingsFbWarnClaudeSshWorktree:
+        '提示: Claude SSH stdin_review / remote_mirror 与 Git Worktree 模式不兼容，Worktree 派发会自动跳过。',
+      settingsFbAutoSelectModel: '自动（CLI / 默认）',
+      fbBadgeLabel: (fromEng, toEng) => `已回退: ${fromEng || '?'} -> ${toEng || '?'}`,
+      fbBadgeExhaustedLabel: '回退耗尽',
+      fbBadgeTip: (fromDisp, toDisp, reasonLabel, phase) =>
+        `第 ${phase} 阶段自动回退: ${fromDisp} -> ${toDisp}${reasonLabel ? ` [${reasonLabel}]` : ''}`,
+      fbBannerApplied: (fromDisp, toDisp, reasonLabel, phase) =>
+        `已触发第 ${phase} 阶段自动回退：从 ${fromDisp} 切换为 ${toDisp}${reasonLabel ? `（原因: ${reasonLabel}）` : ''}。`,
+      fbBannerExhausted: (detail) =>
+        `所有自动回退节点均已失败${detail ? `：${detail}` : '。'}`,
     },
 
     'zh-TW': {
@@ -7410,6 +7473,36 @@
       settingsTabReloadTip: '需要重新載入生效',
       settingsTabDriftTip: '偵測到漂移，需重新載入或熱重載 MCP',
       settingsGeneralGlobalNote: '外觀、語言與外掛更新設定始終全域生效。',
+      settingsFbModeToggleLabel: '自動回退引擎與模型',
+      settingsFbGlobalLabel: '全域最終兜底',
+      settingsFbNoneOption: '不啟用（無回退）',
+      settingsFbProjFollowGlobal: (lbl) => (lbl ? `跟隨全域 (${lbl})` : '跟隨全域（未啟用）'),
+      settingsFbProjDisable: '本專案顯式停用回退',
+      settingsFbPillNone: '未啟用',
+      settingsFbPillInherit: (lbl) => (lbl ? `跟隨全域: ${lbl}` : '跟隨全域: 關'),
+      settingsFbPillDisabledProj: '本專案停用',
+      settingsFbPillConfigured: (lbl) => lbl || '',
+      settingsFbModeHintEmpty:
+        '主選引擎或模型配額耗盡、不可用或首輪快敗無產出時，將自動切換至此回退設定。',
+      settingsFbModeHintDisabledProj: '目前專案已顯式停用該槽位回退，並阻斷全域回退規則繼承。',
+      settingsFbModeHintActive: (targetLabel) =>
+        `配額耗盡或首輪快敗時自動切換至: ${targetLabel}。`,
+      settingsFbGlobalHintEmpty:
+        '當分模式回退仍失敗或未設定時，作為最終兜底嘗試。僅限自動或預設派發觸發。',
+      settingsFbGlobalHintActive: (targetLabel) =>
+        `最終兜底目標: ${targetLabel}（整條鏈路最多 3 跳，僅自動/預設派發觸發）。`,
+      settingsFbWarnSameTarget: '與目前主選引擎與模型一致，執行時將自動去重略過。',
+      settingsFbWarnClaudeSshWorktree:
+        '提示: Claude SSH stdin_review / remote_mirror 與 Git Worktree 模式不相容，Worktree 派發會自動略過。',
+      settingsFbAutoSelectModel: '自動（CLI / 預設）',
+      fbBadgeLabel: (fromEng, toEng) => `已回退: ${fromEng || '?'} -> ${toEng || '?'}`,
+      fbBadgeExhaustedLabel: '回退耗盡',
+      fbBadgeTip: (fromDisp, toDisp, reasonLabel, phase) =>
+        `第 ${phase} 階段自動回退: ${fromDisp} -> ${toDisp}${reasonLabel ? ` [${reasonLabel}]` : ''}`,
+      fbBannerApplied: (fromDisp, toDisp, reasonLabel, phase) =>
+        `已觸發第 ${phase} 階段自動回退：從 ${fromDisp} 切換為 ${toDisp}${reasonLabel ? `（原因: ${reasonLabel}）` : ''}。`,
+      fbBannerExhausted: (detail) =>
+        `所有自動回退節點均已失敗${detail ? `：${detail}` : '。'}`,
     },
   };
 
@@ -27686,6 +27779,19 @@
     );
   }
 
+  function supportsModelFallbackSettings() {
+    if (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('model_fallback_settings')
+    ) {
+      return true;
+    }
+    if (typeof serverCapabilities !== 'undefined' && serverCapabilities.size > 0) {
+      return false;
+    }
+    return typeof serverApiRevision !== 'undefined' && Number(serverApiRevision) >= 39;
+  }
+
   function resolveEffectiveClaudeSshMirrorWriteMode(effClaude = null) {
     const src =
       effClaude && typeof effClaude === 'object'
@@ -30409,11 +30515,15 @@
       const lbl = host ? `SSH: ${host}` : 'SSH';
       return `<span class="${cls}" title="${esc(lbl)}">${esc(lbl)}</span>`;
     };
-    const enginePillHtml = isClaudeRow
-      ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>${renderClaudeSshPill(th)}`
-      : isCodexRow
-        ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
+    const rowFbPill =
+      typeof renderThreadFallbackPillHtml === 'function'
+        ? renderThreadFallbackPillHtml(th, t)
         : '';
+    const enginePillHtml = isClaudeRow
+      ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>${renderClaudeSshPill(th)}${rowFbPill}`
+      : isCodexRow
+        ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>${rowFbPill}`
+        : rowFbPill;
 
     let restRight = '';
     if (isWorking) {
@@ -32251,11 +32361,15 @@
         ? renderMirrorPullbackCardPillHtml(th, t)
         : ''
       : '';
-    const engineBadgeHtml = isClaude
-      ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>${cardClaudeSshPill}${cardMirrorPbPill}`
-      : isCodex
-        ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
+    const cardFbPill =
+      typeof renderThreadFallbackPillHtml === 'function'
+        ? renderThreadFallbackPillHtml(th, t)
         : '';
+    const engineBadgeHtml = isClaude
+      ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>${cardClaudeSshPill}${cardMirrorPbPill}${cardFbPill}`
+      : isCodex
+        ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>${cardFbPill}`
+        : cardFbPill;
     const coordTasksEnabled =
       typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
     const rawThreadTaskId = String(th?.taskId || '').trim();
@@ -34503,6 +34617,8 @@
       toggleHidden('chat-status-dot', false);
       toggleHidden('chat-engine-badge', true);
       toggleHidden('chat-ssh-badge', true);
+      toggleHidden('chat-fallback-badge', true);
+      toggleHidden('thread-fallback-banner', true);
       const hdrCopyResumeBtn =
         typeof document !== 'undefined' ? document.getElementById('btn-copy-codex-resume') : null;
       if (hdrCopyResumeBtn) {
@@ -43855,6 +43971,9 @@
           x.mirrorPullback?.conflictCount || 0,
           x.mirrorPullback?.rejectedCount || 0,
           x.mirrorPullback?.updatedAt || '',
+          x.fallbackInfo
+            ? `${x.fallbackInfo.applied ? 1 : 0}:${x.fallbackInfo.exhausted ? 1 : 0}:${x.fallbackInfo.hopIndex || 0}:${x.fallbackInfo.phase || 0}:${x.fallbackInfo.reason || ''}:${x.fallbackInfo.to?.engine || ''}:${x.fallbackInfo.to?.model || ''}`
+            : '',
         ]),
       });
       const nextOverviewTopKey = JSON.stringify({
@@ -43894,6 +44013,9 @@
           x.claude?.lastError || x.codex?.lastError || '',
           Boolean(x.canceledAt),
           x.watchdog?.stalled ? 1 : 0,
+          x.fallbackInfo
+            ? `${x.fallbackInfo.applied ? 1 : 0}:${x.fallbackInfo.exhausted ? 1 : 0}:${x.fallbackInfo.hopIndex || 0}:${x.fallbackInfo.phase || 0}:${x.fallbackInfo.reason || ''}:${x.fallbackInfo.to?.engine || ''}:${x.fallbackInfo.to?.model || ''}`
+            : '',
           x.updatedAt || '',
           x.createdAt || '',
         ]),
@@ -47023,6 +47145,9 @@
   function resetSettingsRowDrafts(scope = '') {
     if (!scope || scope === 'global') settingsRowDrafts.global = {};
     if (!scope || scope === 'project') settingsRowDrafts.project = {};
+    if (typeof resetSettingsFallbackDrafts === 'function') {
+      resetSettingsFallbackDrafts(scope);
+    }
   }
 
   function getGlobalCodexEngine(kind) {
@@ -47348,6 +47473,9 @@
         return true;
       }
     }
+    if (typeof isSettingsFallbackDraftDirty === 'function' && isSettingsFallbackDraftDirty()) {
+      return true;
+    }
     return false;
   }
 
@@ -47533,11 +47661,23 @@
         }
       }
     }
+    if (
+      !hasDraftOverride &&
+      settingsScope === 'project' &&
+      typeof hasSettingsFallbackDraftOverride === 'function' &&
+      hasSettingsFallbackDraftOverride('project')
+    ) {
+      hasDraftOverride = true;
+    }
     if (elBtnSettingsReset && !settingsSaving) {
       elBtnSettingsReset.textContent =
         settingsScope === 'project' ? t.settingsResetProject : t.settingsResetGlobal;
       const hasBackendOverride = Boolean(
-        eff.hasProjectOverride || eff.codex?.hasModeOverride || eff.claude?.hasModeOverride,
+        eff.hasProjectOverride ||
+          eff.codex?.hasModeOverride ||
+          eff.claude?.hasModeOverride ||
+          eff.hasFallbacksProjectOverride ||
+          eff.fallbacks?.hasProjectOverride,
       );
       elBtnSettingsReset.disabled =
         settingsScope === 'project' && !hasBackendOverride && !hasDraftOverride;
@@ -47907,6 +48047,9 @@
     }
     draft.lastRenderedEngine = getSelectRenderedEngine(elModel) || nextEffEngine;
     syncSettingsRowHint(kind);
+    if (typeof syncFallbackHintsForMode === 'function') {
+      syncFallbackHintsForMode(normalizeSettingsModeKind(kind));
+    }
     syncSettingsActionState();
   }
 
@@ -47932,6 +48075,9 @@
       draft.agyModel = readSettingsSlotValue(kind);
     }
     syncSettingsRowHint(kind);
+    if (typeof syncFallbackHintsForMode === 'function') {
+      syncFallbackHintsForMode(normalizeSettingsModeKind(kind));
+    }
     syncSettingsActionState();
   }
 
@@ -47950,7 +48096,1105 @@
       draft.agyModel = readSettingsSlotValue(kind);
     }
     syncSettingsRowHint(kind);
+    if (typeof syncFallbackHintsForMode === 'function') {
+      syncFallbackHintsForMode(normalizeSettingsModeKind(kind));
+    }
     syncSettingsActionState();
+  }
+
+  // ==================== MODEL / ENGINE FALLBACK SETTINGS & INDICATORS (#92) ====================
+  const FALLBACK_SLOT_KEYS = ['worktree', 'readonly', 'review', 'global'];
+  const FALLBACK_MODE_KEYS = ['worktree', 'readonly', 'review'];
+  const FALLBACK_MODE_TO_ROW_KIND = {
+    worktree: 'worktree',
+    readonly: 'readOnly',
+    review: 'review',
+  };
+  let settingsFallbackDrafts = { global: {}, project: {} };
+  let settingsFallbackExpanded = { worktree: false, readonly: false, review: false };
+  let settingsFallbackAgyGroups = {
+    worktree: [],
+    readonly: [],
+    review: [],
+    global: [],
+  };
+  let settingsFallbackEventsBound = false;
+
+  function normalizeFallbackSlotKey(raw) {
+    const clean = String(raw || '').trim().toLowerCase();
+    if (clean === 'readonly' || clean === 'read_only') return 'readonly';
+    if (clean === 'review') return 'review';
+    if (clean === 'global') return 'global';
+    return 'worktree';
+  }
+
+  function getFallbackSlotDom(slotKey) {
+    const cleanKey = normalizeFallbackSlotKey(slotKey);
+    const prefix = `set-${cleanKey}-fb`;
+    const getById = (id) => (typeof document !== 'undefined' && id ? document.getElementById(id) : null);
+    return {
+      slotKey: cleanKey,
+      prefix,
+      elWrap: cleanKey === 'global' ? null : getById(`${prefix}-wrap`),
+      elGroup: cleanKey === 'global' ? getById('set-global-fb-group') : null,
+      elToggle: cleanKey === 'global' ? null : getById(`btn-${prefix}-toggle`),
+      elToggleLabel: cleanKey === 'global' ? null : getById(`lbl-${prefix}-toggle`),
+      elPill: getById(`pill-${prefix}`),
+      elBody: cleanKey === 'global' ? null : getById(`${prefix}-body`),
+      elGroupLabel: cleanKey === 'global' ? getById('lbl-set-global-fb') : null,
+      elEngineLabel: getById(`lbl-${prefix}-engine`),
+      elModelLabel: getById(`lbl-${prefix}-model`),
+      elTierLabel: getById(`lbl-${prefix}-tier`),
+      elEngine: getById(`${prefix}-engine`),
+      elModel: getById(`${prefix}-model`),
+      elTier: getById(`${prefix}-tier`),
+      elDesc: getById(`desc-${prefix}`),
+    };
+  }
+
+  function resetSettingsFallbackDrafts(scope = '') {
+    if (!scope || scope === 'global') settingsFallbackDrafts.global = {};
+    if (!scope || scope === 'project') settingsFallbackDrafts.project = {};
+  }
+
+  function resetSettingsFallbackExpandedState() {
+    settingsFallbackExpanded = { worktree: false, readonly: false, review: false };
+    syncFallbackExpandedDom();
+  }
+
+  function normalizeFallbackSlotState(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const eng = String(raw.engine || '').trim().toLowerCase();
+    if (eng === 'none' || eng === 'off' || eng === 'disabled') {
+      return { engine: 'none', model: '', effort: '' };
+    }
+    if (eng === 'antigravity') {
+      const m = resolveSettingsOptionValue(raw.model || 'inherit') || 'inherit';
+      return { engine: 'antigravity', model: m, effort: '' };
+    }
+    if (eng === 'codex') {
+      const model = sanitizeDraftCodexModel(raw.model);
+      const rawEff = String(raw.effort ?? raw.reasoningEffort ?? '').trim().toLowerCase();
+      return {
+        engine: 'codex',
+        model,
+        effort: isBareCodexEffortToken(rawEff) ? rawEff : '',
+      };
+    }
+    if (eng === 'claude') {
+      const model = sanitizeDraftClaudeModel(raw.model);
+      const rawEff = String(raw.effort ?? raw.reasoningEffort ?? '').trim().toLowerCase();
+      const validClaudeEfforts =
+        typeof CLAUDE_EFFORT_LEVELS !== 'undefined' && Array.isArray(CLAUDE_EFFORT_LEVELS)
+          ? CLAUDE_EFFORT_LEVELS
+          : ['low', 'medium', 'high', 'xhigh', 'max'];
+      return {
+        engine: 'claude',
+        model,
+        effort: validClaudeEfforts.includes(rawEff) ? rawEff : '',
+      };
+    }
+    return null;
+  }
+
+  function getSavedFallbackSlotRaw(slotKey, scope = settingsScope) {
+    const cleanKey = normalizeFallbackSlotKey(slotKey);
+    const eff = getCurrentEffectiveSettings();
+    const fbEff = eff?.fallbacks || {};
+    if (scope === 'project') {
+      const projLayer = fbEff.projectLayer || loadedSettingsData?.settings?.projects?.[loadedSettingsData?.scopeKey || eff.scopeKey || activeScopeKey || '']?.fallbacks || {};
+      if (cleanKey === 'global') {
+        if (projLayer && typeof projLayer === 'object' && 'global' in projLayer) {
+          return normalizeFallbackSlotState(projLayer.global);
+        }
+        return undefined;
+      }
+      if (projLayer?.modes && typeof projLayer.modes === 'object' && cleanKey in projLayer.modes) {
+        return normalizeFallbackSlotState(projLayer.modes[cleanKey]);
+      }
+      return undefined;
+    }
+    const globalLayer = fbEff.globalLayer || loadedSettingsData?.settings?.fallbacks || {};
+    const rawSlot = cleanKey === 'global' ? globalLayer?.global : globalLayer?.modes?.[cleanKey];
+    return normalizeFallbackSlotState(rawSlot);
+  }
+
+  function getSavedFallbackDraftSeed(slotKey, scope = settingsScope) {
+    const raw = getSavedFallbackSlotRaw(slotKey, scope);
+    if (scope === 'project' && raw === undefined) {
+      return {
+        engine: '',
+        agyModel: 'inherit',
+        codexModel: '',
+        codexEffort: '',
+        claudeModel: '',
+        claudeEffort: '',
+      };
+    }
+    if (!raw) {
+      return {
+        engine: '',
+        agyModel: 'inherit',
+        codexModel: '',
+        codexEffort: '',
+        claudeModel: '',
+        claudeEffort: '',
+      };
+    }
+    if (raw.engine === 'none') {
+      return {
+        engine: 'none',
+        agyModel: 'inherit',
+        codexModel: '',
+        codexEffort: '',
+        claudeModel: '',
+        claudeEffort: '',
+      };
+    }
+    return {
+      engine: raw.engine,
+      agyModel: raw.engine === 'antigravity' ? raw.model || 'inherit' : 'inherit',
+      codexModel: raw.engine === 'codex' ? raw.model || '' : '',
+      codexEffort: raw.engine === 'codex' ? raw.effort || '' : '',
+      claudeModel: raw.engine === 'claude' ? raw.model || '' : '',
+      claudeEffort: raw.engine === 'claude' ? raw.effort || '' : '',
+    };
+  }
+
+  function getSettingsFallbackDraft(scope = settingsScope, slotKey = 'worktree') {
+    const sKey = scope === 'project' ? 'project' : 'global';
+    const cleanKey = normalizeFallbackSlotKey(slotKey);
+    if (!settingsFallbackDrafts[sKey]) settingsFallbackDrafts[sKey] = {};
+    if (!settingsFallbackDrafts[sKey][cleanKey]) {
+      const seed = getSavedFallbackDraftSeed(cleanKey, sKey);
+      settingsFallbackDrafts[sKey][cleanKey] = {
+        engine: null,
+        agyModel: seed.agyModel,
+        codexModel: seed.codexModel,
+        codexEffort: seed.codexEffort,
+        claudeModel: seed.claudeModel,
+        claudeEffort: seed.claudeEffort,
+        lastRenderedEngine: '',
+      };
+    }
+    return settingsFallbackDrafts[sKey][cleanKey];
+  }
+
+  function readFallbackAgySlotFromDom(slotKey, dom) {
+    const { elModel, elTier } = dom;
+    if (!elModel) return 'inherit';
+    const groups = settingsFallbackAgyGroups[normalizeFallbackSlotKey(slotKey)] || [];
+    const rawModelVal = String(elModel.value || '').trim();
+    if (!rawModelVal || rawModelVal === '__inherit__' || rawModelVal.toLowerCase() === 'inherit') {
+      return 'inherit';
+    }
+    const grp = groups.find((g) => g.key === rawModelVal) || null;
+    if (elTier && elTier.options && elTier.options.length > 0) {
+      const rawTierVal = String(elTier.value || '').trim();
+      const tierHitsGroup =
+        groups.length === 0 ||
+        groups.some((g) => Array.isArray(g?.tiers) && g.tiers.some((tr) => tr.value === rawTierVal));
+      if (rawTierVal && !isBareCodexEffortToken(rawTierVal) && tierHitsGroup) {
+        const cleanTier = resolveSettingsOptionValue(rawTierVal);
+        if (cleanTier) return cleanTier;
+      }
+    }
+    if (grp?.defaultValue !== undefined) {
+      return resolveSettingsOptionValue(grp.defaultValue) || 'inherit';
+    }
+    return resolveSettingsOptionValue(rawModelVal) || 'inherit';
+  }
+
+  function captureFallbackDomIntoDraft(slotKey, draft, dom) {
+    const cleanKey = normalizeFallbackSlotKey(slotKey);
+    const { elModel, elTier } = dom;
+    if (!elModel) return;
+    const domEng = getSelectRenderedEngine(elModel) || getSelectRenderedEngine(elTier);
+    const prevRendered = domEng || '';
+    if (prevRendered === 'claude') {
+      if (elModel.options?.length > 0 && !elModel.disabled) {
+        draft.claudeModel = sanitizeDraftClaudeModel(elModel.value);
+      }
+      if (elTier && elTier.options?.length > 0 && !elTier.disabled) {
+        const effVal = String(elTier.value || '').trim().toLowerCase();
+        const validClaudeEfforts =
+          typeof CLAUDE_EFFORT_LEVELS !== 'undefined' && Array.isArray(CLAUDE_EFFORT_LEVELS)
+            ? CLAUDE_EFFORT_LEVELS
+            : ['low', 'medium', 'high', 'xhigh', 'max'];
+        draft.claudeEffort = validClaudeEfforts.includes(effVal) ? effVal : '';
+      }
+    } else if (prevRendered === 'codex') {
+      if (elModel.options?.length > 0 && !elModel.disabled) {
+        draft.codexModel = sanitizeDraftCodexModel(elModel.value);
+      }
+      if (elTier && elTier.options?.length > 0 && !elTier.disabled) {
+        const effVal = String(elTier.value || '').trim().toLowerCase();
+        draft.codexEffort = isBareCodexEffortToken(effVal) ? effVal : '';
+      }
+    } else if (prevRendered === 'antigravity') {
+      if (elModel.options?.length > 0 && !elModel.disabled) {
+        draft.agyModel = readFallbackAgySlotFromDom(cleanKey, dom);
+      }
+    }
+  }
+
+  function formatFallbackEngineLabel(engine, t = L()) {
+    const e = String(engine || '').trim().toLowerCase();
+    if (e === 'codex') return t.fEngineCodex || 'Codex';
+    if (e === 'claude') return t.fEngineClaude || 'Claude Code';
+    return t.fEngineAgy || 'Antigravity';
+  }
+
+  function formatFallbackEngineShortName(engine, t = L()) {
+    const e = String(engine || '').trim().toLowerCase();
+    if (e === 'codex') return t.codexBadgeLabel || 'Codex';
+    if (e === 'claude') return t.claudeBadgeLabel || 'Claude';
+    return t.fEngineAgy || 'Antigravity';
+  }
+
+  function resolveFallbackSlotModelText(slot, t = L()) {
+    if (!slot || typeof slot !== 'object') return '';
+    const eng = String(slot.engine || '').trim().toLowerCase();
+    if (eng === 'antigravity') {
+      const m = String(slot.model || 'inherit').trim() || 'inherit';
+      if (m.toLowerCase() === 'inherit') {
+        return resolveSettingsModelDisplay('inherit', { compactInherit: true });
+      }
+      return resolveSettingsModelDisplay(m) || m;
+    }
+    if (eng === 'codex') {
+      const m = String(slot.model || '').trim();
+      const eff = String(slot.effort || '').trim().toLowerCase();
+      if (!m) {
+        return eff
+          ? `${t.settingsFbAutoSelectModel || 'Auto (CLI / Default)'} (${formatCodexEffortDisplay(eff) || eff})`
+          : t.settingsFbAutoSelectModel || 'Auto (CLI / Default)';
+      }
+      return formatCodexModelWithEffortLabel(m, eff);
+    }
+    if (eng === 'claude') {
+      const m = String(slot.model || '').trim();
+      const eff = String(slot.effort || '').trim().toLowerCase();
+      if (!m) {
+        return eff
+          ? `${t.settingsFbAutoSelectModel || 'Auto (CLI / Default)'} (${formatCodexEffortDisplay(eff) || eff})`
+          : t.settingsFbAutoSelectModel || 'Auto (CLI / Default)';
+      }
+      return formatClaudeModelWithEffortLabel(m, eff);
+    }
+    return '';
+  }
+
+  function formatFallbackSlotTargetLabel(slot, t = L()) {
+    if (!slot || typeof slot !== 'object') return '';
+    const engName = formatFallbackEngineShortName(slot.engine, t);
+    const modelTxt = resolveFallbackSlotModelText(slot, t);
+    return modelTxt ? `${engName}: ${modelTxt}` : engName;
+  }
+
+  function readFallbackSlotDraftEffectiveForSave(slotKey, scope = settingsScope) {
+    const cleanKey = normalizeFallbackSlotKey(slotKey);
+    const draft = getSettingsFallbackDraft(scope, cleanKey);
+    const seed = getSavedFallbackDraftSeed(cleanKey, scope);
+    const dom = getFallbackSlotDom(cleanKey);
+    let engVal = seed.engine;
+    if (dom.elEngine && dom.elEngine.options?.length > 0 && scope === settingsScope) {
+      engVal = String(dom.elEngine.value || '').trim();
+    } else if (draft.engine !== null && draft.engine !== undefined) {
+      engVal = String(draft.engine).trim();
+    }
+    if (scope === settingsScope && dom.elModel && !dom.elModel.disabled) {
+      captureFallbackDomIntoDraft(cleanKey, draft, dom);
+    }
+    if (!engVal) return null;
+    if (engVal === 'none') {
+      return scope === 'project' ? { engine: 'none' } : null;
+    }
+    if (engVal === 'antigravity') {
+      const m = resolveSettingsOptionValue(draft.agyModel || 'inherit') || 'inherit';
+      return { engine: 'antigravity', model: m, effort: '' };
+    }
+    if (engVal === 'codex') {
+      const m = sanitizeDraftCodexModel(draft.codexModel);
+      const eff = isBareCodexEffortToken(draft.codexEffort)
+        ? String(draft.codexEffort).trim().toLowerCase()
+        : '';
+      return { engine: 'codex', model: m, effort: eff };
+    }
+    if (engVal === 'claude') {
+      const m = sanitizeDraftClaudeModel(draft.claudeModel);
+      const rawEff = String(draft.claudeEffort || '').trim().toLowerCase();
+      const validClaudeEfforts =
+        typeof CLAUDE_EFFORT_LEVELS !== 'undefined' && Array.isArray(CLAUDE_EFFORT_LEVELS)
+          ? CLAUDE_EFFORT_LEVELS
+          : ['low', 'medium', 'high', 'xhigh', 'max'];
+      return {
+        engine: 'claude',
+        model: m,
+        effort: validClaudeEfforts.includes(rawEff) ? rawEff : '',
+      };
+    }
+    return null;
+  }
+
+  function serializeFallbackSlotComparable(slot, isProjectScope) {
+    if (isProjectScope && slot === undefined) return 'inherit';
+    if (!slot) return 'null';
+    if (slot.engine === 'none') return 'none';
+    if (slot.engine === 'antigravity') {
+      return `antigravity:${resolveSettingsOptionValue(slot.model || 'inherit') || 'inherit'}`;
+    }
+    return `${slot.engine}:${String(slot.model || '')}@${String(slot.effort || '')}`;
+  }
+
+  function isSettingsFallbackDraftDirty() {
+    if (!settingsScreenOpen) return false;
+    if (typeof supportsModelFallbackSettings === 'function' && !supportsModelFallbackSettings()) {
+      return false;
+    }
+    const isProj = settingsScope === 'project';
+    for (const key of FALLBACK_SLOT_KEYS) {
+      const curSlot = readFallbackSlotDraftEffectiveForSave(key, settingsScope);
+      const curComp = isProj && curSlot === null ? 'inherit' : serializeFallbackSlotComparable(curSlot, isProj);
+      const savedRaw = getSavedFallbackSlotRaw(key, settingsScope);
+      const savedComp = serializeFallbackSlotComparable(savedRaw, isProj);
+      if (curComp !== savedComp) return true;
+    }
+    return false;
+  }
+
+  function hasSettingsFallbackDraftOverride(scope = settingsScope) {
+    if (scope !== 'project') return false;
+    if (typeof supportsModelFallbackSettings === 'function' && !supportsModelFallbackSettings()) {
+      return false;
+    }
+    for (const key of FALLBACK_SLOT_KEYS) {
+      const slot = readFallbackSlotDraftEffectiveForSave(key, 'project');
+      if (slot !== null) return true;
+    }
+    return false;
+  }
+
+  function buildSettingsFallbacksPatch(activeScope = settingsScope) {
+    if (typeof supportsModelFallbackSettings === 'function' && !supportsModelFallbackSettings()) {
+      return null;
+    }
+    const hasFbDom = Boolean(
+      typeof document !== 'undefined' &&
+        (document.getElementById('set-global-fb-engine')?.options ||
+          document.getElementById('set-worktree-fb-engine')?.options),
+    );
+    if (!hasFbDom) return null;
+    const scope = activeScope === 'project' ? 'project' : 'global';
+    const modes = {};
+    for (const mKey of FALLBACK_MODE_KEYS) {
+      modes[mKey] = readFallbackSlotDraftEffectiveForSave(mKey, scope);
+    }
+    const globalSlot = readFallbackSlotDraftEffectiveForSave('global', scope);
+    return { modes, global: globalSlot };
+  }
+
+  function collectFallbackAgyLabelIds(fallbacksPatch) {
+    const ids = [];
+    if (!fallbacksPatch || typeof fallbacksPatch !== 'object') return ids;
+    const slots = [
+      fallbacksPatch.global,
+      fallbacksPatch.modes?.worktree,
+      fallbacksPatch.modes?.readonly,
+      fallbacksPatch.modes?.review,
+    ];
+    for (const slot of slots) {
+      if (!slot || slot.engine !== 'antigravity') continue;
+      const m = String(slot.model || '').trim();
+      if (m && m.toLowerCase() !== 'inherit') ids.push(m);
+    }
+    return ids;
+  }
+
+  function populateFallbackEngineSelect(elEngine, slotKey, scope, targetVal) {
+    if (!elEngine || !('options' in elEngine)) return;
+    const t = L();
+    const globalSaved = getSavedFallbackSlotRaw(slotKey, 'global');
+    const globalPreviewLbl = globalSaved ? formatFallbackSlotTargetLabel(globalSaved, t) : '';
+    const opts = [];
+    const valid =
+      scope === 'project'
+        ? ['', 'none', 'antigravity', 'codex', 'claude']
+        : ['', 'antigravity', 'codex', 'claude'];
+    if (scope === 'project') {
+      const followTxt =
+        typeof t.settingsFbProjFollowGlobal === 'function'
+          ? t.settingsFbProjFollowGlobal(globalPreviewLbl)
+          : globalPreviewLbl
+            ? `Follow Global (${globalPreviewLbl})`
+            : 'Follow Global (Disabled)';
+      opts.push(`<option value="">${esc(followTxt)}</option>`);
+      opts.push(`<option value="none">${esc(t.settingsFbProjDisable || 'Disable fallback for this project')}</option>`);
+    } else {
+      opts.push(`<option value="">${esc(t.settingsFbNoneOption || 'Disabled (no fallback)')}</option>`);
+    }
+    opts.push(`<option value="antigravity">${esc(t.fEngineAgy)}</option>`);
+    opts.push(`<option value="codex">${esc(t.fEngineCodex)}</option>`);
+    opts.push(`<option value="claude">${esc(t.fEngineClaude || 'Claude Code')}</option>`);
+    elEngine.innerHTML = opts.join('');
+    elEngine.value = valid.includes(targetVal) ? targetVal : '';
+  }
+
+  function populateFallbackLockedModelAndTier(dom, modelText, effortText = '') {
+    const t = L();
+    const { elModel, elTier } = dom;
+    const cleanModelTxt = modelText || t.settingsFbNoneOption || '-';
+    const cleanEffortTxt = effortText || t.settingsTierNone || '-';
+    if (elModel) {
+      elModel.disabled = true;
+      elModel.innerHTML = `<option value="">${esc(cleanModelTxt)}</option>`;
+      elModel.value = '';
+      setSelectRenderedEngine(elModel, '');
+    }
+    if (elTier) {
+      elTier.disabled = true;
+      elTier.innerHTML = `<option value="">${esc(cleanEffortTxt)}</option>`;
+      elTier.value = '';
+      setSelectRenderedEngine(elTier, '');
+    }
+  }
+
+  function populateFallbackCodexEffortSelect(elTier, selectedModel, desiredEffort) {
+    if (!elTier) return;
+    const t = L();
+    const probe = typeof lastCodexProbe !== 'undefined' ? lastCodexProbe : null;
+    const fallbackSlug = String(probe?.config?.model || '').trim();
+    const cleanDesired = String(desiredEffort || '').trim().toLowerCase();
+    const levels = getSupportedCodexEffortsForSlug(selectedModel, fallbackSlug, cleanDesired);
+    elTier.innerHTML = [
+      `<option value="">${esc(t.codexEffortFollowConfig || 'Auto (CLI / Default)')}</option>`,
+      ...levels.map(
+        (lv) => `<option value="${esc(lv)}">${esc(formatCodexEffortDisplay(lv) || lv)}</option>`,
+      ),
+    ].join('');
+    elTier.disabled = false;
+    elTier.value = cleanDesired && levels.includes(cleanDesired) ? cleanDesired : '';
+    setSelectRenderedEngine(elTier, 'codex');
+  }
+
+  function populateFallbackCodexPair(dom, targetPair = {}) {
+    const { elModel, elTier } = dom;
+    if (!elModel) return;
+    const t = L();
+    const models = getCodexCatalogModelsList();
+    const autoLabel = t.settingsFbAutoSelectModel || 'Auto (CLI / Default)';
+    const slugSet = new Set(['']);
+    const optHtml = [`<option value="">${esc(autoLabel)}</option>`];
+    for (const m of models) {
+      if (!m || !m.slug || slugSet.has(m.slug)) continue;
+      slugSet.add(m.slug);
+      optHtml.push(
+        `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
+      );
+    }
+    const targetSlug = sanitizeDraftCodexModel(targetPair.model);
+    if (targetSlug && !slugSet.has(targetSlug)) {
+      slugSet.add(targetSlug);
+      optHtml.push(`<option value="${esc(targetSlug)}">${esc(targetSlug)}</option>`);
+    }
+    elModel.disabled = false;
+    elModel.innerHTML = optHtml.join('');
+    elModel.value = targetSlug;
+    setSelectRenderedEngine(elModel, 'codex');
+    populateFallbackCodexEffortSelect(
+      elTier,
+      elModel.value || '',
+      String(targetPair.effort || '').trim().toLowerCase(),
+    );
+  }
+
+  function populateFallbackClaudeEffortSelect(elTier, desiredEffort) {
+    if (!elTier) return;
+    const t = L();
+    const validClaudeEfforts =
+      typeof CLAUDE_EFFORT_LEVELS !== 'undefined' && Array.isArray(CLAUDE_EFFORT_LEVELS)
+        ? CLAUDE_EFFORT_LEVELS
+        : ['low', 'medium', 'high', 'xhigh', 'max'];
+    const cleanDesired = String(desiredEffort || '').trim().toLowerCase();
+    elTier.innerHTML = [
+      `<option value="">${esc(t.claudeEffortFollowConfig || t.codexEffortFollowConfig || 'Auto (CLI Default)')}</option>`,
+      ...validClaudeEfforts.map(
+        (lv) => `<option value="${esc(lv)}">${esc(formatCodexEffortDisplay(lv) || lv)}</option>`,
+      ),
+    ].join('');
+    elTier.disabled = false;
+    elTier.value = cleanDesired && validClaudeEfforts.includes(cleanDesired) ? cleanDesired : '';
+    setSelectRenderedEngine(elTier, 'claude');
+  }
+
+  function populateFallbackClaudePair(dom, targetPair = {}) {
+    const { elModel, elTier } = dom;
+    if (!elModel) return;
+    const t = L();
+    const models = getClaudeCatalogModelsList();
+    const autoLabel = t.settingsFbAutoSelectModel || 'Auto (CLI / Default)';
+    const slugSet = new Set(['']);
+    const optHtml = [`<option value="">${esc(autoLabel)}</option>`];
+    for (const m of models) {
+      if (!m || !m.slug || slugSet.has(m.slug)) continue;
+      slugSet.add(m.slug);
+      optHtml.push(
+        `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
+      );
+    }
+    const targetSlug = sanitizeDraftClaudeModel(targetPair.model);
+    if (targetSlug && !slugSet.has(targetSlug)) {
+      slugSet.add(targetSlug);
+      optHtml.push(`<option value="${esc(targetSlug)}">${esc(targetSlug)}</option>`);
+    }
+    elModel.disabled = false;
+    elModel.innerHTML = optHtml.join('');
+    elModel.value = targetSlug;
+    setSelectRenderedEngine(elModel, 'claude');
+    populateFallbackClaudeEffortSelect(elTier, String(targetPair.effort || '').trim().toLowerCase());
+  }
+
+  function populateFallbackAgyPair(slotKey, dom, targetModel = 'inherit') {
+    const { elModel, elTier } = dom;
+    if (!elModel) return;
+    const t = L();
+    const cleanKey = normalizeFallbackSlotKey(slotKey);
+    const inheritLabel = getSettingsInheritOptionLabel();
+    const baseGroups = buildModelFamilyGroups(selectableModels, {
+      includeFollowGlobal: false,
+      includeInherit: true,
+      inheritLabel,
+      inheritTierLabel: t.settingsTierNone,
+      defaultTierLabel: t.settingsTierDefault,
+      standardTierLabel: t.settingsTierStandard,
+    });
+    elModel.disabled = false;
+    const nextGroups = populateSettingsModelPair(
+      elModel,
+      elTier,
+      baseGroups,
+      targetModel || 'inherit',
+      'inherit',
+    );
+    settingsFallbackAgyGroups[cleanKey] = nextGroups;
+  }
+
+  function readPrimaryDraftTargetForMode(modeKey) {
+    const cleanMode = normalizeFallbackSlotKey(modeKey);
+    const rowKind = FALLBACK_MODE_TO_ROW_KIND[cleanMode];
+    if (!rowKind) return null;
+    const eff = getCurrentEffectiveSettings();
+    const draftEngine = getEffectiveDraftEngineForRow(rowKind, settingsScope);
+    if (draftEngine === 'claude') {
+      const pair = readSettingsClaudePair(rowKind, settingsScope);
+      let model = pair.model;
+      let effort = pair.effort;
+      if (settingsScope === 'project') {
+        const gPair = resolveEffectiveClaudeModePair(eff?.claude?.global || eff?.claude || {}, cleanMode);
+        if (!model) model = gPair.model;
+        if (!effort) effort = gPair.effort;
+      }
+      return { engine: 'claude', model: sanitizeDraftClaudeModel(model), effort: effort || '' };
+    }
+    if (draftEngine === 'codex') {
+      const pair = readSettingsCodexPair(rowKind, settingsScope);
+      let model = pair.model;
+      let effort = pair.reasoningEffort;
+      if (settingsScope === 'project') {
+        const gPair = resolveEffectiveCodexModePair(eff?.codex?.global || eff?.codex || {}, cleanMode);
+        if (!model) model = gPair.model;
+        if (!effort) effort = gPair.reasoningEffort;
+      }
+      return { engine: 'codex', model: sanitizeDraftCodexModel(model), effort: effort || '' };
+    }
+    let agyVal = readSettingsAgySlotValue(rowKind, settingsScope);
+    if (settingsScope === 'project' && !agyVal) {
+      const gRaw =
+        cleanMode === 'review'
+          ? eff.global?.reviewModel
+          : cleanMode === 'readonly'
+            ? eff.global?.readOnlyModel
+            : eff.global?.worktreeModel;
+      agyVal = resolveSettingsOptionValue(gRaw || 'inherit') || 'inherit';
+    }
+    return {
+      engine: 'antigravity',
+      model: resolveSettingsOptionValue(agyVal || 'inherit') || 'inherit',
+      effort: '',
+    };
+  }
+
+  function isFallbackSlotSameAsTarget(slotA, slotB) {
+    if (!slotA || !slotB || slotA.engine === 'none' || slotB.engine === 'none') return false;
+    if (slotA.engine !== slotB.engine) return false;
+    if (slotA.engine === 'antigravity') {
+      const mA = String(slotA.model || 'inherit').trim() || 'inherit';
+      const mB = String(slotB.model || 'inherit').trim() || 'inherit';
+      return mA.toLowerCase() === mB.toLowerCase();
+    }
+    return (
+      String(slotA.model || '').trim().toLowerCase() === String(slotB.model || '').trim().toLowerCase() &&
+      String(slotA.effort || '').trim().toLowerCase() === String(slotB.effort || '').trim().toLowerCase()
+    );
+  }
+
+  function syncFallbackSlotHintAndPill(slotKey) {
+    const cleanKey = normalizeFallbackSlotKey(slotKey);
+    const dom = getFallbackSlotDom(cleanKey);
+    const t = L();
+    const draft = getSettingsFallbackDraft(settingsScope, cleanKey);
+    const seed = getSavedFallbackDraftSeed(cleanKey, settingsScope);
+    let engVal = seed.engine;
+    if (dom.elEngine && dom.elEngine.options?.length > 0) {
+      engVal = String(dom.elEngine.value || '').trim();
+    } else if (draft.engine !== null && draft.engine !== undefined) {
+      engVal = String(draft.engine).trim();
+    }
+    const globalPreview = settingsScope === 'project' ? getSavedFallbackSlotRaw(cleanKey, 'global') : null;
+    let effectiveSlot = null;
+    if (settingsScope === 'project' && !engVal) {
+      effectiveSlot = globalPreview || null;
+    } else if (engVal === 'none') {
+      effectiveSlot = { engine: 'none' };
+    } else if (engVal === 'antigravity' || engVal === 'codex' || engVal === 'claude') {
+      effectiveSlot = readFallbackSlotDraftEffectiveForSave(cleanKey, settingsScope);
+    }
+
+    if (dom.elPill) {
+      dom.elPill.classList?.remove?.('is-active', 'is-disabled-proj', 'is-inherit');
+      if (settingsScope === 'project' && !engVal) {
+        const gLbl = globalPreview ? formatFallbackSlotTargetLabel(globalPreview, t) : '';
+        dom.elPill.hidden = false;
+        dom.elPill.classList?.add?.('is-inherit');
+        dom.elPill.textContent =
+          typeof t.settingsFbPillInherit === 'function'
+            ? t.settingsFbPillInherit(gLbl)
+            : gLbl
+              ? `Global: ${gLbl}`
+              : 'Global: Off';
+      } else if (engVal === 'none') {
+        dom.elPill.hidden = false;
+        dom.elPill.classList?.add?.('is-disabled-proj');
+        dom.elPill.textContent = t.settingsFbPillDisabledProj || 'Disabled (Project)';
+      } else if (!engVal) {
+        dom.elPill.hidden = false;
+        dom.elPill.textContent = t.settingsFbPillNone || 'Off';
+      } else {
+        const targetLbl = formatFallbackSlotTargetLabel(effectiveSlot, t);
+        dom.elPill.hidden = false;
+        dom.elPill.classList?.add?.('is-active');
+        dom.elPill.textContent =
+          typeof t.settingsFbPillConfigured === 'function'
+            ? t.settingsFbPillConfigured(targetLbl)
+            : targetLbl;
+      }
+    }
+
+    if (dom.elDesc) {
+      const warns = [];
+      let baseDesc = '';
+      if (engVal === 'none') {
+        baseDesc =
+          t.settingsFbModeHintDisabledProj ||
+          'Explicitly disabled for this project; blocks inheriting the global fallback rule for this slot.';
+      } else if (!effectiveSlot) {
+        baseDesc =
+          cleanKey === 'global'
+            ? t.settingsFbGlobalHintEmpty || ''
+            : t.settingsFbModeHintEmpty || '';
+      } else {
+        const targetLbl = formatFallbackSlotTargetLabel(effectiveSlot, t);
+        baseDesc =
+          cleanKey === 'global'
+            ? typeof t.settingsFbGlobalHintActive === 'function'
+              ? t.settingsFbGlobalHintActive(targetLbl)
+              : targetLbl
+            : typeof t.settingsFbModeHintActive === 'function'
+              ? t.settingsFbModeHintActive(targetLbl)
+              : targetLbl;
+        if (cleanKey !== 'global') {
+          const primaryTarget = readPrimaryDraftTargetForMode(cleanKey);
+          if (isFallbackSlotSameAsTarget(effectiveSlot, primaryTarget)) {
+            warns.push(t.settingsFbWarnSameTarget || '');
+          }
+        }
+        if (effectiveSlot.engine === 'claude' && (cleanKey === 'worktree' || cleanKey === 'global')) {
+          const effClaude =
+            typeof getEffectiveClaudeSettingsSafe === 'function'
+              ? getEffectiveClaudeSettingsSafe()
+              : getCurrentEffectiveSettings()?.claude || null;
+          const tr = String(effClaude?.transport || '').trim().toLowerCase();
+          const sshMode = String(effClaude?.ssh?.mode || 'stdin_review').trim().toLowerCase() || 'stdin_review';
+          if (tr === 'ssh' && (sshMode === 'stdin_review' || sshMode === 'remote_mirror')) {
+            warns.push(t.settingsFbWarnClaudeSshWorktree || '');
+          }
+        }
+      }
+      const cleanWarns = warns.filter(Boolean);
+      dom.elDesc.classList?.toggle?.('is-warn', cleanWarns.length > 0);
+      dom.elDesc.textContent = cleanWarns.length > 0 ? `${baseDesc} ${cleanWarns.join(' ')}`.trim() : baseDesc;
+    }
+  }
+
+  function syncFallbackHintsForMode(modeKey) {
+    const cleanMode = normalizeFallbackSlotKey(modeKey);
+    if (cleanMode === 'global') {
+      syncFallbackSlotHintAndPill('global');
+      return;
+    }
+    syncFallbackSlotHintAndPill(cleanMode);
+    syncFallbackSlotHintAndPill('global');
+  }
+
+  function syncFallbackExpandedDom() {
+    for (const mKey of FALLBACK_MODE_KEYS) {
+      const dom = getFallbackSlotDom(mKey);
+      const isExpanded = Boolean(settingsFallbackExpanded[mKey]);
+      dom.elWrap?.classList?.toggle?.('is-expanded', isExpanded);
+      dom.elToggle?.setAttribute?.('aria-expanded', isExpanded ? 'true' : 'false');
+      if (dom.elBody) dom.elBody.hidden = !isExpanded;
+    }
+  }
+
+  function toggleSettingsFallbackSection(modeKey) {
+    const cleanMode = normalizeFallbackSlotKey(modeKey);
+    if (cleanMode === 'global') return;
+    const nextExpanded = !settingsFallbackExpanded[cleanMode];
+    settingsFallbackExpanded[cleanMode] = nextExpanded;
+    syncFallbackExpandedDom();
+    const dom = getFallbackSlotDom(cleanMode);
+    if (nextExpanded && dom.elBody && typeof triggerCollapsibleReveal === 'function') {
+      triggerCollapsibleReveal(dom.elBody);
+    }
+  }
+
+  function renderSingleFallbackSlot(slotKey, { syncInputs = false, preserveDrafts = true } = {}) {
+    const cleanKey = normalizeFallbackSlotKey(slotKey);
+    const dom = getFallbackSlotDom(cleanKey);
+    const t = L();
+    if (dom.elToggleLabel) {
+      dom.elToggleLabel.textContent = t.settingsFbModeToggleLabel || 'Fallback model & engine';
+    }
+    if (dom.elGroupLabel) {
+      dom.elGroupLabel.textContent = t.settingsFbGlobalLabel || 'Global Ultimate Fallback';
+    }
+    if (dom.elEngineLabel) dom.elEngineLabel.textContent = t.settingsEngineColLabel || 'Engine';
+    if (dom.elModelLabel) dom.elModelLabel.textContent = t.settingsModelColLabel || 'Model';
+    if (dom.elTierLabel) dom.elTierLabel.textContent = t.settingsTierColLabel || 'Effort';
+
+    const draft = getSettingsFallbackDraft(settingsScope, cleanKey);
+    const seed = getSavedFallbackDraftSeed(cleanKey, settingsScope);
+    let engVal = seed.engine;
+    if (!syncInputs && preserveDrafts) {
+      if (dom.elEngine && dom.elEngine.options?.length > 0) {
+        engVal = String(dom.elEngine.value || '').trim();
+      } else if (draft.engine !== null && draft.engine !== undefined) {
+        engVal = String(draft.engine).trim();
+      }
+      captureFallbackDomIntoDraft(cleanKey, draft, dom);
+    } else {
+      draft.engine = engVal;
+      draft.agyModel = seed.agyModel;
+      draft.codexModel = seed.codexModel;
+      draft.codexEffort = seed.codexEffort;
+      draft.claudeModel = seed.claudeModel;
+      draft.claudeEffort = seed.claudeEffort;
+    }
+
+    if (dom.elEngine) {
+      populateFallbackEngineSelect(dom.elEngine, cleanKey, settingsScope, engVal);
+      engVal = String(dom.elEngine.value || '').trim();
+    }
+    draft.engine = engVal;
+
+    if (!engVal) {
+      if (settingsScope === 'project') {
+        const globalSaved = getSavedFallbackSlotRaw(cleanKey, 'global');
+        const modTxt = globalSaved
+          ? resolveFallbackSlotModelText(globalSaved, t)
+          : t.settingsFbNoneOption || 'Disabled (no fallback)';
+        const effTxt =
+          globalSaved?.effort
+            ? formatCodexEffortDisplay(globalSaved.effort) || globalSaved.effort
+            : t.settingsTierNone || '-';
+        populateFallbackLockedModelAndTier(dom, modTxt, effTxt);
+      } else {
+        populateFallbackLockedModelAndTier(dom, t.settingsFbNoneOption || 'Disabled (no fallback)', '-');
+      }
+    } else if (engVal === 'none') {
+      populateFallbackLockedModelAndTier(
+        dom,
+        t.settingsFbPillDisabledProj || 'Disabled (Project)',
+        '-',
+      );
+    } else if (engVal === 'antigravity') {
+      populateFallbackAgyPair(cleanKey, dom, draft.agyModel || 'inherit');
+    } else if (engVal === 'codex') {
+      populateFallbackCodexPair(dom, {
+        model: draft.codexModel || '',
+        effort: draft.codexEffort || '',
+      });
+    } else if (engVal === 'claude') {
+      populateFallbackClaudePair(dom, {
+        model: draft.claudeModel || '',
+        effort: draft.claudeEffort || '',
+      });
+    }
+
+    draft.lastRenderedEngine = getSelectRenderedEngine(dom.elModel) || engVal;
+    syncFallbackSlotHintAndPill(cleanKey);
+  }
+
+  function renderSettingsFallbackUi({ syncInputs = false } = {}) {
+    const supported =
+      typeof supportsModelFallbackSettings === 'function' ? supportsModelFallbackSettings() : true;
+    for (const mKey of FALLBACK_MODE_KEYS) {
+      const dom = getFallbackSlotDom(mKey);
+      if (dom.elWrap) dom.elWrap.hidden = !supported;
+    }
+    const globalDom = getFallbackSlotDom('global');
+    if (globalDom.elGroup) globalDom.elGroup.hidden = !supported;
+    syncFallbackExpandedDom();
+    if (!supported) return;
+    for (const key of FALLBACK_SLOT_KEYS) {
+      renderSingleFallbackSlot(key, { syncInputs, preserveDrafts: !syncInputs });
+    }
+  }
+
+  function onFallbackEngineChange(slotKey) {
+    const cleanKey = normalizeFallbackSlotKey(slotKey);
+    settingsDirtyByUser = true;
+    const dom = getFallbackSlotDom(cleanKey);
+    const draft = getSettingsFallbackDraft(settingsScope, cleanKey);
+    captureFallbackDomIntoDraft(cleanKey, draft, dom);
+    const nextEng = dom.elEngine ? String(dom.elEngine.value || '').trim() : '';
+    draft.engine = nextEng;
+    if (!nextEng) {
+      if (settingsScope === 'project') {
+        const t = L();
+        const globalSaved = getSavedFallbackSlotRaw(cleanKey, 'global');
+        populateFallbackLockedModelAndTier(
+          dom,
+          globalSaved ? resolveFallbackSlotModelText(globalSaved, t) : t.settingsFbNoneOption,
+          globalSaved?.effort ? formatCodexEffortDisplay(globalSaved.effort) || globalSaved.effort : '-',
+        );
+      } else {
+        populateFallbackLockedModelAndTier(dom, L().settingsFbNoneOption, '-');
+      }
+    } else if (nextEng === 'none') {
+      populateFallbackLockedModelAndTier(dom, L().settingsFbPillDisabledProj || 'Disabled (Project)', '-');
+    } else if (nextEng === 'antigravity') {
+      populateFallbackAgyPair(cleanKey, dom, draft.agyModel || 'inherit');
+    } else if (nextEng === 'codex') {
+      populateFallbackCodexPair(dom, {
+        model: draft.codexModel || '',
+        effort: draft.codexEffort || '',
+      });
+      if (typeof loadCodexProbe === 'function') loadCodexProbe(false);
+    } else if (nextEng === 'claude') {
+      populateFallbackClaudePair(dom, {
+        model: draft.claudeModel || '',
+        effort: draft.claudeEffort || '',
+      });
+      if (typeof loadClaudeProbe === 'function') loadClaudeProbe(false);
+    }
+    draft.lastRenderedEngine = getSelectRenderedEngine(dom.elModel) || nextEng;
+    syncFallbackSlotHintAndPill(cleanKey);
+    syncSettingsActionState();
+  }
+
+  function onFallbackModelChange(slotKey) {
+    const cleanKey = normalizeFallbackSlotKey(slotKey);
+    settingsDirtyByUser = true;
+    const dom = getFallbackSlotDom(cleanKey);
+    const draft = getSettingsFallbackDraft(settingsScope, cleanKey);
+    const curEng = dom.elEngine ? String(dom.elEngine.value || '').trim() : '';
+    if (curEng === 'claude') {
+      draft.claudeModel = dom.elModel ? sanitizeDraftClaudeModel(dom.elModel.value) : '';
+      populateFallbackClaudeEffortSelect(dom.elTier, draft.claudeEffort || '');
+      const effVal = dom.elTier ? String(dom.elTier.value || '').trim().toLowerCase() : '';
+      draft.claudeEffort = effVal;
+    } else if (curEng === 'codex') {
+      draft.codexModel = dom.elModel ? sanitizeDraftCodexModel(dom.elModel.value) : '';
+      populateFallbackCodexEffortSelect(dom.elTier, draft.codexModel, draft.codexEffort || '');
+      const effVal = dom.elTier ? String(dom.elTier.value || '').trim().toLowerCase() : '';
+      draft.codexEffort = isBareCodexEffortToken(effVal) ? effVal : '';
+    } else if (curEng === 'antigravity') {
+      const groups = settingsFallbackAgyGroups[cleanKey] || [];
+      const grp = dom.elModel ? groups.find((g) => g.key === dom.elModel.value) || null : null;
+      populateSettingsTierSelect(dom.elTier, grp, grp?.defaultValue ?? '');
+      draft.agyModel = readFallbackAgySlotFromDom(cleanKey, dom);
+    }
+    syncFallbackSlotHintAndPill(cleanKey);
+    syncSettingsActionState();
+  }
+
+  function onFallbackTierChange(slotKey) {
+    const cleanKey = normalizeFallbackSlotKey(slotKey);
+    settingsDirtyByUser = true;
+    const dom = getFallbackSlotDom(cleanKey);
+    const draft = getSettingsFallbackDraft(settingsScope, cleanKey);
+    const curEng = dom.elEngine ? String(dom.elEngine.value || '').trim() : '';
+    if (curEng === 'claude') {
+      draft.claudeEffort = dom.elTier ? String(dom.elTier.value || '').trim().toLowerCase() : '';
+    } else if (curEng === 'codex') {
+      const effVal = dom.elTier ? String(dom.elTier.value || '').trim().toLowerCase() : '';
+      draft.codexEffort = isBareCodexEffortToken(effVal) ? effVal : '';
+    } else if (curEng === 'antigravity') {
+      draft.agyModel = readFallbackAgySlotFromDom(cleanKey, dom);
+    }
+    syncFallbackSlotHintAndPill(cleanKey);
+    syncSettingsActionState();
+  }
+
+  function initSettingsFallbackDomEvents() {
+    if (settingsFallbackEventsBound || typeof document === 'undefined') return;
+    settingsFallbackEventsBound = true;
+    for (const mKey of FALLBACK_MODE_KEYS) {
+      const dom = getFallbackSlotDom(mKey);
+      if (typeof dom.elToggle?.addEventListener === 'function') {
+        dom.elToggle.addEventListener('click', () => toggleSettingsFallbackSection(mKey));
+      }
+    }
+    for (const key of FALLBACK_SLOT_KEYS) {
+      const dom = getFallbackSlotDom(key);
+      if (typeof dom.elEngine?.addEventListener === 'function') {
+        dom.elEngine.addEventListener('change', () => onFallbackEngineChange(key));
+      }
+      if (typeof dom.elModel?.addEventListener === 'function') {
+        dom.elModel.addEventListener('change', () => onFallbackModelChange(key));
+      }
+      if (typeof dom.elTier?.addEventListener === 'function') {
+        dom.elTier.addEventListener('change', () => onFallbackTierChange(key));
+      }
+    }
+  }
+
+  function formatFallbackReasonText(reasonCode, t = L()) {
+    const code = String(reasonCode || '').trim().toLowerCase();
+    const loc = typeof curLocale === 'string' && curLocale ? curLocale : 'en';
+    const isZhTw = loc === 'zh-TW';
+    const isZhCn = loc === 'zh-CN';
+    const map = {
+      quota_exhausted: isZhTw ? '配額耗盡' : isZhCn ? '配额耗尽' : 'quota exhausted',
+      model_unavailable: isZhTw ? '模型不可用' : isZhCn ? '模型不可用' : 'model unavailable',
+      engine_unavailable: isZhTw ? '引擎不可用' : isZhCn ? '引擎不可用' : 'engine unavailable',
+      engine_busy: isZhTw ? '引擎忙碌 / 佇列已滿' : isZhCn ? '引擎忙碌 / 队列已满' : 'engine busy',
+      capability_incompatible: isZhTw ? '能力不相容' : isZhCn ? '能力不兼容' : 'capability incompatible',
+      transport_unreachable: isZhTw ? '遠端傳輸不可達' : isZhCn ? '传输通道不可达' : 'transport unreachable',
+      service_unavailable: isZhTw ? '服務暫時不可用' : isZhCn ? '服务暂不可用' : 'service unavailable',
+      auth_failed: isZhTw ? '鑑權失敗' : isZhCn ? '鉴权失败' : 'auth failed',
+    };
+    return map[code] || code || '';
+  }
+
+  function renderThreadFallbackPillHtml(th, t = L()) {
+    const info = th?.fallbackInfo;
+    if (!info || typeof info !== 'object') return '';
+    if (!info.applied && !info.exhausted) return '';
+    const fromDisp = info.from ? formatFallbackSlotTargetLabel(info.from, t) : '';
+    const toDisp = info.to ? formatFallbackSlotTargetLabel(info.to, t) : '';
+    const reasonTxt = formatFallbackReasonText(info.reason, t);
+    const phase = Number(info.phase) || 1;
+    if (info.exhausted) {
+      const lbl = t.fbBadgeExhaustedLabel || 'Fallback exhausted';
+      const tip =
+        typeof t.fbBannerExhausted === 'function'
+          ? t.fbBannerExhausted(reasonTxt || info.reason || '')
+          : lbl;
+      return `<span class="o2-fb-pill is-exhausted" title="${esc(tip)}">${esc(lbl)}</span>`;
+    }
+    const sameEngine =
+      info.from?.engine &&
+      info.to?.engine &&
+      String(info.from.engine).toLowerCase() === String(info.to.engine).toLowerCase();
+    const fromShort = sameEngine
+      ? info.from?.model || formatFallbackEngineShortName(info.from?.engine, t)
+      : formatFallbackEngineShortName(info.from?.engine, t);
+    const toShort = sameEngine
+      ? info.to?.model || formatFallbackEngineShortName(info.to?.engine, t)
+      : formatFallbackEngineShortName(info.to?.engine, t);
+    const lbl =
+      typeof t.fbBadgeLabel === 'function'
+        ? t.fbBadgeLabel(fromShort, toShort)
+        : `Fallback: ${fromShort} -> ${toShort}`;
+    const tip =
+      typeof t.fbBadgeTip === 'function'
+        ? t.fbBadgeTip(fromDisp || fromShort, toDisp || toShort, reasonTxt, phase)
+        : lbl;
+    return `<span class="o2-fb-pill is-applied" title="${esc(tip)}">${esc(lbl)}</span>`;
+  }
+
+  function renderThreadFallbackHeaderAndBanner(th, t = L()) {
+    const hdrFbBadge =
+      typeof document !== 'undefined' ? document.getElementById('chat-fallback-badge') : null;
+    const bannerEl =
+      typeof document !== 'undefined' ? document.getElementById('thread-fallback-banner') : null;
+    const info = th?.fallbackInfo;
+    if (!info || typeof info !== 'object' || (!info.applied && !info.exhausted)) {
+      if (hdrFbBadge) {
+        hdrFbBadge.hidden = true;
+        hdrFbBadge.textContent = '';
+        hdrFbBadge.title = '';
+      }
+      if (bannerEl) {
+        bannerEl.hidden = true;
+        bannerEl.textContent = '';
+        bannerEl.className = 'pt-thread-fallback-banner';
+      }
+      return;
+    }
+    const fromDisp = info.from ? formatFallbackSlotTargetLabel(info.from, t) : '';
+    const toDisp = info.to ? formatFallbackSlotTargetLabel(info.to, t) : '';
+    const reasonTxt = formatFallbackReasonText(info.reason, t);
+    const phase = Number(info.phase) || 1;
+    if (hdrFbBadge) {
+      hdrFbBadge.hidden = false;
+      if (info.exhausted) {
+        hdrFbBadge.className = 'o2-fb-pill is-exhausted';
+        hdrFbBadge.textContent = t.fbBadgeExhaustedLabel || 'Fallback exhausted';
+        hdrFbBadge.title =
+          typeof t.fbBannerExhausted === 'function'
+            ? t.fbBannerExhausted(reasonTxt || info.reason || '')
+            : hdrFbBadge.textContent;
+      } else {
+        const sameEngine =
+          info.from?.engine &&
+          info.to?.engine &&
+          String(info.from.engine).toLowerCase() === String(info.to.engine).toLowerCase();
+        const fromShort = sameEngine
+          ? info.from?.model || formatFallbackEngineShortName(info.from?.engine, t)
+          : formatFallbackEngineShortName(info.from?.engine, t);
+        const toShort = sameEngine
+          ? info.to?.model || formatFallbackEngineShortName(info.to?.engine, t)
+          : formatFallbackEngineShortName(info.to?.engine, t);
+        hdrFbBadge.className = 'o2-fb-pill is-applied';
+        hdrFbBadge.textContent =
+          typeof t.fbBadgeLabel === 'function'
+            ? t.fbBadgeLabel(fromShort, toShort)
+            : `Fallback: ${fromShort} -> ${toShort}`;
+        hdrFbBadge.title =
+          typeof t.fbBadgeTip === 'function'
+            ? t.fbBadgeTip(fromDisp || fromShort, toDisp || toShort, reasonTxt, phase)
+            : hdrFbBadge.textContent;
+      }
+    }
+    if (bannerEl) {
+      bannerEl.hidden = false;
+      if (info.exhausted) {
+        bannerEl.className = 'pt-thread-fallback-banner is-exhausted';
+        bannerEl.textContent =
+          typeof t.fbBannerExhausted === 'function'
+            ? t.fbBannerExhausted(reasonTxt || info.reason || '')
+            : t.fbBadgeExhaustedLabel || 'Fallback exhausted';
+      } else {
+        bannerEl.className = 'pt-thread-fallback-banner is-applied';
+        bannerEl.textContent =
+          typeof t.fbBannerApplied === 'function'
+            ? t.fbBannerApplied(fromDisp, toDisp, reasonTxt, phase)
+            : `Auto-fallback (Phase ${phase}): ${fromDisp} -> ${toDisp}`;
+      }
+    }
   }
 
   function renderSettingsScreen(syncInputs = false) {
@@ -48001,7 +49245,10 @@
       settingsScope === 'project' ? t.settingsProjectHint(projLabel) : t.settingsGlobalHint;
 
     document.getElementById('lbl-settings-models-hdr').textContent = t.settingsModelsHdr;
-    if (elBtnSettingsRefreshModels) {
+    if (typeof initSettingsFallbackDomEvents === 'function') {
+    initSettingsFallbackDomEvents();
+  }
+  if (elBtnSettingsRefreshModels) {
       elBtnSettingsRefreshModels.title = t.settingsRefreshModelsTip;
       elBtnSettingsRefreshModels.setAttribute('aria-label', t.settingsRefreshModelsTip);
     }
@@ -48027,6 +49274,9 @@
     renderSingleSettingsRow('worktree', { syncInputs });
     renderSingleSettingsRow('readOnly', { syncInputs });
     renderSingleSettingsRow('review', { syncInputs });
+    if (typeof renderSettingsFallbackUi === 'function') {
+      renderSettingsFallbackUi({ syncInputs });
+    }
 
     syncSettingsActionState();
     if (typeof renderWatchdogSettingsCard === 'function') {
@@ -48492,6 +49742,9 @@
     if (typeof resetSettingsRowDrafts === 'function') {
       resetSettingsRowDrafts();
     }
+    if (typeof resetSettingsFallbackExpandedState === 'function') {
+      resetSettingsFallbackExpandedState();
+    }
     if (elSettingsErr) {
       elSettingsErr.hidden = true;
       elSettingsErr.textContent = '';
@@ -48602,6 +49855,7 @@
     if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
     if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
     if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts();
+    if (typeof resetSettingsFallbackExpandedState === 'function') resetSettingsFallbackExpandedState();
     if (typeof syncSettingsTabIndicators === 'function') syncSettingsTabIndicators();
     elSettingsScreen.hidden = true;
     elBoardScreen.hidden = false;
@@ -48662,8 +49916,25 @@
         if (claudePatch) {
           payload.claude = claudePatch;
         }
+        const fallbacksPatch =
+          typeof buildSettingsFallbacksPatch === 'function'
+            ? buildSettingsFallbacksPatch(activeScope)
+            : null;
+        if (fallbacksPatch) {
+          payload.fallbacks = fallbacksPatch;
+        }
+        const labelCandidateIds = new Set([
+          payload.worktreeModel,
+          payload.readOnlyModel,
+          payload.reviewModel,
+        ]);
+        if (fallbacksPatch && typeof collectFallbackAgyLabelIds === 'function') {
+          for (const fid of collectFallbackAgyLabelIds(fallbacksPatch)) {
+            labelCandidateIds.add(fid);
+          }
+        }
         const payloadLabels = {};
-        for (const val of [payload.worktreeModel, payload.readOnlyModel, payload.reviewModel]) {
+        for (const val of labelCandidateIds) {
           const cleanVal = String(val || '').trim();
           if (!cleanVal || cleanVal.toLowerCase() === 'inherit') continue;
           const catHit =
@@ -49989,6 +51260,9 @@
         hdrSshBadge.hidden = true;
         hdrSshBadge.textContent = '';
       }
+    }
+    if (typeof renderThreadFallbackHeaderAndBanner === 'function') {
+      renderThreadFallbackHeaderAndBanner(th, t);
     }
     const hdrSandboxBadge = document.getElementById('chat-sandbox-badge');
     if (hdrSandboxBadge) {
@@ -64155,6 +65429,9 @@
       elTier.addEventListener('change', () => onSettingsRowTierChange(rowKind));
     }
   }
+  if (typeof initSettingsFallbackDomEvents === 'function') {
+    initSettingsFallbackDomEvents();
+  }
   if (elBtnSettingsRefreshModels) {
     elBtnSettingsRefreshModels.addEventListener('click', async () => {
       if (settingsRefreshing) return;
@@ -64223,6 +65500,17 @@
     const branch = createWorktree ? document.getElementById('f-branch').value.trim() : '';
     const model = readDispatchModelValue();
     const reasoningEffort = readDispatchReasoningEffortValue();
+    const defaultDispatchEngine =
+      typeof getEffectiveDefaultEngineForMode === 'function'
+        ? getEffectiveDefaultEngineForMode(threadType)
+        : 'antigravity';
+    const rawDispatchModelSel =
+      typeof elFModel !== 'undefined' && elFModel ? String(elFModel.value || '').trim() : '';
+    const fromSettingsDefault = Boolean(
+      engine === defaultDispatchEngine &&
+        (!rawDispatchModelSel || rawDispatchModelSel === '__follow_global__' || !model) &&
+        !reasoningEffort,
+    );
     const selectedTaskId =
       typeof supportsCoordinatorTasks === 'function' &&
       supportsCoordinatorTasks() &&
@@ -64312,6 +65600,7 @@
           engine,
           threadType,
           createWorktree,
+          fromSettingsDefault,
           ...(boardCoordId ? { coordinatorId: boardCoordId } : {}),
         }, { stripUnmatchedHostConv: true }),
         { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },

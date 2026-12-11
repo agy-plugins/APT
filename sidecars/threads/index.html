@@ -469,6 +469,7 @@
         <span id="chat-tid" class="hdr-tid"></span>
         <span id="chat-engine-badge" class="o2-engine-badge" hidden>Codex</span>
         <span id="chat-ssh-badge" class="o2-ssh-pill" hidden></span>
+        <span id="chat-fallback-badge" class="o2-fb-pill" hidden></span>
         <span id="chat-title-text" class="hdr-title"></span>
       </div>
 
@@ -504,6 +505,8 @@
         </div>
       </div>
     </div>
+
+    <div id="thread-fallback-banner" class="pt-thread-fallback-banner" role="status" hidden></div>
 
     <div id="mirror-pullback-panel" class="pt-mirror-pullback-panel" hidden></div>
 
@@ -615,6 +618,30 @@
             </div>
           </div>
           <div id="desc-set-worktree" class="settings-field-hint"></div>
+          <div id="set-worktree-fb-wrap" class="settings-fb-wrap">
+            <button type="button" id="btn-set-worktree-fb-toggle" class="settings-fb-toggle" aria-expanded="false" aria-controls="set-worktree-fb-body">
+              <span class="settings-fb-chev" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+              <span id="lbl-set-worktree-fb-toggle" class="settings-fb-toggle-lbl">Fallback model &amp; engine</span>
+              <span id="pill-set-worktree-fb" class="settings-fb-pill" hidden></span>
+            </button>
+            <div id="set-worktree-fb-body" class="settings-fb-body" hidden>
+              <div class="settings-model-row has-engine">
+                <div class="settings-col-engine">
+                  <label id="lbl-set-worktree-fb-engine" for="set-worktree-fb-engine" class="settings-sublabel">Engine</label>
+                  <select id="set-worktree-fb-engine"></select>
+                </div>
+                <div class="settings-col-model">
+                  <label id="lbl-set-worktree-fb-model" for="set-worktree-fb-model" class="settings-sublabel">Model</label>
+                  <select id="set-worktree-fb-model"></select>
+                </div>
+                <div class="settings-col-tier">
+                  <label id="lbl-set-worktree-fb-tier" for="set-worktree-fb-tier" class="settings-sublabel">Effort</label>
+                  <select id="set-worktree-fb-tier"></select>
+                </div>
+              </div>
+              <div id="desc-set-worktree-fb" class="settings-field-hint"></div>
+            </div>
+          </div>
         </div>
 
         <div class="field settings-model-group">
@@ -634,6 +661,30 @@
             </div>
           </div>
           <div id="desc-set-readonly" class="settings-field-hint"></div>
+          <div id="set-readonly-fb-wrap" class="settings-fb-wrap">
+            <button type="button" id="btn-set-readonly-fb-toggle" class="settings-fb-toggle" aria-expanded="false" aria-controls="set-readonly-fb-body">
+              <span class="settings-fb-chev" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+              <span id="lbl-set-readonly-fb-toggle" class="settings-fb-toggle-lbl">Fallback model &amp; engine</span>
+              <span id="pill-set-readonly-fb" class="settings-fb-pill" hidden></span>
+            </button>
+            <div id="set-readonly-fb-body" class="settings-fb-body" hidden>
+              <div class="settings-model-row has-engine">
+                <div class="settings-col-engine">
+                  <label id="lbl-set-readonly-fb-engine" for="set-readonly-fb-engine" class="settings-sublabel">Engine</label>
+                  <select id="set-readonly-fb-engine"></select>
+                </div>
+                <div class="settings-col-model">
+                  <label id="lbl-set-readonly-fb-model" for="set-readonly-fb-model" class="settings-sublabel">Model</label>
+                  <select id="set-readonly-fb-model"></select>
+                </div>
+                <div class="settings-col-tier">
+                  <label id="lbl-set-readonly-fb-tier" for="set-readonly-fb-tier" class="settings-sublabel">Effort</label>
+                  <select id="set-readonly-fb-tier"></select>
+                </div>
+              </div>
+              <div id="desc-set-readonly-fb" class="settings-field-hint"></div>
+            </div>
+          </div>
         </div>
 
         <div class="field settings-model-group">
@@ -653,6 +704,52 @@
             </div>
           </div>
           <div id="desc-set-review" class="settings-field-hint"></div>
+          <div id="set-review-fb-wrap" class="settings-fb-wrap">
+            <button type="button" id="btn-set-review-fb-toggle" class="settings-fb-toggle" aria-expanded="false" aria-controls="set-review-fb-body">
+              <span class="settings-fb-chev" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+              <span id="lbl-set-review-fb-toggle" class="settings-fb-toggle-lbl">Fallback model &amp; engine</span>
+              <span id="pill-set-review-fb" class="settings-fb-pill" hidden></span>
+            </button>
+            <div id="set-review-fb-body" class="settings-fb-body" hidden>
+              <div class="settings-model-row has-engine">
+                <div class="settings-col-engine">
+                  <label id="lbl-set-review-fb-engine" for="set-review-fb-engine" class="settings-sublabel">Engine</label>
+                  <select id="set-review-fb-engine"></select>
+                </div>
+                <div class="settings-col-model">
+                  <label id="lbl-set-review-fb-model" for="set-review-fb-model" class="settings-sublabel">Model</label>
+                  <select id="set-review-fb-model"></select>
+                </div>
+                <div class="settings-col-tier">
+                  <label id="lbl-set-review-fb-tier" for="set-review-fb-tier" class="settings-sublabel">Effort</label>
+                  <select id="set-review-fb-tier"></select>
+                </div>
+              </div>
+              <div id="desc-set-review-fb" class="settings-field-hint"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="set-global-fb-group" class="field settings-model-group settings-global-fb-group">
+          <div class="settings-fb-group-hdr">
+            <div id="lbl-set-global-fb" class="settings-group-label">Global Ultimate Fallback</div>
+            <span id="pill-set-global-fb" class="settings-fb-pill" hidden></span>
+          </div>
+          <div class="settings-model-row has-engine">
+            <div class="settings-col-engine">
+              <label id="lbl-set-global-fb-engine" for="set-global-fb-engine" class="settings-sublabel">Engine</label>
+              <select id="set-global-fb-engine"></select>
+            </div>
+            <div class="settings-col-model">
+              <label id="lbl-set-global-fb-model" for="set-global-fb-model" class="settings-sublabel">Model</label>
+              <select id="set-global-fb-model"></select>
+            </div>
+            <div class="settings-col-tier">
+              <label id="lbl-set-global-fb-tier" for="set-global-fb-tier" class="settings-sublabel">Effort</label>
+              <select id="set-global-fb-tier"></select>
+            </div>
+          </div>
+          <div id="desc-set-global-fb" class="settings-field-hint"></div>
         </div>
 
         <div id="settings-inherit-note" class="settings-inherit-note" hidden></div>
