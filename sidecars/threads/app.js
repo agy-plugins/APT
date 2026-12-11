@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 39;
+  const EXPECTED_SERVER_API_REVISION = 40;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -2511,6 +2511,7 @@
         `UI pinned to ${name}. Worker thread replies still match your chat language.`,
       uiLanguageSavedToast: 'Language updated',
       uiLanguageSaveErrToast: 'Failed to save UI language; reverted',
+      uiPrefsSaveErrToast: 'Failed to save view preference; restored previous setting',
       uiLanguageSaveTimeoutErr: 'Request timed out',
       uiLanguageConfirmMismatchErr: 'Sidecar did not confirm the requested UI language',
       uiLanguageUnsupportedHint:
@@ -4979,6 +4980,7 @@
         `界面已固定为 ${name}。工作线程对话仍完全跟随您的提问语种。`,
       uiLanguageSavedToast: '界面语言已切换',
       uiLanguageSaveErrToast: '保存界面语言失败，已恢复原设置',
+      uiPrefsSaveErrToast: '保存视图偏好失败，已恢复原设置',
       uiLanguageSaveTimeoutErr: '保存请求超时',
       uiLanguageConfirmMismatchErr: '服务端未确认所选界面语言',
       uiLanguageUnsupportedHint:
@@ -7435,6 +7437,7 @@
         `介面已固定為 ${name}。工作執行緒對話仍完全跟隨您的提問語種。`,
       uiLanguageSavedToast: '介面語言已切換',
       uiLanguageSaveErrToast: '儲存介面語言失敗，已還原原設定',
+      uiPrefsSaveErrToast: '儲存檢視偏好失敗，已還原原設定',
       uiLanguageSaveTimeoutErr: '儲存請求逾時',
       uiLanguageConfirmMismatchErr: '伺服端未確認所選介面語言',
       uiLanguageUnsupportedHint:
@@ -9037,6 +9040,589 @@
     }
   }
   let activeSettingsTab = readSavedSettingsTab();
+  const UI_PREFS_DEFAULTS = Object.freeze({
+    companionSkin: 'orb',
+    motionPreference: 'normal',
+    layoutWidthMode: 'wide',
+    statusTintMode: 'off',
+    boardGroupMode: 'grouped',
+    threadsSectionCollapsed: false,
+    tasksCollapsed: true,
+    archivedThreadsCollapsed: false,
+    settingsActiveTab: 'models',
+  });
+  const UI_PREFS_KEYS = Object.freeze(Object.keys(UI_PREFS_DEFAULTS));
+  const confirmedUiPrefs = { ...UI_PREFS_DEFAULTS };
+  const confirmedUiPrefsKeys = new Set();
+  const pendingUiPrefsPatch = {};
+  const inFlightUiPrefsKeys = new Set();
+  const transientUiPrefsOverrides = new Set();
+  const uiPrefsSaveSeqByKey = new Map();
+  let uiPrefsSaveSeq = 0;
+  let uiPrefsQueueRunning = false;
+  let uiPrefsSaveInFlightPromise = null;
+  let uiPrefsFlushPromise = null;
+  let uiPrefsBootHydrated = false;
+  let lastPersistedSettingsTab = activeSettingsTab;
+
+  function normalizeSingleUiPref(key, raw) {
+    if (key === 'companionSkin') {
+      if (typeof raw !== 'string') return { ok: false };
+      const clean = raw.trim();
+      const allowed =
+        typeof GOAL_COMPANION_SKINS !== 'undefined' && Array.isArray(GOAL_COMPANION_SKINS)
+          ? GOAL_COMPANION_SKINS
+          : ['orb', 'pixel', 'geo', 'fluid', 'pulse', 'bot'];
+      return allowed.includes(clean) ? { ok: true, value: clean } : { ok: false };
+    }
+    if (key === 'motionPreference') {
+      if (typeof raw !== 'string') return { ok: false };
+      const clean = raw.trim();
+      const allowed =
+        typeof GOAL_COMPANION_MOTION_PREFS !== 'undefined' &&
+        Array.isArray(GOAL_COMPANION_MOTION_PREFS)
+          ? GOAL_COMPANION_MOTION_PREFS
+          : ['normal', 'soft', 'off'];
+      return allowed.includes(clean) ? { ok: true, value: clean } : { ok: false };
+    }
+    if (key === 'layoutWidthMode') {
+      if (typeof raw !== 'string') return { ok: false };
+      const clean = raw.trim();
+      const allowed =
+        typeof LAYOUT_WIDTH_MODES !== 'undefined' && Array.isArray(LAYOUT_WIDTH_MODES)
+          ? LAYOUT_WIDTH_MODES
+          : ['fixed', 'wide', 'fill'];
+      return allowed.includes(clean) ? { ok: true, value: clean } : { ok: false };
+    }
+    if (key === 'statusTintMode') {
+      if (typeof raw !== 'string') return { ok: false };
+      const clean = raw.trim();
+      const allowed =
+        typeof STATUS_TINT_MODES !== 'undefined' && Array.isArray(STATUS_TINT_MODES)
+          ? STATUS_TINT_MODES
+          : ['on', 'off'];
+      return allowed.includes(clean) ? { ok: true, value: clean } : { ok: false };
+    }
+    if (key === 'boardGroupMode') {
+      if (typeof raw !== 'string') return { ok: false };
+      const clean = raw.trim();
+      return clean === 'grouped' || clean === 'flat' ? { ok: true, value: clean } : { ok: false };
+    }
+    if (
+      key === 'threadsSectionCollapsed' ||
+      key === 'tasksCollapsed' ||
+      key === 'archivedThreadsCollapsed'
+    ) {
+      return typeof raw === 'boolean' ? { ok: true, value: raw } : { ok: false };
+    }
+    if (key === 'settingsActiveTab') {
+      if (typeof raw !== 'string') return { ok: false };
+      const clean = raw.trim().toLowerCase();
+      const allowed =
+        typeof SETTINGS_TABS !== 'undefined'
+          ? [...SETTINGS_TABS]
+          : ['models', 'engines', 'automation', 'general'];
+      return allowed.includes(clean) ? { ok: true, value: clean } : { ok: false };
+    }
+    return { ok: false };
+  }
+
+  function normalizeUiPrefsPatch(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const out = {};
+    const keys =
+      typeof UI_PREFS_KEYS !== 'undefined'
+        ? UI_PREFS_KEYS
+        : [
+            'companionSkin',
+            'motionPreference',
+            'layoutWidthMode',
+            'statusTintMode',
+            'boardGroupMode',
+            'threadsSectionCollapsed',
+            'tasksCollapsed',
+            'archivedThreadsCollapsed',
+            'settingsActiveTab',
+          ];
+    for (const k of keys) {
+      if (!Object.prototype.hasOwnProperty.call(raw, k)) continue;
+      const res = normalizeSingleUiPref(k, raw[k]);
+      if (res.ok) out[k] = res.value;
+    }
+    return Object.keys(out).length > 0 ? out : null;
+  }
+
+  function getLiveUiPrefValue(key) {
+    if (key === 'companionSkin') {
+      return typeof goalCompanionSkin !== 'undefined' ? goalCompanionSkin : 'orb';
+    }
+    if (key === 'motionPreference') {
+      return typeof motionPreference !== 'undefined' ? motionPreference : 'normal';
+    }
+    if (key === 'layoutWidthMode') {
+      return typeof layoutWidthMode !== 'undefined' ? layoutWidthMode : 'wide';
+    }
+    if (key === 'statusTintMode') {
+      return typeof statusTintMode !== 'undefined' ? statusTintMode : 'off';
+    }
+    if (key === 'boardGroupMode') {
+      return typeof boardGroupMode !== 'undefined' ? boardGroupMode : 'grouped';
+    }
+    if (key === 'threadsSectionCollapsed') {
+      return typeof threadsSectionCollapsed !== 'undefined' ? Boolean(threadsSectionCollapsed) : false;
+    }
+    if (key === 'tasksCollapsed') {
+      return typeof tasksCardCollapsed !== 'undefined' ? Boolean(tasksCardCollapsed) : true;
+    }
+    if (key === 'archivedThreadsCollapsed') {
+      return typeof archivedThreadsCollapsed !== 'undefined'
+        ? Boolean(archivedThreadsCollapsed)
+        : false;
+    }
+    if (key === 'settingsActiveTab') {
+      return typeof activeSettingsTab !== 'undefined' ? activeSettingsTab : 'models';
+    }
+    return undefined;
+  }
+
+  function writeUiPrefLocalStorage(key, value) {
+    if (key === 'companionSkin') {
+      return typeof writeGoalCompanionSkinPref === 'function'
+        ? writeGoalCompanionSkinPref(value)
+        : false;
+    }
+    if (key === 'motionPreference') {
+      return typeof writeMotionPreference === 'function' ? writeMotionPreference(value) : false;
+    }
+    if (key === 'layoutWidthMode') {
+      return typeof writeLayoutWidthMode === 'function' ? writeLayoutWidthMode(value) : false;
+    }
+    if (key === 'statusTintMode') {
+      return typeof writeStatusTintMode === 'function' ? writeStatusTintMode(value) : false;
+    }
+    if (key === 'boardGroupMode') {
+      return typeof writeBoardGroupModePref === 'function'
+        ? writeBoardGroupModePref(value)
+        : false;
+    }
+    if (key === 'threadsSectionCollapsed') {
+      return typeof writeThreadsSectionCollapsedPref === 'function'
+        ? writeThreadsSectionCollapsedPref(Boolean(value))
+        : false;
+    }
+    if (key === 'tasksCollapsed') {
+      return typeof writeTasksCardCollapsedPref === 'function'
+        ? writeTasksCardCollapsedPref(Boolean(value))
+        : false;
+    }
+    if (key === 'archivedThreadsCollapsed') {
+      return typeof writeArchivedThreadsCollapsedPref === 'function'
+        ? writeArchivedThreadsCollapsedPref(Boolean(value))
+        : false;
+    }
+    if (key === 'settingsActiveTab') {
+      return typeof writeSavedSettingsTab === 'function' ? writeSavedSettingsTab(value) : false;
+    }
+    return false;
+  }
+
+  function markUiPrefTransientOverride(key) {
+    if (typeof transientUiPrefsOverrides !== 'undefined' && key) {
+      transientUiPrefsOverrides.add(key);
+    }
+  }
+
+  function clearUiPrefTransientOverride(key) {
+    if (typeof transientUiPrefsOverrides !== 'undefined' && key) {
+      transientUiPrefsOverrides.delete(key);
+    }
+  }
+
+  function syncThreadsSectionCollapsedDomState(collapsed) {
+    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
+    const sec =
+      document.getElementById?.('o2-threads-section') || document.querySelector('.o2-threads');
+    const toggleBtn =
+      document.getElementById?.('btn-threads-toggle') ||
+      sec?.querySelector?.('#btn-threads-toggle');
+    const listEl =
+      document.getElementById?.('o2-threads-list') ||
+      sec?.querySelector?.('#o2-threads-list') ||
+      sec?.querySelector?.('.o2-threads-list');
+    sec?.classList?.toggle?.('collapsed', Boolean(collapsed));
+    toggleBtn?.setAttribute?.('aria-expanded', collapsed ? 'false' : 'true');
+    if (listEl) listEl.hidden = Boolean(collapsed);
+  }
+
+  function syncTasksCardCollapsedDomState(collapsed) {
+    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
+    const liveCard = document.querySelector('.overview-live-card');
+    const card = (liveCard || document).querySelector?.('#tasks-progress-card');
+    const toggleBtn = (liveCard || document).querySelector?.('[data-action="toggle-tasks"]');
+    const isInlineHdr = Boolean(card && card.querySelector?.('[data-action="toggle-tasks"]'));
+    if (liveCard) {
+      liveCard.classList?.toggle?.('is-tasks-collapsed', Boolean(collapsed));
+      liveCard.classList?.toggle?.('is-tasks-expanded', !collapsed);
+    }
+    card?.classList?.toggle?.('collapsed', Boolean(collapsed));
+    if (card && !isInlineHdr) {
+      card.hidden = Boolean(collapsed);
+    }
+    toggleBtn?.setAttribute?.('aria-expanded', collapsed ? 'false' : 'true');
+  }
+
+  function applySingleUiPrefToStateAndDom(key, value, opts = {}) {
+    const fromBoot = Boolean(opts?.fromBoot);
+    const skipBoardRender = Boolean(opts?.skipBoardRender);
+    if (key === 'companionSkin') {
+      if (fromBoot) {
+        if (typeof goalCompanionSkin !== 'undefined') goalCompanionSkin = value;
+      } else if (typeof setGoalCompanionSkin === 'function') {
+        setGoalCompanionSkin(value, { persist: false, fromServerSync: true });
+      } else if (typeof goalCompanionSkin !== 'undefined') {
+        goalCompanionSkin = value;
+      }
+      return true;
+    }
+    if (key === 'motionPreference') {
+      if (fromBoot) {
+        if (typeof motionPreference !== 'undefined') motionPreference = value;
+        if (typeof applyMotionPreference === 'function') applyMotionPreference(value);
+      } else if (typeof setMotionPreference === 'function') {
+        setMotionPreference(value, { persist: false, fromServerSync: true });
+      } else if (typeof applyMotionPreference === 'function') {
+        if (typeof motionPreference !== 'undefined') motionPreference = value;
+        applyMotionPreference(value);
+      }
+      return true;
+    }
+    if (key === 'layoutWidthMode') {
+      if (fromBoot) {
+        if (typeof layoutWidthMode !== 'undefined') layoutWidthMode = value;
+        if (typeof applyLayoutWidthMode === 'function') applyLayoutWidthMode(value);
+      } else if (typeof setLayoutWidthMode === 'function') {
+        setLayoutWidthMode(value, { silent: true, persist: false, fromServerSync: true });
+      } else if (typeof applyLayoutWidthMode === 'function') {
+        if (typeof layoutWidthMode !== 'undefined') layoutWidthMode = value;
+        applyLayoutWidthMode(value);
+      }
+      return true;
+    }
+    if (key === 'statusTintMode') {
+      if (fromBoot) {
+        if (typeof statusTintMode !== 'undefined') statusTintMode = value;
+        if (typeof applyStatusTintMode === 'function') applyStatusTintMode(value);
+      } else if (typeof setStatusTintMode === 'function') {
+        setStatusTintMode(value, { persist: false, fromServerSync: true });
+      } else if (typeof applyStatusTintMode === 'function') {
+        if (typeof statusTintMode !== 'undefined') statusTintMode = value;
+        applyStatusTintMode(value);
+      }
+      return true;
+    }
+    if (key === 'boardGroupMode') {
+      if (fromBoot) {
+        if (typeof boardGroupMode !== 'undefined') boardGroupMode = value;
+      } else if (typeof setBoardGroupMode === 'function') {
+        setBoardGroupMode(value, { persist: false, fromServerSync: true, skipBoardRender });
+      } else if (typeof boardGroupMode !== 'undefined') {
+        boardGroupMode = value;
+      }
+      return true;
+    }
+    if (key === 'threadsSectionCollapsed') {
+      const next = Boolean(value);
+      if (typeof threadsSectionCollapsed !== 'undefined') {
+        threadsSectionCollapsed = next;
+      }
+      if (!fromBoot) {
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        syncThreadsSectionCollapsedDomState(next);
+        if (!skipBoardRender && typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+          renderBoard(lastSnap);
+        }
+        if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
+      }
+      return true;
+    }
+    if (key === 'tasksCollapsed') {
+      const next = Boolean(value);
+      if (typeof tasksCardCollapsed !== 'undefined') {
+        tasksCardCollapsed = next;
+      }
+      if (!fromBoot) {
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        syncTasksCardCollapsedDomState(next);
+        if (!skipBoardRender && typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+          renderBoard(lastSnap);
+        }
+      }
+      return true;
+    }
+    if (key === 'archivedThreadsCollapsed') {
+      const next = Boolean(value);
+      if (fromBoot) {
+        if (typeof archivedThreadsCollapsed !== 'undefined') archivedThreadsCollapsed = next;
+      } else if (typeof setArchivedThreadsCollapsed === 'function') {
+        setArchivedThreadsCollapsed(next, { persist: false, fromServerSync: true });
+      } else if (typeof archivedThreadsCollapsed !== 'undefined') {
+        archivedThreadsCollapsed = next;
+      }
+      return true;
+    }
+    if (key === 'settingsActiveTab') {
+      if (typeof lastPersistedSettingsTab !== 'undefined') {
+        lastPersistedSettingsTab = value;
+      }
+      if (fromBoot) {
+        if (typeof activeSettingsTab !== 'undefined') activeSettingsTab = value;
+      } else if (typeof setActiveSettingsTab === 'function') {
+        setActiveSettingsTab(value, { persist: false, fromServerSync: true, focus: false });
+      } else if (typeof activeSettingsTab !== 'undefined') {
+        activeSettingsTab = value;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function readBootUiPrefsSync() {
+    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
+      return null;
+    }
+    try {
+      const meta = document.querySelector('meta[name="pt-client-boot"]');
+      if (!meta || typeof meta.getAttribute !== 'function') return null;
+      const raw = String(meta.getAttribute('content') || '').trim();
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      return normalizeUiPrefsPatch(parsed.uiPrefs);
+    } catch {
+      return null;
+    }
+  }
+
+  function hydrateInitialUiPrefsFromBoot() {
+    const bootPatch = readBootUiPrefsSync();
+    if (!bootPatch) return false;
+    uiPrefsBootHydrated = true;
+    for (const k of UI_PREFS_KEYS) {
+      if (!Object.prototype.hasOwnProperty.call(bootPatch, k)) continue;
+      if (Object.prototype.hasOwnProperty.call(pendingUiPrefsPatch, k)) continue;
+      if (inFlightUiPrefsKeys.has(k)) continue;
+      if ((uiPrefsSaveSeqByKey.get(k) || 0) > 0) continue;
+      confirmedUiPrefs[k] = bootPatch[k];
+      confirmedUiPrefsKeys.add(k);
+      writeUiPrefLocalStorage(k, bootPatch[k]);
+      if (!transientUiPrefsOverrides.has(k)) {
+        applySingleUiPrefToStateAndDom(k, bootPatch[k], { fromBoot: true });
+      }
+    }
+    return true;
+  }
+
+  function resolvePersistedSettingsTabForOpen() {
+    const confirmedFallback =
+      typeof confirmedUiPrefsKeys !== 'undefined' &&
+      confirmedUiPrefsKeys.has('settingsActiveTab') &&
+      typeof confirmedUiPrefs !== 'undefined'
+        ? confirmedUiPrefs.settingsActiveTab
+        : '';
+    const memFallback =
+      typeof lastPersistedSettingsTab !== 'undefined' && lastPersistedSettingsTab
+        ? lastPersistedSettingsTab
+        : confirmedFallback ||
+          (typeof activeSettingsTab !== 'undefined' ? activeSettingsTab : 'models');
+    if (typeof readSavedSettingsTab === 'function') {
+      return readSavedSettingsTab({ fallback: memFallback });
+    }
+    return typeof normalizeSettingsTab === 'function'
+      ? normalizeSettingsTab(memFallback)
+      : 'models';
+  }
+
+  function captureUiPrefsHintToken() {
+    const seqs = {};
+    for (const k of UI_PREFS_KEYS) {
+      seqs[k] = uiPrefsSaveSeqByKey.get(k) || 0;
+    }
+    return {
+      seq: uiPrefsSaveSeq,
+      seqs,
+    };
+  }
+
+  function applyServerUiPrefsHint(data, token = null, opts = {}) {
+    if (!data || typeof data !== 'object') return false;
+    const rawUiPrefs = data.uiPrefs !== undefined ? data.uiPrefs : data.settings?.uiPrefs;
+    const patch = normalizeUiPrefsPatch(rawUiPrefs);
+    if (!patch) return false;
+    let appliedAny = false;
+    const skipBoardRender = Boolean(opts?.skipBoardRender);
+    for (const k of UI_PREFS_KEYS) {
+      if (!Object.prototype.hasOwnProperty.call(patch, k)) continue;
+      if (Object.prototype.hasOwnProperty.call(pendingUiPrefsPatch, k)) continue;
+      if (inFlightUiPrefsKeys.has(k)) continue;
+      const curSeq = uiPrefsSaveSeqByKey.get(k) || 0;
+      if (token && token.seqs && Number(token.seqs[k] || 0) !== curSeq) {
+        continue;
+      }
+      const nextVal = patch[k];
+      confirmedUiPrefs[k] = nextVal;
+      confirmedUiPrefsKeys.add(k);
+      writeUiPrefLocalStorage(k, nextVal);
+      if (k === 'settingsActiveTab') {
+        lastPersistedSettingsTab = nextVal;
+      }
+      if (!transientUiPrefsOverrides.has(k) && getLiveUiPrefValue(k) !== nextVal) {
+        applySingleUiPrefToStateAndDom(k, nextVal, {
+          fromServerSync: true,
+          skipBoardRender,
+        });
+        appliedAny = true;
+      }
+    }
+    return appliedAny;
+  }
+
+  function queueUiPrefsPersist(patch) {
+    if (typeof supportsUiPrefsPersistence !== 'function' || !supportsUiPrefsPersistence()) {
+      return Promise.resolve({ ok: false, skipped: 'unsupported' });
+    }
+    if (typeof postApi !== 'function') {
+      return Promise.resolve({ ok: false, skipped: 'no_post_api' });
+    }
+    const cleanPatch = normalizeUiPrefsPatch(patch);
+    if (!cleanPatch) {
+      return Promise.resolve({ ok: false, skipped: 'empty_patch' });
+    }
+    for (const [k, v] of Object.entries(cleanPatch)) {
+      uiPrefsSaveSeq += 1;
+      uiPrefsSaveSeqByKey.set(k, uiPrefsSaveSeq);
+      pendingUiPrefsPatch[k] = v;
+      transientUiPrefsOverrides.delete(k);
+    }
+    if (!uiPrefsQueueRunning) {
+      uiPrefsQueueRunning = true;
+      uiPrefsFlushPromise = (async () => {
+        try {
+          // Wait one microtask so synchronous multi-setter resets coalesce into one POST
+          await Promise.resolve();
+          while (Object.keys(pendingUiPrefsPatch).length > 0) {
+            const batchPatch = {};
+            const batchSeqs = {};
+            for (const k of UI_PREFS_KEYS) {
+              if (!Object.prototype.hasOwnProperty.call(pendingUiPrefsPatch, k)) continue;
+              batchPatch[k] = pendingUiPrefsPatch[k];
+              batchSeqs[k] = uiPrefsSaveSeqByKey.get(k) || 0;
+              delete pendingUiPrefsPatch[k];
+              inFlightUiPrefsKeys.add(k);
+            }
+            const payload = { scope: 'global', uiPrefs: batchPatch };
+            let ok = false;
+            let res = null;
+            try {
+              const reqPromise = postApi('/api/settings_save', null, payload, {
+                timeoutMs: 0,
+                allowGetFallback: false,
+                expectServerInfo: true,
+                skipServerLocaleHint: true,
+                skipServerUiPrefsHint: true,
+              });
+              uiPrefsSaveInFlightPromise = reqPromise;
+              res = await reqPromise;
+              ok = Boolean(res?.ok);
+            } catch {
+              ok = false;
+            } finally {
+              uiPrefsSaveInFlightPromise = null;
+              for (const k of Object.keys(batchPatch)) {
+                inFlightUiPrefsKeys.delete(k);
+              }
+            }
+            if (ok) {
+              const srvRaw =
+                res?.uiPrefs && typeof res.uiPrefs === 'object'
+                  ? res.uiPrefs
+                  : res?.settings?.uiPrefs;
+              const srvNorm = normalizeUiPrefsPatch(srvRaw);
+              for (const k of UI_PREFS_KEYS) {
+                if (srvNorm && Object.prototype.hasOwnProperty.call(srvNorm, k)) {
+                  confirmedUiPrefs[k] = srvNorm[k];
+                  confirmedUiPrefsKeys.add(k);
+                } else if (Object.prototype.hasOwnProperty.call(batchPatch, k)) {
+                  confirmedUiPrefs[k] = batchPatch[k];
+                  confirmedUiPrefsKeys.add(k);
+                }
+              }
+              if (typeof loadedSettingsData !== 'undefined' && loadedSettingsData?.settings) {
+                loadedSettingsData.settings = {
+                  ...loadedSettingsData.settings,
+                  uiPrefs: { ...confirmedUiPrefs },
+                };
+              }
+              for (const k of UI_PREFS_KEYS) {
+                if (!confirmedUiPrefsKeys.has(k)) continue;
+                if (Object.prototype.hasOwnProperty.call(pendingUiPrefsPatch, k)) continue;
+                if (inFlightUiPrefsKeys.has(k)) continue;
+                if (
+                  Object.prototype.hasOwnProperty.call(batchSeqs, k) &&
+                  (uiPrefsSaveSeqByKey.get(k) || 0) !== batchSeqs[k]
+                ) {
+                  continue;
+                }
+                const targetVal = confirmedUiPrefs[k];
+                writeUiPrefLocalStorage(k, targetVal);
+                if (k === 'settingsActiveTab') {
+                  lastPersistedSettingsTab = targetVal;
+                }
+                if (!transientUiPrefsOverrides.has(k) && getLiveUiPrefValue(k) !== targetVal) {
+                  applySingleUiPrefToStateAndDom(k, targetVal, { fromServerSync: true });
+                }
+              }
+            } else {
+              let rolledBackAny = false;
+              for (const k of Object.keys(batchPatch)) {
+                if (Object.prototype.hasOwnProperty.call(pendingUiPrefsPatch, k)) continue;
+                if ((uiPrefsSaveSeqByKey.get(k) || 0) !== batchSeqs[k]) continue;
+                const fallbackVal = confirmedUiPrefsKeys.has(k)
+                  ? confirmedUiPrefs[k]
+                  : UI_PREFS_DEFAULTS[k];
+                writeUiPrefLocalStorage(k, fallbackVal);
+                if (k === 'settingsActiveTab') {
+                  lastPersistedSettingsTab = fallbackVal;
+                }
+                if (!transientUiPrefsOverrides.has(k) && getLiveUiPrefValue(k) !== fallbackVal) {
+                  applySingleUiPrefToStateAndDom(k, fallbackVal, { fromServerSync: true });
+                }
+                rolledBackAny = true;
+              }
+              if (rolledBackAny && typeof flashToast === 'function') {
+                const t = typeof L === 'function' ? L() : {};
+                flashToast(
+                  t.uiPrefsSaveErrToast || 'Failed to save view preference; restored previous setting',
+                  'err',
+                  3600,
+                );
+              }
+            }
+          }
+          return { ok: true, uiPrefs: { ...confirmedUiPrefs } };
+        } finally {
+          uiPrefsQueueRunning = false;
+          uiPrefsFlushPromise = null;
+        }
+      })();
+    }
+    return uiPrefsFlushPromise;
+  }
+
+  hydrateInitialUiPrefsFromBoot();
   let externalCodexExpanded = false;
   let externalCodexLoading = false;
   let externalCodexLoaded = false;
@@ -14846,16 +15432,38 @@
     return typeof boardGroupMode !== 'undefined' && boardGroupMode === 'flat' ? 'flat' : 'grouped';
   }
 
-  function setBoardGroupMode(nextMode) {
+  function setBoardGroupMode(nextMode, opts = {}) {
     const normalized = nextMode === 'flat' ? 'flat' : 'grouped';
+    const persist = !opts || opts.persist !== false;
+    const fromServerSync = Boolean(opts && opts.fromServerSync);
+    const skipBoardRender = Boolean(opts && opts.skipBoardRender);
     if (typeof boardGroupMode !== 'undefined' && boardGroupMode === normalized) {
       return false;
     }
     if (typeof boardGroupMode !== 'undefined') boardGroupMode = normalized;
-    writeBoardGroupModePref(normalized);
+    if (!fromServerSync && persist) {
+      if (typeof clearUiPrefTransientOverride === 'function') {
+        clearUiPrefTransientOverride('boardGroupMode');
+      }
+      if (typeof writeBoardGroupModePref === 'function') {
+        writeBoardGroupModePref(normalized);
+      }
+      if (typeof queueUiPrefsPersist === 'function') {
+        queueUiPrefsPersist({ boardGroupMode: normalized });
+      }
+    } else if (!fromServerSync && !persist) {
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('boardGroupMode');
+      }
+    }
     if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
     if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
-    if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+    if (
+      !skipBoardRender &&
+      typeof lastSnap !== 'undefined' &&
+      lastSnap &&
+      typeof renderBoard === 'function'
+    ) {
       renderBoard(lastSnap);
     }
     return true;
@@ -28085,6 +28693,7 @@
         locale: normBootLoc(parsed.locale),
         uiLanguage: normBootUiLang(parsed.uiLanguage),
         detectedLocale: normBootLoc(parsed.detectedLocale),
+        uiPrefs: typeof normalizeUiPrefsPatch === 'function' ? normalizeUiPrefsPatch(parsed.uiPrefs) : null,
         capabilities,
         fromMeta: true,
       };
@@ -28150,6 +28759,13 @@
     return (
       typeof serverCapabilities !== 'undefined' &&
       serverCapabilities.has('ui_language_setting')
+    );
+  }
+
+  function supportsUiPrefsPersistence() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('ui_prefs_persistence')
     );
   }
 
@@ -29055,10 +29671,15 @@
       allowGetFallback = true,
       expectServerInfo = false,
       skipServerLocaleHint = false,
+      skipServerUiPrefsHint = false,
     } = options || {};
     const uiLangToken =
       !skipServerLocaleHint && typeof captureUiLanguageHintToken === 'function'
         ? captureUiLanguageHintToken()
+        : null;
+    const uiPrefsToken =
+      !skipServerUiPrefsHint && typeof captureUiPrefsHintToken === 'function'
+        ? captureUiPrefsHintToken()
         : null;
     const postResult = await fetchJsonWithTimeout(
       postPath,
@@ -29083,6 +29704,9 @@
         }
       }
       inspectServerInfo(json, { expectServerInfo });
+      if (!skipServerUiPrefsHint && typeof applyServerUiPrefsHint === 'function') {
+        applyServerUiPrefsHint(json, uiPrefsToken);
+      }
       return json;
     }
 
@@ -29104,6 +29728,9 @@
       }
     }
     inspectServerInfo(json2, { expectServerInfo });
+    if (!skipServerUiPrefsHint && typeof applyServerUiPrefsHint === 'function') {
+      applyServerUiPrefsHint(json2, uiPrefsToken);
+    }
     return json2;
   }
 
@@ -32233,8 +32860,8 @@
       let stateChanged = false;
       if (typeof threadsSectionCollapsed !== 'undefined' && threadsSectionCollapsed) {
         threadsSectionCollapsed = false;
-        if (typeof writeThreadsSectionCollapsedPref === 'function') {
-          writeThreadsSectionCollapsedPref(false);
+        if (typeof markUiPrefTransientOverride === 'function') {
+          markUiPrefTransientOverride('threadsSectionCollapsed');
         }
         stateChanged = true;
       }
@@ -32352,8 +32979,14 @@
         setArchivedSubtab('threads');
       }
       if (typeof archivedThreadsCollapsed !== 'undefined' && archivedThreadsCollapsed) {
-        if (typeof setArchivedThreadsCollapsed === 'function') setArchivedThreadsCollapsed(false);
-        else archivedThreadsCollapsed = false;
+        if (typeof setArchivedThreadsCollapsed === 'function') {
+          setArchivedThreadsCollapsed(false, { persist: false });
+        } else {
+          archivedThreadsCollapsed = false;
+          if (typeof markUiPrefTransientOverride === 'function') {
+            markUiPrefTransientOverride('archivedThreadsCollapsed');
+          }
+        }
       }
       switchBoardTab('archived');
       return true;
@@ -35772,11 +36405,17 @@
               ? Boolean(threadsSectionCollapsed)
               : false;
           const nextCollapsed = !curCollapsed;
+          if (typeof clearUiPrefTransientOverride === 'function') {
+            clearUiPrefTransientOverride('threadsSectionCollapsed');
+          }
           if (typeof threadsSectionCollapsed !== 'undefined') {
             threadsSectionCollapsed = nextCollapsed;
           }
           if (typeof writeThreadsSectionCollapsedPref === 'function') {
             writeThreadsSectionCollapsedPref(nextCollapsed);
+          }
+          if (typeof queueUiPrefsPersist === 'function') {
+            queueUiPrefsPersist({ threadsSectionCollapsed: nextCollapsed });
           }
           const sec =
             actionEl.closest?.('.o2-threads') ||
@@ -35870,8 +36509,14 @@
         if (action === 'toggle-tasks') {
           if (actionEl.disabled || actionEl.classList?.contains?.('is-static')) return;
           tasksCardCollapsed = !tasksCardCollapsed;
+          if (typeof clearUiPrefTransientOverride === 'function') {
+            clearUiPrefTransientOverride('tasksCollapsed');
+          }
           if (typeof writeTasksCardCollapsedPref === 'function') {
             writeTasksCardCollapsedPref(tasksCardCollapsed);
+          }
+          if (typeof queueUiPrefsPersist === 'function') {
+            queueUiPrefsPersist({ tasksCollapsed: Boolean(tasksCardCollapsed) });
           }
           const liveCard =
             actionEl.closest?.('.overview-live-card') ||
@@ -40130,7 +40775,9 @@
     return true;
   }
 
-  function setGoalCompanionSkin(skin) {
+  function setGoalCompanionSkin(skin, opts = null) {
+    const persist = !opts || opts.persist !== false;
+    const fromServerSync = Boolean(opts && opts.fromServerSync);
     const list =
       typeof GOAL_COMPANION_SKINS !== 'undefined' && Array.isArray(GOAL_COMPANION_SKINS)
         ? GOAL_COMPANION_SKINS
@@ -40139,8 +40786,20 @@
     if (typeof goalCompanionSkin !== 'undefined') {
       goalCompanionSkin = normalized;
     }
-    if (typeof writeGoalCompanionSkinPref === 'function') {
-      writeGoalCompanionSkinPref(normalized);
+    if (!fromServerSync && persist) {
+      if (typeof clearUiPrefTransientOverride === 'function') {
+        clearUiPrefTransientOverride('companionSkin');
+      }
+      if (typeof writeGoalCompanionSkinPref === 'function') {
+        writeGoalCompanionSkinPref(normalized);
+      }
+      if (typeof queueUiPrefsPersist === 'function') {
+        queueUiPrefsPersist({ companionSkin: normalized });
+      }
+    } else if (!fromServerSync && !persist) {
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('companionSkin');
+      }
     }
     renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
     if (typeof renderAppearanceSettingsCard === 'function') {
@@ -40154,7 +40813,9 @@
     return setGoalCompanionSkin(nextSkin);
   }
 
-  function setMotionPreference(pref) {
+  function setMotionPreference(pref, opts = null) {
+    const persist = !opts || opts.persist !== false;
+    const fromServerSync = Boolean(opts && opts.fromServerSync);
     const list =
       typeof GOAL_COMPANION_MOTION_PREFS !== 'undefined' && Array.isArray(GOAL_COMPANION_MOTION_PREFS)
         ? GOAL_COMPANION_MOTION_PREFS
@@ -40163,8 +40824,20 @@
     if (typeof motionPreference !== 'undefined') {
       motionPreference = normalized;
     }
-    if (typeof writeMotionPreference === 'function') {
-      writeMotionPreference(normalized);
+    if (!fromServerSync && persist) {
+      if (typeof clearUiPrefTransientOverride === 'function') {
+        clearUiPrefTransientOverride('motionPreference');
+      }
+      if (typeof writeMotionPreference === 'function') {
+        writeMotionPreference(normalized);
+      }
+      if (typeof queueUiPrefsPersist === 'function') {
+        queueUiPrefsPersist({ motionPreference: normalized });
+      }
+    } else if (!fromServerSync && !persist) {
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('motionPreference');
+      }
     }
     if (typeof applyMotionPreference === 'function') {
       applyMotionPreference(normalized);
@@ -40197,7 +40870,9 @@
     };
   }
 
-  function setStatusTintMode(mode) {
+  function setStatusTintMode(mode, opts = null) {
+    const persist = !opts || opts.persist !== false;
+    const fromServerSync = Boolean(opts && opts.fromServerSync);
     const list =
       typeof STATUS_TINT_MODES !== 'undefined' && Array.isArray(STATUS_TINT_MODES)
         ? STATUS_TINT_MODES
@@ -40206,8 +40881,20 @@
     if (typeof statusTintMode !== 'undefined') {
       statusTintMode = normalized;
     }
-    if (typeof writeStatusTintMode === 'function') {
-      writeStatusTintMode(normalized);
+    if (!fromServerSync && persist) {
+      if (typeof clearUiPrefTransientOverride === 'function') {
+        clearUiPrefTransientOverride('statusTintMode');
+      }
+      if (typeof writeStatusTintMode === 'function') {
+        writeStatusTintMode(normalized);
+      }
+      if (typeof queueUiPrefsPersist === 'function') {
+        queueUiPrefsPersist({ statusTintMode: normalized });
+      }
+    } else if (!fromServerSync && !persist) {
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('statusTintMode');
+      }
     }
     if (typeof applyStatusTintMode === 'function') {
       applyStatusTintMode(normalized);
@@ -40219,7 +40906,9 @@
   }
 
   function setLayoutWidthMode(mode, opts = null) {
-    const silent = Boolean(opts && opts.silent);
+    const fromServerSync = Boolean(opts && opts.fromServerSync);
+    const silent = Boolean(opts && opts.silent) || fromServerSync;
+    const persist = !opts || opts.persist !== false;
     const normalized =
       typeof normalizeLayoutWidthMode === 'function'
         ? normalizeLayoutWidthMode(mode)
@@ -40235,8 +40924,20 @@
     if (typeof layoutWidthMode !== 'undefined') {
       layoutWidthMode = normalized;
     }
-    if (typeof writeLayoutWidthMode === 'function') {
-      writeLayoutWidthMode(normalized);
+    if (!fromServerSync && persist) {
+      if (typeof clearUiPrefTransientOverride === 'function') {
+        clearUiPrefTransientOverride('layoutWidthMode');
+      }
+      if (typeof writeLayoutWidthMode === 'function') {
+        writeLayoutWidthMode(normalized);
+      }
+      if (typeof queueUiPrefsPersist === 'function') {
+        queueUiPrefsPersist({ layoutWidthMode: normalized });
+      }
+    } else if (!fromServerSync && !persist) {
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('layoutWidthMode');
+      }
     }
     if (typeof applyLayoutWidthMode === 'function') {
       applyLayoutWidthMode(normalized);
@@ -40910,6 +41611,9 @@
       if (typeof writeThreadsSectionCollapsedPref === 'function') {
         writeThreadsSectionCollapsedPref(false);
       }
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('threadsSectionCollapsed');
+      }
       const sec = document.getElementById('o2-threads-section');
       sec?.classList?.remove?.('collapsed');
       const toggleBtn = document.getElementById('btn-threads-toggle');
@@ -41485,13 +42189,28 @@
     return null;
   }
 
-  function setArchivedThreadsCollapsed(nextCollapsed, { persist = true } = {}) {
+  function setArchivedThreadsCollapsed(
+    nextCollapsed,
+    { persist = true, fromServerSync = false } = {},
+  ) {
     const normalized = Boolean(nextCollapsed);
     if (typeof archivedThreadsCollapsed !== 'undefined') {
       archivedThreadsCollapsed = normalized;
     }
-    if (persist && typeof writeArchivedThreadsCollapsedPref === 'function') {
-      writeArchivedThreadsCollapsedPref(normalized);
+    if (!fromServerSync && persist) {
+      if (typeof clearUiPrefTransientOverride === 'function') {
+        clearUiPrefTransientOverride('archivedThreadsCollapsed');
+      }
+      if (typeof writeArchivedThreadsCollapsedPref === 'function') {
+        writeArchivedThreadsCollapsedPref(normalized);
+      }
+      if (typeof queueUiPrefsPersist === 'function') {
+        queueUiPrefsPersist({ archivedThreadsCollapsed: normalized });
+      }
+    } else if (!fromServerSync && !persist) {
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('archivedThreadsCollapsed');
+      }
     }
     syncArchivedThreadsCollapsedUi();
     if (!normalized && typeof ensureArchivedThreadsLazyObserver === 'function') {
@@ -49921,6 +50640,8 @@
     );
     const uiLangToken =
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
+    const uiPrefsToken =
+      typeof captureUiPrefsHintToken === 'function' ? captureUiPrefsHintToken() : null;
     const isStaleSettingsLoad = (data = null) => {
       if (hasLoadSeq && reqLoadSeq !== settingsLoadSeq) return true;
       if ((typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) !== reqEpoch) return true;
@@ -49952,6 +50673,9 @@
         }
         inspectServerInfo(data, { expectServerInfo: Boolean(data?.ok) });
         if (data?.ok) {
+          if (typeof applyServerUiPrefsHint === 'function') {
+            applyServerUiPrefsHint(data, uiPrefsToken);
+          }
           lastSettingsAutoLoadAt = Date.now();
           settingsNeedsRefresh = false;
           loadedSettingsData = {
@@ -50178,6 +50902,7 @@
 
   function setActiveSettingsTab(tab, opts = {}) {
     const persist = opts?.persist !== false;
+    const fromServerSync = Boolean(opts?.fromServerSync);
     const focus = Boolean(opts?.focus);
     const tabsList =
       typeof SETTINGS_TABS !== 'undefined'
@@ -50192,8 +50917,23 @@
     if (typeof activeSettingsTab !== 'undefined') {
       activeSettingsTab = target;
     }
-    if (persist && typeof writeSavedSettingsTab === 'function') {
-      writeSavedSettingsTab(target);
+    if (!fromServerSync && persist) {
+      if (typeof lastPersistedSettingsTab !== 'undefined') {
+        lastPersistedSettingsTab = target;
+      }
+      if (typeof clearUiPrefTransientOverride === 'function') {
+        clearUiPrefTransientOverride('settingsActiveTab');
+      }
+      if (typeof writeSavedSettingsTab === 'function') {
+        writeSavedSettingsTab(target);
+      }
+      if (typeof queueUiPrefsPersist === 'function') {
+        queueUiPrefsPersist({ settingsActiveTab: target });
+      }
+    } else if (!fromServerSync && !persist) {
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('settingsActiveTab');
+      }
     }
     const dom = typeof getSettingsTabsDom === 'function' ? getSettingsTabsDom() : null;
     if (dom) {
@@ -50383,18 +51123,28 @@
     renderUpdateCard();
     const requestedTab =
       opts && typeof opts === 'object' && typeof opts.tab === 'string' ? opts.tab.trim() : '';
+    if (!requestedTab && typeof clearUiPrefTransientOverride === 'function') {
+      clearUiPrefTransientOverride('settingsActiveTab');
+    }
     const resolvedTab =
       typeof normalizeSettingsTab === 'function'
         ? requestedTab
           ? normalizeSettingsTab(requestedTab)
-          : typeof readSavedSettingsTab === 'function'
-            ? readSavedSettingsTab({
-                fallback: typeof activeSettingsTab !== 'undefined' ? activeSettingsTab : 'models',
-              })
-            : 'models'
+          : typeof resolvePersistedSettingsTabForOpen === 'function'
+            ? resolvePersistedSettingsTabForOpen()
+            : typeof readSavedSettingsTab === 'function'
+              ? readSavedSettingsTab({
+                  fallback: typeof activeSettingsTab !== 'undefined' ? activeSettingsTab : 'models',
+                })
+              : 'models'
         : 'models';
     if (typeof setActiveSettingsTab === 'function') {
-      setActiveSettingsTab(resolvedTab, { persist: false, focus: false });
+      setActiveSettingsTab(
+        resolvedTab,
+        requestedTab
+          ? { persist: false, focus: false }
+          : { persist: false, fromServerSync: true, focus: false },
+      );
     } else if (typeof syncSettingsTabIndicators === 'function') {
       syncSettingsTabIndicators();
     }
@@ -50448,6 +51198,9 @@
     if (!elSettingsScreen) return;
     clearToast({ target: 'settings' });
     if (typeof clearDossierAutoToast === 'function') clearDossierAutoToast();
+    if (typeof clearUiPrefTransientOverride === 'function') {
+      clearUiPrefTransientOverride('settingsActiveTab');
+    }
     settingsScreenOpen = false;
     if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
     if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
@@ -63405,6 +64158,8 @@
     const reqEpoch = scopeEpoch;
     const uiLangToken =
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
+    const uiPrefsToken =
+      typeof captureUiPrefsHintToken === 'function' ? captureUiPrefsHintToken() : null;
     try {
       const convChanged = await syncHostConversationScope();
       if (reqEpoch !== scopeEpoch) return;
@@ -63435,6 +64190,9 @@
           renderBoardInitErrorCard(data.message || data.error || '');
         }
         return;
+      }
+      if (typeof applyServerUiPrefsHint === 'function') {
+        applyServerUiPrefsHint(data, uiPrefsToken, { skipBoardRender: true });
       }
       if (typeof clearBoardInitErrorCard === 'function') {
         clearBoardInitErrorCard();
@@ -74017,6 +74775,13 @@
   }
 
   async function start() {
+    if (
+      typeof uiPrefsBootHydrated !== 'undefined' &&
+      !uiPrefsBootHydrated &&
+      typeof hydrateInitialUiPrefsFromBoot === 'function'
+    ) {
+      hydrateInitialUiPrefsFromBoot();
+    }
     if (typeof applyMotionPreference === 'function' && typeof getMotionPreference === 'function') {
       applyMotionPreference(getMotionPreference());
     }
