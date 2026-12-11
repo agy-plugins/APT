@@ -1259,8 +1259,8 @@ test('Static contracts: rev 38 / 48 caps, sr-only file input, CSS infinite=19 & 
     assert.equal(txt.includes('\u00b7'), false, `${lbl} must not contain U+00B7`);
   }
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 38;/);
-  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 38;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 39;/);
+  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 39;/);
   assert.match(indexHtml, /<input[^>]*id="pt-attach-file-input"[^>]*class="[^"]*\bsr-only\b/);
   assert.equal(/<input[^>]*id="pt-attach-file-input"[^>]*\s+hidden(?:\s|>|\/|=)/.test(indexHtml), false);
 
@@ -1365,15 +1365,15 @@ test('Sidecar HTTP E2E: pt-client-boot seeds 48 capabilities, and GET /api/model
   const metaMatch = page.text.match(/<meta\s+name="pt-client-boot"\s+content="([^"]+)">/i);
   assert.ok(metaMatch, 'GET / must include pt-client-boot');
   const boot = JSON.parse(decodeHtmlAttr(metaMatch[1]));
-  assert.equal(boot.apiRevision, 38);
+  assert.equal(boot.apiRevision, 39);
   assert.equal(Array.isArray(boot.capabilities), true);
-  assert.equal(boot.capabilities.length, 48);
+  assert.equal(boot.capabilities.length, 49);
   assert.equal(boot.capabilities.includes('thread_attachments'), true);
 
   const modelsRes = await sidecar.request('/api/models');
   assert.equal(modelsRes.status, 200);
-  assert.equal(modelsRes.json.serverInfo?.apiRevision, 38);
-  assert.equal(modelsRes.json.serverInfo?.capabilities?.length, 48);
+  assert.equal(modelsRes.json.serverInfo?.apiRevision, 39);
+  assert.equal(modelsRes.json.serverInfo?.capabilities?.length, 49);
   assert.equal(modelsRes.json.serverInfo?.capabilities?.includes('thread_attachments'), true);
 
   const msgsRes = await sidecar.request(
@@ -1381,8 +1381,8 @@ test('Sidecar HTTP E2E: pt-client-boot seeds 48 capabilities, and GET /api/model
   );
   assert.equal(msgsRes.status, 200);
   assert.equal(msgsRes.json.ok, true);
-  assert.equal(msgsRes.json.serverInfo?.apiRevision, 38);
-  assert.equal(msgsRes.json.serverInfo?.capabilities?.length, 48);
+  assert.equal(msgsRes.json.serverInfo?.apiRevision, 39);
+  assert.equal(msgsRes.json.serverInfo?.capabilities?.length, 49);
   assert.equal(msgsRes.json.serverInfo?.capabilities?.includes('thread_attachments'), true);
 });
 
@@ -1391,7 +1391,7 @@ test('Capability resilience: pt-client-boot cold seed, error responses preserve 
   const sb = createResilienceSandbox({
     bootMeta: {
       startedVersion: '2.8.0-rc.4',
-      apiRevision: 38,
+      apiRevision: 39,
       bootToken: 'boot-tok-1',
       capabilities: ['thread_attachments', 'slash_commands', 'thread_cancel'],
     },
@@ -1446,7 +1446,7 @@ test('Capability resilience: pt-client-boot cold seed, error responses preserve 
               thread: sb.api.getState().openThreadObj,
               serverInfo: {
                 startedVersion: '2.8.0-rc.4',
-                apiRevision: 38,
+                apiRevision: 39,
                 capabilities: [
                   'update_status',
                   'update_check',
@@ -1490,7 +1490,7 @@ test('Capability resilience: pt-client-boot cold seed, error responses preserve 
         ],
         serverInfo: {
           startedVersion: '2.8.0-rc.4',
-          apiRevision: 38,
+          apiRevision: 39,
           capabilities: [
             'update_status',
             'update_check',

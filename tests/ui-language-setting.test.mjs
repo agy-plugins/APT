@@ -1013,12 +1013,12 @@ test('Issue #78 static hygiene contracts: API rev 38, 48 capabilities, ui_langua
   const storeSrc = readLf(STORE_MJS_PATH);
 
   // 1. Backend / frontend API alignment
-  assert.match(mainSrc, /const SERVER_API_REVISION = 38;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 38;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 39;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 39;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES block must exist');
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 48, `Expected 48 capabilities, got ${capItems.length}`);
+  assert.equal(capItems.length, 49, `Expected 49 capabilities, got ${capItems.length}`);
   assert.ok(capItems.includes("'ui_language_setting'"));
 
   // 2. HTML placement: #settings-ui-language-card before #settings-appearance-card
@@ -1135,8 +1135,8 @@ test('Issue #78 static hygiene contracts: API rev 38, 48 capabilities, ui_langua
     const buf = readFileSync(join(REPO_ROOT, name));
     assert.notEqual(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, true, `${name} has BOM`);
     const txt = buf.toString('utf8');
-    assert.ok(txt.includes('rev 38'), `${name} missing rev 38`);
-    assert.ok(txt.includes('48'), `${name} missing 48 capabilities`);
+    assert.ok(txt.includes('rev 39'), `${name} missing rev 39`);
+    assert.ok(txt.includes('49'), `${name} missing 49 capabilities`);
     assert.ok(txt.includes('ui_language_setting'), `${name} missing ui_language_setting`);
     assert.equal(txt.includes('\u00b7'), false, `${name} contains U+00B7`);
     const detLine = txt.split(/\r?\n/).findIndex((l) => l.includes('<details'));
@@ -1248,12 +1248,12 @@ test('Sidecar HTTP E2E: / pt-client-boot hydration, <html lang> dynamic injectio
   // 1. Initial GET / reflects uiLanguage: zh-CN overriding detectedLocale: zh-TW
   const page1 = await sidecar.request('/');
   assert.equal(page1.status, 200);
-  assert.equal(page1.headers.get('x-pt-api-revision'), '38');
+  assert.equal(page1.headers.get('x-pt-api-revision'), '39');
   assert.match(page1.text, /<html\b[^>]*\blang="zh-CN"/);
   const meta1 = page1.text.match(/<meta\s+name="pt-client-boot"\s+content="([^"]+)">/i);
   assert.ok(meta1);
   const boot1 = JSON.parse(decodeHtmlAttr(meta1[1]));
-  assert.equal(boot1.apiRevision, 38);
+  assert.equal(boot1.apiRevision, 39);
   assert.equal(boot1.locale, 'zh-CN');
   assert.equal(boot1.uiLanguage, 'zh-CN');
   assert.equal(boot1.detectedLocale, 'zh-TW');
@@ -1265,8 +1265,8 @@ test('Sidecar HTTP E2E: / pt-client-boot hydration, <html lang> dynamic injectio
   assert.equal(s1.json.uiLanguage, 'zh-CN');
   assert.equal(s1.json.locale, 'zh-CN');
   assert.equal(s1.json.detectedLocale, 'zh-TW');
-  assert.equal(s1.json.serverInfo.apiRevision, 38);
-  assert.equal(s1.json.serverInfo.capabilities.length, 48);
+  assert.equal(s1.json.serverInfo.apiRevision, 39);
+  assert.equal(s1.json.serverInfo.capabilities.length, 49);
 
   // 3. POST /api/settings_save rejects unknown/non-string uiLanguage with HTTP 400
   const badRes = await sidecar.request('/api/settings_save', {

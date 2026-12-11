@@ -1119,8 +1119,8 @@ test('syncThreads, buildCachedStateSnapshot (0 LS RPC / 0 full-snapshot SQL I/O)
   );
   assert.equal(liveHttp.status, 200);
   assert.equal(Boolean(liveHttp.json.degraded), false, 'Live /api/state must complete within budget without degrading');
-  assert.equal(liveHttp.json.serverInfo.apiRevision, 38);
-  assert.equal(liveHttp.json.serverInfo.capabilities.length, 48);
+  assert.equal(liveHttp.json.serverInfo.apiRevision, 39);
+  assert.equal(liveHttp.json.serverInfo.capabilities.length, 49);
   assert.equal(liveHttp.json.coordinatorLive.conversationId, coordId);
   assert.equal(liveHttp.json.coordinatorLive.isRunning, true);
   assert.equal(liveHttp.json.coordinatorLive.currentStepTitle, '汇总测试结果');
@@ -1159,5 +1159,5 @@ test('Static invariants: strict LF, zero U+00B7, rev 38 / 48 capabilities, and z
   }
   const mainSrc = readFileSync(join(WORKTREE_ROOT, 'sidecars/threads/main.mjs'), 'utf8');
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/);
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*38\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*39\s*;/);
 });

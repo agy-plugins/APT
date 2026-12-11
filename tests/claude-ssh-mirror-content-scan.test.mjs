@@ -1155,7 +1155,7 @@ server.listen(0, '127.0.0.1', () => process.stdout.write(JSON.stringify({ port: 
   const saveOffJson = await saveOff.json();
   assert.equal(saveOff.status, 200);
   assert.equal(saveOffJson.ok, true);
-  assert.equal(saveOffJson.serverInfo.apiRevision, 38);
+  assert.equal(saveOffJson.serverInfo.apiRevision, 39);
   assert.equal(saveOffJson.serverInfo.capabilities.includes('claude_ssh_mirror_content_scan_toggle'), true);
   assert.equal(saveOffJson.effective.claude.ssh.mirrorContentSecretScanMode, 'off');
 

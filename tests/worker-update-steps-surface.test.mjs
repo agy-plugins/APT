@@ -2665,7 +2665,7 @@ test('Issue #40 P1-R2a & P1-R2b regressions: non-builtin displayName clearing, s
 test('Issue #40 static & hygiene invariants: API rev 23, DIRECTIVE_VERSION 20, LF line endings, and zero U+00B7', () => {
   const mainMjs = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
   const hookMjs = readFileSync(join(REPO_ROOT, 'scripts', 'hook-handler.mjs'), 'utf8');
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*38\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*39\s*;/);
   assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*25\s*;/);
 
   for (const rel of [

@@ -814,11 +814,11 @@ test('v2.0.x polish: all 10 localized READMEs align on thr-NNN, v19, synced vers
     'mcp/server.mjs SERVER_INFO.version must match plugin.json',
   );
   assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*25\s*;/);
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*38\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*39\s*;/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);
   assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*38\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*39\s*;/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
   assert.match(
     storeMjs,

@@ -693,11 +693,11 @@ test('Issue #71 Phase 2 static & hygiene contracts: rev 38, 48 capabilities, cla
   }
 
   assert.doesNotMatch(mainJs, /\bexecFileSync\b/, 'main.mjs must keep zero execFileSync');
-  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*38\s*;/);
+  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*39\s*;/);
   const capsMatch = mainJs.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const caps = [...capsMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  assert.equal(caps.length, 48, `Expected 48 capabilities, got ${caps.length}`);
+  assert.equal(caps.length, 49, `Expected 49 capabilities, got ${caps.length}`);
   assert.equal(caps.includes('claude_engine'), true);
   assert.match(mainJs, /app\.api\(\s*['"]\/api\/claude_probe['"]\s*,\s*\(data\)\s*=>\s*handleClaudeProbe/);
   assert.match(mainJs, /err\.code\s*=\s*['"]invalid_request['"];\s*[\s\S]*?err\.statusCode\s*=\s*400;/);
@@ -708,7 +708,7 @@ test('Issue #71 Phase 2 static & hygiene contracts: rev 38, 48 capabilities, cla
   }
   assert.match(mainJs, /handleThreadSend[\s\S]*?rawSendPermissionMode[\s\S]*?invalid_request[\s\S]*?statusCode\s*=\s*400/);
 
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*38\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*39\s*;/);
   assert.doesNotMatch(appJs, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
   assert.match(appJs, /function\s+supportsClaudeEngine\s*\([\s\S]*?serverCapabilities\.has\(['"]claude_engine['"]\)/);
   assert.match(
@@ -818,18 +818,18 @@ test('Issue #71 Phase 2 Sidecar HTTP E2E: /api/claude_probe, /api/settings(_save
   // 1. HTML boot meta & headers reflect rev 30
   const rootRes = await sidecar.request('/');
   assert.equal(rootRes.status, 200);
-  assert.equal(rootRes.headers.get('x-pt-api-revision'), '38');
+  assert.equal(rootRes.headers.get('x-pt-api-revision'), '39');
   const metaMatch = rootRes.text.match(/<meta\s+name="pt-client-boot"\s+content="([^"]+)">/i);
   assert.ok(metaMatch);
   const bootMeta = JSON.parse(metaMatch[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
-  assert.equal(bootMeta.apiRevision, 38);
+  assert.equal(bootMeta.apiRevision, 39);
 
   // 2. GET & POST /api/claude_probe
   const getProbe = await sidecar.request('/api/claude_probe');
   assert.equal(getProbe.json.ok, true);
   assert.equal(getProbe.json.action, 'claude_probe');
-  assert.equal(getProbe.json.serverInfo.apiRevision, 38);
-  assert.equal(getProbe.json.serverInfo.capabilities.length, 48);
+  assert.equal(getProbe.json.serverInfo.apiRevision, 39);
+  assert.equal(getProbe.json.serverInfo.capabilities.length, 49);
   assert.equal(getProbe.json.serverInfo.capabilities.includes('claude_engine'), true);
   assert.equal(getProbe.json.claude.found, true);
   assert.equal(getProbe.json.claude.version, '2.1.63');
@@ -871,7 +871,7 @@ test('Issue #71 Phase 2 Sidecar HTTP E2E: /api/claude_probe, /api/settings(_save
     },
   });
   assert.equal(saveGlobalClaude.json.ok, true);
-  assert.equal(saveGlobalClaude.json.serverInfo.apiRevision, 38);
+  assert.equal(saveGlobalClaude.json.serverInfo.apiRevision, 39);
   assert.equal(saveGlobalClaude.json.effective.claude.defaultModel, 'claude-sonnet-4-6');
   assert.equal(saveGlobalClaude.json.effective.claude.defaultEffort, 'high');
   assert.equal(saveGlobalClaude.json.effective.claude.worktreePermissionMode, 'bypassPermissions');
@@ -1007,7 +1007,7 @@ test('Issue #71 Phase 2 Sidecar HTTP E2E: /api/claude_probe, /api/settings(_save
     },
   });
   assert.equal(dispOk.json.ok, true);
-  assert.equal(dispOk.json.serverInfo.apiRevision, 38);
+  assert.equal(dispOk.json.serverInfo.apiRevision, 39);
   assert.equal(dispOk.json.thread.engine, 'claude');
   assert.equal(dispOk.json.thread.conversationId.startsWith('claude:'), true);
   const tid = dispOk.json.thread.threadId;
@@ -1058,7 +1058,7 @@ test('Issue #71 Phase 2 Sidecar HTTP E2E: /api/claude_probe, /api/settings(_save
     },
   });
   assert.equal(sendPng.json.ok, true);
-  assert.equal(sendPng.json.serverInfo.apiRevision, 38);
+  assert.equal(sendPng.json.serverInfo.apiRevision, 39);
 
   let turn2Msgs = null;
   for (let i = 0; i < 40; i++) {
@@ -1774,14 +1774,14 @@ test('Issue #72 Phase 2 static contracts: rev 38, 48 capabilities, claude_ssh_tr
   const packerJs = readFileSync(join(REPO_ROOT, 'lib/engines/claude-ssh-packer.mjs'), 'utf8');
   const selfJs = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*38\s*;/);
+  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*39\s*;/);
   const capsMatch = mainJs.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 48, `Expected 48 capabilities, got ${caps.length}`);
+  assert.equal(caps.length, 49, `Expected 49 capabilities, got ${caps.length}`);
   assert.ok(caps.includes("'claude_ssh_transport'"), 'SERVER_CAPABILITIES must include claude_ssh_transport');
   assert.doesNotMatch(mainJs, /\bexecFileSync\b/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*38\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*39\s*;/);
   assert.match(appJs, /function\s+supportsClaudeSshTransport\s*\(/);
 
   // Exact 3 probeClaudeEnvironment call sites with skipSystemPathLookup: true & cacheOnly SSH gating
@@ -1888,7 +1888,7 @@ test('Issue #72 Phase 2 static contracts: rev 38, 48 capabilities, claude_ssh_tr
     assert.equal(raw.subarray(0, 3).equals(Buffer.from([0xEF, 0xBB, 0xBF])), false, `${readmeName} must not have BOM`);
     const txt = raw.toString('utf8');
     assert.equal(txt.includes('\u00B7'), false, `${readmeName} must not contain U+00B7`);
-    assert.ok(txt.includes('rev 38'), `${readmeName} missing rev 38`);
+    assert.ok(txt.includes('rev 39'), `${readmeName} missing rev 39`);
     assert.equal(txt.includes('rev 28'), false, `${readmeName} still has rev 28`);
     assert.ok(txt.includes('40'), `${readmeName} missing 40`);
     assert.ok(txt.includes('claude_ssh_transport'), `${readmeName} missing claude_ssh_transport`);
@@ -2101,7 +2101,7 @@ import ${JSON.stringify(pathToFileURL(mockSshScriptPath).href)};
     }),
   });
   assert.equal(saveGlobalSsh.json.ok, true);
-  assert.equal(saveGlobalSsh.json.serverInfo.apiRevision, 38);
+  assert.equal(saveGlobalSsh.json.serverInfo.apiRevision, 39);
   assert.equal(saveGlobalSsh.json.claudeProbe.transport, 'ssh');
   assert.equal(saveGlobalSsh.json.claudeProbe.checked, false);
   assert.equal(saveGlobalSsh.json.claudeProbe.needsManualProbe, true);

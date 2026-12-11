@@ -1262,7 +1262,7 @@ test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 38, 19
   assert.equal(/window\.open\s*\(/.test(appJs), false, 'app.js must never call window.open');
 
   // Preserve EXPECTED_SERVER_API_REVISION = 32
-  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 38;/);
+  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 39;/);
 
   // Strictly 19 infinite CSS animations preserved (strip comments first)
   const cssNoComments = themeCss.replace(/\/\*[\s\S]*?\*\//g, '');

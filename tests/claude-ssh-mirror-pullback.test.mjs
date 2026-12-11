@@ -689,7 +689,7 @@ test('Issue #82 Phase 1 Config & Tool Boundary: local-only mirrorWriteMode, corr
   const mainRepo = initGitRepoWithWorktree(tempRoot, { name: 'repo-cfg' });
 
   // Verify drift watch list count = 40 and includes new pullback module
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 40);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 41);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror-pullback.mjs'));
 
   // 1. Default strict fail-closed off + HTTP 400 validator

@@ -122,7 +122,7 @@ function withIsolatedEnv(vars, fn) {
 
 test('Issue #73 Phase 1 static contracts: drift watch (40), zero schema bump (v2), pure fs, strict LF & zero U+00B7', () => {
   assert.equal(CURRENT_SCHEMA_VERSION, 2);
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 40);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 41);
   assert.equal(
     DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror.mjs'),
     true,
