@@ -1129,11 +1129,11 @@ test('Issue #73 Phase 2 static & hygiene contracts: rev 38, 48 capabilities, ext
   assert.equal(htmlSrc.includes('\u00B7'), false, 'index.html must contain zero U+00B7');
 
   // Sidecar rev 38, 48 capabilities, external_sessions_hub, 0 execFileSync, 3 probe calls, strict POST-only
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*39\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*40\s*;/);
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES must exist');
   const caps = [...capsMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  assert.equal(caps.length, 49, `Expected 49 SERVER_CAPABILITIES items, got ${caps.length}`);
+  assert.equal(caps.length, 50, `Expected 50 SERVER_CAPABILITIES items, got ${caps.length}`);
   assert.equal(caps.includes('external_sessions_hub'), true);
   assert.equal(/\bexecFileSync\b/.test(mainSrc), false, 'sidecars/threads/main.mjs must never use execFileSync');
 
@@ -1149,7 +1149,7 @@ test('Issue #73 Phase 2 static & hygiene contracts: rev 38, 48 capabilities, ext
   assert.match(mainSrc, /app\.api\(\s*['"]\/api\/external_session_unarchive['"]\s*,\s*handleExternalSessionUnarchive\s*,\s*['"]POST['"]\s*\)/);
 
   // Frontend contracts: rev 30, capability helper, zero native dialogs, write-API discipline
-  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*39\s*;/);
+  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*40\s*;/);
   assert.match(appSrc, /function\s+supportsExternalSessionsHub\s*\(/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
 
@@ -1249,9 +1249,9 @@ test('Issue #73 Phase 2 static & hygiene contracts: rev 38, 48 capabilities, ext
     assert.equal(raw.subarray(0, 3).equals(Buffer.from([0xEF, 0xBB, 0xBF])), false, `${name} must not have BOM`);
     const txt = raw.toString('utf8');
     assert.equal(txt.includes('\u00B7'), false, `${name} must not contain U+00B7`);
-    assert.equal(txt.includes('rev 39'), true, `${name} missing rev 39`);
+    assert.equal(txt.includes('rev 40'), true, `${name} missing rev 40`);
     assert.equal(txt.includes('rev 29'), false, `${name} still mentions rev 29`);
-    assert.equal(txt.includes('49'), true, `${name} missing 49 capabilities`);
+    assert.equal(txt.includes('50'), true, `${name} missing 50 capabilities`);
     assert.equal(txt.includes('external_sessions_hub'), true, `${name} missing external_sessions_hub`);
     assert.equal(txt.includes('39'), true, `${name} missing 39 drift files`);
     assert.equal(/\b37\b/.test(txt.replace(/\brev\s+37\b/gi, '')), false, `${name} still mentions 37 drift files`);
@@ -1387,7 +1387,7 @@ test('Issue #73 Phase 2 Sidecar HTTP E2E: /api/external_sessions*, POST-only arc
   // Boot meta & header check
   const pageRes = await client.request('/');
   assert.equal(pageRes.status, 200);
-  assert.equal(pageRes.headers.get('x-pt-api-revision'), '39');
+  assert.equal(pageRes.headers.get('x-pt-api-revision'), '40');
 
   // Enable claude.transport = 'ssh' via settings_save and verify zero implicit SSH dial
   const saveSsh = await client.request('/api/settings_save', {
@@ -1404,7 +1404,7 @@ test('Issue #73 Phase 2 Sidecar HTTP E2E: /api/external_sessions*, POST-only arc
   });
   assert.equal(saveSsh.status, 200);
   assert.equal(saveSsh.json.ok, true);
-  assert.equal(saveSsh.json.serverInfo.apiRevision, 39);
+  assert.equal(saveSsh.json.serverInfo.apiRevision, 40);
 
   // 1. Unified GET /api/external_sessions (engine=all)
   const listAll = await client.request(
@@ -1414,8 +1414,8 @@ test('Issue #73 Phase 2 Sidecar HTTP E2E: /api/external_sessions*, POST-only arc
   assert.equal(listAll.json.ok, true);
   assert.equal(listAll.json.action, 'external_sessions');
   assert.equal(listAll.json.claudeTransport, 'ssh');
-  assert.equal(listAll.json.serverInfo.apiRevision, 39);
-  assert.equal(listAll.json.serverInfo.capabilities.length, 49);
+  assert.equal(listAll.json.serverInfo.apiRevision, 40);
+  assert.equal(listAll.json.serverInfo.capabilities.length, 50);
   assert.equal(listAll.json.serverInfo.capabilities.includes('external_sessions_hub'), true);
   assert.equal(listAll.json.activeCount, 3);
   assert.equal(listAll.json.archivedCount, 0);

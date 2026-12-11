@@ -1100,8 +1100,8 @@ test('Static hygiene, API rev 38 invariants, theme.css 19 infinite rules, and st
   const cssSrc = readLf(THEME_CSS_PATH);
   const mainSrc = readLf(MAIN_MJS_PATH);
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 39;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 39;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 40;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 40;/);
   assert.equal(appSrc.includes('\u00B7'), false, 'app.js must not contain U+00B7');
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
   const cssNoComments = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -1192,7 +1192,7 @@ test('Static hygiene, API rev 38 invariants, theme.css 19 infinite rules, and st
   assert.deepEqual(scrollCalls[0].opts, { behavior: 'smooth', block: 'center' });
 });
 
-test('Scenario 1: Grouped view expands L0 section (persisted), target L1 task group (isolating sibling tasks), L2 thread card, syncs bulk fold & render keys, and scrolls/highlights', async () => {
+test('Scenario 1: Grouped view expands L0 section (temporary non-persisted), target L1 task group (isolating sibling tasks), L2 thread card, syncs bulk fold & render keys, and scrolls/highlights', async () => {
   const nowMs = Date.UTC(2026, 11, 3, 10, 0, 0);
   const tasks = [
     {
@@ -1312,7 +1312,7 @@ test('Scenario 1: Grouped view expands L0 section (persisted), target L1 task gr
 
     st = hooks.getState();
     assert.equal(st.threadsSectionCollapsed, false, 'L0 section state must expand');
-    assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '0', 'L0 expanded pref must persist');
+    assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '1', 'Decision locate temporary L0 expand must preserve persisted pref');
     assert.equal(st.threadsCardsDirty, false, 'Dirty flag cleared after re-render');
     assert.equal(st.threadsCardsRenderedExpanded, true, 'Expanded list render flag synced');
     assert.ok(st.lastThreadsCardsRenderKey.length > 0, 'Render cache key updated after re-render');

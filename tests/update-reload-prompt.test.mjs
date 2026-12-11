@@ -741,7 +741,7 @@ test('Same-commit channel switch (main@sha -> dev@sha) keeps Reload Required bad
 
   // Verify backend serverInfo directly
   const statusAfterApply = await bridge.getJson('/api/update_status?bg=0');
-  assert.equal(statusAfterApply.serverInfo.apiRevision, 39);
+  assert.equal(statusAfterApply.serverInfo.apiRevision, 40);
   assert.equal(statusAfterApply.serverInfo.versionDrifted, true);
   assert.equal(statusAfterApply.serverInfo.driftReason, 'applied_update');
   assert.ok(statusAfterApply.serverInfo.appliedUpdate);
@@ -1036,7 +1036,7 @@ test('v1.3.1: DEFAULT_DRIFT_WATCH_FILES covers sidecars/threads/{package,sidecar
 
   const s0 = await bridge.getJson('/api/state');
   assert.equal(s0.serverInfo.versionDrifted, false);
-  assert.equal(s0.serverInfo.apiRevision, 39);
+  assert.equal(s0.serverInfo.apiRevision, 40);
   assert.ok(s0.serverInfo.bootToken);
 
   const slashAbs = join(pluginSandbox, 'lib', 'slash-commands.mjs');
@@ -1075,7 +1075,7 @@ test('v1.3.1: DEFAULT_DRIFT_WATCH_FILES covers sidecars/threads/{package,sidecar
     .replace(/&amp;/g, '&');
   const bootPayload = JSON.parse(unescaped);
   assert.equal(bootPayload.startedVersion, '1.3.0');
-  assert.equal(bootPayload.apiRevision, 39);
+  assert.equal(bootPayload.apiRevision, 40);
   assert.equal(bootPayload.bootToken, s0.serverInfo.bootToken);
   assert.equal('pluginRoot' in bootPayload, false);
   assert.equal('workspacePath' in bootPayload, false);

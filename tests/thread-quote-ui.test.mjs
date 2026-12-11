@@ -1412,7 +1412,7 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 38, 
   assert.equal(appJs.includes('hoverTitle'), false, 'Dead hoverTitle branch must remain removed');
 
   // Revision 26 aligned
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*39\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*40\s*;/);
   assert.match(appJs, /serverCapabilities\.has\('thread_message_quotes'\)/);
 
   // Strictly 19 infinite CSS rules (strip comments first)

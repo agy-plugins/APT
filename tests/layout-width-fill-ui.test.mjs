@@ -895,8 +895,8 @@ test('Static HTML, first-frame #pt-client-boot script, Appearance DOM & backend 
   );
 
   assert.equal(/data-layout-mode|apt\.layoutMode/i.test(html + appJs), false, 'Must never reintroduce layoutMode');
-  assert.match(mainMjs, /const SERVER_API_REVISION = 39;/);
-  assert.equal(mainMjs.includes('layoutWidthMode'), false, 'Backend must remain untouched');
+  assert.match(mainMjs, /const SERVER_API_REVISION = 40;/);
+  assert.ok(mainMjs.includes("'ui_prefs_persistence'"), 'rev 40 must expose ui_prefs_persistence capability');
 });
 
 test('CSS 3-mode layout width & fill rules, 1400px master rail & strict redlines', () => {

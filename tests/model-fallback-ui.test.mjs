@@ -247,7 +247,7 @@ function createMockElement(id = '', tag = 'div') {
 
 function createSettingsVmContext({
   capabilities = ['codex_engine', 'claude_engine', 'claude_ssh_transport', 'model_fallback_settings'],
-  apiRevision = 39,
+  apiRevision = 40,
   initialSettings = null,
   selectableModels = null,
   codexModels = null,
@@ -611,7 +611,7 @@ function createSettingsVmContext({
   return { sandbox, getEl, postedCalls, revealCalls };
 }
 
-test('Static UI hygiene: rev 39, 49 caps, 41 drift files, symmetric I18N keys (22 fallback keys), CSS invariants, and DOM structure', () => {
+test('Static UI hygiene: rev 40, 50 caps, 41 drift files, symmetric I18N keys (22 fallback keys), CSS invariants, and DOM structure', () => {
   const selfSrc = readStrictLf(__filename);
   assert.equal(selfSrc.includes('\u00b7'), false, 'Test file itself must not contain U+00B7');
   assert.equal(UNICODE_TRIANGLE_RE.test(selfSrc), false, 'Test file must not contain Unicode triangles');
@@ -638,14 +638,15 @@ test('Static UI hygiene: rev 39, 49 caps, 41 drift files, symmetric I18N keys (2
   }
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(app), false);
 
-  // Contracts: rev 39, 49 capabilities, 41 drift files
-  assert.match(mainMjs, /const SERVER_API_REVISION = 39;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 39;/);
+  // Contracts: rev 40, 50 capabilities, 41 drift files
+  assert.match(mainMjs, /const SERVER_API_REVISION = 40;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 40;/);
   const capsMatch = mainMjs.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 49);
-  assert.equal(capItems[capItems.length - 1], "'model_fallback_settings'");
+  assert.equal(capItems.length, 50);
+  assert.ok(capItems.includes("'model_fallback_settings'"));
+  assert.equal(capItems[capItems.length - 1], "'ui_prefs_persistence'");
 
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 41);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/fallback.mjs'));

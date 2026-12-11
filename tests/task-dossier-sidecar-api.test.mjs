@@ -309,7 +309,7 @@ test('Task Dossier Sidecar static contracts: rev 30, 3 dossier routes, POST-only
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/main.mjs'), 'utf8');
   const selfSrc = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*39\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*40\s*;/);
   assert.match(mainSrc, /'coordinator_task_dossier'/);
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'sidecars/threads/main.mjs must never use execFileSync');
   assert.match(mainSrc, /app\.api\(\s*['"]\/api\/task_dossier['"]\s*,\s*handleTaskDossier\s*,\s*['"]GET['"]\s*\)/);

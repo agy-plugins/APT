@@ -954,7 +954,7 @@ async function bootThreadRefSandbox({
   };
 }
 
-test('Static gate: 3-locale I18N symmetry, CSS 19 infinite / 0 transition:all / 0 bare surface, zero U+00B7, rev 39 untouched', () => {
+test('Static gate: 3-locale I18N symmetry, CSS 19 infinite / 0 transition:all / 0 bare surface, zero U+00B7, rev 40 aligned', () => {
   const selfRaw = readFileSync(fileURLToPath(import.meta.url), 'utf8');
   assert.equal(selfRaw.includes('\r\n'), false, 'Test file must use strict LF');
   assert.equal(selfRaw.charCodeAt(0) === 0xfeff, false, 'Test file must not have BOM');
@@ -983,9 +983,9 @@ test('Static gate: 3-locale I18N symmetry, CSS 19 infinite / 0 transition:all / 
   // Validate full JS VM compilation
   new vm.Script(app, { filename: 'sidecars/threads/app.js' });
 
-  // Backend SERVER_API_REVISION and EXPECTED_SERVER_API_REVISION remain 39
-  assert.match(main, /const SERVER_API_REVISION = 39;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 39;/);
+  // Backend SERVER_API_REVISION and EXPECTED_SERVER_API_REVISION aligned to 40
+  assert.match(main, /const SERVER_API_REVISION = 40;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 40;/);
 
   // I18N 1:1 symmetry across en / zh-CN / zh-TW
   const i18nSlice = sliceBetween(app, 'const I18N = {', '\n  let curLocale =');
@@ -1150,7 +1150,7 @@ test('VM slice extraction: linkifyThreadRefsHtml, renderTextWithThreadRefs, rend
 test('End-to-end UI behavior: decisions, task summaries, View D dossier, lazy archived prefetch, 404 toast, scope race & return stack', async () => {
   const serverInfo = {
     version: '3.0.0',
-    apiRevision: 39,
+    apiRevision: 40,
     capabilities: [
       'compact_state_payload',
       'coordinator_tasks',
