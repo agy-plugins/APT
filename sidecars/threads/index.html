@@ -1,9 +1,20 @@
 <!doctype html>
-<html lang="en" data-status-tint="off">
+<html lang="en" data-status-tint="off" data-layout-width="wide">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>APT</title>
+  <script id="pt-client-boot">
+    (function () {
+      try {
+        var raw = String(localStorage.getItem('apt.layoutWidthMode') || '').trim();
+        document.documentElement.dataset.layoutWidth =
+          raw === 'fixed' || raw === 'wide' || raw === 'fill' ? raw : 'wide';
+      } catch (e) {
+        document.documentElement.dataset.layoutWidth = 'wide';
+      }
+    })();
+  </script>
   <script src="/preload.js"></script>
   <link rel="stylesheet" href="/theme.css">
 </head>
@@ -1186,6 +1197,16 @@
             <button type="button" role="radio" class="seg-btn" data-motion-pref="off" id="btn-motion-off" aria-checked="false">Off</button>
           </div>
           <div id="desc-appearance-motion" class="settings-field-hint"></div>
+        </div>
+
+        <div class="field settings-model-group">
+          <div id="lbl-set-layout-width" class="settings-group-label">Panel Width &amp; Fill</div>
+          <div id="set-layout-width-seg" class="seg-group appearance-motion-seg" role="radiogroup" aria-labelledby="lbl-set-layout-width">
+            <button type="button" role="radio" class="seg-btn" data-layout-width-opt="fixed" id="btn-layout-width-fixed" aria-checked="false" tabindex="-1">Fixed</button>
+            <button type="button" role="radio" class="seg-btn active" data-layout-width-opt="wide" id="btn-layout-width-wide" aria-checked="true" tabindex="0">Wide</button>
+            <button type="button" role="radio" class="seg-btn" data-layout-width-opt="fill" id="btn-layout-width-fill" aria-checked="false" tabindex="-1">Fill</button>
+          </div>
+          <div id="desc-set-layout-width" class="settings-field-hint">Adjust max content width and side padding in wide tabs. Applies immediately on this client; narrow sidebars stay compact.</div>
         </div>
 
         <div class="field settings-model-group appearance-switch-group">

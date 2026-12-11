@@ -73,8 +73,21 @@
 
   /* Centred column rhythm matching Swarm sidecar */
   --pt-pad-x: 16px;
-  --pt-col: 1360px;
+  --pt-col: 1440px;
   --pt-inline: max(clamp(var(--pt-pad-x), 2.1%, 40px), calc((100% - var(--pt-col)) / 2));
+}
+
+:root[data-layout-width="wide"] {
+  --pt-col: 1440px;
+  --pt-inline: max(clamp(var(--pt-pad-x), 2.1%, 40px), calc((100% - var(--pt-col)) / 2));
+}
+:root[data-layout-width="fixed"] {
+  --pt-col: 960px;
+  --pt-inline: max(var(--pt-pad-x), calc((100% - var(--pt-col)) / 2));
+}
+:root[data-layout-width="fill"] {
+  --pt-col: 100%;
+  --pt-inline: clamp(var(--pt-pad-x), 1.6%, 28px);
 }
 
 :root[data-theme="light"] {
@@ -10113,8 +10126,16 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 
 /* ==================== SETTINGS SLIDE-OVER SCREEN (#settings-screen) ==================== */
 #settings-screen {
-  --pt-col: 960px;
+  --pt-col: 1040px;
   --pt-inline: max(clamp(var(--pt-pad-x), 2.1%, 40px), calc((100% - var(--pt-col)) / 2));
+}
+:root[data-layout-width="fixed"] #settings-screen {
+  --pt-col: 920px;
+  --pt-inline: max(var(--pt-pad-x), calc((100% - var(--pt-col)) / 2));
+}
+:root[data-layout-width="fill"] #settings-screen {
+  --pt-col: 1240px;
+  --pt-inline: max(clamp(var(--pt-pad-x), 1.6%, 28px), calc((100% - var(--pt-col)) / 2));
 }
 .settings-hdr {
   padding: 0 12px 0 10px;
@@ -22492,6 +22513,11 @@ button.pt-ctask-detail-arch-clear[hidden] {
 @container pt-threads (min-width: 1180px) {
   .pt-threads-master-detail {
     --pt-master-col: 356px;
+  }
+}
+@container pt-threads (min-width: 1400px) {
+  .pt-threads-master-detail {
+    --pt-master-col: 380px;
   }
 }
 

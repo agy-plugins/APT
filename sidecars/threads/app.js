@@ -2472,6 +2472,13 @@
         on: 'On',
         off: 'Off',
       },
+      setLayoutWidthLabel: 'Panel Width & Fill',
+      setLayoutWidthDesc:
+        'Adjust max content width and side padding in wide tabs. Applies immediately on this client; narrow sidebars stay compact.',
+      layoutWidthFixed: 'Fixed',
+      layoutWidthWide: 'Wide',
+      layoutWidthFill: 'Fill',
+      layoutWidthApplied: 'Panel layout width set to {mode}',
       uiLanguageHdr: 'Interface Language',
       uiLanguageModeLabel: 'Plugin Display Language',
       uiLanguageOptions: {
@@ -4884,6 +4891,13 @@
         on: '开启',
         off: '关闭',
       },
+      setLayoutWidthLabel: '面板宽度与填充风格',
+      setLayoutWidthDesc:
+        '调节宽屏独立标签页的最大内容宽度与左右留白，本机即时生效；窄侧边栏自动保持紧凑。',
+      layoutWidthFixed: '固定',
+      layoutWidthWide: '宽幅',
+      layoutWidthFill: '铺满',
+      layoutWidthApplied: '面板宽度风格已切换为：{mode}',
       uiLanguageHdr: '界面语言',
       uiLanguageModeLabel: '插件显示语言',
       uiLanguageOptions: {
@@ -7287,6 +7301,13 @@
         on: '開啟',
         off: '關閉',
       },
+      setLayoutWidthLabel: '面板寬度與填充風格',
+      setLayoutWidthDesc:
+        '調節寬螢幕獨立分頁的最大內容寬度與左右留白，本機即時生效；窄側邊欄自動保持緊湊。',
+      layoutWidthFixed: '固定',
+      layoutWidthWide: '寬幅',
+      layoutWidthFill: '鋪滿',
+      layoutWidthApplied: '面板寬度風格已切換為：{mode}',
       uiLanguageHdr: '介面語言',
       uiLanguageModeLabel: '外掛顯示語言',
       uiLanguageOptions: {
@@ -7734,6 +7755,44 @@
     } catch {
       return false;
     }
+  }
+  const LAYOUT_WIDTH_MODE_STORAGE_KEY = 'apt.layoutWidthMode';
+  const LAYOUT_WIDTH_MODES = ['fixed', 'wide', 'fill'];
+  function normalizeLayoutWidthMode(raw) {
+    const trimmed = typeof raw === 'string' ? raw.trim() : String(raw ?? '').trim();
+    return LAYOUT_WIDTH_MODES.includes(trimmed) ? trimmed : 'wide';
+  }
+  function readLayoutWidthMode() {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return 'wide';
+      return normalizeLayoutWidthMode(storage.getItem(LAYOUT_WIDTH_MODE_STORAGE_KEY));
+    } catch {
+      return 'wide';
+    }
+  }
+  function writeLayoutWidthMode(mode) {
+    const normalized = normalizeLayoutWidthMode(mode);
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      storage.setItem(LAYOUT_WIDTH_MODE_STORAGE_KEY, normalized);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function applyLayoutWidthMode(mode) {
+    const normalized = normalizeLayoutWidthMode(mode);
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!root) return normalized;
+    if (root.dataset) root.dataset.layoutWidth = normalized;
+    if (typeof root.setAttribute === 'function') {
+      if (typeof root.getAttribute !== 'function' || root.getAttribute('data-layout-width') !== normalized) {
+        root.setAttribute('data-layout-width', normalized);
+      }
+    }
+    return normalized;
   }
   const STATUS_TINT_MODE_STORAGE_KEY = 'apt.statusTintMode';
   const STATUS_TINT_MODES = ['on', 'off'];
@@ -8529,6 +8588,8 @@
   applyMotionPreference(motionPreference);
   let statusTintMode = readStatusTintMode();
   applyStatusTintMode(statusTintMode);
+  let layoutWidthMode = readLayoutWidthMode();
+  applyLayoutWidthMode(layoutWidthMode);
   let lastGoalCompanionKey = '';
   let goalCompanionLastState = null;
   let goalCompanionSelectedTrackKey = null;
@@ -36022,6 +36083,15 @@
     return list.includes(raw) ? raw : 'off';
   }
 
+  function getLayoutWidthMode() {
+    const raw =
+      typeof layoutWidthMode !== 'undefined' ? String(layoutWidthMode || '').trim() : 'wide';
+    if (typeof normalizeLayoutWidthMode === 'function') {
+      return normalizeLayoutWidthMode(raw);
+    }
+    return raw === 'fixed' || raw === 'wide' || raw === 'fill' ? raw : 'wide';
+  }
+
   function isGoalCompanionMotionReduced() {
     if (getMotionPreference() === 'off') return true;
     try {
@@ -39373,7 +39443,15 @@
     if (typeof setStatusTintMode === 'function') {
       setStatusTintMode('off');
     }
-    return { skin: 'orb', motionPreference: 'normal', statusTintMode: 'off' };
+    if (typeof setLayoutWidthMode === 'function') {
+      setLayoutWidthMode('wide', { silent: true });
+    }
+    return {
+      skin: 'orb',
+      motionPreference: 'normal',
+      statusTintMode: 'off',
+      layoutWidthMode: 'wide',
+    };
   }
 
   function setStatusTintMode(mode) {
@@ -39393,6 +39471,49 @@
     }
     if (typeof renderAppearanceSettingsCard === 'function') {
       renderAppearanceSettingsCard();
+    }
+    return normalized;
+  }
+
+  function setLayoutWidthMode(mode, opts = null) {
+    const silent = Boolean(opts && opts.silent);
+    const normalized =
+      typeof normalizeLayoutWidthMode === 'function'
+        ? normalizeLayoutWidthMode(mode)
+        : mode === 'fixed' || mode === 'wide' || mode === 'fill'
+          ? mode
+          : 'wide';
+    const prevMode =
+      typeof layoutWidthMode !== 'undefined'
+        ? layoutWidthMode
+        : typeof getLayoutWidthMode === 'function'
+          ? getLayoutWidthMode()
+          : 'wide';
+    if (typeof layoutWidthMode !== 'undefined') {
+      layoutWidthMode = normalized;
+    }
+    if (typeof writeLayoutWidthMode === 'function') {
+      writeLayoutWidthMode(normalized);
+    }
+    if (typeof applyLayoutWidthMode === 'function') {
+      applyLayoutWidthMode(normalized);
+    }
+    if (typeof renderAppearanceSettingsCard === 'function') {
+      renderAppearanceSettingsCard();
+    }
+    if (!silent && normalized !== prevMode && typeof flashToast === 'function') {
+      const t = typeof L === 'function' ? L() : {};
+      const modeLabelMap = {
+        fixed: t.layoutWidthFixed || 'Fixed',
+        wide: t.layoutWidthWide || 'Wide',
+        fill: t.layoutWidthFill || 'Fill',
+      };
+      const tpl = t.layoutWidthApplied || 'Panel layout width set to {mode}';
+      flashToast(
+        String(tpl).replace('{mode}', modeLabelMap[normalized] || normalized),
+        'ok',
+        2200,
+      );
     }
     return normalized;
   }
@@ -39879,6 +40000,43 @@
       }
     }
 
+    const curLayoutWidth = typeof getLayoutWidthMode === 'function' ? getLayoutWidthMode() : 'wide';
+    const layoutWidthLblEl = document.getElementById?.('lbl-set-layout-width');
+    if (layoutWidthLblEl) {
+      layoutWidthLblEl.textContent = t.setLayoutWidthLabel || 'Panel Width & Fill';
+    }
+    const layoutWidthDescEl = document.getElementById?.('desc-set-layout-width');
+    if (layoutWidthDescEl) {
+      layoutWidthDescEl.textContent = t.setLayoutWidthDesc || '';
+    }
+    const layoutWidthSeg = document.getElementById?.('set-layout-width-seg');
+    if (layoutWidthSeg) {
+      const widthLabels = {
+        fixed: t.layoutWidthFixed || 'Fixed',
+        wide: t.layoutWidthWide || 'Wide',
+        fill: t.layoutWidthFill || 'Fill',
+      };
+      const widthBtns = [...(layoutWidthSeg.querySelectorAll?.('[data-layout-width-opt]') || [])];
+      let hasFocusableWidthBtn = false;
+      for (const btn of widthBtns) {
+        const rawOpt = String(
+          btn.dataset?.layoutWidthOpt || btn.getAttribute?.('data-layout-width-opt') || '',
+        ).trim();
+        const opt =
+          typeof normalizeLayoutWidthMode === 'function' ? normalizeLayoutWidthMode(rawOpt) : rawOpt;
+        if (!opt) continue;
+        const isAct = opt === curLayoutWidth;
+        if (widthLabels[opt]) btn.textContent = widthLabels[opt];
+        btn.classList?.toggle?.('active', isAct);
+        btn.setAttribute?.('aria-checked', isAct ? 'true' : 'false');
+        btn.setAttribute?.('tabindex', isAct ? '0' : '-1');
+        if (isAct) hasFocusableWidthBtn = true;
+      }
+      if (!hasFocusableWidthBtn && widthBtns[0]) {
+        widthBtns[0].setAttribute?.('tabindex', '0');
+      }
+    }
+
     const curTintMode = typeof getStatusTintMode === 'function' ? getStatusTintMode() : 'off';
     const isTintOn = curTintMode === 'on';
     const tintLblEl = document.getElementById?.('lbl-appearance-status-tint');
@@ -39920,6 +40078,18 @@
         if (pref) setMotionPreference(pref);
         return;
       }
+      const layoutWidthBtn = e.target?.closest?.('[data-layout-width-opt]');
+      if (layoutWidthBtn) {
+        const nextWidth = String(
+          layoutWidthBtn.dataset?.layoutWidthOpt ||
+            layoutWidthBtn.getAttribute?.('data-layout-width-opt') ||
+            '',
+        ).trim();
+        if (nextWidth && typeof setLayoutWidthMode === 'function') {
+          setLayoutWidthMode(nextWidth);
+        }
+        return;
+      }
       const tintBtn = e.target?.closest?.('#btn-appearance-status-tint');
       if (tintBtn) {
         const curTintMode = typeof getStatusTintMode === 'function' ? getStatusTintMode() : 'off';
@@ -39932,6 +40102,53 @@
       const resetBtn = e.target?.closest?.('#btn-appearance-reset');
       if (resetBtn) {
         resetGoalCompanionAppearanceDefaults();
+      }
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e?.altKey || e?.ctrlKey || e?.metaKey) return;
+      const key = String(e?.key || '');
+      if (
+        key !== 'ArrowLeft' &&
+        key !== 'ArrowRight' &&
+        key !== 'ArrowUp' &&
+        key !== 'ArrowDown' &&
+        key !== 'Home' &&
+        key !== 'End'
+      ) {
+        return;
+      }
+      const segEl = document.getElementById?.('set-layout-width-seg');
+      if (!segEl) return;
+      const currentBtn = e.target?.closest?.('[data-layout-width-opt]');
+      if (!currentBtn) return;
+      const buttons = [...(segEl.querySelectorAll?.('[data-layout-width-opt]') || [])].filter(
+        (btn) => btn && !btn.disabled,
+      );
+      if (!buttons.length) return;
+      const curIdx = buttons.indexOf(currentBtn);
+      if (curIdx < 0) return;
+      e.preventDefault?.();
+      let nextIdx = curIdx;
+      if (key === 'Home') {
+        nextIdx = 0;
+      } else if (key === 'End') {
+        nextIdx = buttons.length - 1;
+      } else if (key === 'ArrowRight' || key === 'ArrowDown') {
+        nextIdx = (curIdx + 1) % buttons.length;
+      } else {
+        nextIdx = (curIdx - 1 + buttons.length) % buttons.length;
+      }
+      const nextBtn = buttons[nextIdx];
+      if (!nextBtn) return;
+      for (const btn of buttons) {
+        btn.setAttribute?.('tabindex', btn === nextBtn ? '0' : '-1');
+      }
+      if (typeof nextBtn.focus === 'function') nextBtn.focus();
+      const nextWidth = String(
+        nextBtn.dataset?.layoutWidthOpt || nextBtn.getAttribute?.('data-layout-width-opt') || '',
+      ).trim();
+      if (nextWidth && typeof setLayoutWidthMode === 'function') {
+        setLayoutWidthMode(nextWidth);
       }
     });
     return true;
@@ -71532,6 +71749,9 @@
     }
     if (typeof applyStatusTintMode === 'function' && typeof getStatusTintMode === 'function') {
       applyStatusTintMode(getStatusTintMode());
+    }
+    if (typeof applyLayoutWidthMode === 'function' && typeof getLayoutWidthMode === 'function') {
+      applyLayoutWidthMode(getLayoutWidthMode());
     }
     applyLocale(typeof resolveInitialBootLocale === 'function' ? resolveInitialBootLocale() : 'en');
     await syncHostConversationScope();
