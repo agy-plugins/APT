@@ -17,11 +17,13 @@ import {
   claimInFlightLockInDb,
   CURRENT_SCHEMA_VERSION,
   openStoreDb,
+  queryActiveInFlightLockInDb,
   queryThreadById,
   updateThreadFieldsOptimistic,
 } from '../lib/db.mjs';
 import { createClaudeEngineAdapter, createCodexEngineAdapter } from '../lib/engines/index.mjs';
 import { resetClaudeProbeCache } from '../lib/engines/claude-client.mjs';
+import { normalizeClaudeSshHostKey } from '../lib/engines/claude-ssh.mjs';
 import { peekClaudeLiveActivity, resetClaudeEventsCache } from '../lib/engines/claude-events.mjs';
 import { resetCodexProbeCache } from '../lib/engines/codex-client.mjs';
 import { peekCodexLiveActivity, resetCodexEventsCache } from '../lib/engines/codex-events.mjs';
@@ -41,7 +43,9 @@ import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mj
 import {
   dispatchThread,
   getEffectiveSettings,
+  getThreadDetail,
   isFallbackSwitchingPlaceholderActive,
+  isFollowUpInFlightActive,
   loadRegistry,
   loadSettings,
   maybeExecuteAsyncFirstTurnFallback,
@@ -315,6 +319,8 @@ function makeFakeClaudeDeps({
   cleanupRemoteMirrorSnapshot = null,
   pullAndResolveMirrorTurn = null,
   killRemoteClaudeProcess = null,
+  killClaudeProcessTree = null,
+  sendMessage = null,
 } = {}) {
   let pidCounter = 92000;
   return {
@@ -369,10 +375,13 @@ function makeFakeClaudeDeps({
         killedPids.push(pid);
         return { ok: true, killed: true, status: 'killed' };
       }),
-    killClaudeProcessTree: async (pid) => {
-      killedPids.push(pid);
-      return { killed: true };
-    },
+    killClaudeProcessTree:
+      killClaudeProcessTree ||
+      (async (pid) => {
+        killedPids.push(pid);
+        return { killed: true };
+      }),
+    ...(sendMessage ? { sendMessage } : {}),
   };
 }
 
@@ -1521,8 +1530,7 @@ test('R1 regressions: stale engine cleanup & bucket (P0-1), 3-hop same-engine (P
   saveSettings({
     scope: 'global',
     defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
-    defaults: { readonly: 'gpt-5.4' },
-    codex: { readonlyEffort: 'high' },
+    codex: { modeModels: { readonly: { model: 'gpt-5.4', reasoningEffort: 'high' } } },
     fallbacks: {
       modes: { readonly: { engine: 'codex', model: 'gpt-5.3-codex', effort: 'high' } },
       global: { engine: 'claude', model: 'sonnet', effort: 'high' },
@@ -2793,6 +2801,7 @@ test('R2 P1/P2 regressions: security tier strictness (P1-4), Claude->Codex->Clau
     createWorktree: false,
     codexDeps: makeFakeCodexDeps({ manualExit: true, pendingExits: p23Exits, exitCode: 1 }),
   });
+  const p23KilledLocalSshPids = [];
   const p23Res = await maybeExecuteAsyncFirstTurnFallback({
     threadId: p23Thr.threadId,
     errorMessage: 'HTTP status 429 rate_limit',
@@ -2801,6 +2810,11 @@ test('R2 P1/P2 regressions: security tier strictness (P1-4), Claude->Codex->Clau
       manualExit: true,
       pendingExits: [],
       isPidAlive: isSshPidAlive,
+      killClaudeProcessTree: async (pid) => {
+        p23KilledLocalSshPids.push(pid);
+        aliveSshPids.delete(pid);
+        return { killed: true };
+      },
       killRemoteClaudeProcess: async () => ({
         ok: false,
         killed: false,
@@ -2826,6 +2840,16 @@ test('R2 P1/P2 regressions: security tier strictness (P1-4), Claude->Codex->Clau
     }),
   });
   assert.equal(p23Res.reason, 'stale_after_dispatch');
+  assert.equal(aliveSshPids.size, 0, 'P2-A: local SSH PID must actually be dead after killClaudeProcessTree');
+  assert.ok(p23KilledLocalSshPids.length >= 1, 'P2-A: killClaudeProcessTree must have been invoked');
+  const p23RetainedLock = queryActiveInFlightLockInDb(openStoreDb(), {
+    lockKind: 'claude_ssh_serial',
+    lockKey: normalizeClaudeSshHostKey('verify-fail.example'),
+    pidGraceMs: 0,
+    isPidAliveFn: isSshPidAlive,
+  });
+  assert.ok(p23RetainedLock, 'P2-A: SSH serial lock must remain active even after dead local SSH PID');
+  assert.equal(Number(p23RetainedLock.owner_pid), 0, 'P2-A: retained unverified SSH lock must set owner_pid = 0');
   // Next immediate SSH dispatch on verify-fail.example MUST fail with claude_ssh_serial_busy!
   await assert.rejects(
     () =>
@@ -2929,4 +2953,307 @@ await import(${JSON.stringify(hookPathUrl)});`,
   );
   assert.ok(p24HookOut !== undefined);
   assert.equal(mockLs.callbacks.length, cbBeforeP24, 'P2-4: Stop hook no_plan after concurrent switch MUST NOT sync completion callback');
+});
+
+test('R3 regressions: bidirectional follow-up mutex (P1-A), workspace-write tier (P1-B), catch orphan cancel & cancel failure SSH lock retain (P2-B)', async (t) => {
+  const env = setupIsolatedEnv(t, 'pt-fb-r3-');
+  const repoDir = join(env.tempRoot, 'repo-r3');
+  initGitRepo(repoDir);
+
+  let insideAsyncFollowUpHook = null;
+  const agyFollowCalls = [];
+  const mockLs = await startMockLsServer(t, {
+    models: [
+      { label: 'Claude Sonnet 4.6', modelOrAlias: { model: 'MODEL_CLAUDE_SONNET' }, modelEnum: 'MODEL_CLAUDE_SONNET', quotaInfo: { remainingFraction: 0.9 } },
+    ],
+    onSendMessage: async (body) => {
+      const payloadStr = JSON.stringify(body?.items || body || '');
+      if (payloadStr.includes('r3-race-followup')) {
+        agyFollowCalls.push({ conversationId: body?.cascadeId || '', text: payloadStr });
+        if (typeof insideAsyncFollowUpHook === 'function') {
+          await insideAsyncFollowUpHook();
+        }
+      }
+    },
+  });
+
+  // 1. P1-A (AGY): Follow-up claims _followUpInFlight before async await, blocks concurrent fallback, strips internal fields & commits cleanly
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'antigravity', readonly: 'antigravity', review: 'antigravity' },
+    fallbacks: {
+      modes: { readonly: { engine: 'codex', model: 'gpt-5.4', effort: 'high' } },
+      global: null,
+    },
+  });
+  const agyRaceThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r3',
+    title: 'P1-A AGY Follow-Up Mutex',
+    taskPrompt: 'Test bidirectional mutex on AGY follow-up.',
+    threadType: 'readonly',
+    createWorktree: false,
+  });
+  assert.equal(agyRaceThr._followUpInFlight, undefined);
+  updateThreadFieldsOptimistic(openStoreDb(), agyRaceThr.threadId, (f) => {
+    f.runState = 'RUN_STATE_IDLE';
+    return f;
+  });
+
+  let fallbackRaceResult = null;
+  let compactDuringLock = null;
+  let detailDuringLock = null;
+  let lockRowMidFlight = null;
+  const cxRaceCalls = [];
+  insideAsyncFollowUpHook = async () => {
+    lockRowMidFlight = queryThreadById(openStoreDb(), agyRaceThr.threadId, { includeTaskPrompt: true });
+    const synced = await syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-r3', compact: true });
+    compactDuringLock = (synced.threads || []).find((x) => x.threadId === agyRaceThr.threadId) || null;
+    detailDuringLock = await getThreadDetail({ threadId: agyRaceThr.threadId, workspacePath: repoDir, coordinatorId: 'conv-coord-r3' });
+    fallbackRaceResult = await maybeExecuteAsyncFirstTurnFallback({
+      threadId: agyRaceThr.threadId,
+      errorMessage: 'HTTP status 429 rate_limit',
+      act: { toolStepCount: 0, hasSubstantiveAssistantText: false, hasTurnError: true },
+      codexDeps: makeFakeCodexDeps({ dispatchedCalls: cxRaceCalls, exitCode: 0 }),
+    });
+  };
+  const followPromise = sendThreadMessage({
+    threadId: agyRaceThr.threadId,
+    coordinatorId: 'conv-coord-r3',
+    workspacePath: repoDir,
+    message: 'r3-race-followup proceed cleanly',
+  });
+  const followResult = await followPromise;
+  assert.ok(lockRowMidFlight?._followUpInFlight?.token, 'P1-A: _followUpInFlight mutex must exist before LS async send awaits');
+  assert.equal(
+    isFollowUpInFlightActive(lockRowMidFlight._followUpInFlight),
+    true,
+    'P1-A: isFollowUpInFlightActive must return true for live same-PID mutex',
+  );
+  assert.equal(compactDuringLock?._followUpInFlight, undefined, 'P1-A: syncThreads/compact must strip _followUpInFlight');
+  assert.equal(compactDuringLock?._fallbackPlan, undefined, 'P1-A: syncThreads/compact must strip _fallbackPlan');
+  assert.equal(detailDuringLock?._followUpInFlight, undefined, 'P1-A: getThreadDetail must strip _followUpInFlight');
+  assert.equal(fallbackRaceResult?.triggered, false, 'P1-A: concurrent fallback must be rejected during in-flight follow-up');
+  assert.equal(fallbackRaceResult?.reason, 'stale_after_lock');
+  assert.equal(cxRaceCalls.length, 0, 'P1-A: Codex must NOT spawn while follow-up holds mutex');
+  assert.equal(followResult.ok, true);
+  assert.equal(followResult.thread.engine, 'antigravity');
+  assert.equal(followResult.thread._followUpInFlight, undefined, 'P1-A: sendThreadMessage return must strip _followUpInFlight');
+  assert.equal(followResult.thread._fallbackPlan, undefined, 'P1-A: sendThreadMessage return must strip _fallbackPlan');
+  const postFollowRow = queryThreadById(openStoreDb(), agyRaceThr.threadId);
+  assert.equal(postFollowRow._followUpInFlight, undefined, 'P1-A: committed follow-up clears _followUpInFlight in DB');
+  assert.equal(postFollowRow._fallbackPlan, undefined, 'P1-A: committed follow-up clears _fallbackPlan in DB');
+  assert.equal(postFollowRow.pendingUserMessages?.length > 0, true);
+
+  // 2. P1-A (CLI failure rollback): Failed follow-up clears _followUpInFlight while preserving _fallbackPlan
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+    fallbacks: {
+      modes: { readonly: { engine: 'claude', model: 'sonnet', effort: 'high' } },
+      global: null,
+    },
+  });
+  const cliExits = [];
+  const cliFailFollowThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r3',
+    title: 'P1-A CLI Follow-Up Failure Preserves Plan',
+    taskPrompt: 'Test failed follow-up preserves fallback plan.',
+    threadType: 'readonly',
+    createWorktree: false,
+    codexDeps: makeFakeCodexDeps({ manualExit: true, pendingExits: cliExits, exitCode: 1 }),
+  });
+  while (cliExits.length > 0) cliExits.shift()(0);
+  await waitFor(() => queryThreadById(openStoreDb(), cliFailFollowThr.threadId)?.runState === 'RUN_STATE_IDLE');
+  updateThreadFieldsOptimistic(openStoreDb(), cliFailFollowThr.threadId, (f) => {
+    f.lastCompletedAt = '';
+    return f;
+  });
+  let sawMutexDuringCliFollow = false;
+  let fbDuringFailedCliFollow = null;
+  const badCodexDeps = {
+    isPidAlive: () => false,
+    resolveCodexExecutable: () => ({
+      found: true,
+      binaryPath: '/mock/codex',
+      source: 'configured',
+      spawnTarget: { command: '/mock/codex', prefixArgs: [], resolvedType: 'native' },
+    }),
+    spawnCodexTurn: () => {
+      const snap = queryThreadById(openStoreDb(), cliFailFollowThr.threadId);
+      sawMutexDuringCliFollow = Boolean(snap?._followUpInFlight?.token);
+      fbDuringFailedCliFollow = snap?._fallbackPlan?.enabled === true;
+      throw new Error('follow-up spawn failed before commit');
+    },
+  };
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: cliFailFollowThr.threadId,
+        coordinatorId: 'conv-coord-r3',
+        workspacePath: repoDir,
+        message: 'failing follow-up',
+        codexDeps: badCodexDeps,
+      }),
+    /follow-up spawn failed before commit/,
+  );
+  assert.equal(sawMutexDuringCliFollow, true, 'P1-A: CLI follow-up must hold _followUpInFlight before sendMessage');
+  assert.equal(fbDuringFailedCliFollow, true);
+  const afterFailFollowRow = queryThreadById(openStoreDb(), cliFailFollowThr.threadId);
+  assert.equal(afterFailFollowRow._followUpInFlight, undefined, 'P1-A: failed follow-up must release _followUpInFlight in finally');
+  assert.equal(afterFailFollowRow._fallbackPlan?.enabled, true, 'P1-A: failed follow-up must preserve _fallbackPlan');
+  const clRecoverCalls = [];
+  const fbAfterFailedFollow = await maybeExecuteAsyncFirstTurnFallback({
+    threadId: cliFailFollowThr.threadId,
+    errorMessage: 'HTTP status 429 rate_limit',
+    act: { toolStepCount: 0, hasSubstantiveAssistantText: false, hasTurnError: true },
+    claudeDeps: makeFakeClaudeDeps({ dispatchedCalls: clRecoverCalls, delayMs: 10, exitCode: 0 }),
+  });
+  assert.equal(fbAfterFailedFollow.triggered, true, 'P1-A: fallback must succeed once failed follow-up releases mutex');
+  while (cliExits.length > 0) cliExits.shift()(0);
+  await waitFor(() => queryThreadById(openStoreDb(), cliFailFollowThr.threadId)?.runState === 'RUN_STATE_IDLE');
+
+  // 3. P1-B: Explicit Worktree sandboxMode='workspace-write' skips Antigravity & clamps Claude to acceptEdits (never bypassPermissions)
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+    codex: { worktreeSandboxMode: 'danger-full-access' },
+    claude: { worktreePermissionMode: 'bypassPermissions' },
+    fallbacks: {
+      modes: { worktree: { engine: 'antigravity', model: 'MODEL_PRO' } },
+      global: { engine: 'claude', model: 'sonnet', effort: 'high' },
+    },
+  });
+  const wwClCalls = [];
+  const wwThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r3',
+    title: 'P1-B Explicit Workspace-Write Tier',
+    taskPrompt: 'Test workspace-write tier preservation.',
+    threadType: 'worktree',
+    createWorktree: true,
+    sandboxMode: 'workspace-write',
+    codexDeps: makeFakeCodexDeps({
+      delayMs: 15,
+      exitCode: 1,
+      turn1Events: [{ type: 'turn.failed', error: { message: 'HTTP status 503 overload' } }],
+    }),
+    claudeDeps: makeFakeClaudeDeps({
+      dispatchedCalls: wwClCalls,
+      delayMs: 15,
+      exitCode: 0,
+      turn1Events: [{ type: 'result', subtype: 'success', is_error: false, result: 'ok' }],
+    }),
+  });
+  assert.equal(wwThr.codex.sandboxMode, 'workspace-write');
+  const wwDone = await waitFor(() => {
+    const cur = queryThreadById(openStoreDb(), wwThr.threadId);
+    return cur && cur.engine === 'claude' && cur.runState === 'RUN_STATE_IDLE' ? cur : null;
+  });
+  assert.ok(wwDone, 'P1-B: must skip Antigravity and complete fallback on Claude');
+  assert.equal(wwDone.claude.permissionMode, 'acceptEdits', 'P1-B: explicit workspace-write must clamp Claude Worktree to acceptEdits (never bypassPermissions)');
+  assert.equal(
+    wwDone.fallbackInfo.attempts.some((a) => a.engine === 'antigravity' && a.reason === 'capability_incompatible'),
+    true,
+    'P1-B: Antigravity hop must be skipped with capability_incompatible',
+  );
+
+  // 4. P2-B: Post-spawn Phase 2 commit throw triggers orphan cancel AND cancel() failure retains SSH serial lock (owner_pid=0)
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+    claude: {
+      transport: 'ssh',
+      ssh: { host: 'commit-throw.example', mode: 'stdin_review' },
+    },
+    fallbacks: {
+      modes: { readonly: { engine: 'claude', model: 'sonnet', effort: 'high' } },
+      global: null,
+    },
+  });
+  const p2bExits = [];
+  const p2bAliveSshPids = new Set();
+  const isP2bSshPidAlive = (pid) => p2bAliveSshPids.has(pid);
+  const p2bThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r3',
+    title: 'P2-B Catch Orphan Cancel & SSH Lock Retain',
+    taskPrompt: 'Test catch orphan cancel on commit throw.',
+    threadType: 'readonly',
+    createWorktree: false,
+    codexDeps: makeFakeCodexDeps({ manualExit: true, pendingExits: p2bExits, exitCode: 1 }),
+  });
+  let p2bKillTreeCount = 0;
+  let p2bRemoteCancelCount = 0;
+  const dbP2b = openStoreDb();
+  const p2bRes = await maybeExecuteAsyncFirstTurnFallback({
+    threadId: p2bThr.threadId,
+    errorMessage: 'HTTP status 429 rate_limit',
+    act: { toolStepCount: 0, hasSubstantiveAssistantText: false, hasTurnError: true },
+    claudeDeps: makeFakeClaudeDeps({
+      manualExit: true,
+      pendingExits: [],
+      isPidAlive: isP2bSshPidAlive,
+      killClaudeProcessTree: async (pid) => {
+        p2bKillTreeCount += 1;
+        p2bAliveSshPids.delete(pid);
+        throw new Error('local process tree cancel failed');
+      },
+      killRemoteClaudeProcess: async () => {
+        p2bRemoteCancelCount += 1;
+        return { ok: true, killed: true, status: 'killed' };
+      },
+      onSpawn: ({ pid, eventsFilePath }) => {
+        p2bAliveSshPids.add(pid);
+        writeFileSync(
+          eventsFilePath,
+          readFileSync(eventsFilePath, 'utf8') +
+            JSON.stringify({ type: 'pt.ssh_meta', remotePid: 77889, runToken: 'tok-p2b' }) +
+            '\n',
+          'utf8',
+        );
+        dbP2b.exec(`
+          CREATE TEMP TRIGGER r3_p2b_fail_commit BEFORE UPDATE ON threads
+          WHEN OLD.thread_id = '${p2bThr.threadId}' AND NEW.engine = 'claude'
+          BEGIN
+            SELECT RAISE(ABORT, 'database is locked');
+          END;
+        `);
+      },
+    }),
+  });
+  try {
+    dbP2b.exec('DROP TRIGGER IF EXISTS r3_p2b_fail_commit;');
+  } catch {
+    // Cleanup trigger if present
+  }
+  assert.equal(p2bRes.exhausted, true, 'P2-B: commit throw in single fallback hop exhausts fallback safely');
+  assert.ok(p2bKillTreeCount >= 1 || p2bRemoteCancelCount >= 1, 'P2-B: catch must cancel spawned orphan CLI process');
+  assert.equal(p2bAliveSshPids.size, 0, 'P2-B: local SSH child PID dead after cancel');
+  const p2bLockRow = queryActiveInFlightLockInDb(openStoreDb(), {
+    lockKind: 'claude_ssh_serial',
+    lockKey: normalizeClaudeSshHostKey('commit-throw.example'),
+    pidGraceMs: 0,
+    isPidAliveFn: isP2bSshPidAlive,
+  });
+  assert.ok(p2bLockRow, 'P2-B: SSH lock must be retained when cancel() throws');
+  assert.equal(Number(p2bLockRow.owner_pid), 0, 'P2-B: retained SSH lock after cancel throw must set owner_pid = 0');
+  await assert.rejects(
+    () =>
+      dispatchThread({
+        workspacePath: repoDir,
+        coordinatorId: 'conv-coord-r3',
+        title: 'Must Stay Locked After Cancel Error',
+        taskPrompt: 'Verify lock retained.',
+        threadType: 'readonly',
+        engine: 'claude',
+        model: 'sonnet',
+        createWorktree: false,
+        claudeDeps: makeFakeClaudeDeps({ manualExit: true, pendingExits: [], isPidAlive: isP2bSshPidAlive }),
+      }),
+    (err) => err?.code === 'claude_ssh_serial_busy',
+  );
+  while (p2bExits.length > 0) p2bExits.shift()(0);
+  saveSettings({ scope: 'global', claude: { transport: 'local' } });
 });
