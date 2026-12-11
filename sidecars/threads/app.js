@@ -2150,6 +2150,19 @@
         'Dossier review approval requires backend rev 27 (task_dossier_review_approval).',
       dossierReviewDiffAddStat: (n) => `+${n}`,
       dossierReviewDiffDelStat: (n) => `-${n}`,
+      dossierBgDiffShowBtn: 'View Diff',
+      dossierBgDiffHideBtn: 'Hide Diff',
+      dossierBgDiffTabDiff: 'Changes (Diff)',
+      dossierBgDiffTabPreview: 'Candidate Preview',
+      dossierBgDiffCompareLabel: 'Current Disk vs Auto-Refresh Candidate',
+      dossierBgDiffManualCompareLabel: 'Current Disk vs Generated Candidate',
+      dossierBgDiffStatsAria: (add, del) => `+${add} added, -${del} removed`,
+      dossierBgDiffSameBadge: 'No diff',
+      dossierBgDiffNoDiffText:
+        'No substantive text differences detected between the current dossier on disk and the candidate.',
+      dossierBgDiffLinearNote:
+        'Large file detected (>250k diff cells): switched to fast linear diff summary to keep UI responsive.',
+      dossierBgDiffPanelAria: 'Background dossier refresh diff viewer',
       ctxWindowTitle: 'Context window',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -4615,6 +4628,19 @@
         '档案审阅确认需要后端 rev 27（task_dossier_review_approval）支持，请重载窗口。',
       dossierReviewDiffAddStat: (n) => `+${n}`,
       dossierReviewDiffDelStat: (n) => `-${n}`,
+      dossierBgDiffShowBtn: '查看 Diff',
+      dossierBgDiffHideBtn: '收起 Diff',
+      dossierBgDiffTabDiff: '变更对比 (Diff)',
+      dossierBgDiffTabPreview: '候选完整预览',
+      dossierBgDiffCompareLabel: '当前磁盘 vs 自动整理候选',
+      dossierBgDiffManualCompareLabel: '当前磁盘 vs 后台整理候选',
+      dossierBgDiffStatsAria: (add, del) => `新增 ${add} 行，删除 ${del} 行`,
+      dossierBgDiffSameBadge: '无差异',
+      dossierBgDiffNoDiffText:
+        '当前磁盘档案与候选稿内容一致，无实质文本差异。',
+      dossierBgDiffLinearNote:
+        '文件改动跨度较大（超过 250,000 矩阵单元），已切换为线性快速对比以防界面卡顿。',
+      dossierBgDiffPanelAria: '任务档案冲突行级对比面板',
       ctxWindowTitle: '上下文窗口',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -7058,6 +7084,19 @@
         '檔案審閱確認需要後端 rev 27（task_dossier_review_approval）支援，請重新載入視窗。',
       dossierReviewDiffAddStat: (n) => `+${n}`,
       dossierReviewDiffDelStat: (n) => `-${n}`,
+      dossierBgDiffShowBtn: '檢視 Diff',
+      dossierBgDiffHideBtn: '收起 Diff',
+      dossierBgDiffTabDiff: '變更對比 (Diff)',
+      dossierBgDiffTabPreview: '候選完整預覽',
+      dossierBgDiffCompareLabel: '目前磁碟 vs 自動整理候選',
+      dossierBgDiffManualCompareLabel: '目前磁碟 vs 背景整理候選',
+      dossierBgDiffStatsAria: (add, del) => `新增 ${add} 行，刪除 ${del} 行`,
+      dossierBgDiffSameBadge: '無差異',
+      dossierBgDiffNoDiffText:
+        '目前磁碟檔案與候選稿內容一致，無實質文字差異。',
+      dossierBgDiffLinearNote:
+        '檔案異動跨度較大（超過 250,000 矩陣單元），已切換為線性快速對比以防介面卡頓。',
+      dossierBgDiffPanelAria: '任務檔案衝突行級對比面板',
       ctxWindowTitle: '上下文視窗',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -7788,6 +7827,11 @@
   let dossierReviewBusyAction = '';
   let dossierReviewStaleConfirmKey = '';
   const dossierReviewDiffExpandedSet = new Set();
+  let dossierBgDiffExpanded = false;
+  let dossierBgDiffViewMode = 'diff'; // 'diff' | 'preview'
+  let dossierBgDiffTaskKey = '';
+  let dossierBgDiffCandidateSha = '';
+  const dossierBgDiffExpandedSet = new Set();
   let dossierTodoImeComposing = false;
   let dossierTodoDragState = null;
   let deferredDossierSnapshot = null;
@@ -9715,6 +9759,15 @@
     if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
     if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
     if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
+    if (typeof resetDossierBgDiffState === 'function') {
+      resetDossierBgDiffState();
+    } else {
+      if (typeof dossierBgDiffExpanded !== 'undefined') dossierBgDiffExpanded = false;
+      if (typeof dossierBgDiffViewMode !== 'undefined') dossierBgDiffViewMode = 'diff';
+      if (typeof dossierBgDiffTaskKey !== 'undefined') dossierBgDiffTaskKey = '';
+      if (typeof dossierBgDiffCandidateSha !== 'undefined') dossierBgDiffCandidateSha = '';
+      if (typeof dossierBgDiffExpandedSet !== 'undefined') dossierBgDiffExpandedSet.clear();
+    }
     if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
     if (typeof clearHotReloadRefreshConfirm === 'function') clearHotReloadRefreshConfirm();
     if (typeof syncSettingsTabIndicators === 'function') syncSettingsTabIndicators();
@@ -9841,6 +9894,15 @@
         if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
         if (typeof dossierReviewDiffExpandedSet !== 'undefined') {
           dossierReviewDiffExpandedSet.clear();
+        }
+        if (typeof resetDossierBgDiffState === 'function') {
+          resetDossierBgDiffState();
+        } else {
+          if (typeof dossierBgDiffExpanded !== 'undefined') dossierBgDiffExpanded = false;
+          if (typeof dossierBgDiffViewMode !== 'undefined') dossierBgDiffViewMode = 'diff';
+          if (typeof dossierBgDiffTaskKey !== 'undefined') dossierBgDiffTaskKey = '';
+          if (typeof dossierBgDiffCandidateSha !== 'undefined') dossierBgDiffCandidateSha = '';
+          if (typeof dossierBgDiffExpandedSet !== 'undefined') dossierBgDiffExpandedSet.clear();
         }
         if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
         if (typeof clearHotReloadRefreshConfirm === 'function') clearHotReloadRefreshConfirm();
@@ -21646,6 +21708,16 @@
     return `<span class="pt-dossier-bg-src-pill ${clsSuffix}"${srcPillTitle}>${esc(srcLabel)}</span>`;
   }
 
+  function resetDossierBgDiffState() {
+    if (typeof dossierBgDiffExpanded !== 'undefined') dossierBgDiffExpanded = false;
+    if (typeof dossierBgDiffViewMode !== 'undefined') dossierBgDiffViewMode = 'diff';
+    if (typeof dossierBgDiffTaskKey !== 'undefined') dossierBgDiffTaskKey = '';
+    if (typeof dossierBgDiffCandidateSha !== 'undefined') dossierBgDiffCandidateSha = '';
+    if (typeof dossierBgDiffExpandedSet !== 'undefined' && dossierBgDiffExpandedSet) {
+      dossierBgDiffExpandedSet.clear();
+    }
+  }
+
   function renderTaskDossierBgBar() {
     const barEl =
       typeof elDossierBgRefreshBar !== 'undefined' && elDossierBgRefreshBar
@@ -21659,6 +21731,19 @@
       .trim()
       .toLowerCase();
     const dismissed = Boolean(String(bg?.dismissedAt || '').trim());
+    const clearBgDiffUi = () => {
+      if (typeof resetDossierBgDiffState === 'function') {
+        resetDossierBgDiffState();
+      } else {
+        if (typeof dossierBgDiffExpanded !== 'undefined') dossierBgDiffExpanded = false;
+        if (typeof dossierBgDiffViewMode !== 'undefined') dossierBgDiffViewMode = 'diff';
+        if (typeof dossierBgDiffTaskKey !== 'undefined') dossierBgDiffTaskKey = '';
+        if (typeof dossierBgDiffCandidateSha !== 'undefined') dossierBgDiffCandidateSha = '';
+        if (typeof dossierBgDiffExpandedSet !== 'undefined' && dossierBgDiffExpandedSet) {
+          dossierBgDiffExpandedSet.clear();
+        }
+      }
+    };
     if (
       !openDossierTaskKey ||
       !bg ||
@@ -21672,6 +21757,7 @@
         status !== 'failed' &&
         status !== 'canceled')
     ) {
+      clearBgDiffUi();
       barEl.hidden = true;
       barEl.className = 'pt-dossier-bg-bar';
       if (typeof barEl.removeAttribute === 'function') barEl.removeAttribute('data-conflict-source');
@@ -21722,6 +21808,57 @@
           ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
           : '';
 
+    const candSha = String(bg.candidateSha256 || '').trim();
+    const dObj =
+      typeof dossierData !== 'undefined' &&
+      dossierData &&
+      typeof dossierData === 'object' &&
+      dossierData.dossier &&
+      typeof dossierData.dossier === 'object'
+        ? dossierData.dossier
+        : null;
+    const curSha = String(bg.currentSha256 ?? dObj?.contentSha256 ?? '').trim();
+    const rawCandidateContent =
+      status === 'conflict' && typeof bg.candidateContent === 'string' && bg.candidateContent.length > 0
+        ? bg.candidateContent
+        : '';
+    const hasCandidateDiffContent = Boolean(
+      rawCandidateContent && typeof buildDossierDiffModel === 'function',
+    );
+    const currentDossierText =
+      hasCandidateDiffContent && dObj && dObj.exists ? String(dObj.content || dObj.markdown || '') : '';
+
+    if (
+      status !== 'conflict' ||
+      !hasCandidateDiffContent ||
+      (typeof dossierBgDiffTaskKey !== 'undefined' &&
+        dossierBgDiffTaskKey &&
+        dossierBgDiffTaskKey !== openDossierTaskKey) ||
+      (typeof dossierBgDiffCandidateSha !== 'undefined' &&
+        dossierBgDiffCandidateSha &&
+        candSha &&
+        dossierBgDiffCandidateSha !== candSha)
+    ) {
+      clearBgDiffUi();
+    }
+
+    const isDiffExpanded = Boolean(
+      hasCandidateDiffContent &&
+        typeof dossierBgDiffExpanded !== 'undefined' &&
+        dossierBgDiffExpanded,
+    );
+    const diffViewMode =
+      typeof dossierBgDiffViewMode !== 'undefined' && dossierBgDiffViewMode === 'preview'
+        ? 'preview'
+        : 'diff';
+    const expandedBgFoldsSig =
+      isDiffExpanded &&
+      diffViewMode === 'diff' &&
+      typeof dossierBgDiffExpandedSet !== 'undefined' &&
+      dossierBgDiffExpandedSet
+        ? [...dossierBgDiffExpandedSet].sort().join(',')
+        : '';
+
     const sig = JSON.stringify([
       curLocale,
       status,
@@ -21737,6 +21874,14 @@
       previewSnippet,
       canApply,
       Boolean(dossierActionBusy),
+      hasCandidateDiffContent,
+      candSha,
+      curSha,
+      isDiffExpanded,
+      diffViewMode,
+      expandedBgFoldsSig,
+      hasCandidateDiffContent ? currentDossierText : '',
+      hasCandidateDiffContent ? rawCandidateContent : '',
     ]);
     barEl.className = `pt-dossier-bg-bar is-${status} is-${triggerSource}`;
     if (conflictSource && typeof barEl.setAttribute === 'function') {
@@ -21756,6 +21901,7 @@
     let titleHtml = '';
     let extraHtml = '';
     let actsHtml = '';
+    let diffPanelHtml = '';
 
     if (status === 'running') {
       dotHtml = '<span class="sdot run" aria-hidden="true"></span>';
@@ -21787,15 +21933,39 @@
         conflictSource && typeof renderDossierConflictSourcePillHtml === 'function'
           ? renderDossierConflictSourcePillHtml(conflictSource, t)
           : '';
-      titleHtml = `${srcPillHtml}${conflictSrcPillHtml}<span>${esc(conflictHeadline)}</span>${bgEnginePillHtml}${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
+      const diffModel = hasCandidateDiffContent
+        ? buildDossierDiffModel(currentDossierText, rawCandidateContent, {
+            candSha,
+            curSha,
+            expandedSet:
+              typeof dossierBgDiffExpandedSet !== 'undefined' ? dossierBgDiffExpandedSet : null,
+            foldAction: 'dossier-bg-diff-toggle-fold',
+            t,
+          })
+        : null;
+      const statsHtml =
+        diffModel && typeof renderDossierDiffStatsHtml === 'function'
+          ? renderDossierDiffStatsHtml(diffModel.addCount, diffModel.delCount, {
+              t,
+              showZeroBadge: true,
+              includeAriaLabel: true,
+            })
+          : '';
+      titleHtml = `${srcPillHtml}${conflictSrcPillHtml}<span>${esc(conflictHeadline)}</span>${bgEnginePillHtml}${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}${statsHtml}`;
       extraHtml = [
         reasonLabel ? `<div class="pt-dossier-bg-meta">${esc(reasonLabel)}</div>` : '',
-        previewSnippet ? `<div class="pt-dossier-bg-preview mono">${esc(previewSnippet)}</div>` : '',
+        !isDiffExpanded && previewSnippet
+          ? `<div class="pt-dossier-bg-preview mono">${esc(previewSnippet)}</div>`
+          : '',
       ]
         .filter(Boolean)
         .join('');
       const conflictSrcAttr = conflictSource ? ` data-conflict-source="${esc(conflictSource)}"` : '';
+      const diffToggleBtnHtml = hasCandidateDiffContent
+        ? `<button type="button" id="btn-dossier-bg-diff-toggle" class="row-act pt-dossier-bg-diff-toggle${isDiffExpanded ? ' is-expanded' : ''}" data-action="dossier-bg-diff-toggle" data-thread-id="${esc(tid)}" aria-expanded="${isDiffExpanded ? 'true' : 'false'}" aria-controls="dossier-bg-diff-panel">${esc(isDiffExpanded ? t.dossierBgDiffHideBtn || 'Hide Diff' : t.dossierBgDiffShowBtn || 'View Diff')}</button>`
+        : '';
       actsHtml = [
+        diffToggleBtnHtml,
         tid
           ? `<button type="button" class="row-act" data-action="dossier-bg-preview" data-thread-id="${esc(tid)}">${esc(t.dossierBgViewOutputBtn)}</button>`
           : '',
@@ -21804,6 +21974,36 @@
       ]
         .filter(Boolean)
         .join('');
+      if (isDiffExpanded && diffModel) {
+        const compareLabel = isAuto
+          ? t.dossierBgDiffCompareLabel || 'Current Disk vs Auto-Refresh Candidate'
+          : t.dossierBgDiffManualCompareLabel || 'Current Disk vs Generated Candidate';
+        const degradedNoteHtml =
+          diffViewMode === 'diff' && diffModel.degraded
+            ? `<div class="pt-dossier-bg-diff-note" role="status">${esc(t.dossierBgDiffLinearNote || 'Large file detected (>250k diff cells): switched to fast linear diff summary to keep UI responsive.')}</div>`
+            : '';
+        let diffInnerHtml = '';
+        if (diffViewMode === 'preview') {
+          diffInnerHtml = `<pre class="pt-dossier-bg-diff-preview-pre mono">${esc(rawCandidateContent)}</pre>`;
+        } else if (!diffModel.hasChanges) {
+          diffInnerHtml = `<div class="pt-dossier-diff-empty pt-dossier-bg-diff-empty">${esc(t.dossierBgDiffNoDiffText || t.dossierReviewDiffEmpty)}</div>`;
+        } else {
+          diffInnerHtml = `<div class="pt-dossier-diff-box pt-dossier-bg-diff-box" role="region" aria-label="${esc(t.dossierBgDiffTabDiff || 'Changes (Diff)')}">${diffModel.segmentsHtml}</div>`;
+        }
+        diffPanelHtml = `
+          <div id="dossier-bg-diff-panel" class="pt-dossier-bg-diff-panel" role="region" aria-label="${esc(t.dossierBgDiffPanelAria || 'Background dossier refresh diff viewer')}">
+            <div class="pt-dossier-bg-diff-hdr">
+              <span class="pt-dossier-bg-diff-label">${esc(compareLabel)}</span>
+              <div class="pt-dossier-bg-diff-tabs" role="tablist">
+                <button type="button" role="tab" class="pt-dossier-bg-diff-tab${diffViewMode === 'diff' ? ' is-active' : ''}" data-action="dossier-bg-diff-mode" data-diff-mode="diff" aria-selected="${diffViewMode === 'diff' ? 'true' : 'false'}">${esc(t.dossierBgDiffTabDiff || 'Changes (Diff)')}</button>
+                <button type="button" role="tab" class="pt-dossier-bg-diff-tab${diffViewMode === 'preview' ? ' is-active' : ''}" data-action="dossier-bg-diff-mode" data-diff-mode="preview" aria-selected="${diffViewMode === 'preview' ? 'true' : 'false'}">${esc(t.dossierBgDiffTabPreview || 'Candidate Preview')}</button>
+              </div>
+            </div>
+            ${degradedNoteHtml}
+            <div class="pt-dossier-bg-diff-scroll">${diffInnerHtml}</div>
+          </div>
+        `;
+      }
     } else if (status === 'failed') {
       dotHtml = '<span class="sdot err" aria-hidden="true"></span>';
       const failedHeadline = isAuto ? t.dossierBgAutoFailedTitle : t.dossierBgFailedTitle;
@@ -21846,6 +22046,7 @@
         </div>
       </div>
       ${actsHtml ? `<div class="pt-dossier-bg-acts">${actsHtml}</div>` : ''}
+      ${diffPanelHtml}
     `;
   }
 
@@ -22338,6 +22539,7 @@
     if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
     if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
     if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
+    if (typeof resetDossierBgDiffState === 'function') resetDossierBgDiffState();
     dossierTodoImeComposing = false;
   }
 
@@ -22589,7 +22791,7 @@
     return lines;
   }
 
-  function computeDossierLineDiff(currentText, candidateText) {
+  function computeDossierLineDiffCore(currentText, candidateText) {
     const oldLines = splitDossierDiffLines(currentText);
     const newLines = splitDossierDiffLines(candidateText);
     const oldLen = oldLines.length;
@@ -22616,16 +22818,21 @@
     const midNew = newLines.slice(prefix, newLen - suffix);
     const m = midOld.length;
     const n = midNew.length;
+    let addCount = 0;
+    let delCount = 0;
+    let degraded = false;
 
     if (m === 0 && n === 0) {
       // Identical content
     } else if (m === 0) {
       for (let j = 0; j < n; j += 1) {
         out.push({ type: 'add', oldLine: null, newLine: prefix + j + 1, text: midNew[j] });
+        addCount += 1;
       }
     } else if (n === 0) {
       for (let i = 0; i < m; i += 1) {
         out.push({ type: 'del', oldLine: prefix + i + 1, newLine: null, text: midOld[i] });
+        delCount += 1;
       }
     } else if (m * n <= 250_000) {
       const cols = n + 1;
@@ -22661,26 +22868,33 @@
           j += 1;
         } else if (dp[(i + 1) * cols + j] >= dp[i * cols + j + 1]) {
           out.push({ type: 'del', oldLine: prefix + i + 1, newLine: null, text: midOld[i] });
+          delCount += 1;
           i += 1;
         } else {
           out.push({ type: 'add', oldLine: null, newLine: prefix + j + 1, text: midNew[j] });
+          addCount += 1;
           j += 1;
         }
       }
       while (i < m) {
         out.push({ type: 'del', oldLine: prefix + i + 1, newLine: null, text: midOld[i] });
+        delCount += 1;
         i += 1;
       }
       while (j < n) {
         out.push({ type: 'add', oldLine: null, newLine: prefix + j + 1, text: midNew[j] });
+        addCount += 1;
         j += 1;
       }
     } else {
+      degraded = true;
       for (let i = 0; i < m; i += 1) {
         out.push({ type: 'del', oldLine: prefix + i + 1, newLine: null, text: midOld[i] });
+        delCount += 1;
       }
       for (let j = 0; j < n; j += 1) {
         out.push({ type: 'add', oldLine: null, newLine: prefix + j + 1, text: midNew[j] });
+        addCount += 1;
       }
     }
 
@@ -22689,7 +22903,11 @@
       const ni = newLen - suffix + k;
       out.push({ type: 'equal', oldLine: oi + 1, newLine: ni + 1, text: oldLines[oi] });
     }
-    return out;
+    return { lines: out, degraded, addCount, delCount };
+  }
+
+  function computeDossierLineDiff(currentText, candidateText) {
+    return computeDossierLineDiffCore(currentText, candidateText).lines;
   }
 
   function groupDossierDiffHunks(diffLines, { contextLines = 3, minCollapse = 5 } = {}) {
@@ -22770,6 +22988,87 @@
     return `${cleanKey}::${candSha}::${curSha}`;
   }
 
+  function buildDossierDiffModel(
+    currentText,
+    candidateText,
+    {
+      candSha = '',
+      curSha = '',
+      expandedSet = null,
+      foldAction = 'dossier-review-toggle-fold',
+      t = L(),
+    } = {},
+  ) {
+    const core = computeDossierLineDiffCore(currentText, candidateText);
+    const diffLines = core.lines;
+    const addCount = core.addCount;
+    const delCount = core.delCount;
+    const degraded = Boolean(core.degraded);
+    if (addCount === 0 && delCount === 0) {
+      return {
+        addCount: 0,
+        delCount: 0,
+        degraded: false,
+        hasChanges: false,
+        segmentsHtml: '',
+      };
+    }
+    const segments = groupDossierDiffHunks(diffLines, { contextLines: 3, minCollapse: 5 });
+    const candPrefix = String(candSha || '').slice(0, 12);
+    const curPrefix = String(curSha || '').slice(0, 12);
+    const segmentsHtml = segments
+      .map((seg) => {
+        if (seg.type === 'collapsed') {
+          const foldKey = `${candPrefix}:${curPrefix}:${seg.id}`;
+          const expanded = Boolean(expandedSet && expandedSet.has(foldKey));
+          const count = seg.lines.length;
+          const foldLabel = expanded
+            ? t.dossierReviewUnfoldHideLabel(count)
+            : t.dossierReviewFoldLabel(count);
+          const foldBtn = `<button type="button" class="pt-dossier-diff-fold-btn${expanded ? ' is-expanded' : ''}" data-action="${esc(foldAction)}" data-fold-key="${esc(foldKey)}" aria-expanded="${expanded ? 'true' : 'false'}">${esc(foldLabel)}</button>`;
+          if (!expanded) return foldBtn;
+          return `${foldBtn}<div class="pt-dossier-diff-fold-lines">${seg.lines.map(renderTaskDossierReviewDiffRowHtml).join('')}</div>`;
+        }
+        return seg.lines.map(renderTaskDossierReviewDiffRowHtml).join('');
+      })
+      .join('');
+    return {
+      addCount,
+      delCount,
+      degraded,
+      hasChanges: true,
+      segmentsHtml,
+    };
+  }
+
+  function renderDossierDiffStatsHtml(
+    addCount,
+    delCount,
+    { t = L(), showZeroBadge = false, includeAriaLabel = false } = {},
+  ) {
+    const add = Math.max(0, Number(addCount) || 0);
+    const del = Math.max(0, Number(delCount) || 0);
+    if (add === 0 && del === 0) {
+      if (!showZeroBadge) return '';
+      const zeroLbl = String(t.dossierBgDiffSameBadge || 'No diff');
+      const ariaAttr = includeAriaLabel ? ` aria-label="${esc(zeroLbl)}"` : '';
+      return `<span class="pt-dossier-diff-stats tabular"${ariaAttr}><span class="pt-dossier-diff-stat is-neutral">${esc(zeroLbl)}</span></span>`;
+    }
+    const addLbl =
+      typeof t.dossierReviewDiffAddStat === 'function'
+        ? t.dossierReviewDiffAddStat(add)
+        : `+${add}`;
+    const delLbl =
+      typeof t.dossierReviewDiffDelStat === 'function'
+        ? t.dossierReviewDiffDelStat(del)
+        : `-${del}`;
+    const ariaAttr =
+      includeAriaLabel && typeof t.dossierBgDiffStatsAria === 'function'
+        ? ` aria-label="${esc(t.dossierBgDiffStatsAria(add, del))}"`
+        : '';
+    return `<span class="pt-dossier-diff-stats tabular"${ariaAttr}><span class="pt-dossier-diff-stat is-add">${esc(addLbl)}</span><span class="pt-dossier-diff-stat is-del">${esc(delLbl)}</span></span>`;
+  }
+
   function renderTaskDossierReviewPanelHtml(d, pr, t = L()) {
     if (!pr || pr.status !== 'pending_review') return '';
     const isAuto = String(pr.triggerSource || '').trim().toLowerCase() === 'auto';
@@ -22790,41 +23089,26 @@
     let delCount = 0;
     let diffBodyHtml = '';
     if (!isDraftMissing) {
-      const diffLines = computeDossierLineDiff(currentText, candidateText);
-      for (const ln of diffLines) {
-        if (ln.type === 'add') addCount += 1;
-        else if (ln.type === 'del') delCount += 1;
-      }
-      if (addCount === 0 && delCount === 0) {
+      const diffModel = buildDossierDiffModel(currentText, candidateText, {
+        candSha,
+        curSha,
+        expandedSet:
+          typeof dossierReviewDiffExpandedSet !== 'undefined' ? dossierReviewDiffExpandedSet : null,
+        foldAction: 'dossier-review-toggle-fold',
+        t,
+      });
+      addCount = diffModel.addCount;
+      delCount = diffModel.delCount;
+      if (!diffModel.hasChanges) {
         diffBodyHtml = `<div class="pt-dossier-diff-empty">${esc(t.dossierReviewDiffEmpty)}</div>`;
       } else {
-        const segments = groupDossierDiffHunks(diffLines, { contextLines: 3, minCollapse: 5 });
-        const segHtml = segments
-          .map((seg) => {
-            if (seg.type === 'collapsed') {
-              const foldKey = `${candSha.slice(0, 12)}:${curSha.slice(0, 12)}:${seg.id}`;
-              const expanded =
-                typeof dossierReviewDiffExpandedSet !== 'undefined' &&
-                dossierReviewDiffExpandedSet.has(foldKey);
-              const count = seg.lines.length;
-              const foldLabel = expanded
-                ? t.dossierReviewUnfoldHideLabel(count)
-                : t.dossierReviewFoldLabel(count);
-              const foldBtn = `<button type="button" class="pt-dossier-diff-fold-btn${expanded ? ' is-expanded' : ''}" data-action="dossier-review-toggle-fold" data-fold-key="${esc(foldKey)}" aria-expanded="${expanded ? 'true' : 'false'}">${esc(foldLabel)}</button>`;
-              if (!expanded) return foldBtn;
-              return `${foldBtn}<div class="pt-dossier-diff-fold-lines">${seg.lines.map(renderTaskDossierReviewDiffRowHtml).join('')}</div>`;
-            }
-            return seg.lines.map(renderTaskDossierReviewDiffRowHtml).join('');
-          })
-          .join('');
-        diffBodyHtml = `<div class="pt-dossier-diff-box" role="region" aria-label="${esc(t.dossierReviewCardTitle)}">${segHtml}</div>`;
+        diffBodyHtml = `<div class="pt-dossier-diff-box" role="region" aria-label="${esc(t.dossierReviewCardTitle)}">${diffModel.segmentsHtml}</div>`;
       }
     }
 
-    const statsHtml =
-      !isDraftMissing && (addCount > 0 || delCount > 0)
-        ? `<span class="pt-dossier-diff-stats tabular"><span class="pt-dossier-diff-stat is-add">${esc(t.dossierReviewDiffAddStat(addCount))}</span><span class="pt-dossier-diff-stat is-del">${esc(t.dossierReviewDiffDelStat(delCount))}</span></span>`
-        : '';
+    const statsHtml = !isDraftMissing
+      ? renderDossierDiffStatsHtml(addCount, delCount, { t, showZeroBadge: false })
+      : '';
 
     const metaItems = [];
     const genIso = String(pr.generatedAt || pr.finishedAt || pr.updatedAt || '').trim();
@@ -23561,6 +23845,28 @@
       .trim()
       .toLowerCase();
     const nextThreadId = String(nextBg?.threadId || '').trim();
+    const nextBgCandSha = String(nextBg?.candidateSha256 || '').trim();
+    const nextBgDismissed = Boolean(String(nextBg?.dismissedAt || '').trim());
+    const nextHasBgCand = Boolean(
+      nextStatus === 'conflict' &&
+        !nextBgDismissed &&
+        typeof nextBg?.candidateContent === 'string' &&
+        nextBg.candidateContent.length > 0,
+    );
+
+    if (
+      !nextHasBgCand ||
+      (typeof dossierBgDiffTaskKey !== 'undefined' &&
+        dossierBgDiffTaskKey &&
+        dossierBgDiffTaskKey !== cleanKey) ||
+      (typeof dossierBgDiffCandidateSha !== 'undefined' &&
+        dossierBgDiffCandidateSha &&
+        nextBgCandSha &&
+        dossierBgDiffCandidateSha !== nextBgCandSha) ||
+      (prevThreadId && nextThreadId && prevThreadId !== nextThreadId)
+    ) {
+      if (typeof resetDossierBgDiffState === 'function') resetDossierBgDiffState();
+    }
 
     let resolvedPendingReview =
       'pendingReview' in nextData
@@ -23945,6 +24251,7 @@
     taskKey = '',
     threadId = '',
     expectedCurrentSha256 = '',
+    expectedCandidateSha256 = '',
     localId = '',
     candidatePreview = '',
     conflictSource = '',
@@ -23963,6 +24270,7 @@
       taskKey: cleanTask,
       threadId: cleanThread,
       expectedCurrentSha256: String(expectedCurrentSha256 || '').trim(),
+      expectedCandidateSha256: String(expectedCandidateSha256 || '').trim(),
       localId: String(localId || '').trim(),
       candidatePreview: String(candidatePreview || '').trim(),
       conflictSource: normConflictSource,
@@ -24838,6 +25146,9 @@
     clearToast({ target: 'dossier' });
 
     const isSameTask = openDossierTaskKey === cleanKey;
+    if (!isSameTask && typeof resetDossierBgDiffState === 'function') {
+      resetDossierBgDiffState();
+    }
     if (!isSameTask && !fromThreadReturn) {
       dossierData = null;
       dossierDataTaskKey = '';
@@ -25049,6 +25360,63 @@
         const action = actionEl.dataset?.action || '';
         const bg = getActiveDossierBgRefresh();
         const tid = String(actionEl.dataset?.threadId || bg?.threadId || '').trim();
+        if (action === 'dossier-bg-diff-toggle') {
+          if (
+            !bg ||
+            String(bg.status || '').trim().toLowerCase() !== 'conflict' ||
+            typeof bg.candidateContent !== 'string' ||
+            !bg.candidateContent
+          ) {
+            return;
+          }
+          const wasFocused =
+            typeof document !== 'undefined' && document.activeElement === actionEl;
+          const nextExpanded = !dossierBgDiffExpanded;
+          dossierBgDiffExpanded = nextExpanded;
+          if (nextExpanded) {
+            dossierBgDiffTaskKey = openDossierTaskKey;
+            dossierBgDiffCandidateSha = String(bg?.candidateSha256 || '').trim();
+          }
+          renderTaskDossierBgBar();
+          if (nextExpanded && typeof triggerCollapsibleReveal === 'function') {
+            const panelEl =
+              typeof document !== 'undefined' && typeof document.getElementById === 'function'
+                ? document.getElementById('dossier-bg-diff-panel')
+                : bgBarEl.querySelector?.('#dossier-bg-diff-panel');
+            if (panelEl) triggerCollapsibleReveal(panelEl);
+          }
+          if (wasFocused && typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+            document.getElementById('btn-dossier-bg-diff-toggle')?.focus?.();
+          }
+          return;
+        }
+        if (action === 'dossier-bg-diff-mode') {
+          const nextMode = actionEl.dataset?.diffMode === 'preview' ? 'preview' : 'diff';
+          if (dossierBgDiffViewMode !== nextMode) {
+            const wasFocused =
+              typeof document !== 'undefined' && document.activeElement === actionEl;
+            dossierBgDiffViewMode = nextMode;
+            renderTaskDossierBgBar();
+            if (wasFocused) {
+              bgBarEl
+                .querySelector?.(`.pt-dossier-bg-diff-tab[data-diff-mode="${nextMode}"]`)
+                ?.focus?.();
+            }
+          }
+          return;
+        }
+        if (action === 'dossier-bg-diff-toggle-fold') {
+          const foldKey = String(actionEl.dataset?.foldKey || '').trim();
+          if (foldKey && typeof dossierBgDiffExpandedSet !== 'undefined') {
+            if (dossierBgDiffExpandedSet.has(foldKey)) {
+              dossierBgDiffExpandedSet.delete(foldKey);
+            } else {
+              dossierBgDiffExpandedSet.add(foldKey);
+            }
+            renderTaskDossierBgBar();
+          }
+          return;
+        }
         if (action === 'dossier-bg-preview') {
           if (!tid || typeof openThreadDrawer !== 'function') return;
           dossierReturnTaskKey = openDossierTaskKey;
@@ -25074,10 +25442,12 @@
           const expectedSha = String(
             bg?.currentSha256 || dossierData?.dossier?.contentSha256 || '',
           ).trim();
+          const expectedCandSha = String(bg?.candidateSha256 || '').trim();
           openDossierBgApplyConfirmModal({
             taskKey: openDossierTaskKey,
             threadId: tid,
             expectedCurrentSha256: expectedSha,
+            expectedCandidateSha256: expectedCandSha,
             localId: String(bg?.localId || '').trim(),
             candidatePreview: String(bg?.candidatePreview || '').trim(),
             conflictSource:
@@ -49971,6 +50341,7 @@
     if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
     if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
     if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
+    if (typeof resetDossierBgDiffState === 'function') resetDossierBgDiffState();
     if (typeof resetSettingsRowDrafts === 'function') {
       resetSettingsRowDrafts();
     }
@@ -65342,6 +65713,9 @@
               threadId: ctx.threadId,
               forceOverwrite: true,
               expectedCurrentSha256: ctx.expectedCurrentSha256 || '',
+              ...(ctx.expectedCandidateSha256
+                ? { expectedCandidateSha256: ctx.expectedCandidateSha256 }
+                : {}),
             },
             { stripUnmatchedHostConv: true },
           ),
