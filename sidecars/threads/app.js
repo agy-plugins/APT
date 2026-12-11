@@ -10161,6 +10161,7 @@
     }
     manualPopoutConvId = '';
     hostProjectId = '';
+    lastHostConvId = '';
     lastBoardKey = '';
     if (!hasWs) {
       lastSnapScopeEpoch = -1;
@@ -10170,35 +10171,43 @@
       return true;
     }
 
-    let flightEntry = null;
+    let flightSettled = false;
+    const flightEntry = { promise: null, startEpoch };
     const flightPromise = (async () => {
       let metaTimer = null;
       let raceSettled = false;
+      let timedOut = false;
       try {
         const rawMetaPromise = Promise.resolve(window.sidecar.agent.getConversationMetadata(convId));
         rawMetaPromise
           .then((lateMeta) => {
-            if (raceSettled) return;
+            if (!timedOut || raceSettled) return;
             const cleanPid = extractHostProjectIdFromMeta(lateMeta);
             if (!cleanPid || getHostConvId() !== convId || scopeEpoch !== startEpoch) return;
             const prevPid = hostProjectId;
             hostProjectId = cleanPid;
             lastHostConvId = convId;
+            const bootReady =
+              typeof initialScopeBootstrapped === 'undefined' || Boolean(initialScopeBootstrapped);
             if (!String(workspace || '').trim() && prevPid !== cleanPid) {
               lastBoardKey = '';
               lastSnapScopeEpoch = -1;
-              if (typeof boardRefreshInFlight !== 'undefined' && boardRefreshInFlight) {
-                if (typeof boardRefreshQueuedForce !== 'undefined') boardRefreshQueuedForce = true;
-              } else if (typeof refreshBoard === 'function') {
-                Promise.resolve().then(() => {
-                  if (
-                    getHostConvId() === convId &&
-                    scopeEpoch === startEpoch &&
-                    !String(workspace || '').trim()
-                  ) {
-                    refreshBoard(true);
+              if (bootReady) {
+                if (typeof boardRefreshInFlight !== 'undefined' && boardRefreshInFlight) {
+                  if (typeof boardRefreshQueuedForce !== 'undefined') {
+                    boardRefreshQueuedForce = true;
                   }
-                });
+                } else if (typeof refreshBoard === 'function') {
+                  Promise.resolve().then(() => {
+                    if (
+                      getHostConvId() === convId &&
+                      scopeEpoch === startEpoch &&
+                      !String(workspace || '').trim()
+                    ) {
+                      refreshBoard(true);
+                    }
+                  });
+                }
               }
             }
           })
@@ -10211,7 +10220,10 @@
         const meta = await Promise.race([
           rawMetaPromise,
           new Promise((_, reject) => {
-            metaTimer = setTimeout(() => reject(new Error('host_meta_timeout')), metaTimeoutMs);
+            metaTimer = setTimeout(() => {
+              timedOut = true;
+              reject(new Error('host_meta_timeout'));
+            }, metaTimeoutMs);
           }),
         ]);
         raceSettled = true;
@@ -10227,6 +10239,7 @@
           lastHostConvId = convId;
         }
       } finally {
+        flightSettled = true;
         if (metaTimer) clearTimeout(metaTimer);
         if (flightMap && flightMap.get(convId) === flightEntry) {
           flightMap.delete(convId);
@@ -10235,8 +10248,8 @@
       return true;
     })();
 
-    flightEntry = { promise: flightPromise, startEpoch };
-    if (flightMap) {
+    flightEntry.promise = flightPromise;
+    if (!flightSettled && flightMap) {
       flightMap.set(convId, flightEntry);
     }
     return waitForMeta ? flightPromise : true;
@@ -10400,6 +10413,7 @@
     if (typeof clearBoardInitErrorCard === 'function') clearBoardInitErrorCard();
     if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
     hostProjectId = '';
+    lastHostConvId = '';
     manualPopoutConvId = '';
     lastBoardKey = '';
     if (typeof lastBoardHeaderKey !== 'undefined') lastBoardHeaderKey = '';
@@ -10618,6 +10632,7 @@
       if (typeof abortArchivedThreadsLoad === 'function') abortArchivedThreadsLoad();
       if (typeof cancelPendingThreadRefOpen === 'function') cancelPendingThreadRefOpen();
       hostProjectId = '';
+      lastHostConvId = '';
       if (typeof claudeProbeLoading !== 'undefined') claudeProbeLoading = false;
       const belongsToCurrentBoard = Boolean(
         lastSnap &&
@@ -74280,7 +74295,8 @@
     const url = `/api/update_status?${qs}`;
     const uiLangToken =
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
-    let flightEntry = null;
+    let flightSettled = false;
+    const flightEntry = { promise: null, bg: Boolean(bg) };
     const runPromise = (async () => {
       try {
         const { data } = await fetchJsonWithTimeout(
@@ -74331,6 +74347,7 @@
           renderUpdateCard();
         }
       } finally {
+        flightSettled = true;
         if (
           typeof pluginUpdateStatusInFlight !== 'undefined' &&
           pluginUpdateStatusInFlight === flightEntry
@@ -74339,8 +74356,8 @@
         }
       }
     })();
-    if (!retryCount && typeof pluginUpdateStatusInFlight !== 'undefined') {
-      flightEntry = { promise: runPromise, bg: Boolean(bg) };
+    flightEntry.promise = runPromise;
+    if (!retryCount && !flightSettled && typeof pluginUpdateStatusInFlight !== 'undefined') {
       pluginUpdateStatusInFlight = flightEntry;
     }
     return runPromise;

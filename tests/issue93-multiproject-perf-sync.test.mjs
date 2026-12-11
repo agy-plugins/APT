@@ -1439,7 +1439,7 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
         `    resetScopeOnConversationChange,\n` +
         `    loadPluginUpdateStatus,\n` +
         `    refreshBoard,\n` +
-        `    getBootFlags: () => ({ boardBooting, hasCompletedFirstBoardLoad, boardInitErrorActive, scopeEpoch, hostProjectId, lastHostConvId }),\n` +
+        `    getBootFlags: () => ({ boardBooting, hasCompletedFirstBoardLoad, boardInitErrorActive, scopeEpoch, hostProjectId, lastHostConvId, hostConvMetaInFlightSize: hostConvMetaInFlight.size, pluginUpdateStatusInFlightActive: Boolean(pluginUpdateStatusInFlight), pluginUpdateVersion: pluginUpdateState?.currentVersion || '' }),\n` +
         `  };\n})();\n`,
     );
 
@@ -1628,6 +1628,58 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
     'Cold-start requests must prioritize /api/state and stagger models -> update_status afterward',
   );
 
+  // Scenario A2 (R2 P1-1): Workspace project whose getConversationMetadata returns non-empty projectId 5ms BEFORE getWorkspaceUris resolves must NOT trigger premature empty-workspace /api/state or flash unbound
+  let resolveEarlyStateFetch = null;
+  const boundEarlyMetaVm = await bootAppWithDeferredGates({
+    getConversationMetadata: async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      return { response: { conversationMetadata: { metadata: { projectId: 'proj-early-fast-5ms' } } } };
+    },
+    fetchHandler: async (u, { makeRes, fetchOrder }) => {
+      if (u.startsWith('/api/state')) {
+        fetchOrder.push('state_start');
+        return new Promise((r) => {
+          resolveEarlyStateFetch = () => {
+            fetchOrder.push('state_done');
+            r(makeRes({
+              ok: true,
+              scopeKey: '/repo-bound-fast',
+              projectName: 'Bound Fast Meta',
+              currentBranch: 'dev',
+              coordinator: { conversationId: 'conv-coord-fast', title: '[Coordinator] Bound Fast' },
+              threads: [],
+              decisions: [],
+              tasks: [],
+              serverInfo: { apiRevision: 39, capabilities: capsList },
+            }));
+          };
+        });
+      }
+      return makeRes({ ok: true, models: [], currentVersion: '3.1.0-rc.1', hasUpdate: false });
+    },
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 35));
+    assert.equal(
+      boundEarlyMetaVm.requestedUrls.filter((u) => u.startsWith('/api/state')).length,
+      0,
+      'Early 5ms metadata resolution before getWorkspaceUris settles must NOT dispatch premature empty-workspace /api/state',
+    );
+    assert.equal(boundEarlyMetaVm.doc.getElementById('goal-companion').getAttribute('data-mood'), 'booting');
+    assert.equal(boundEarlyMetaVm.doc.getElementById('goal-card').getAttribute('data-mood'), 'booting');
+
+    boundEarlyMetaVm.resolveWorkspaceUris(['/repo-bound-fast']);
+    await new Promise((r) => setTimeout(r, 20));
+    const earlyStateCalls = boundEarlyMetaVm.requestedUrls.filter((u) => u.startsWith('/api/state'));
+    assert.equal(earlyStateCalls.length, 1);
+    assert.ok(earlyStateCalls[0].includes(encodeURIComponent('/repo-bound-fast')));
+    resolveEarlyStateFetch?.();
+    await boundEarlyMetaVm.sandbox.__PT_93_HOOKS.startPromise;
+    assert.equal(boundEarlyMetaVm.doc.getElementById('goal-companion').getAttribute('data-mood'), 'idle');
+  } finally {
+    boundEarlyMetaVm.cleanupTimers();
+  }
+
   // Scenario B: Unbound project transitions cleanly from booting -> unbound only AFTER /api/state confirms null coordinator
   const unboundVm = await bootAppWithDeferredGates({
     stateSnapAfterLoad: {
@@ -1796,10 +1848,47 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
   });
   try {
     await souInFlightVm.sandbox.__PT_93_HOOKS.startPromise;
+    await new Promise((r) => setTimeout(r, 20));
     assert.equal(souMetaCalls, 1, 'refreshBoard(true) after 400ms must reuse in-flight single-flight instead of duplicating RPC');
+    assert.equal(souStateUrls.length, 1, 'Normal >400ms single-flight resolution must send /api/state only once (no duplicate late compensation)');
     assert.ok(souStateUrls[0]?.includes('projectId=proj-sou-460ms'), 'First /api/state on no-workspace project must receive single-flight projectId');
   } finally {
     souInFlightVm.cleanupTimers();
+  }
+
+  // Scenario E2 (R2 P1-1): No-workspace fast (<400ms) metadata resolution must also emit /api/state strictly ONCE
+  let souFastStateUrls = [];
+  const souFastVm = await bootAppWithDeferredGates({
+    hostConvId: 'conv-sou-fast',
+    getWorkspaceUris: async () => [],
+    getConversationMetadata: async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      return { response: { conversationMetadata: { metadata: { projectId: 'proj-sou-fast-5ms' } } } };
+    },
+    fetchHandler: async (u, { makeRes }) => {
+      if (u.startsWith('/api/state')) {
+        souFastStateUrls.push(u);
+        return makeRes({
+          ok: true,
+          scopeKey: 'proj:proj-sou-fast-5ms',
+          projectId: 'proj-sou-fast-5ms',
+          coordinator: { conversationId: 'conv-sou-fast-coord', title: '[Coordinator] Sou Fast' },
+          threads: [],
+          decisions: [],
+          tasks: [],
+          serverInfo: { apiRevision: 39, capabilities: capsList },
+        });
+      }
+      return makeRes({ ok: true, models: [], currentVersion: '3.1.0-rc.1', hasUpdate: false });
+    },
+  });
+  try {
+    await souFastVm.sandbox.__PT_93_HOOKS.startPromise;
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(souFastStateUrls.length, 1, 'Fast <400ms metadata resolution on no-workspace scope must emit /api/state strictly once');
+    assert.ok(souFastStateUrls[0]?.includes('projectId=proj-sou-fast-5ms'));
+  } finally {
+    souFastVm.cleanupTimers();
   }
 
   // Late metadata resolution beyond HOST_META_TIMEOUT_MS triggers compensating refreshBoard(true)
@@ -1893,7 +1982,89 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
     resetVm.cleanupTimers();
   }
 
-  // Scenario G (P2-8): No unused dead `isBooting` inside buildGoalCompanionParallelTracks & soft motion selectors exclude booting
+  // Scenario G (R2 P2-1 / P2-2 / P2-3): loadPluginUpdateStatus reject unlock, sync throw in-flight leak guard, and conv-A -> conv-B -> conv-A recovery
+  let updRejectMode = true;
+  let updCalls = 0;
+  let switchStateUrls = [];
+  let switchMetadataThrowsOnce = true;
+  const resilienceVm = await bootAppWithDeferredGates({
+    hostConvId: 'conv-A',
+    getWorkspaceUris: async () => [],
+    getConversationMetadata: async (cid) => ({
+      response: {
+        conversationMetadata: {
+          metadata: { projectId: cid === 'conv-A' ? 'proj-A' : 'proj-B' },
+        },
+      },
+    }),
+    fetchHandler: async (u, { makeRes }) => {
+      if (u.startsWith('/api/state')) {
+        switchStateUrls.push(u);
+        const urlPid = new URLSearchParams(u.split('?')[1] || '').get('projectId') || '';
+        return makeRes({
+          ok: true,
+          scopeKey: urlPid ? `proj:${urlPid}` : 'unscoped',
+          projectId: urlPid,
+          coordinator: urlPid ? { conversationId: `coord-${urlPid}`, title: `[Coordinator] ${urlPid}` } : null,
+          threads: [],
+          decisions: [],
+          tasks: [],
+          serverInfo: { apiRevision: 39, capabilities: capsList },
+        });
+      }
+      if (u.startsWith('/api/update_status')) {
+        updCalls += 1;
+        if (updRejectMode) {
+          return Promise.reject(new Error('update_status_net_fail'));
+        }
+        return makeRes({ ok: true, currentVersion: '3.1.0-rc.1', hasUpdate: false });
+      }
+      return makeRes({ ok: true, models: [] });
+    },
+  });
+  try {
+    await resilienceVm.sandbox.__PT_93_HOOKS.startPromise;
+    // Initial start() rejected once in /api/update_status; lock MUST be released so second call succeeds
+    assert.equal(updCalls, 1);
+    assert.equal(resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().pluginUpdateStatusInFlightActive, false);
+    updRejectMode = false;
+    await resilienceVm.sandbox.__PT_93_HOOKS.loadPluginUpdateStatus({ bg: true });
+    assert.equal(updCalls, 2, 'loadPluginUpdateStatus must release lock in finally after rejection and allow retry');
+    assert.equal(resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().pluginUpdateVersion, '3.1.0-rc.1');
+    assert.equal(resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().hostProjectId, 'proj-A');
+
+    // conv-A -> conv-B -> conv-A rapid switch restores hostProjectId = 'proj-A' instead of dropping it (P2-2)
+    resilienceVm.sandbox.window.sidecar.conversationId = 'conv-B';
+    resilienceVm.sandbox.__PT_93_HOOKS.resetScopeOnConversationChange('conv-B');
+    resilienceVm.sandbox.window.sidecar.conversationId = 'conv-A';
+    resilienceVm.sandbox.__PT_93_HOOKS.resetScopeOnConversationChange('conv-A');
+    assert.equal(resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().lastHostConvId, '');
+    await resilienceVm.sandbox.__PT_93_HOOKS.refreshBoard(true);
+    assert.equal(resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().hostProjectId, 'proj-A', 'conv-A -> conv-B -> conv-A switch back must recover hostProjectId');
+    assert.ok(switchStateUrls.at(-1)?.includes('projectId=proj-A'));
+
+    // Synchronous throw inside getConversationMetadata must NOT leak entry in hostConvMetaInFlight (P2-1)
+    const origGetMeta = resilienceVm.sandbox.window.sidecar.agent.getConversationMetadata;
+    resilienceVm.sandbox.window.sidecar.agent.getConversationMetadata = (cid) => {
+      if (switchMetadataThrowsOnce) {
+        switchMetadataThrowsOnce = false;
+        throw new Error('sync_bridge_throw');
+      }
+      return origGetMeta(cid);
+    };
+    resilienceVm.sandbox.window.sidecar.conversationId = 'conv-sync-throw';
+    resilienceVm.sandbox.__PT_93_HOOKS.resetScopeOnConversationChange('conv-sync-throw');
+    await resilienceVm.sandbox.__PT_93_HOOKS.syncHostConversationScope();
+    assert.equal(
+      resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().hostConvMetaInFlightSize,
+      0,
+      'Synchronous throw in getConversationMetadata must NOT leak hostConvMetaInFlight entries',
+    );
+  } finally {
+    resilienceVm.cleanupTimers();
+  }
+
+  // Scenario H (P2-8): No unused dead `isBooting` inside buildGoalCompanionParallelTracks & soft motion selectors exclude booting
   const tracksFnSrc = appSrc.match(/function buildGoalCompanionParallelTracks\([\s\S]*?\n  \}/)?.[0] || '';
   assert.ok(tracksFnSrc.length > 0);
   assert.equal(/\bisBooting\b/.test(tracksFnSrc), false, 'buildGoalCompanionParallelTracks must not keep dead isBooting var');
