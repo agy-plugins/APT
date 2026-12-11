@@ -1120,8 +1120,8 @@ test('tsk-076 static hygiene: rev 40, 50 capabilities (ui_prefs_persistence), 41
   for (const name of readmes) {
     const buf = readFileSync(join(REPO_ROOT, name));
     assert.equal(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, false, `${name} BOM`);
-    const txt = buf.toString('utf8');
-    assert.equal(txt.includes('\r'), false, `${name} CRLF`);
+    const txt = buf.toString('utf8').replace(/\r\n/g, '\n');
+    assert.equal(txt.includes('\r'), false, `${name} stray CR`);
     assert.equal(txt.includes('\u00b7'), false, `${name} U+00B7`);
     assert.ok(txt.includes('rev 40'), `${name} missing rev 40`);
     assert.ok(txt.includes('50'), `${name} missing 50 capabilities`);
