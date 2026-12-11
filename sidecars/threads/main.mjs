@@ -15,6 +15,7 @@ import { inspectPluginInstallGuard } from '../../lib/install-guard.mjs';
 import {
   getAppDataDir,
   getCascadeModelCatalog,
+  getConversation,
   getStateDir,
   resolveLsEndpoint,
   THREAD_ATTACHMENT_MAX_COUNT,
@@ -3414,8 +3415,137 @@ export function registerProcessDiagnostics() {
   return true;
 }
 
+const SIDECAR_META_TIMEOUT_MS = 1500;
+const SIDECAR_META_POS_TTL_MS = 15_000;
+const SIDECAR_META_NEG_TTL_MS = 8_000;
+const SIDECAR_META_CACHE_MAX = 120;
+const sidecarConvMetaCache = new Map(); // `${endpointKey}\0${convId}` -> { expiresAt, payload }
+const sidecarConvMetaInFlight = new Map(); // `${endpointKey}\0${convId}` -> Promise
+
+export function resetSidecarConversationMetadataCache() {
+  sidecarConvMetaCache.clear();
+  sidecarConvMetaInFlight.clear();
+}
+
+function buildSidecarConvMetadataPayload(metadata = {}) {
+  const safeMeta = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
+  return {
+    response: {
+      conversationMetadata: {
+        metadata: safeMeta,
+      },
+    },
+  };
+}
+
+function setSidecarConvMetaCacheEntry(cacheKey, entry) {
+  sidecarConvMetaCache.delete(cacheKey);
+  sidecarConvMetaCache.set(cacheKey, entry);
+  while (sidecarConvMetaCache.size > SIDECAR_META_CACHE_MAX) {
+    const oldest = sidecarConvMetaCache.keys().next().value;
+    if (oldest === undefined) break;
+    sidecarConvMetaCache.delete(oldest);
+  }
+}
+
+export async function getSidecarConversationMetadata(conversationId, options = {}) {
+  const convId = String(conversationId || '').trim();
+  if (!convId) {
+    return buildSidecarConvMetadataPayload({});
+  }
+
+  const ep = resolveLsEndpoint();
+  const endpointKey = String(ep?.address || '');
+  const cacheKey = `${endpointKey}\0${convId}`;
+  const nowMs = Date.now();
+  const forceRefresh = Boolean(options?.forceRefresh);
+
+  if (!forceRefresh) {
+    const cached = sidecarConvMetaCache.get(cacheKey);
+    if (cached && cached.expiresAt > nowMs) {
+      sidecarConvMetaCache.delete(cacheKey);
+      sidecarConvMetaCache.set(cacheKey, cached);
+      return cached.payload;
+    }
+    const inFlight = sidecarConvMetaInFlight.get(cacheKey);
+    if (inFlight) {
+      return inFlight;
+    }
+  }
+
+  const timeoutMs = resolvePositiveMs(options?.timeoutMs, SIDECAR_META_TIMEOUT_MS);
+  if (!ep) {
+    const emptyPayload = buildSidecarConvMetadataPayload({});
+    setSidecarConvMetaCacheEntry(cacheKey, {
+      expiresAt: nowMs + SIDECAR_META_NEG_TTL_MS,
+      payload: emptyPayload,
+    });
+    return emptyPayload;
+  }
+
+  const flight = (async () => {
+    const abortCtrl = typeof AbortController === 'function' ? new AbortController() : null;
+    let timeoutTimer = null;
+    try {
+      const rpcPromise = getConversation(
+        convId,
+        timeoutMs,
+        abortCtrl ? { signal: abortCtrl.signal } : undefined,
+      );
+      const timeoutPromise = new Promise((_, reject) => {
+        timeoutTimer = setTimeout(() => {
+          abortCtrl?.abort();
+          const err = new Error(`sidecar get-conversation-metadata timed out after ${timeoutMs}ms`);
+          err.code = 'ETIMEDOUT';
+          reject(err);
+        }, timeoutMs + 50);
+        timeoutTimer.unref?.();
+      });
+      const res = await Promise.race([rpcPromise, timeoutPromise]);
+      const conv = res?.conversation || res || null;
+      const rawMeta =
+        conv?.metadata && typeof conv.metadata === 'object' && !Array.isArray(conv.metadata)
+          ? { ...conv.metadata }
+          : {};
+      if (!rawMeta.projectId && !rawMeta.project_id && conv?.projectId) {
+        rawMeta.projectId = String(conv.projectId).trim();
+      }
+      const payload = buildSidecarConvMetadataPayload(rawMeta);
+      setSidecarConvMetaCacheEntry(cacheKey, {
+        expiresAt: Date.now() + SIDECAR_META_POS_TTL_MS,
+        payload,
+      });
+      return payload;
+    } catch {
+      abortCtrl?.abort();
+      const emptyPayload = buildSidecarConvMetadataPayload({});
+      setSidecarConvMetaCacheEntry(cacheKey, {
+        expiresAt: Date.now() + SIDECAR_META_NEG_TTL_MS,
+        payload: emptyPayload,
+      });
+      return emptyPayload;
+    } finally {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      if (sidecarConvMetaInFlight.get(cacheKey) === flight) {
+        sidecarConvMetaInFlight.delete(cacheKey);
+      }
+    }
+  })();
+
+  if (!forceRefresh) {
+    sidecarConvMetaInFlight.set(cacheKey, flight);
+  }
+  return flight;
+}
+
 if (isMainModuleEntry()) {
   registerProcessDiagnostics();
 }
 
 app.run();
+// Override sidecar_sdk's blocking built-in metadata handler with an async cached LS RPC route after app.run().
+app.api(
+  '/_sidecar/get-conversation-metadata',
+  async (data = {}) => getSidecarConversationMetadata(data?.conversationId || ''),
+  'POST',
+);

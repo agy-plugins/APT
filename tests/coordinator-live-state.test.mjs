@@ -877,9 +877,10 @@ test('probeCoordinatorLiveState: 450ms soft timeout & error graceful degradation
         'Over-age timeout must purge the stale entry from cache',
       );
 
-      // Repopulate cache and verify default 15_000ms cap + getCachedCoordinatorLiveState expiry
+      // Repopulate cache (bypass failure backoff) and verify default 15_000ms cap + getCachedCoordinatorLiveState expiry
       const warm2 = await probeCoordinatorLiveState(coordId, {
         nowMs: baseNow + 3000,
+        forceRefresh: true,
         getConversation: async () => ({
           conversation: {
             id: coordId,
@@ -897,6 +898,7 @@ test('probeCoordinatorLiveState: 450ms soft timeout & error graceful degradation
       // Repopulate once more for default 15_000ms timeout eviction + 404 eviction check
       await probeCoordinatorLiveState(coordId, {
         nowMs: baseNow + 3000,
+        forceRefresh: true,
         getConversation: async () => ({
           conversation: {
             id: coordId,
@@ -914,6 +916,7 @@ test('probeCoordinatorLiveState: 450ms soft timeout & error graceful degradation
       // Repopulate before 404 test
       await probeCoordinatorLiveState(coordId, {
         nowMs: baseNow + 4000,
+        forceRefresh: true,
         getConversation: async () => ({
           conversation: {
             id: coordId,

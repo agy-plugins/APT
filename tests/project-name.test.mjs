@@ -296,7 +296,15 @@ test('resolveProjectName falls back to local disk when LS ReadProject fails with
     isWorkspaceOnly: false,
   });
 
-  const meta = await getProjectMetadata(pid);
+  // Default disk-first skips ReadProject when local disk metadata is present
+  const diskFirstMeta = await getProjectMetadata(pid);
+  assert.equal(diskFirstMeta.ok, true);
+  assert.equal(diskFirstMeta.source, 'disk');
+  assert.equal(diskFirstMeta.name, '磁盘兜底项目');
+  assert.equal(mockLs.counts.readProject, 0);
+
+  // When LS ReadProject is explicitly preferred/forced and fails with HTTP error, falls back to local disk
+  const meta = await getProjectMetadata(pid, { preferLs: true });
   assert.equal(meta.ok, true);
   assert.equal(meta.source, 'disk');
   assert.equal(meta.name, '磁盘兜底项目');
