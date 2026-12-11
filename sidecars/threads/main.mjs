@@ -70,6 +70,7 @@ import {
   hasActiveSyncThreadsInFlight,
   initCoordinator,
   installCodexFromScope,
+  isPureUiPrefsSavePayload,
   listCoordinatorCandidates,
   listExternalCodexSessionsAsync,
   listExternalSessionsAsync,
@@ -80,6 +81,7 @@ import {
   markThreadRead,
   migrateProjectMemory,
   normalizeThreadType,
+  normalizeUiPrefsConfig,
   parseAndValidateRawScopeInputs,
   previewClaudeSshReviewContextForScope,
   probeClaudeEnvironment,
@@ -98,7 +100,9 @@ import {
   resolveAppLocaleState,
   resolveClaudeProbeContextForScope,
   resolveProjectScope,
+  resolveUiPrefsState,
   saveSettingsWithFastResponse,
+  saveUiPrefsFast,
   sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
@@ -120,7 +124,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 39;
+const SERVER_API_REVISION = 40;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -171,6 +175,7 @@ const SERVER_CAPABILITIES = [
   'ui_language_setting',
   'coordinator_task_labels',
   'model_fallback_settings',
+  'ui_prefs_persistence',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');
@@ -366,6 +371,7 @@ function escapeHtmlAttr(value) {
 
 function buildClientBootMetaPayload() {
   const localeState = resolveAppLocaleState();
+  const uiPrefs = resolveUiPrefsState();
   return {
     startedVersion: STARTED_VERSION,
     startedGitSha,
@@ -375,7 +381,23 @@ function buildClientBootMetaPayload() {
     locale: localeState.locale,
     uiLanguage: localeState.uiLanguage,
     detectedLocale: localeState.detectedLocale,
+    uiPrefs,
   };
+}
+
+function setHtmlTagAttr(htmlStr, attrName, attrVal) {
+  const safeVal = escapeHtmlAttr(attrVal);
+  const attrRe = new RegExp(
+    `(<html\\b[^>]*\\s${attrName}\\s*=\\s*)(?:"[^"]*"|'[^']*'|[^\\s>]+)`,
+    'i',
+  );
+  if (attrRe.test(htmlStr)) {
+    return htmlStr.replace(attrRe, (_m, prefix) => `${prefix}"${safeVal}"`);
+  }
+  if (/<html\b/i.test(htmlStr)) {
+    return htmlStr.replace(/<html\b/i, (m) => `${m} ${attrName}="${safeVal}"`);
+  }
+  return htmlStr;
 }
 
 function renderIndexHtml() {
@@ -385,13 +407,13 @@ function renderIndexHtml() {
   const metaTag = `<meta name="pt-client-boot" content="${escapeHtmlAttr(bootJson)}">`;
   let html = rawHtml;
   const bootLocale = String(bootPayload.locale || 'en').trim() || 'en';
-  if (/<html\b[^>]*\slang\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i.test(html)) {
-    html = html.replace(
-      /(<html\b[^>]*\slang\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
-      (_m, prefix) => `${prefix}"${escapeHtmlAttr(bootLocale)}"`,
-    );
-  } else if (/<html\b/i.test(html)) {
-    html = html.replace(/<html\b/i, () => `<html lang="${escapeHtmlAttr(bootLocale)}"`);
+  const bootPrefs = bootPayload.uiPrefs || {};
+  html = setHtmlTagAttr(html, 'lang', bootLocale);
+  html = setHtmlTagAttr(html, 'data-status-tint', bootPrefs.statusTintMode || 'off');
+  html = setHtmlTagAttr(html, 'data-layout-width', bootPrefs.layoutWidthMode || 'wide');
+  html = setHtmlTagAttr(html, 'data-motion', bootPrefs.motionPreference || 'normal');
+  if (/<script\s+id="pt-client-boot"\b/i.test(html)) {
+    return html.replace(/<script\s+id="pt-client-boot"\b/i, (m) => `${metaTag}\n  ${m}`);
   }
   if (/<\/head>/i.test(html)) {
     return html.replace(/<\/head>/i, () => `  ${metaTag}\n</head>`);
@@ -516,11 +538,13 @@ function buildDegradedStateResponse({
     coordinatorId: fallbackSnap?.coordinator?.conversationId || '',
   });
   const localeState = resolveAppLocaleState();
+  const uiPrefs = resolveUiPrefsState();
   return {
     ...ensureStateTasksFields(fallbackSnap, { archivedOnly }),
     locale: localeState.locale,
     uiLanguage: localeState.uiLanguage,
     detectedLocale: localeState.detectedLocale,
+    uiPrefs,
     degraded: true,
     degradedReason,
     migrationNotice,
@@ -665,11 +689,13 @@ app.api(
           coordinatorId: snap?.coordinator?.conversationId || '',
         });
         const localeState = resolveAppLocaleState();
+        const uiPrefs = resolveUiPrefsState();
         return {
           ...ensureStateTasksFields(snap, { archivedOnly }),
           locale: localeState.locale,
           uiLanguage: localeState.uiLanguage,
           detectedLocale: localeState.detectedLocale,
+          uiPrefs,
           migrationNotice,
           serverInfo: buildServerInfo(),
         };
@@ -683,12 +709,14 @@ app.api(
           `[apt sidecar] ERROR: /api/state failed (${elapsedMs}ms): ${err?.stack || err?.message || err}`,
         );
         const localeState = resolveAppLocaleState();
+        const uiPrefs = resolveUiPrefsState();
         return {
           error: 'sync_failed',
           message: err.message,
           locale: localeState.locale,
           uiLanguage: localeState.uiLanguage,
           detectedLocale: localeState.detectedLocale,
+          uiPrefs,
           serverInfo: buildServerInfo(),
         };
       }
@@ -1967,11 +1995,13 @@ async function handleSettings(data = {}) {
       ),
     ]);
     const localeState = resolveAppLocaleState();
+    const uiPrefs = normalizeUiPrefsConfig(settings?.uiPrefs);
     return {
       ok: true,
       locale: localeState.locale,
       uiLanguage: settings?.uiLanguage || localeState.uiLanguage || 'auto',
       detectedLocale: localeState.detectedLocale,
+      uiPrefs,
       settings,
       effective,
       claudeProbe: rawClaudeProbe
@@ -2183,6 +2213,9 @@ function findForbiddenGetSettingsField(data = {}) {
   if (hasForbiddenGetSshFieldInput(data, 'fallbacks')) {
     return 'fallbacks';
   }
+  if (hasForbiddenGetSshFieldInput(data, 'uiPrefs')) {
+    return 'uiPrefs';
+  }
   return '';
 }
 
@@ -2212,6 +2245,14 @@ async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
     });
   }
   try {
+    if (isPureUiPrefsSavePayload(data)) {
+      const fastUiRes = saveUiPrefsFast(data);
+      return {
+        ...fastUiRes,
+        action: 'settings_save',
+        serverInfo: buildServerInfo(),
+      };
+    }
     const scopeOnlyData = pickProbeScopeFields(data);
     const prevProbeCtxRes = await resolveClaudeProbeContextForScope(scopeOnlyData).catch(() => null);
     const prevEffClaude = prevProbeCtxRes?.ok ? prevProbeCtxRes.effectiveClaude : null;

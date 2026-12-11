@@ -6,12 +6,96 @@
   <title>APT</title>
   <script id="pt-client-boot">
     (function () {
+      var root = document && document.documentElement;
+      if (!root || !root.dataset) return;
+      var prefs = null;
       try {
-        var raw = String(localStorage.getItem('apt.layoutWidthMode') || '').trim();
-        document.documentElement.dataset.layoutWidth =
-          raw === 'fixed' || raw === 'wide' || raw === 'fill' ? raw : 'wide';
-      } catch (e) {
-        document.documentElement.dataset.layoutWidth = 'wide';
+        var meta =
+          typeof document.querySelector === 'function'
+            ? document.querySelector('meta[name="pt-client-boot"]')
+            : null;
+        var rawMeta = meta && typeof meta.getAttribute === 'function' ? meta.getAttribute('content') : '';
+        if (rawMeta) {
+          var parsed = JSON.parse(rawMeta);
+          if (parsed && parsed.uiPrefs && typeof parsed.uiPrefs === 'object') {
+            prefs = parsed.uiPrefs;
+          }
+        }
+      } catch (e) {}
+      var readLs = function (k) {
+        try {
+          return typeof localStorage !== 'undefined' && localStorage
+            ? String(localStorage.getItem(k) || '').trim()
+            : '';
+        } catch (e) {
+          return '';
+        }
+      };
+      var writeLs = function (k, v) {
+        try {
+          if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.setItem === 'function') {
+            localStorage.setItem(k, String(v));
+          }
+        } catch (e) {}
+      };
+      var width =
+        prefs &&
+        (prefs.layoutWidthMode === 'fixed' ||
+          prefs.layoutWidthMode === 'wide' ||
+          prefs.layoutWidthMode === 'fill')
+          ? prefs.layoutWidthMode
+          : '';
+      if (!width) {
+        var lsWidth = readLs('apt.layoutWidthMode');
+        width = lsWidth === 'fixed' || lsWidth === 'wide' || lsWidth === 'fill' ? lsWidth : 'wide';
+      } else {
+        writeLs('apt.layoutWidthMode', width);
+      }
+      root.dataset.layoutWidth = width;
+      var tint =
+        prefs && (prefs.statusTintMode === 'on' || prefs.statusTintMode === 'off')
+          ? prefs.statusTintMode
+          : '';
+      if (!tint) {
+        var lsTint = readLs('apt.statusTintMode');
+        if (lsTint === 'on' || lsTint === 'off') tint = lsTint;
+      } else {
+        writeLs('apt.statusTintMode', tint);
+      }
+      if (tint) root.dataset.statusTint = tint;
+      var motion =
+        prefs &&
+        (prefs.motionPreference === 'normal' ||
+          prefs.motionPreference === 'soft' ||
+          prefs.motionPreference === 'off')
+          ? prefs.motionPreference
+          : '';
+      if (!motion) {
+        var lsMotion = readLs('apt.motionPreference');
+        if (lsMotion === 'normal' || lsMotion === 'soft' || lsMotion === 'off') motion = lsMotion;
+      } else {
+        writeLs('apt.motionPreference', motion);
+      }
+      if (motion) root.dataset.motion = motion;
+      if (prefs && typeof prefs === 'object') {
+        if (typeof prefs.companionSkin === 'string' && prefs.companionSkin) {
+          writeLs('apt.companionSkin', prefs.companionSkin);
+        }
+        if (prefs.boardGroupMode === 'grouped' || prefs.boardGroupMode === 'flat') {
+          writeLs('apt.boardGroupMode', prefs.boardGroupMode);
+        }
+        if (typeof prefs.threadsSectionCollapsed === 'boolean') {
+          writeLs('apt.threadsSectionCollapsed', prefs.threadsSectionCollapsed ? '1' : '0');
+        }
+        if (typeof prefs.tasksCollapsed === 'boolean') {
+          writeLs('apt.tasksCollapsed', prefs.tasksCollapsed ? '1' : '0');
+        }
+        if (typeof prefs.archivedThreadsCollapsed === 'boolean') {
+          writeLs('pt_archived_threads_collapsed', prefs.archivedThreadsCollapsed ? '1' : '0');
+        }
+        if (typeof prefs.settingsActiveTab === 'string' && prefs.settingsActiveTab) {
+          writeLs('apt.settingsActiveTab', prefs.settingsActiveTab);
+        }
       }
     })();
   </script>
