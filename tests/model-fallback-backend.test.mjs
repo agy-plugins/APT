@@ -12,7 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 import {
   claimInFlightLockInDb,
   CURRENT_SCHEMA_VERSION,
@@ -3256,4 +3256,267 @@ test('R3 regressions: bidirectional follow-up mutex (P1-A), workspace-write tier
   );
   while (p2bExits.length > 0) p2bExits.shift()(0);
   saveSettings({ scope: 'global', claude: { transport: 'local' } });
+});
+
+test('Stop hook no_plan race guard: imports queryThreadById without ReferenceError, suppresses switched/exhausted races, and allows valid completion sync', async (t) => {
+  const env = setupIsolatedEnv(t, 'pt-fb-stop-noplan-');
+  const repoDir = join(env.tempRoot, 'repo-stop-noplan');
+  initGitRepo(repoDir, 'dev');
+  const key = normalizeKey(repoDir);
+
+  await startMockLsServer(t, {
+    models: [{ modelId: 'gemini-pro', modelOrAlias: { model: 'MODEL_PRO' }, label: 'Gemini Pro', isRecommended: true }],
+  });
+  const reg = loadRegistry();
+  reg.coordinators[key] = {
+    key,
+    conversationId: 'conv-coord-noplan',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'dev',
+    title: '[Coordinator] Stop NoPlan Guard',
+    directiveVersion: 25,
+  };
+  saveRegistry(reg);
+
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'antigravity', readonly: 'antigravity', review: 'antigravity' },
+    fallbacks: {
+      modes: { readonly: { engine: 'codex', model: 'gpt-5.4', effort: 'high' } },
+      global: null,
+    },
+  });
+
+  const probeLogPath = join(env.tempRoot, 'noplan-probe.jsonl');
+  const realDbUrl = pathToFileURL(join(REPO_ROOT, 'lib', 'db.mjs')).href;
+  const realStoreUrl = pathToFileURL(join(REPO_ROOT, 'lib', 'store.mjs')).href;
+  const hookPathUrl = pathToFileURL(join(REPO_ROOT, 'scripts', 'hook-handler.mjs')).href;
+
+  const dbWrapperPath = join(env.tempRoot, 'noplan-db-wrapper.mjs');
+  writeFileSync(
+    dbWrapperPath,
+    `import { appendFileSync } from 'node:fs';
+import * as realDb from ${JSON.stringify(realDbUrl)};
+export * from ${JSON.stringify(realDbUrl)};
+export function queryThreadById(db, threadId, opts) {
+  const res = realDb.queryThreadById(db, threadId, opts);
+  appendFileSync(
+    ${JSON.stringify(probeLogPath)},
+    JSON.stringify({
+      event: 'queryThreadById',
+      threadId,
+      found: Boolean(res),
+      conversationId: res?.conversationId || '',
+      exhausted: Boolean(res?.fallbackInfo?.exhausted),
+    }) + '\\n',
+    'utf8',
+  );
+  return res;
+}
+`,
+    'utf8',
+  );
+
+  const storeWrapperPath = join(env.tempRoot, 'noplan-store-wrapper.mjs');
+  writeFileSync(
+    storeWrapperPath,
+    `import { appendFileSync } from 'node:fs';
+import * as realStore from ${JSON.stringify(realStoreUrl)};
+import { openStoreDb, updateThreadFieldsOptimistic } from ${JSON.stringify(realDbUrl)};
+export * from ${JSON.stringify(realStoreUrl)};
+export async function maybeExecuteAsyncFirstTurnFallback(args) {
+  const mode = process.env.APT_TEST_NOPLAN_MODE || '';
+  const tid = args?.threadId || '';
+  if (tid && mode === 'switched') {
+    updateThreadFieldsOptimistic(openStoreDb(), tid, (f) => {
+      delete f._fallbackPlan;
+      f.engine = 'codex';
+      f.conversationId = 'codex:concurrent-switch-winner';
+      return f;
+    });
+  } else if (tid && mode === 'exhausted') {
+    updateThreadFieldsOptimistic(openStoreDb(), tid, (f) => {
+      f._fallbackPlan = { ...(f._fallbackPlan || {}), enabled: false, exhausted: true };
+      f.fallbackInfo = {
+        ...(f.fallbackInfo || {}),
+        exhausted: true,
+        phase: 2,
+        reason: 'rate_limit',
+      };
+      return f;
+    });
+  } else if (tid && mode === 'normal') {
+    updateThreadFieldsOptimistic(openStoreDb(), tid, (f) => {
+      f._fallbackPlan = { ...(f._fallbackPlan || {}), enabled: false };
+      return f;
+    });
+  }
+  const fbRes = await realStore.maybeExecuteAsyncFirstTurnFallback(args);
+  appendFileSync(
+    ${JSON.stringify(probeLogPath)},
+    JSON.stringify({
+      event: 'fallback',
+      mode,
+      threadId: tid,
+      reason: fbRes?.reason || '',
+      triggered: Boolean(fbRes?.triggered),
+    }) + '\\n',
+    'utf8',
+  );
+  return fbRes;
+}
+export async function syncCompletionToCoordinator(args) {
+  appendFileSync(
+    ${JSON.stringify(probeLogPath)},
+    JSON.stringify({
+      event: 'syncCompletionToCoordinator',
+      threadId: args?.threadId || '',
+    }) + '\\n',
+    'utf8',
+  );
+  return realStore.syncCompletionToCoordinator(args);
+}
+`,
+    'utf8',
+  );
+
+  const loaderPath = join(env.tempRoot, 'noplan-loader.mjs');
+  writeFileSync(
+    loaderPath,
+    `export async function resolve(specifier, ctx, nextResolve) {
+  if (ctx.parentURL === ${JSON.stringify(hookPathUrl)}) {
+    if (specifier === '../lib/db.mjs') {
+      return { url: ${JSON.stringify(pathToFileURL(dbWrapperPath).href)}, shortCircuit: true };
+    }
+    if (specifier === '../lib/store.mjs') {
+      return { url: ${JSON.stringify(pathToFileURL(storeWrapperPath).href)}, shortCircuit: true };
+    }
+  }
+  return nextResolve(specifier, ctx);
+}
+`,
+    'utf8',
+  );
+
+  const readJsonl = (filePath) =>
+    existsSync(filePath)
+      ? readFileSync(filePath, 'utf8')
+          .trim()
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line))
+      : [];
+
+  const runStopHookScenario = async (title, mode, plannerText) => {
+    const thr = await dispatchThread({
+      workspacePath: repoDir,
+      coordinatorId: 'conv-coord-noplan',
+      title,
+      taskPrompt: 'Verify Stop hook no_plan race guard.',
+      threadType: 'readonly',
+      createWorktree: false,
+    });
+    const logDir = join(env.appDataDir, 'brain', thr.conversationId, '.system_generated', 'logs');
+    mkdirSync(logDir, { recursive: true });
+    const transcriptPath = join(logDir, 'transcript.jsonl');
+    const nowIso = new Date().toISOString();
+    writeFileSync(
+      transcriptPath,
+      [
+        JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'start', created_at: nowIso }),
+        JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', content: plannerText, created_at: nowIso }),
+        JSON.stringify({ step_index: 2, type: 'ERROR_MESSAGE', content: 'HTTP 429 rate_limit', created_at: nowIso }),
+      ].join('\n') + '\n',
+      'utf8',
+    );
+
+    const probeBefore = readJsonl(probeLogPath).length;
+    const agentApiBefore = readJsonl(env.agentApiLogPath).length;
+    const res = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { register } from 'node:module';
+register(${JSON.stringify(pathToFileURL(loaderPath).href)});
+process.argv = [process.execPath, 'hook-handler.mjs', 'Stop'];
+await import(${JSON.stringify(hookPathUrl)});`,
+      ],
+      {
+        input: JSON.stringify({
+          hookEventName: 'Stop',
+          conversationId: thr.conversationId,
+          transcriptPath,
+          terminationReason: 'NO_TOOL_CALL',
+        }),
+        encoding: 'utf8',
+        env: buildTestChildEnv({ APT_TEST_NOPLAN_MODE: mode }, { tempRoot: env.tempRoot }),
+      },
+    );
+    assert.equal(res.status, 0, `${mode} Stop hook exited non-zero: ${res.stderr}`);
+    assert.equal(res.stdout.trim(), '{"decision":"stop"}');
+    return {
+      thr,
+      probeEvents: readJsonl(probeLogPath).slice(probeBefore),
+      agentApiCalls: readJsonl(env.agentApiLogPath).slice(agentApiBefore),
+      freshDbRow: queryThreadById(openStoreDb(), thr.threadId, { includeTaskPrompt: true }),
+    };
+  };
+
+  // Scenario 1: reason='no_plan' and DB conversationId switched concurrently -> queryThreadById hits & syncCompletionToCoordinator is suppressed
+  const s1 = await runStopHookScenario(
+    'NoPlan Scenario 1 Switched',
+    'switched',
+    'Partial analysis before concurrent switch.',
+  );
+  const s1Fallback = s1.probeEvents.filter((e) => e.event === 'fallback');
+  const s1Query = s1.probeEvents.filter((e) => e.event === 'queryThreadById');
+  const s1Sync = s1.probeEvents.filter((e) => e.event === 'syncCompletionToCoordinator');
+  assert.equal(s1Fallback.length, 1);
+  assert.equal(s1Fallback[0].reason, 'no_plan');
+  assert.equal(s1Query.length, 1, 'Scenario 1: queryThreadById must be called cleanly without ReferenceError');
+  assert.equal(s1Query[0].found, true);
+  assert.equal(s1Query[0].conversationId, 'codex:concurrent-switch-winner');
+  assert.notEqual(s1Query[0].conversationId, s1.thr.conversationId);
+  assert.equal(s1Sync.length, 0, 'Scenario 1: syncCompletionToCoordinator must be suppressed after concurrent switch');
+  assert.equal(s1.agentApiCalls.length, 0, 'Scenario 1: no callback should be delivered via agentapi');
+
+  // Scenario 2: reason='no_plan' and DB fallbackInfo.exhausted === true -> queryThreadById hits & syncCompletionToCoordinator is suppressed
+  const s2 = await runStopHookScenario(
+    'NoPlan Scenario 2 Exhausted',
+    'exhausted',
+    'Partial analysis before fallback exhaustion.',
+  );
+  const s2Fallback = s2.probeEvents.filter((e) => e.event === 'fallback');
+  const s2Query = s2.probeEvents.filter((e) => e.event === 'queryThreadById');
+  const s2Sync = s2.probeEvents.filter((e) => e.event === 'syncCompletionToCoordinator');
+  assert.equal(s2Fallback.length, 1);
+  assert.equal(s2Fallback[0].reason, 'no_plan');
+  assert.equal(s2Query.length, 1, 'Scenario 2: queryThreadById must be called cleanly without ReferenceError');
+  assert.equal(s2Query[0].found, true);
+  assert.equal(s2Query[0].exhausted, true);
+  assert.equal(s2Sync.length, 0, 'Scenario 2: syncCompletionToCoordinator must be suppressed when exhausted === true');
+  assert.equal(s2.agentApiCalls.length, 0, 'Scenario 2: no callback should be delivered via agentapi');
+  assert.equal(s2.freshDbRow?.lastCompletedAt || '', '', 'Scenario 2: exhausted thread must not mark lastCompletedAt');
+
+  // Scenario 3: reason='no_plan' on original non-exhausted conversation with no active switching placeholder -> normal completion callback allowed
+  const s3 = await runStopHookScenario(
+    'NoPlan Scenario 3 Allowed',
+    'normal',
+    'Scenario 3 completed analysis cleanly.',
+  );
+  const s3Fallback = s3.probeEvents.filter((e) => e.event === 'fallback');
+  const s3Query = s3.probeEvents.filter((e) => e.event === 'queryThreadById');
+  const s3Sync = s3.probeEvents.filter((e) => e.event === 'syncCompletionToCoordinator');
+  assert.equal(s3Fallback.length, 1);
+  assert.equal(s3Fallback[0].reason, 'no_plan');
+  assert.equal(s3Query.length, 1, 'Scenario 3: queryThreadById must be called cleanly without ReferenceError');
+  assert.equal(s3Query[0].found, true);
+  assert.equal(s3Query[0].conversationId, s3.thr.conversationId);
+  assert.equal(s3Query[0].exhausted, false);
+  assert.equal(s3Sync.length, 1, 'Scenario 3: syncCompletionToCoordinator must NOT be suppressed on normal original session');
+  assert.equal(s3.agentApiCalls.length, 1, 'Scenario 3: completion callback must be delivered via agentapi');
+  assert.match(s3.agentApiCalls[0].argv.join(' '), /Scenario 3 completed analysis cleanly\./);
+  assert.ok(s3.freshDbRow?.lastCompletedAt, 'Scenario 3: normal completion must persist lastCompletedAt');
 });

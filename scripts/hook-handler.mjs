@@ -18,6 +18,7 @@ import {
   queryRetiredCoordinator,
   queryTasksByKeys,
   queryThreadByConversationId,
+  queryThreadById,
   runInWriteTransaction,
   updateCoordinatorHookState,
   updateCoordinatorStepCount,
