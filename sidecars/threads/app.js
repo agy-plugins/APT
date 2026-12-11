@@ -195,7 +195,9 @@
       switchedCoordToast: 'Switched to Coordinator',
       kickerCoord: 'COORDINATOR',
       kickerProject: 'PROJECT',
+      kickerSyncing: 'SYNCING',
       defaultProjTitle: 'Current Project',
+      bootingProjTitle: 'Syncing coordinator...',
       triageStats: {
         waiting: 'waiting on you',
         working: 'running',
@@ -2339,6 +2341,7 @@
       gcPokeAria: (skinName, moodLabel) =>
         `${skinName} (${moodLabel}), click to poke`,
       gcMoodLabels: {
+        booting: 'Syncing',
         unbound: 'Unbound',
         alert: 'Alert',
         waiting: 'Waiting',
@@ -2347,6 +2350,8 @@
         ready: 'Ready',
         idle: 'Idle',
       },
+      gcBootingTitle: 'Syncing coordinator state...',
+      gcBootingSub: 'Connecting workspace and thread state',
       gcUnboundTitle: 'No coordinator bound',
       gcUnboundSub: 'Bind a coordinator to track orchestration and progress',
       gcAlertStallTitle: (n) =>
@@ -2421,6 +2426,11 @@
       gcFocusThreadViewBTip: 'Open thread conversation (View B)',
       gcTrackReadyCountLabel: (done, total) => `Done ${done}/${total}`,
       gcPokeLines: {
+        booting: [
+          'Connecting workspace state, just a moment!',
+          'Syncing coordinator and threads right now.',
+          'Almost ready!',
+        ],
         unbound: [
           'Bind a coordinator above so we can team up right away!',
           'Waiting in standby until you link a coordinator.',
@@ -2714,7 +2724,9 @@
       switchedCoordToast: '已切回总控会话',
       kickerCoord: '总控会话',
       kickerProject: '当前项目',
+      kickerSyncing: '同步中',
       defaultProjTitle: '当前项目',
+      bootingProjTitle: '正在同步总控状态...',
       triageStats: {
         waiting: '个待你确认',
         working: '个执行中',
@@ -4816,6 +4828,7 @@
       gcPokeAria: (skinName, moodLabel) =>
         `${skinName}（${moodLabel}），点击轻戳互动`,
       gcMoodLabels: {
+        booting: '同步中',
         unbound: '未绑定',
         alert: '预警',
         waiting: '待决策',
@@ -4824,6 +4837,8 @@
         ready: '待验收',
         idle: '空闲',
       },
+      gcBootingTitle: '正在同步总控状态...',
+      gcBootingSub: '正在连接当前工作区与线程状态',
       gcUnboundTitle: '未绑定总控',
       gcUnboundSub: '绑定总控以开启任务编排与进度追踪',
       gcAlertStallTitle: (n) => `${n} 条线程疑似卡滞`,
@@ -4892,6 +4907,11 @@
       gcFocusThreadViewBTip: '直达该线程详情对话（View B）',
       gcTrackReadyCountLabel: (done, total) => `就绪 ${done}/${total}`,
       gcPokeLines: {
+        booting: [
+          '正在连接当前工作区，马上就好！',
+          '正在同步总控与线程状态。',
+          '很快就会准备就绪！',
+        ],
         unbound: [
           '点右上角绑定总控，就能和我并肩作战啦！',
           '等你上线连接中，绑定后立刻激活全套编排！',
@@ -5171,7 +5191,9 @@
       switchedCoordToast: '已切回總控會話',
       kickerCoord: '總控會話',
       kickerProject: '目前專案',
+      kickerSyncing: '同步中',
       defaultProjTitle: '目前專案',
+      bootingProjTitle: '正在同步總控狀態...',
       triageStats: {
         waiting: '個待你確認',
         working: '個執行中',
@@ -7273,6 +7295,7 @@
       gcPokeAria: (skinName, moodLabel) =>
         `${skinName}（${moodLabel}），點擊輕戳互動`,
       gcMoodLabels: {
+        booting: '同步中',
         unbound: '未綁定',
         alert: '預警',
         waiting: '待決策',
@@ -7281,6 +7304,8 @@
         ready: '待驗收',
         idle: '空閒',
       },
+      gcBootingTitle: '正在同步總控狀態...',
+      gcBootingSub: '正在連接目前工作區與執行緒狀態',
       gcUnboundTitle: '尚未綁定總控',
       gcUnboundSub: '綁定總控以開啟任務編排與進度追蹤',
       gcAlertStallTitle: (n) => `${n} 條執行緒疑似卡滯`,
@@ -7349,6 +7374,11 @@
       gcFocusThreadViewBTip: '直達該執行緒詳情對話（View B）',
       gcTrackReadyCountLabel: (done, total) => `就緒 ${done}/${total}`,
       gcPokeLines: {
+        booting: [
+          '正在連接目前工作區，馬上就好！',
+          '正在同步總控與執行緒狀態。',
+          '很快就會準備就緒！',
+        ],
         unbound: [
           '點右上角綁定總控，就能和我並肩作戰啦！',
           '等你上線連線中，綁定後立刻啟動全套編排！',
@@ -7614,6 +7644,9 @@
   let activeScopeKey = null;
   let scopeEpoch = 0;
   let lastSnapScopeEpoch = -1;
+  let boardBooting = true;
+  let hasCompletedFirstBoardLoad = false;
+  let initialScopeBootstrapped = false;
   let lastHasGitRepo = null;
   let isLiveOk = true;
   let currentTab = 'threads';
@@ -10283,6 +10316,12 @@
     manualPopoutConvId = '';
     lastBoardKey = '';
     if (typeof lastBoardHeaderKey !== 'undefined') lastBoardHeaderKey = '';
+    if (typeof lastSnap === 'undefined' || !lastSnap) {
+      if (typeof boardBooting !== 'undefined') boardBooting = true;
+      if (typeof hasCompletedFirstBoardLoad !== 'undefined') {
+        hasCompletedFirstBoardLoad = false;
+      }
+    }
     if (typeof resetGoalCompanionState === 'function') resetGoalCompanionState();
     else if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
     if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
@@ -10535,6 +10574,12 @@
         }
         if (typeof resetTasksUiState === 'function') {
           resetTasksUiState();
+        }
+        if (typeof lastSnap === 'undefined' || !lastSnap) {
+          if (typeof boardBooting !== 'undefined') boardBooting = true;
+          if (typeof hasCompletedFirstBoardLoad !== 'undefined') {
+            hasCompletedFirstBoardLoad = false;
+          }
         }
         if (typeof resetGoalCompanionState === 'function') resetGoalCompanionState();
         else if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
@@ -11041,12 +11086,21 @@
       sortMode === 'priority' ? t.sortPriority : t.sortRecent;
 
     if (!lastSnap) {
+      const isBootingNow = Boolean(
+        typeof boardBooting !== 'undefined' &&
+          boardBooting &&
+          (typeof hasCompletedFirstBoardLoad === 'undefined' || !hasCompletedFirstBoardLoad),
+      );
       const panelTitleEl = document.getElementById('panel-title');
       panelTitleEl.textContent = t.panelTitle;
       panelTitleEl.title = t.panelTitle;
-      document.getElementById('goal-kicker-text').textContent = t.kickerProject;
+      document.getElementById('goal-kicker-text').textContent = isBootingNow
+        ? t.kickerSyncing || t.kickerProject
+        : t.kickerProject;
       const goalTitleEl = document.getElementById('goal-title');
-      goalTitleEl.textContent = t.defaultProjTitle;
+      goalTitleEl.textContent = isBootingNow
+        ? t.bootingProjTitle || t.gcBootingTitle || t.defaultProjTitle
+        : t.defaultProjTitle;
       goalTitleEl.title = '';
       if (typeof renderGoalCompanion === 'function') {
         renderGoalCompanion(null);
@@ -29321,6 +29375,13 @@
                 ? 'git_sha_mismatch'
                 : '';
 
+      const preservedRouteReason =
+        !bootTokenChanged &&
+        backendVersionMismatch?.kind === 'stale_backend' &&
+        (backendVersionMismatch?.reason === 'sidecar_route_not_found' ||
+          backendVersionMismatch?.reason === 'route_not_found')
+          ? backendVersionMismatch.reason
+          : 'missing_capabilities';
       if (rev < EXPECTED_SERVER_API_REVISION || missingCaps) {
         backendVersionMismatch = {
           kind: 'stale_backend',
@@ -29329,7 +29390,7 @@
           diskVersion: infoDiskVer,
           startedGitSha: infoStartedSha,
           diskGitSha: diskShortSha,
-          reason: 'missing_capabilities',
+          reason: preservedRouteReason,
           changedFiles: infoFiles.slice(0, 20),
           driftSummary: String(info.driftSummary || ''),
           diskFingerprint: String(info.diskFingerprint || ''),
@@ -38033,6 +38094,16 @@
       typeof opts.hasCoord === 'boolean'
         ? opts.hasCoord
         : Boolean(snap?.coordinator?.conversationId);
+    const isBooting =
+      typeof opts.booting === 'boolean'
+        ? opts.booting
+        : Boolean(
+            !snap &&
+              !hasCoord &&
+              typeof boardBooting !== 'undefined' &&
+              Boolean(boardBooting) &&
+              (typeof hasCompletedFirstBoardLoad === 'undefined' || !hasCompletedFirstBoardLoad),
+          );
     if (!hasCoord) return [];
 
     const t = typeof L === 'function' ? L() : {};
@@ -38963,6 +39034,16 @@
       typeof opts.hasCoord === 'boolean'
         ? opts.hasCoord
         : Boolean(snap?.coordinator?.conversationId);
+    const isBooting =
+      typeof opts.booting === 'boolean'
+        ? opts.booting
+        : Boolean(
+            !snap &&
+              !hasCoord &&
+              typeof boardBooting !== 'undefined' &&
+              Boolean(boardBooting) &&
+              (typeof hasCompletedFirstBoardLoad === 'undefined' || !hasCompletedFirstBoardLoad),
+          );
     const isVisibleActiveThread = (x) =>
       Boolean(x && !x.archived && x.purpose !== 'task_dossier_refresh');
     const allThreads = Array.isArray(snap?.threads) ? snap.threads : [];
@@ -39183,7 +39264,9 @@
     }
 
     let mood = 'idle';
-    if (!hasCoord) {
+    if (isBooting) {
+      mood = 'booting';
+    } else if (!hasCoord) {
       mood = 'unbound';
     } else if (alertThreads.length > 0 || isDegraded) {
       mood = 'alert';
@@ -39212,7 +39295,10 @@
     let focusThreadId = '';
     let focusKind = 'none';
 
-    if (mood === 'unbound') {
+    if (mood === 'booting') {
+      headline = t.gcBootingTitle || 'Syncing coordinator state...';
+      subtext = t.gcBootingSub || 'Connecting workspace and thread state';
+    } else if (mood === 'unbound') {
       headline = t.gcUnboundTitle || 'No coordinator bound';
       subtext = t.gcUnboundSub || '';
     } else if (mood === 'alert') {
@@ -39416,7 +39502,7 @@
 
   function renderGoalCompanionCuteFaceSvg(mood) {
     const eyes =
-      mood === 'idle' || mood === 'unbound'
+      mood === 'idle' || mood === 'unbound' || mood === 'booting'
         ? '<path d="M16 22h5m6 0h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
         : mood === 'ready'
           ? '<path d="M15 23q3-5 6 0m6 0q3-5 6 0" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>'
@@ -39489,6 +39575,7 @@
       turbo: [11, 15, 20, 24, 29, 33, 47, 51, 57, 58, 59],
       ready: [20, 24, 28, 30, 32, 34, 47, 51, 57, 58, 59],
       idle: [28, 29, 33, 34, 57, 58, 59],
+      booting: [28, 29, 33, 34, 49],
       unbound: [20, 24, 49],
     };
     const on = new Set(patterns[mood] || patterns.idle);
@@ -39531,7 +39618,7 @@
 
   function renderGoalCompanionPulseSvg(mood) {
     const heights = [8, 15, 26, 32, 23, 13, 7];
-    const flat = mood === 'idle' || mood === 'unbound';
+    const flat = mood === 'idle' || mood === 'unbound' || mood === 'booting';
     const barsHtml = heights
       .map((baseH, i) => {
         const x = 7 + i * 5;
@@ -40019,8 +40106,8 @@
       return;
     }
     if (skin === 'pulse') {
-      const prevFlat = prevMood === 'idle' || prevMood === 'unbound';
-      const nextFlat = nextMood === 'idle' || nextMood === 'unbound';
+      const prevFlat = prevMood === 'idle' || prevMood === 'unbound' || prevMood === 'booting';
+      const nextFlat = nextMood === 'idle' || nextMood === 'unbound' || nextMood === 'booting';
       if (prevFlat !== nextFlat) {
         svgRoot.innerHTML = extractGoalCompanionSvgInner(renderGoalCompanionPulseSvg(nextMood));
       }
@@ -45014,6 +45101,12 @@
       typeof beginBoardScrollPreserve === 'function' ? beginBoardScrollPreserve() : null;
     try {
       lastSnap = snap;
+      if (typeof hasCompletedFirstBoardLoad !== 'undefined') {
+        hasCompletedFirstBoardLoad = true;
+      }
+      if (typeof boardBooting !== 'undefined') {
+        boardBooting = false;
+      }
       if (typeof boardInitErrorActive !== 'undefined') boardInitErrorActive = false;
       if (typeof boardInitErrorMessage !== 'undefined') boardInitErrorMessage = '';
       const initErrCardsEl =
@@ -50768,7 +50861,15 @@
         } else if (data?.locale && typeof applyLocale === 'function') {
           applyLocale(data.locale);
         }
-        inspectServerInfo(data, { expectServerInfo: Boolean(data?.ok) });
+        const hasSettingsPayload = Boolean(
+          data && typeof data === 'object' && ('settings' in data || 'effective' in data || data.serverInfo),
+        );
+        if (
+          hasSettingsPayload ||
+          !(typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot)
+        ) {
+          inspectServerInfo(data, { expectServerInfo: Boolean(data?.ok) });
+        }
         if (data?.ok) {
           if (typeof applyServerUiPrefsHint === 'function') {
             applyServerUiPrefsHint(data, uiPrefsToken);
@@ -64257,6 +64358,31 @@
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     const uiPrefsToken =
       typeof captureUiPrefsHintToken === 'function' ? captureUiPrefsHintToken() : null;
+    const finalizePreSnapBoardError = (errMsg) => {
+      if (typeof hasCompletedFirstBoardLoad !== 'undefined') {
+        hasCompletedFirstBoardLoad = true;
+      }
+      if (typeof boardBooting !== 'undefined') {
+        boardBooting = false;
+      }
+      setLiveStatus(false);
+      if (!lastSnap) {
+        const tErr = typeof L === 'function' ? L() : null;
+        const kickerEl = document.getElementById('goal-kicker-text');
+        const titleEl = document.getElementById('goal-title');
+        if (tErr && kickerEl) kickerEl.textContent = tErr.kickerProject;
+        if (tErr && titleEl) {
+          titleEl.textContent = tErr.defaultProjTitle;
+          titleEl.title = '';
+        }
+        if (typeof renderGoalCompanion === 'function') {
+          renderGoalCompanion(null);
+        }
+        if (typeof renderBoardInitErrorCard === 'function') {
+          renderBoardInitErrorCard(errMsg || '');
+        }
+      }
+    };
     try {
       const convChanged = await syncHostConversationScope();
       if (reqEpoch !== scopeEpoch) return;
@@ -64282,10 +64408,7 @@
       }
       inspectServerInfo(data, { fromState: true });
       if (data.error) {
-        setLiveStatus(false);
-        if (!lastSnap && typeof renderBoardInitErrorCard === 'function') {
-          renderBoardInitErrorCard(data.message || data.error || '');
-        }
+        finalizePreSnapBoardError(data.message || data.error || '');
         return;
       }
       if (typeof applyServerUiPrefsHint === 'function') {
@@ -64315,6 +64438,12 @@
       activeScopeKey = nextScopeKey;
       lastSnap = data;
       lastSnapScopeEpoch = reqEpoch;
+      if (typeof hasCompletedFirstBoardLoad !== 'undefined') {
+        hasCompletedFirstBoardLoad = true;
+      }
+      if (typeof boardBooting !== 'undefined') {
+        boardBooting = false;
+      }
 
       const nextCoordTurnStamp = String(
         data.coordinatorTurnStamp ||
@@ -64739,10 +64868,7 @@
         loadAllTasksForArchivedScope({ force: false });
       }
     } catch (err) {
-      setLiveStatus(false);
-      if (!lastSnap && typeof renderBoardInitErrorCard === 'function') {
-        renderBoardInitErrorCard(err?.message || '');
-      }
+      finalizePreSnapBoardError(err?.message || '');
     } finally {
       boardRefreshInFlight = false;
       lastBoardRefreshAt = Date.now();
@@ -67689,23 +67815,25 @@
       if (typeof refreshRelativeTimeElements === 'function') {
         refreshRelativeTimeElements();
       }
-      if (typeof isWindowBlurred === 'undefined' || !isWindowBlurred) {
-        lastBoardRefreshAt = 0;
-        if (typeof lastThreadRefreshAt === 'number') lastThreadRefreshAt = 0;
-        if (typeof dossierBgLastPollAt === 'number') dossierBgLastPollAt = 0;
+      if (typeof initialScopeBootstrapped === 'undefined' || initialScopeBootstrapped) {
+        if (typeof isWindowBlurred === 'undefined' || !isWindowBlurred) {
+          lastBoardRefreshAt = 0;
+          if (typeof lastThreadRefreshAt === 'number') lastThreadRefreshAt = 0;
+          if (typeof dossierBgLastPollAt === 'number') dossierBgLastPollAt = 0;
+        }
+        if (openThreadId) refreshOpenThread(false, false);
+        if (typeof pollOpenTaskDossierIfRefreshing === 'function') {
+          pollOpenTaskDossierIfRefreshing({
+            force: typeof isWindowBlurred === 'undefined' || !isWindowBlurred,
+          });
+        }
+        if (settingsScreenOpen) {
+          loadSettingsData({
+            syncInputs: !settingsDirtyByUser && !isSettingsDraftDirty(),
+          });
+        }
+        refreshBoard(false);
       }
-      if (openThreadId) refreshOpenThread(false, false);
-      if (typeof pollOpenTaskDossierIfRefreshing === 'function') {
-        pollOpenTaskDossierIfRefreshing({
-          force: typeof isWindowBlurred === 'undefined' || !isWindowBlurred,
-        });
-      }
-      if (settingsScreenOpen) {
-        loadSettingsData({
-          syncInputs: !settingsDirtyByUser && !isSettingsDraftDirty(),
-        });
-      }
-      refreshBoard(false);
     }
   });
 
@@ -67725,19 +67853,21 @@
         if (typeof refreshRelativeTimeElements === 'function') {
           refreshRelativeTimeElements();
         }
-        lastBoardRefreshAt = 0;
-        if (typeof lastThreadRefreshAt === 'number') lastThreadRefreshAt = 0;
-        if (typeof dossierBgLastPollAt === 'number') dossierBgLastPollAt = 0;
-        if (openThreadId) refreshOpenThread(false, false);
-        if (typeof pollOpenTaskDossierIfRefreshing === 'function') {
-          pollOpenTaskDossierIfRefreshing({ force: true });
+        if (typeof initialScopeBootstrapped === 'undefined' || initialScopeBootstrapped) {
+          lastBoardRefreshAt = 0;
+          if (typeof lastThreadRefreshAt === 'number') lastThreadRefreshAt = 0;
+          if (typeof dossierBgLastPollAt === 'number') dossierBgLastPollAt = 0;
+          if (openThreadId) refreshOpenThread(false, false);
+          if (typeof pollOpenTaskDossierIfRefreshing === 'function') {
+            pollOpenTaskDossierIfRefreshing({ force: true });
+          }
+          if (settingsScreenOpen) {
+            loadSettingsData({
+              syncInputs: !settingsDirtyByUser && !isSettingsDraftDirty(),
+            });
+          }
+          refreshBoard(false);
         }
-        if (settingsScreenOpen) {
-          loadSettingsData({
-            syncInputs: !settingsDirtyByUser && !isSettingsDraftDirty(),
-          });
-        }
-        refreshBoard(false);
       }
     });
   }
@@ -74063,7 +74193,13 @@
           updateCardError = '';
         }
       }
-      inspectServerInfo(data, { expectServerInfo: true });
+      if (
+        hasUpdatePayload ||
+        (data && typeof data === 'object' && data.serverInfo) ||
+        !(typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot)
+      ) {
+        inspectServerInfo(data, { expectServerInfo: true });
+      }
       if (hasUpdatePayload) {
         syncSettingsUpdateDot();
         if (settingsScreenOpen) renderUpdateCard();
@@ -74892,36 +75028,56 @@
       triggerLegacyUiPrefsMigrationIfReady();
     }
     applyLocale(typeof resolveInitialBootLocale === 'function' ? resolveInitialBootLocale() : 'en');
-    await syncHostConversationScope();
+    const hostScopeSyncPromise =
+      typeof syncHostConversationScope === 'function'
+        ? Promise.resolve(syncHostConversationScope()).catch(() => false)
+        : Promise.resolve(false);
     const fallbackParamWs = String(params.get('workspace') || '').trim();
     let hostWorkspaceEventSeen = false;
-    if (window.sidecar && window.sidecar.getWorkspaceUris) {
-      try {
-        if (typeof window.sidecar.onWorkspaceChange === 'function') {
-          window.sidecar.onWorkspaceChange((next) => {
-            hostWorkspaceEventSeen = true;
-            const nextWs = (next && next[0]) || '';
-            if (resetScopeOnWorkspaceChange(nextWs)) {
-              if (currentTab === 'library') loadMemory({ forceSyncEditor: true });
-              refreshBoard(true);
-            }
-          });
+    try {
+      if (window.sidecar && window.sidecar.getWorkspaceUris) {
+        try {
+          if (typeof window.sidecar.onWorkspaceChange === 'function') {
+            window.sidecar.onWorkspaceChange((next) => {
+              hostWorkspaceEventSeen = true;
+              const nextWs = (next && next[0]) || '';
+              if (resetScopeOnWorkspaceChange(nextWs)) {
+                if (currentTab === 'library') loadMemory({ forceSyncEditor: true });
+                refreshBoard(true);
+              }
+            });
+          }
+          const uris = await readInitialWorkspaceUrisWithTimeout(
+            window.sidecar,
+            WORKSPACE_URIS_TIMEOUT_MS,
+            { shouldIgnoreLate: () => hostWorkspaceEventSeen },
+          );
+          if (!hostWorkspaceEventSeen) {
+            workspace = (Array.isArray(uris) && uris[0]) || fallbackParamWs || '';
+          }
+        } catch {
+          if (!hostWorkspaceEventSeen && !workspace && fallbackParamWs) {
+            workspace = fallbackParamWs;
+          }
         }
-        const uris = await readInitialWorkspaceUrisWithTimeout(
-          window.sidecar,
-          WORKSPACE_URIS_TIMEOUT_MS,
-          { shouldIgnoreLate: () => hostWorkspaceEventSeen },
-        );
-        if (!hostWorkspaceEventSeen) {
-          workspace = (Array.isArray(uris) && uris[0]) || fallbackParamWs || '';
-        }
-      } catch {
-        if (!hostWorkspaceEventSeen && !workspace && fallbackParamWs) {
-          workspace = fallbackParamWs;
-        }
+      } else if (!workspace && fallbackParamWs) {
+        workspace = fallbackParamWs;
       }
-    } else if (!workspace && fallbackParamWs) {
-      workspace = fallbackParamWs;
+      if (!String(workspace || '').trim()) {
+        let warmMetaTimer = null;
+        await Promise.race([
+          hostScopeSyncPromise,
+          new Promise((resolveTimer) => {
+            warmMetaTimer = setTimeout(resolveTimer, 400);
+            warmMetaTimer?.unref?.();
+          }),
+        ]);
+        if (warmMetaTimer) clearTimeout(warmMetaTimer);
+      }
+    } finally {
+      if (typeof initialScopeBootstrapped !== 'undefined') {
+        initialScopeBootstrapped = true;
+      }
     }
     if (window.sidecar && typeof window.sidecar.onConversationChange === 'function') {
       try {
@@ -74949,8 +75105,6 @@
       }
     }
     syncDispatchModelSelectForState({ onlyIfChanged: true });
-    loadSelectableModels(false);
-    loadPluginUpdateStatus({ bg: true });
     await refreshBoard(true);
     setInterval(() => {
       refreshBoard(false, { fromPoll: true });
@@ -74966,6 +75120,29 @@
     }
     if (typeof syncLiveDurationTimer === 'function') {
       syncLiveDurationTimer(lastSnap);
+    }
+    const hasLoadedModels = Boolean(
+      typeof selectableModelsLoadedAt !== 'undefined' && selectableModelsLoadedAt > 0,
+    );
+    const hasInFlightModels = Boolean(
+      typeof selectableModelsPromise !== 'undefined' && selectableModelsPromise,
+    );
+    if (!hasLoadedModels && !hasInFlightModels && typeof loadSelectableModels === 'function') {
+      try {
+        await loadSelectableModels(false);
+      } catch {
+        // Ignore cold model warmup errors
+      }
+    }
+    const hasUpdateState = Boolean(
+      typeof pluginUpdateState !== 'undefined' && pluginUpdateState,
+    );
+    if (!hasUpdateState && typeof loadPluginUpdateStatus === 'function') {
+      try {
+        await loadPluginUpdateStatus({ bg: true });
+      } catch {
+        // Ignore cold update check errors
+      }
     }
   }
 

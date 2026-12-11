@@ -1190,6 +1190,15 @@ details > summary:active {
   --gc-card-border-mix: 22%;
   --gc-card-band-opacity: 0.56;
 }
+.goal-card[data-mood="booting"] {
+  --gc-card-accent: #7c93b8;
+  --gc-card-accent-2: #8ba3c7;
+  --gc-card-tint-1: 11%;
+  --gc-card-tint-mid: 8%;
+  --gc-card-tint-2: 6.5%;
+  --gc-card-border-mix: 24%;
+  --gc-card-band-opacity: 0.68;
+}
 .goal-card:hover {
   --gc-card-hover-boost: 2.5%;
   border-color: color-mix(in srgb, var(--gc-card-accent) calc(var(--gc-card-border-mix) + 10%), var(--pt-line-strong));
@@ -1200,6 +1209,9 @@ details > summary:active {
 }
 .goal-card[data-mood="unbound"]:hover::before {
   opacity: 0.72;
+}
+.goal-card[data-mood="booting"]:hover::before {
+  opacity: 0.78;
 }
 .goal-card.clickable {
   cursor: pointer;
@@ -1283,6 +1295,15 @@ details > summary:active {
   --gc-card-border-mix: 22%;
   --gc-card-band-opacity: 0.56;
 }
+:root[data-theme="light"] .goal-card[data-mood="booting"] {
+  --gc-card-accent: #64748b;
+  --gc-card-accent-2: #94a3b8;
+  --gc-card-tint-1: 10%;
+  --gc-card-tint-mid: 7.5%;
+  --gc-card-tint-2: 6%;
+  --gc-card-border-mix: 22%;
+  --gc-card-band-opacity: 0.64;
+}
 :root[data-theme="light"] .goal-card:hover {
   --gc-card-hover-boost: 1.5%;
   border-color: color-mix(in srgb, var(--gc-card-accent) calc(var(--gc-card-border-mix) + 10%), var(--pt-line-strong));
@@ -1331,8 +1352,17 @@ details > summary:active {
 .goal-card[data-mood="unbound"] #goal-kicker-text::before {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--gc-card-accent) 14%, transparent);
 }
+.goal-card[data-mood="booting"] #goal-kicker-text {
+  color: var(--pt-sub);
+}
+.goal-card[data-mood="booting"] #goal-kicker-text::before {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gc-card-accent) 14%, transparent);
+}
 :root[data-theme="light"] .goal-card:not([data-mood="unbound"]) #goal-kicker-text {
   color: color-mix(in srgb, var(--gc-card-accent) 42%, var(--pt-fg));
+}
+:root[data-theme="light"] .goal-card[data-mood="booting"] #goal-kicker-text {
+  color: var(--pt-sub);
 }
 .goal-card .coord-card-btn:not(.away):not(.highlight) {
   border-color: color-mix(in srgb, var(--gc-card-accent) 28%, var(--pt-line));
@@ -1531,6 +1561,13 @@ details > summary:active {
   --gc-tone: var(--pt-dim);
   --gc-accent: #8b95a5;
   --gc-accent-2: #9ca3af;
+}
+.goal-companion[data-mood="booting"],
+.gc-skin-opt-preview[data-mood="booting"],
+.appearance-skin-preview[data-mood="booting"] {
+  --gc-tone: var(--pt-dim);
+  --gc-accent: #7c93b8;
+  --gc-accent-2: #8ba3c7;
 }
 .goal-companion[data-mood="idle"],
 .gc-skin-opt-preview[data-mood="idle"],
@@ -1912,6 +1949,16 @@ details > summary:active {
 .gc-svg-pulse[data-mood="idle"] .gc-pulse-bar,
 .gc-svg-pulse[data-mood="ready"] .gc-pulse-bar,
 .gc-svg-pulse[data-mood="unbound"] .gc-pulse-bar {
+  animation: none;
+}
+.gc-svg-orb[data-mood="booting"] .gc-orb-ring {
+  animation-play-state: paused;
+}
+.gc-svg-orb[data-mood="booting"] .gc-geo-core,
+.gc-svg-geo[data-mood="booting"] .gc-geo-core,
+.gc-svg[data-mood="booting"] .gc-px-eyes,
+.gc-svg-fluid[data-mood="booting"] .gc-fluid-blob,
+.gc-svg-pulse[data-mood="booting"] .gc-pulse-bar {
   animation: none;
 }
 
@@ -2467,6 +2514,13 @@ button.gc-pill:hover {
 :root[data-theme="light"] .goal-companion[data-mood="unbound"],
 :root[data-theme="light"] .gc-skin-opt-preview[data-mood="unbound"],
 :root[data-theme="light"] .appearance-skin-preview[data-mood="unbound"] {
+  --gc-tone: var(--pt-dim);
+  --gc-accent: #64748b;
+  --gc-accent-2: #94a3b8;
+}
+:root[data-theme="light"] .goal-companion[data-mood="booting"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="booting"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="booting"] {
   --gc-tone: var(--pt-dim);
   --gc-accent: #64748b;
   --gc-accent-2: #94a3b8;
