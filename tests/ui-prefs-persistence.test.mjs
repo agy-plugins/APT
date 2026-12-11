@@ -1000,6 +1000,9 @@ function createFullHtmlAppHarness({
         return el ? el.textContent : '';
       },
       get uiPrefsSaveSeq() { return uiPrefsSaveSeq; },
+      get uiPrefsQueueRunning() { return uiPrefsQueueRunning; },
+      get uiPrefsServerPersisted() { return uiPrefsServerPersisted; },
+      set uiPrefsSaveTimeoutMs(v) { uiPrefsSaveTimeoutMs = Number(v) || 8000; },
       get confirmedUiPrefs() { return { ...confirmedUiPrefs }; },
       get pendingUiPrefsPatch() { return { ...pendingUiPrefsPatch }; },
       get inFlightUiPrefsKeys() { return [...inFlightUiPrefsKeys]; },
@@ -1020,6 +1023,8 @@ function createFullHtmlAppHarness({
       resetGoalCompanionAppearanceDefaults,
       queueUiPrefsPersist,
       flushUiPrefsQueue: () => uiPrefsFlushPromise || Promise.resolve(null),
+      triggerLegacyUiPrefsMigrationIfReady,
+      expandWorkingThreadsSectionForJump,
       captureUiPrefsHintToken,
       applyServerUiPrefsHint,
       hydrateInitialUiPrefsFromBoot,
@@ -1133,8 +1138,11 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
   const dbMod = await import(`${pathToFileURL(join(REPO_ROOT, 'lib', 'db.mjs')).href}?t=${Date.now()}`);
   const settingsPath = join(env.stateDir, 'settings.json');
 
-  // 1. Default values and backward-compatible omission when defaults only
+  // 1. Default values: untouched non-uiPrefs save keeps settings.json free of uiPrefs (uiPrefsPersisted=false),
+  //    while explicit default save writes compact uiPrefs: {} so uiPrefsPersisted=true survives restarts
   const eff0 = await mod.getEffectiveSettings({});
+  assert.equal(eff0.uiPrefsPersisted, false);
+  assert.deepEqual(eff0.uiPrefsPersistedKeys, []);
   assert.deepEqual(eff0.uiPrefs, {
     companionSkin: 'orb',
     motionPreference: 'normal',
@@ -1147,15 +1155,32 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
     settingsActiveTab: 'models',
   });
 
+  await mod.saveSettingsWithFastResponse({
+    scope: 'global',
+    worktreeModel: 'MODEL_PLACEHOLDER_M26',
+  });
+  const diskLegacy = JSON.parse(readFileSync(settingsPath, 'utf8'));
+  assert.equal('uiPrefs' in diskLegacy, false, 'Untouched model save must omit uiPrefs block');
+  assert.equal(mod.resolveUiPrefsMetaState().uiPrefsPersisted, false);
+
   const fastDefaultRes = mod.saveUiPrefsFast({
     scope: 'global',
     uiPrefs: { companionSkin: 'orb', tasksCollapsed: true },
   });
   assert.equal(fastDefaultRes.ok, true);
+  assert.equal(fastDefaultRes.uiPrefsPersisted, true);
   assert.deepEqual(fastDefaultRes.uiPrefs, eff0.uiPrefs);
   const diskAfterDefaults = JSON.parse(readFileSync(settingsPath, 'utf8'));
   assert.equal(diskAfterDefaults.version, 1);
-  assert.equal('uiPrefs' in diskAfterDefaults, false, 'All-default uiPrefs must omit disk block');
+  assert.deepEqual(diskAfterDefaults.uiPrefs, {}, 'Explicit default save writes {} persisted marker');
+
+  // Subsequent non-uiPrefs save preserves uiPrefs: {} marker
+  await mod.saveSettingsWithFastResponse({
+    scope: 'global',
+    readOnlyModel: 'MODEL_PLACEHOLDER_M26',
+  });
+  assert.equal(mod.resolveUiPrefsMetaState().uiPrefsPersisted, true);
+  assert.deepEqual(JSON.parse(readFileSync(settingsPath, 'utf8')).uiPrefs, {});
 
   // 2. Persist all 9 custom values safely
   const customAll9 = {
@@ -1261,6 +1286,64 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
   assert.equal(perf.dbFullSnapshotReads, 0);
   assert.equal(perf.dbFullSnapshotWrites, 0);
   assert.deepEqual(fastStatePrefs, eff0.uiPrefs);
+
+  // 7. P2-1 non-strict disk tolerance: unknown future key/skin preserves valid sibling keys on model save
+  const futureDisk = {
+    version: 1,
+    defaults: { worktreeModel: 'MODEL_PLACEHOLDER_M26' },
+    uiPrefs: {
+      companionSkin: 'future_skin_v9',
+      layoutWidthMode: 'fill',
+      boardGroupMode: 'flat',
+      futureExperimentalFlag: true,
+    },
+    projects: {},
+  };
+  writeFileSync(settingsPath, JSON.stringify(futureDisk, null, 2), 'utf8');
+  utimesSync(settingsPath, (Date.now() + 4000) / 1000, (Date.now() + 4000) / 1000);
+  mod.resetUiPrefsCache();
+  await mod.saveSettingsWithFastResponse({
+    scope: 'global',
+    reviewModel: 'MODEL_PLACEHOLDER_M26',
+  });
+  const afterTolerantRead = mod.resolveUiPrefsMetaState();
+  assert.equal(afterTolerantRead.uiPrefsPersisted, true);
+  assert.equal(afterTolerantRead.uiPrefs.companionSkin, 'orb');
+  assert.equal(afterTolerantRead.uiPrefs.layoutWidthMode, 'fill');
+  assert.equal(afterTolerantRead.uiPrefs.boardGroupMode, 'flat');
+
+  // 8. P2-2 project-scope reset/appearance rejection must NOT clear project model overrides or global uiPrefs
+  await mod.saveSettingsWithFastResponse({
+    scope: 'project',
+    workspacePath: REPO_ROOT,
+    worktreeModel: 'MODEL_PLACEHOLDER_M26',
+    readOnlyModel: 'MODEL_PLACEHOLDER_M26',
+    reviewModel: 'MODEL_PLACEHOLDER_M26',
+  });
+  const projAppearanceReset = await mod.saveSettingsWithFastResponse({
+    scope: 'project',
+    workspacePath: REPO_ROOT,
+    section: 'appearance',
+    reset: true,
+  });
+  assert.equal(projAppearanceReset.ok, false);
+  assert.equal(projAppearanceReset.statusCode, 400);
+  assert.equal(projAppearanceReset.errorCode, 'invalid_request');
+  assert.throws(
+    () =>
+      mod.saveSettings({
+        scope: 'project',
+        workspaceKey: REPO_ROOT,
+        section: 'appearance',
+        reset: true,
+      }),
+    (err) => err && err.statusCode === 400 && err.code === 'invalid_request',
+  );
+  const projEffAfter = await mod.getEffectiveSettings({ workspacePath: REPO_ROOT });
+  assert.equal(projEffAfter.project.worktreeModel, 'MODEL_PLACEHOLDER_M26');
+  assert.equal(projEffAfter.project.readOnlyModel, 'MODEL_PLACEHOLDER_M26');
+  assert.equal(projEffAfter.project.reviewModel, 'MODEL_PLACEHOLDER_M26');
+  assert.equal(mod.resolveUiPrefsState().layoutWidthMode, 'fill');
 });
 
 test('tsk-076 Sidecar HTTP E2E: GET 405 guard, fast-path POST skipping LS/probes, SSR <html data-*> + pt-client-boot XSS safety & port restart hydration', async (t) => {
@@ -1636,4 +1719,223 @@ test('tsk-076 frontend VM: coalesced queue, uiPrefsSaveSeq race guard, selective
   assert.equal(locateSandbox.runLocate('th-1'), true);
   assert.equal(locateSandbox.threadsSectionCollapsed, false);
   assert.equal(sliceStore.get('apt.threadsSectionCollapsed'), '1');
+});
+
+test('tsk-076 P1-1 upgrade migration: legacy settings.json without uiPrefs preserves localStorage and migrates non-defaults once', async (t) => {
+  const env = createTempEnv(t, 'apt-uiprefs-migrate-');
+  const settingsPath = join(env.stateDir, 'settings.json');
+  writeFileSync(
+    settingsPath,
+    JSON.stringify({ version: 1, defaults: { worktreeModel: 'MODEL_PLACEHOLDER_M26' }, projects: {} }, null, 2),
+    'utf8',
+  );
+  const ls = await startTrackedMockLs(t);
+  const sidecar = await startSidecarHttpServer(t, env, ls.address);
+
+  // 1. Server exposes uiPrefsPersisted=false when settings.json lacks uiPrefs
+  const pageRes = await sidecar.request('/');
+  assert.equal(pageRes.status, 200);
+  const metaMatch = pageRes.text.match(/<meta\s+name="pt-client-boot"\s+content="([^"]+)">/i);
+  assert.ok(metaMatch);
+  const bootMeta = JSON.parse(decodeHtmlAttr(metaMatch[1]));
+  assert.equal(bootMeta.uiPrefsPersisted, false);
+  assert.deepEqual(bootMeta.uiPrefsPersistedKeys, []);
+
+  const stInit = await sidecar.request('/api/state?compact=1');
+  assert.equal(stInit.status, 200);
+  assert.equal(stInit.json.uiPrefsPersisted, false);
+
+  // 2. Old user with localStorage custom prefs: frame 0 preserves fill/pixel/flat, stale poll does NOT overwrite,
+  //    and one-shot migration POSTs non-default keys to settings.json
+  const proxyLog = [];
+  const legacyUpgradeApp = createFullHtmlAppHarness({
+    htmlOverride: pageRes.text,
+    initialStorage: {
+      'apt.companionSkin': 'pixel',
+      'apt.layoutWidthMode': 'fill',
+      'apt.boardGroupMode': 'flat',
+    },
+    runInlineBootScript: true,
+    onFetch: async (url, init) => {
+      proxyLog.push({ url, method: init?.method || 'GET', body: init?.body ? JSON.parse(init.body) : null });
+      if (url.startsWith('/api/settings_save')) {
+        const res = await sidecar.request(url, init);
+        return { status: res.status, body: res.json };
+      }
+      if (url.startsWith('/api/state')) {
+        const res = await sidecar.request(url, init);
+        return { status: res.status, body: res.json };
+      }
+      return { ok: true, locale: 'en' };
+    },
+  });
+
+  // Zero-FOUC inline script + boot hydration preserved existing localStorage without resetting to defaults
+  assert.equal(legacyUpgradeApp.docObj.documentElement.getAttribute('data-layout-width'), 'fill');
+  assert.equal(legacyUpgradeApp.api.goalCompanionSkin, 'pixel');
+  assert.equal(legacyUpgradeApp.api.layoutWidthMode, 'fill');
+  assert.equal(legacyUpgradeApp.api.boardGroupMode, 'flat');
+  assert.equal(legacyUpgradeApp.storageMap.get('apt.companionSkin'), 'pixel');
+  assert.equal(legacyUpgradeApp.storageMap.get('apt.layoutWidthMode'), 'fill');
+  assert.equal(legacyUpgradeApp.storageMap.get('apt.boardGroupMode'), 'flat');
+  assert.equal(legacyUpgradeApp.api.uiPrefsServerPersisted, false);
+
+  // Polling /api/state before migration finishes still does NOT overwrite pixel/fill/flat with defaults
+  legacyUpgradeApp.api.applyServerUiPrefsHint({
+    uiPrefs: { companionSkin: 'orb', layoutWidthMode: 'wide', boardGroupMode: 'grouped' },
+    uiPrefsPersisted: false,
+  });
+  await legacyUpgradeApp.api.flushUiPrefsQueue();
+  assert.equal(legacyUpgradeApp.api.goalCompanionSkin, 'pixel');
+  assert.equal(legacyUpgradeApp.api.layoutWidthMode, 'fill');
+  assert.equal(legacyUpgradeApp.api.boardGroupMode, 'flat');
+
+  const migrationPosts = proxyLog.filter((r) => r.url.startsWith('/api/settings_save'));
+  assert.equal(migrationPosts.length, 1, 'Migration must fire strictly once');
+  assert.deepEqual(migrationPosts[0].body, {
+    scope: 'global',
+    uiPrefs: {
+      companionSkin: 'pixel',
+      layoutWidthMode: 'fill',
+      boardGroupMode: 'flat',
+    },
+  });
+
+  // Repeated trigger / poll stays idempotent and confirms uiPrefsPersisted=true on disk & server
+  legacyUpgradeApp.api.triggerLegacyUiPrefsMigrationIfReady();
+  await legacyUpgradeApp.api.flushUiPrefsQueue();
+  assert.equal(proxyLog.filter((r) => r.url.startsWith('/api/settings_save')).length, 1);
+
+  const stAfter = await sidecar.request('/api/state?compact=1');
+  assert.equal(stAfter.json.uiPrefsPersisted, true);
+  assert.equal(stAfter.json.uiPrefs.companionSkin, 'pixel');
+  assert.equal(stAfter.json.uiPrefs.layoutWidthMode, 'fill');
+  assert.equal(stAfter.json.uiPrefs.boardGroupMode, 'flat');
+
+  // 3. Once user explicitly resets appearance to defaults, uiPrefsPersisted remains true (stale localStorage cannot resurrect)
+  const resetRes = await sidecar.request('/api/settings_save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope: 'global', section: 'appearance', reset: true }),
+  });
+  assert.equal(resetRes.status, 200);
+  const pageAfterReset = await sidecar.request('/');
+  const restartedReset = createFullHtmlAppHarness({
+    htmlOverride: pageAfterReset.text,
+    initialStorage: { 'apt.companionSkin': 'pixel', 'apt.layoutWidthMode': 'fill' },
+    runInlineBootScript: true,
+  });
+  assert.equal(restartedReset.api.goalCompanionSkin, 'orb');
+  assert.equal(restartedReset.api.layoutWidthMode, 'wide');
+  assert.equal(restartedReset.docObj.documentElement.getAttribute('data-layout-width'), 'wide');
+
+  // 4. Fresh user with empty/default localStorage + uiPrefsPersisted=false fires 0 unnecessary POSTs
+  const emptyDiskEnv = createTempEnv(t, 'apt-uiprefs-empty-');
+  const emptySidecar = await startSidecarHttpServer(t, emptyDiskEnv, ls.address);
+  const emptyPage = await emptySidecar.request('/');
+  const freshPosts = [];
+  const freshApp = createFullHtmlAppHarness({
+    htmlOverride: emptyPage.text,
+    initialStorage: {},
+    runInlineBootScript: true,
+    onFetch: (url, init) => {
+      freshPosts.push(url);
+      return { ok: true, locale: 'en' };
+    },
+  });
+  freshApp.api.triggerLegacyUiPrefsMigrationIfReady();
+  await freshApp.api.flushUiPrefsQueue();
+  assert.equal(freshPosts.filter((u) => u.startsWith('/api/settings_save')).length, 0);
+});
+
+test('tsk-076 P2-3 & P2-4 regressions: jump-threads non-persistence, timeout unlock + selective rollback & project appearance reset HTTP 400', async (t) => {
+  // 1. P2-3: expandWorkingThreadsSectionForJump must NOT overwrite apt.threadsSectionCollapsed in localStorage
+  const app = createFullHtmlAppHarness({
+    initialStorage: { 'apt.threadsSectionCollapsed': '1' },
+    onFetch: () => ({ ok: true }),
+  });
+  assert.equal(app.api.threadsSectionCollapsed, true);
+  app.api.expandWorkingThreadsSectionForJump();
+  assert.equal(app.api.threadsSectionCollapsed, false);
+  assert.equal(app.storageMap.get('apt.threadsSectionCollapsed'), '1');
+
+  // 2. P2-4: Hanging settings_save times out after uiPrefsSaveTimeoutMs, rolls back timed-out key & unlocks queue for next edit
+  const baseHtml = readLf(HTML_PATH);
+  const caps = ['coordinator_tasks', 'ui_prefs_persistence'];
+  const hydratedHtml = baseHtml.replace(
+    '</head>',
+    `  <meta name="pt-client-boot" content="${JSON.stringify({
+      startedVersion: '3.1.0-rc.1',
+      apiRevision: 40,
+      uiPrefsPersisted: true,
+      uiPrefs: { companionSkin: 'pixel', layoutWidthMode: 'fill' },
+      capabilities: caps,
+    }).replace(/"/g, '&quot;')}">\n</head>`,
+  );
+  let hangNextSave = true;
+  const reqLog = [];
+  const timeoutApp = createFullHtmlAppHarness({
+    htmlOverride: hydratedHtml,
+    initialStorage: {},
+    runInlineBootScript: true,
+    onFetch: (url, init) => {
+      if (url.startsWith('/api/settings_save')) {
+        const body = JSON.parse(init?.body || '{}');
+        reqLog.push(body);
+        if (hangNextSave) {
+          hangNextSave = false;
+          return new Promise(() => {}); // Simulate hung socket
+        }
+        return {
+          ok: true,
+          uiPrefs: { ...timeoutApp.api.confirmedUiPrefs, ...(body.uiPrefs || {}) },
+          uiPrefsPersisted: true,
+          serverInfo: { startedVersion: '3.1.0-rc.1', apiRevision: 40, capabilities: caps },
+        };
+      }
+      return { ok: true };
+    },
+  });
+  timeoutApp.api.uiPrefsSaveTimeoutMs = 40;
+  timeoutApp.api.setLayoutWidthMode('fixed', { silent: true });
+  assert.equal(timeoutApp.api.layoutWidthMode, 'fixed');
+  await timeoutApp.api.flushUiPrefsQueue();
+  assert.equal(timeoutApp.api.layoutWidthMode, 'fill', 'Timed-out change must roll back to confirmed value');
+  assert.equal(timeoutApp.api.goalCompanionSkin, 'pixel', 'Previously confirmed sibling pref preserved');
+  assert.equal(timeoutApp.api.uiPrefsQueueRunning, false, 'Queue lock must unlock after timeout');
+  assert.equal(timeoutApp.nativeDialogs.length, 0);
+
+  // Queue remains healthy for next edit
+  timeoutApp.api.setGoalCompanionSkin('pulse');
+  await timeoutApp.api.flushUiPrefsQueue();
+  assert.equal(timeoutApp.api.goalCompanionSkin, 'pulse');
+  assert.equal(reqLog.length, 2);
+
+  // 3. P2-2 HTTP E2E check: POST /api/settings_save { scope: 'project', section: 'appearance', reset: true } -> HTTP 400
+  const env = createTempEnv(t, 'apt-http-uiprefs-p22-');
+  const ls = await startTrackedMockLs(t);
+  const sidecar = await startSidecarHttpServer(t, env, ls.address);
+  await sidecar.request('/api/settings_save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      scope: 'project',
+      workspacePath: REPO_ROOT,
+      worktreeModel: 'MODEL_PLACEHOLDER_M26',
+    }),
+  });
+  const badProjReset = await sidecar.request('/api/settings_save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      scope: 'project',
+      workspacePath: REPO_ROOT,
+      section: 'appearance',
+      reset: true,
+    }),
+  });
+  assert.equal(badProjReset.status, 400);
+  assert.equal(badProjReset.json.errorCode, 'invalid_request');
+  const checkProj = await sidecar.request(`/api/settings?workspace=${encodeURIComponent(REPO_ROOT)}`);
+  assert.equal(checkProj.json.effective.worktreeModel, 'MODEL_PLACEHOLDER_M26');
 });

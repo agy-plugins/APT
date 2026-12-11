@@ -100,6 +100,7 @@ import {
   resolveAppLocaleState,
   resolveClaudeProbeContextForScope,
   resolveProjectScope,
+  resolveUiPrefsMetaState,
   resolveUiPrefsState,
   saveSettingsWithFastResponse,
   saveUiPrefsFast,
@@ -371,7 +372,7 @@ function escapeHtmlAttr(value) {
 
 function buildClientBootMetaPayload() {
   const localeState = resolveAppLocaleState();
-  const uiPrefs = resolveUiPrefsState();
+  const uiPrefsMeta = resolveUiPrefsMetaState();
   return {
     startedVersion: STARTED_VERSION,
     startedGitSha,
@@ -381,7 +382,9 @@ function buildClientBootMetaPayload() {
     locale: localeState.locale,
     uiLanguage: localeState.uiLanguage,
     detectedLocale: localeState.detectedLocale,
-    uiPrefs,
+    uiPrefs: uiPrefsMeta.uiPrefs,
+    uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+    uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
   };
 }
 
@@ -538,13 +541,15 @@ function buildDegradedStateResponse({
     coordinatorId: fallbackSnap?.coordinator?.conversationId || '',
   });
   const localeState = resolveAppLocaleState();
-  const uiPrefs = resolveUiPrefsState();
+  const uiPrefsMeta = resolveUiPrefsMetaState();
   return {
     ...ensureStateTasksFields(fallbackSnap, { archivedOnly }),
     locale: localeState.locale,
     uiLanguage: localeState.uiLanguage,
     detectedLocale: localeState.detectedLocale,
-    uiPrefs,
+    uiPrefs: uiPrefsMeta.uiPrefs,
+    uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+    uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
     degraded: true,
     degradedReason,
     migrationNotice,
@@ -689,13 +694,15 @@ app.api(
           coordinatorId: snap?.coordinator?.conversationId || '',
         });
         const localeState = resolveAppLocaleState();
-        const uiPrefs = resolveUiPrefsState();
+        const uiPrefsMeta = resolveUiPrefsMetaState();
         return {
           ...ensureStateTasksFields(snap, { archivedOnly }),
           locale: localeState.locale,
           uiLanguage: localeState.uiLanguage,
           detectedLocale: localeState.detectedLocale,
-          uiPrefs,
+          uiPrefs: uiPrefsMeta.uiPrefs,
+          uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+          uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
           migrationNotice,
           serverInfo: buildServerInfo(),
         };
@@ -709,14 +716,16 @@ app.api(
           `[apt sidecar] ERROR: /api/state failed (${elapsedMs}ms): ${err?.stack || err?.message || err}`,
         );
         const localeState = resolveAppLocaleState();
-        const uiPrefs = resolveUiPrefsState();
+        const uiPrefsMeta = resolveUiPrefsMetaState();
         return {
           error: 'sync_failed',
           message: err.message,
           locale: localeState.locale,
           uiLanguage: localeState.uiLanguage,
           detectedLocale: localeState.detectedLocale,
-          uiPrefs,
+          uiPrefs: uiPrefsMeta.uiPrefs,
+          uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+          uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
           serverInfo: buildServerInfo(),
         };
       }
@@ -1995,13 +2004,15 @@ async function handleSettings(data = {}) {
       ),
     ]);
     const localeState = resolveAppLocaleState();
-    const uiPrefs = normalizeUiPrefsConfig(settings?.uiPrefs);
+    const uiPrefsMeta = resolveUiPrefsMetaState();
     return {
       ok: true,
       locale: localeState.locale,
       uiLanguage: settings?.uiLanguage || localeState.uiLanguage || 'auto',
       detectedLocale: localeState.detectedLocale,
-      uiPrefs,
+      uiPrefs: uiPrefsMeta.uiPrefs,
+      uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+      uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
       settings,
       effective,
       claudeProbe: rawClaudeProbe

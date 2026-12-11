@@ -9,6 +9,7 @@
       var root = document && document.documentElement;
       if (!root || !root.dataset) return;
       var prefs = null;
+      var prefsPersisted = false;
       try {
         var meta =
           typeof document.querySelector === 'function'
@@ -19,6 +20,9 @@
           var parsed = JSON.parse(rawMeta);
           if (parsed && parsed.uiPrefs && typeof parsed.uiPrefs === 'object') {
             prefs = parsed.uiPrefs;
+            prefsPersisted = Object.prototype.hasOwnProperty.call(parsed, 'uiPrefsPersisted')
+              ? Boolean(parsed.uiPrefsPersisted)
+              : true;
           }
         }
       } catch (e) {}
@@ -38,46 +42,51 @@
           }
         } catch (e) {}
       };
-      var width =
+      var srvWidth =
         prefs &&
         (prefs.layoutWidthMode === 'fixed' ||
           prefs.layoutWidthMode === 'wide' ||
           prefs.layoutWidthMode === 'fill')
           ? prefs.layoutWidthMode
           : '';
-      if (!width) {
-        var lsWidth = readLs('apt.layoutWidthMode');
-        width = lsWidth === 'fixed' || lsWidth === 'wide' || lsWidth === 'fill' ? lsWidth : 'wide';
-      } else {
+      var lsWidth = readLs('apt.layoutWidthMode');
+      var validLsWidth =
+        lsWidth === 'fixed' || lsWidth === 'wide' || lsWidth === 'fill' ? lsWidth : '';
+      var width = prefsPersisted ? srvWidth || validLsWidth || 'wide' : validLsWidth || srvWidth || 'wide';
+      if (prefsPersisted && srvWidth) {
         writeLs('apt.layoutWidthMode', width);
       }
       root.dataset.layoutWidth = width;
-      var tint =
+
+      var srvTint =
         prefs && (prefs.statusTintMode === 'on' || prefs.statusTintMode === 'off')
           ? prefs.statusTintMode
           : '';
-      if (!tint) {
-        var lsTint = readLs('apt.statusTintMode');
-        if (lsTint === 'on' || lsTint === 'off') tint = lsTint;
-      } else {
+      var lsTint = readLs('apt.statusTintMode');
+      var validLsTint = lsTint === 'on' || lsTint === 'off' ? lsTint : '';
+      var tint = prefsPersisted ? srvTint || validLsTint : validLsTint || srvTint;
+      if (prefsPersisted && srvTint) {
         writeLs('apt.statusTintMode', tint);
       }
       if (tint) root.dataset.statusTint = tint;
-      var motion =
+
+      var srvMotion =
         prefs &&
         (prefs.motionPreference === 'normal' ||
           prefs.motionPreference === 'soft' ||
           prefs.motionPreference === 'off')
           ? prefs.motionPreference
           : '';
-      if (!motion) {
-        var lsMotion = readLs('apt.motionPreference');
-        if (lsMotion === 'normal' || lsMotion === 'soft' || lsMotion === 'off') motion = lsMotion;
-      } else {
+      var lsMotion = readLs('apt.motionPreference');
+      var validLsMotion =
+        lsMotion === 'normal' || lsMotion === 'soft' || lsMotion === 'off' ? lsMotion : '';
+      var motion = prefsPersisted ? srvMotion || validLsMotion : validLsMotion || srvMotion;
+      if (prefsPersisted && srvMotion) {
         writeLs('apt.motionPreference', motion);
       }
       if (motion) root.dataset.motion = motion;
-      if (prefs && typeof prefs === 'object') {
+
+      if (prefsPersisted && prefs && typeof prefs === 'object') {
         if (typeof prefs.companionSkin === 'string' && prefs.companionSkin) {
           writeLs('apt.companionSkin', prefs.companionSkin);
         }

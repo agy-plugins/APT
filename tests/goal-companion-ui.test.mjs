@@ -2212,13 +2212,13 @@ test('Anti-misclick isolation, max 3 pills, pill jumps, locale sync, and cache h
     assert.equal(decPanel.scrollCalls.length, 1);
     assert.equal(decPanel.scrollCalls[0].behavior, 'smooth');
 
-    // Jump to running threads expands collapsed #o2-threads-section & scrolls to it
+    // Jump to running threads expands collapsed #o2-threads-section & scrolls to it without overwriting persisted pref
     doc.getElementById('btn-threads-toggle').click();
     assert.equal(hooks.getState().threadsSectionCollapsed, true);
     assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '1');
     gcEl.querySelector('[data-companion-action="jump-threads"]').click();
     assert.equal(hooks.getState().threadsSectionCollapsed, false);
-    assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '0');
+    assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '1');
     const secEl = doc.getElementById('o2-threads-section');
     assert.equal(secEl.classList.contains('collapsed'), false);
     assert.equal(secEl.scrollCalls.length >= 1, true);

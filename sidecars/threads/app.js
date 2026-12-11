@@ -9058,11 +9058,17 @@
   const inFlightUiPrefsKeys = new Set();
   const transientUiPrefsOverrides = new Set();
   const uiPrefsSaveSeqByKey = new Map();
+  const UI_PREFS_SAVE_TIMEOUT_MS = 8000;
+  let uiPrefsSaveTimeoutMs = UI_PREFS_SAVE_TIMEOUT_MS;
   let uiPrefsSaveSeq = 0;
   let uiPrefsQueueRunning = false;
   let uiPrefsSaveInFlightPromise = null;
   let uiPrefsFlushPromise = null;
   let uiPrefsBootHydrated = false;
+  let uiPrefsServerPersisted = null;
+  let pendingLegacyUiPrefsMigrationPatch = null;
+  let uiPrefsLegacyMigrationTriggered = false;
+  const bootLocalUiPrefsBaseline = {};
   let lastPersistedSettingsTab = activeSettingsTab;
 
   function normalizeSingleUiPref(key, raw) {
@@ -9390,7 +9396,7 @@
     return false;
   }
 
-  function readBootUiPrefsSync() {
+  function readBootUiPrefsMetaSync() {
     if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
       return null;
     }
@@ -9401,16 +9407,77 @@
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return null;
-      return normalizeUiPrefsPatch(parsed.uiPrefs);
+      const patch = normalizeUiPrefsPatch(parsed.uiPrefs);
+      if (!patch) return null;
+      const persisted = Object.prototype.hasOwnProperty.call(parsed, 'uiPrefsPersisted')
+        ? Boolean(parsed.uiPrefsPersisted)
+        : true;
+      return { patch, persisted };
     } catch {
       return null;
     }
   }
 
+  function collectLocalNonDefaultUiPrefsPatch() {
+    const out = {};
+    for (const k of UI_PREFS_KEYS) {
+      if ((uiPrefsSaveSeqByKey.get(k) || 0) > 0) continue;
+      if (Object.prototype.hasOwnProperty.call(pendingUiPrefsPatch, k)) continue;
+      if (inFlightUiPrefsKeys.has(k)) continue;
+      const val = getLiveUiPrefValue(k);
+      const check = normalizeSingleUiPref(k, val);
+      if (check.ok && check.value !== UI_PREFS_DEFAULTS[k]) {
+        out[k] = check.value;
+        bootLocalUiPrefsBaseline[k] = check.value;
+      }
+    }
+    return Object.keys(out).length > 0 ? out : null;
+  }
+
+  function triggerLegacyUiPrefsMigrationIfReady() {
+    if (uiPrefsLegacyMigrationTriggered) return null;
+    if (uiPrefsServerPersisted !== false) return null;
+    if (typeof supportsUiPrefsPersistence !== 'function' || !supportsUiPrefsPersistence()) {
+      return null;
+    }
+    if (typeof queueUiPrefsPersist !== 'function') return null;
+    const rawPatch = pendingLegacyUiPrefsMigrationPatch || collectLocalNonDefaultUiPrefsPatch();
+    const clean = {};
+    if (rawPatch) {
+      for (const k of UI_PREFS_KEYS) {
+        if (!Object.prototype.hasOwnProperty.call(rawPatch, k)) continue;
+        if ((uiPrefsSaveSeqByKey.get(k) || 0) > 0) continue;
+        if (Object.prototype.hasOwnProperty.call(pendingUiPrefsPatch, k)) continue;
+        if (inFlightUiPrefsKeys.has(k)) continue;
+        const check = normalizeSingleUiPref(k, rawPatch[k]);
+        if (check.ok && check.value !== UI_PREFS_DEFAULTS[k]) {
+          clean[k] = check.value;
+          bootLocalUiPrefsBaseline[k] = check.value;
+        }
+      }
+    }
+    uiPrefsLegacyMigrationTriggered = true;
+    pendingLegacyUiPrefsMigrationPatch = null;
+    if (Object.keys(clean).length === 0) return null;
+    return queueUiPrefsPersist(clean);
+  }
+
   function hydrateInitialUiPrefsFromBoot() {
-    const bootPatch = readBootUiPrefsSync();
-    if (!bootPatch) return false;
+    const bootMeta = readBootUiPrefsMetaSync();
+    if (!bootMeta || !bootMeta.patch) return false;
     uiPrefsBootHydrated = true;
+    uiPrefsServerPersisted = bootMeta.persisted;
+    if (!bootMeta.persisted) {
+      for (const k of UI_PREFS_KEYS) {
+        if (k === 'motionPreference' || k === 'statusTintMode' || k === 'layoutWidthMode') {
+          applySingleUiPrefToStateAndDom(k, getLiveUiPrefValue(k), { fromBoot: true });
+        }
+      }
+      pendingLegacyUiPrefsMigrationPatch = collectLocalNonDefaultUiPrefsPatch();
+      return true;
+    }
+    pendingLegacyUiPrefsMigrationPatch = null;
+    const bootPatch = bootMeta.patch;
     for (const k of UI_PREFS_KEYS) {
       if (!Object.prototype.hasOwnProperty.call(bootPatch, k)) continue;
       if (Object.prototype.hasOwnProperty.call(pendingUiPrefsPatch, k)) continue;
@@ -9462,6 +9529,16 @@
     const rawUiPrefs = data.uiPrefs !== undefined ? data.uiPrefs : data.settings?.uiPrefs;
     const patch = normalizeUiPrefsPatch(rawUiPrefs);
     if (!patch) return false;
+    const hasPersistedFlag = Object.prototype.hasOwnProperty.call(data, 'uiPrefsPersisted');
+    if (hasPersistedFlag && data.uiPrefsPersisted === false) {
+      uiPrefsServerPersisted = false;
+      triggerLegacyUiPrefsMigrationIfReady();
+      return false;
+    }
+    if (hasPersistedFlag && data.uiPrefsPersisted === true) {
+      uiPrefsServerPersisted = true;
+      pendingLegacyUiPrefsMigrationPatch = null;
+    }
     let appliedAny = false;
     const skipBoardRender = Boolean(opts?.skipBoardRender);
     for (const k of UI_PREFS_KEYS) {
@@ -9524,28 +9601,46 @@
               inFlightUiPrefsKeys.add(k);
             }
             const payload = { scope: 'global', uiPrefs: batchPatch };
+            const saveTimeoutMs =
+              typeof uiPrefsSaveTimeoutMs === 'number' && uiPrefsSaveTimeoutMs > 0
+                ? uiPrefsSaveTimeoutMs
+                : UI_PREFS_SAVE_TIMEOUT_MS;
             let ok = false;
             let res = null;
+            let timeoutTimer = null;
             try {
               const reqPromise = postApi('/api/settings_save', null, payload, {
-                timeoutMs: 0,
+                timeoutMs: saveTimeoutMs,
                 allowGetFallback: false,
                 expectServerInfo: true,
                 skipServerLocaleHint: true,
                 skipServerUiPrefsHint: true,
               });
+              reqPromise.catch(() => {});
               uiPrefsSaveInFlightPromise = reqPromise;
-              res = await reqPromise;
+              const timeoutPromise = new Promise((_, rejectTimeout) => {
+                timeoutTimer = setTimeout(() => {
+                  rejectTimeout(new Error('uiPrefs save timed out'));
+                }, saveTimeoutMs);
+                timeoutTimer?.unref?.();
+              });
+              res = await Promise.race([reqPromise, timeoutPromise]);
               ok = Boolean(res?.ok);
             } catch {
               ok = false;
             } finally {
+              if (timeoutTimer) {
+                clearTimeout(timeoutTimer);
+                timeoutTimer = null;
+              }
               uiPrefsSaveInFlightPromise = null;
               for (const k of Object.keys(batchPatch)) {
                 inFlightUiPrefsKeys.delete(k);
               }
             }
             if (ok) {
+              uiPrefsServerPersisted = true;
+              pendingLegacyUiPrefsMigrationPatch = null;
               const srvRaw =
                 res?.uiPrefs && typeof res.uiPrefs === 'object'
                   ? res.uiPrefs
@@ -9592,7 +9687,9 @@
                 if ((uiPrefsSaveSeqByKey.get(k) || 0) !== batchSeqs[k]) continue;
                 const fallbackVal = confirmedUiPrefsKeys.has(k)
                   ? confirmedUiPrefs[k]
-                  : UI_PREFS_DEFAULTS[k];
+                  : Object.prototype.hasOwnProperty.call(bootLocalUiPrefsBaseline, k)
+                    ? bootLocalUiPrefsBaseline[k]
+                    : UI_PREFS_DEFAULTS[k];
                 writeUiPrefLocalStorage(k, fallbackVal);
                 if (k === 'settingsActiveTab') {
                   lastPersistedSettingsTab = fallbackVal;
@@ -28694,6 +28791,9 @@
         uiLanguage: normBootUiLang(parsed.uiLanguage),
         detectedLocale: normBootLoc(parsed.detectedLocale),
         uiPrefs: typeof normalizeUiPrefsPatch === 'function' ? normalizeUiPrefsPatch(parsed.uiPrefs) : null,
+        uiPrefsPersisted: Object.prototype.hasOwnProperty.call(parsed, 'uiPrefsPersisted')
+          ? Boolean(parsed.uiPrefsPersisted)
+          : Boolean(parsed.uiPrefs && typeof parsed.uiPrefs === 'object'),
         capabilities,
         fromMeta: true,
       };
@@ -41607,9 +41707,6 @@
     if (wasCollapsed) {
       if (typeof threadsSectionCollapsed !== 'undefined') {
         threadsSectionCollapsed = false;
-      }
-      if (typeof writeThreadsSectionCollapsedPref === 'function') {
-        writeThreadsSectionCollapsedPref(false);
       }
       if (typeof markUiPrefTransientOverride === 'function') {
         markUiPrefTransientOverride('threadsSectionCollapsed');
@@ -74790,6 +74887,9 @@
     }
     if (typeof applyLayoutWidthMode === 'function' && typeof getLayoutWidthMode === 'function') {
       applyLayoutWidthMode(getLayoutWidthMode());
+    }
+    if (typeof triggerLegacyUiPrefsMigrationIfReady === 'function') {
+      triggerLegacyUiPrefsMigrationIfReady();
     }
     applyLocale(typeof resolveInitialBootLocale === 'function' ? resolveInitialBootLocale() : 'en');
     await syncHostConversationScope();
