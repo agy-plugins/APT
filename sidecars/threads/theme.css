@@ -1995,20 +1995,20 @@ details > summary:active {
 :root[data-motion="soft"] .goal-companion[data-mood="working"] .gc-seg.is-active {
   animation-duration: 2.7s;
 }
-:root[data-motion="soft"] .gc-svg-orb:not([data-mood="idle"]):not([data-mood="ready"]):not([data-mood="unbound"]) .gc-orb-ring {
+:root[data-motion="soft"] .gc-svg-orb:not([data-mood="idle"]):not([data-mood="ready"]):not([data-mood="unbound"]):not([data-mood="booting"]) .gc-orb-ring {
   animation-duration: 16s;
 }
-:root[data-motion="soft"] .gc-svg-orb:not([data-mood="ready"]):not([data-mood="unbound"]) .gc-geo-core,
-:root[data-motion="soft"] .gc-svg-geo:not([data-mood="ready"]):not([data-mood="unbound"]) .gc-geo-core {
+:root[data-motion="soft"] .gc-svg-orb:not([data-mood="ready"]):not([data-mood="unbound"]):not([data-mood="booting"]) .gc-geo-core,
+:root[data-motion="soft"] .gc-svg-geo:not([data-mood="ready"]):not([data-mood="unbound"]):not([data-mood="booting"]) .gc-geo-core {
   animation-duration: 6s;
 }
-:root[data-motion="soft"] .gc-svg-fluid:not([data-mood="ready"]):not([data-mood="unbound"]) .gc-fluid-blob {
+:root[data-motion="soft"] .gc-svg-fluid:not([data-mood="ready"]):not([data-mood="unbound"]):not([data-mood="booting"]) .gc-fluid-blob {
   animation-duration: 6s;
 }
-:root[data-motion="soft"] .gc-svg-pulse:not([data-mood="idle"]):not([data-mood="ready"]):not([data-mood="unbound"]) .gc-pulse-bar {
+:root[data-motion="soft"] .gc-svg-pulse:not([data-mood="idle"]):not([data-mood="ready"]):not([data-mood="unbound"]):not([data-mood="booting"]) .gc-pulse-bar {
   animation-duration: 6s;
 }
-:root[data-motion="soft"] .gc-svg:not([data-mood="idle"]):not([data-mood="unbound"]) .gc-px-eyes {
+:root[data-motion="soft"] .gc-svg:not([data-mood="idle"]):not([data-mood="unbound"]):not([data-mood="booting"]) .gc-px-eyes {
   animation-duration: 9s;
 }
 

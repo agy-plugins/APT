@@ -3427,15 +3427,19 @@ export function resetSidecarConversationMetadataCache() {
   sidecarConvMetaInFlight.clear();
 }
 
-function buildSidecarConvMetadataPayload(metadata = {}) {
+function buildSidecarConvMetadataPayload(metadata = {}, errorCode = '') {
   const safeMeta = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
-  return {
+  const payload = {
     response: {
       conversationMetadata: {
         metadata: safeMeta,
       },
     },
   };
+  if (errorCode) {
+    payload.error = String(errorCode);
+  }
+  return payload;
 }
 
 function setSidecarConvMetaCacheEntry(cacheKey, entry) {
@@ -3475,7 +3479,7 @@ export async function getSidecarConversationMetadata(conversationId, options = {
 
   const timeoutMs = resolvePositiveMs(options?.timeoutMs, SIDECAR_META_TIMEOUT_MS);
   if (!ep) {
-    const emptyPayload = buildSidecarConvMetadataPayload({});
+    const emptyPayload = buildSidecarConvMetadataPayload({}, 'metadata_unavailable');
     setSidecarConvMetaCacheEntry(cacheKey, {
       expiresAt: nowMs + SIDECAR_META_NEG_TTL_MS,
       payload: emptyPayload,
@@ -3503,6 +3507,14 @@ export async function getSidecarConversationMetadata(conversationId, options = {
       });
       const res = await Promise.race([rpcPromise, timeoutPromise]);
       const conv = res?.conversation || res || null;
+      if (!conv || typeof conv !== 'object' || Object.keys(conv).length === 0) {
+        const emptyPayload = buildSidecarConvMetadataPayload({}, 'metadata_unavailable');
+        setSidecarConvMetaCacheEntry(cacheKey, {
+          expiresAt: Date.now() + SIDECAR_META_NEG_TTL_MS,
+          payload: emptyPayload,
+        });
+        return emptyPayload;
+      }
       const rawMeta =
         conv?.metadata && typeof conv.metadata === 'object' && !Array.isArray(conv.metadata)
           ? { ...conv.metadata }
@@ -3518,7 +3530,7 @@ export async function getSidecarConversationMetadata(conversationId, options = {
       return payload;
     } catch {
       abortCtrl?.abort();
-      const emptyPayload = buildSidecarConvMetadataPayload({});
+      const emptyPayload = buildSidecarConvMetadataPayload({}, 'metadata_unavailable');
       setSidecarConvMetaCacheEntry(cacheKey, {
         expiresAt: Date.now() + SIDECAR_META_NEG_TTL_MS,
         payload: emptyPayload,

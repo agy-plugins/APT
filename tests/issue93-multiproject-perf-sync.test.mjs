@@ -723,6 +723,9 @@ test('[P0-1] Async /_sidecar/get-conversation-metadata override eliminates execF
     if (body.conversationId === 'conv-p01-hang') {
       return new Promise((r) => hangResolvers.push(() => r({ conversation: {} })));
     }
+    if (body.conversationId === 'conv-p01-missing-empty') {
+      return {};
+    }
     return { conversation: { id: body.conversationId, metadata: {} } };
   });
   t.after(() => {
@@ -760,13 +763,25 @@ test('[P0-1] Async /_sidecar/get-conversation-metadata override eliminates execF
   }
   assert.equal(ls.counts.getConversation, 1, '6 concurrent /_sidecar/get-conversation-metadata must coalesce to 1 RPC');
 
-  // 2) Positive 15s cache hit avoids extra RPC
+  // 2) Positive 15s cache hit avoids extra RPC, and missing conversation emits metadata_unavailable (P2-1)
   const cachedHit = await sidecar.request('/_sidecar/get-conversation-metadata', {
     method: 'POST',
     body: { conversationId: 'conv-p01-fast' },
   });
   assert.equal(cachedHit.json?.response?.conversationMetadata?.metadata?.projectId, 'proj-p01-fast');
+  assert.equal(cachedHit.json?.error, undefined, 'Valid cached metadata must not set error field');
   assert.equal(ls.counts.getConversation, 1, 'Positive cache must avoid duplicate GetConversation RPC');
+
+  const emptyConvRes = await sidecar.request('/_sidecar/get-conversation-metadata', {
+    method: 'POST',
+    body: { conversationId: 'conv-p01-missing-empty' },
+  });
+  assert.equal(emptyConvRes.status, 200);
+  assert.deepEqual(emptyConvRes.json, {
+    error: 'metadata_unavailable',
+    response: { conversationMetadata: { metadata: {} } },
+  });
+  assert.equal(ls.counts.getConversation, 2);
 
   // 3) Hanging conversation metadata times out non-blockingly while sibling HTTP route responds rapidly,
   //    then subsequent call hits negative cache immediately without new LS RPC
@@ -783,7 +798,10 @@ test('[P0-1] Async /_sidecar/get-conversation-metadata override eliminates execF
 
   const hangRes = await hangReqPromise;
   assert.equal(hangRes.status, 200);
-  assert.deepEqual(hangRes.json, { response: { conversationMetadata: { metadata: {} } } });
+  assert.deepEqual(hangRes.json, {
+    error: 'metadata_unavailable',
+    response: { conversationMetadata: { metadata: {} } },
+  });
   const countAfterHang = ls.counts.getConversation;
 
   const tNegStart = Date.now();
@@ -793,12 +811,15 @@ test('[P0-1] Async /_sidecar/get-conversation-metadata override eliminates execF
   });
   const negElapsed = Date.now() - tNegStart;
   assert.equal(negHit.status, 200);
-  assert.deepEqual(negHit.json, { response: { conversationMetadata: { metadata: {} } } });
+  assert.deepEqual(negHit.json, {
+    error: 'metadata_unavailable',
+    response: { conversationMetadata: { metadata: {} } },
+  });
   assert.ok(negElapsed < 200, `Negative cache hit must respond rapidly (took ${negElapsed}ms)`);
   assert.equal(ls.counts.getConversation, countAfterHang, 'Negative cache must suppress duplicate hung LS RPC');
 });
 
-test('[P0-2] ListConversations supports timeout socket destruction, 6-project global coalescing, exponential backoff (30s->60s->120s->180s), and recovery reset', async (t) => {
+test('[P0-2] ListConversations supports timeout socket destruction, 8000ms default timeout, 6-project global coalescing, exponential backoff (20s->40s->60s) with force bypass, and recovery reset', async (t) => {
   const env = createIsolatedEnv(t, 'pt-p02-');
   const ls = await startControllableLsServer(t);
 
@@ -828,6 +849,28 @@ test('[P0-2] ListConversations supports timeout socket destruction, 6-project gl
   assert.ok(abortElapsed < 600, `listConversations explicit timeout must abort promptly (${abortElapsed}ms)`);
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(socketClosedOnServer, true, 'Timed-out ListConversations must destroy underlying socket');
+
+  const lsClientSrc = readFileSync(join(WORKTREE_ROOT, 'lib/ls-client.mjs'), 'utf8');
+  assert.match(lsClientSrc, /const LIST_CONVERSATIONS_DEFAULT_TIMEOUT_MS = 8000;/);
+
+  // Also test caller AbortSignal safely tears down hung request & cleans listener
+  socketClosedOnServer = false;
+  const abortCtrl = new AbortController();
+  const abortTimer = setTimeout(() => abortCtrl.abort(), 80);
+  t.after(() => clearTimeout(abortTimer));
+  await assert.rejects(
+    () =>
+      listConversations(
+        { includeArchived: false },
+        {
+          signal: abortCtrl.signal,
+          endpoint: { address: `127.0.0.1:${hungServer.address().port}`, csrfToken: 't' },
+        },
+      ),
+    (err) => err?.name === 'AbortError' || err?.code === 'ABORT_ERR',
+  );
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(socketClosedOnServer, true, 'Caller AbortSignal must destroy hung ListConversations socket');
 
   // 2) Seed 6 repos with eligible archived AGY threads + 1 repo (repo0) with 0 archived threads
   const repo0 = join(env.tempRoot, 'repo-0');
@@ -898,7 +941,7 @@ test('[P0-2] ListConversations supports timeout socket destruction, 6-project gl
       await Promise.all(repos.map((dir) => syncThreads({ workspacePath: dir })));
       assert.equal(ls.counts.listConversations, 1, '6 concurrent scopes must coalesce into 1 global ListConversations RPC');
 
-      // Exponential backoff (30s -> 60s -> 120s -> 180s cap) + recovery reset via deterministic Date.now
+      // Exponential backoff (20s -> 40s -> 60s cap) + force bypass + recovery reset via deterministic Date.now
       resetStorePerfCaches();
       const realNow = Date.now;
       let fakeNow = realNow();
@@ -907,52 +950,42 @@ test('[P0-2] ListConversations supports timeout socket destruction, 6-project gl
         ls.resetCounts();
         ls.setListHandler(async () => ({ status: 500, body: { error: 'busy' } }));
 
-        // Failure #1 -> 30s backoff
+        // Failure #1 -> 20s backoff
         await syncThreads({ workspacePath: repos[0] });
         assert.equal(ls.counts.listConversations, 1);
 
-        // Within 30s window on different scope -> skipped (0 RPC)
-        fakeNow += 29_000;
+        // Within 20s window on different scope -> skipped (0 RPC)
+        fakeNow += 19_000;
         await syncThreads({ workspacePath: repos[1] });
-        assert.equal(ls.counts.listConversations, 1, 'Global backoff must block retries before 30s across all scopes');
+        assert.equal(ls.counts.listConversations, 1, 'Global backoff must block retries before 20s across all scopes');
 
-        // At 30s -> retries & fails (#2 -> 60s backoff)
+        // At 20s -> retries & fails (#2 -> 40s backoff)
         fakeNow += 1_500;
         await syncThreads({ workspacePath: repos[2] });
         assert.equal(ls.counts.listConversations, 2);
 
-        fakeNow += 59_000;
+        fakeNow += 39_000;
         await syncThreads({ workspacePath: repos[3] });
-        assert.equal(ls.counts.listConversations, 2, 'Global backoff must enforce 60s on failure #2');
+        assert.equal(ls.counts.listConversations, 2, 'Global backoff must enforce 40s on failure #2');
 
-        // At 60s -> fails (#3 -> 120s)
+        // At 40s -> fails (#3 -> 60s cap)
         fakeNow += 1_500;
         await syncThreads({ workspacePath: repos[4] });
         assert.equal(ls.counts.listConversations, 3);
 
-        fakeNow += 119_000;
+        fakeNow += 59_000;
         await syncThreads({ workspacePath: repos[5] });
-        assert.equal(ls.counts.listConversations, 3, 'Global backoff must enforce 120s on failure #3');
+        assert.equal(ls.counts.listConversations, 3, 'Global backoff must enforce 60s cap on failure #3');
 
-        // At 120s -> fails (#4 -> 180s cap)
-        fakeNow += 1_500;
-        await syncThreads({ workspacePath: repos[0] });
-        assert.equal(ls.counts.listConversations, 4);
-
-        fakeNow += 179_000;
-        await syncThreads({ workspacePath: repos[1] });
-        assert.equal(ls.counts.listConversations, 4, 'Global backoff must enforce 180s cap on failure #4');
-
-        // At >= 180s: LS recovers -> resets backoff to normal cadence
-        fakeNow += 1_500;
+        // forceArchivedReconcile: true (force: true) MUST bypass backoff window & reset backoff on success (P2-3)
         ls.setListHandler(async () => ({ conversations: [] }));
-        await syncThreads({ workspacePath: repos[2] });
-        assert.equal(ls.counts.listConversations, 5);
+        await syncThreads({ workspacePath: repos[0], forceArchivedReconcile: true });
+        assert.equal(ls.counts.listConversations, 4, 'forceArchivedReconcile must bypass active global backoff');
 
-        // Advance 26s (> 25s positive cache & > 12s scope throttle) -> executes normal RPC without backoff block
+        // Advance 26s (> 25s positive cache & > 12s scope throttle) -> normal poll executes cleanly with backoff cleared
         fakeNow += 26_000;
         await syncThreads({ workspacePath: repos[2] });
-        assert.equal(ls.counts.listConversations, 6, 'Successful ListConversations must reset backoff immediately');
+        assert.equal(ls.counts.listConversations, 5, 'Successful forced probe must reset global backoff immediately');
       } finally {
         Date.now = realNow;
       }
@@ -960,22 +993,12 @@ test('[P0-2] ListConversations supports timeout socket destruction, 6-project gl
   );
 });
 
-test('[P0-3] getConversationMetaCached single-flight & 10s negative cache prevents 0-active-thread bound scope from false sync_timeout degradation', async (t) => {
-  const env = createIsolatedEnv(t, 'pt-p03-');
+test('[P1-1 rev] Reconcile reviving archived thread directly into RUNNING/WAITING must surface immediately in syncThreads snapshot without disappearing', async (t) => {
+  const env = createIsolatedEnv(t, 'pt-revive-run-');
   const ls = await startControllableLsServer(t);
-  let hangMetaResolvers = [];
-  ls.setConvHandler(async (body) => {
-    if (body.conversationId === 'conv-meta-slow-1' || body.conversationId === 'conv-host-home' || body.conversationId === 'conv-coord-home' || body.conversationId === 'conv-worker-busy') {
-      return new Promise((r) => hangMetaResolvers.push(() => r({ conversation: {} })));
-    }
-    return { conversation: { id: body.conversationId, metadata: {} } };
-  });
-  t.after(() => {
-    for (const r of hangMetaResolvers) r();
-    hangMetaResolvers = [];
-  });
+  const repoRun = join(env.tempRoot, 'repo-revive-run');
+  initGitRepo(repoRun);
 
-  // 1) Unit contract: 6 concurrent getConversationMetaCached calls coalesce to 1 RPC, followed by fast negative cache hit
   await withEnv(
     {
       ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
@@ -984,17 +1007,123 @@ test('[P0-3] getConversationMetaCached single-flight & 10s negative cache preven
       ANTIGRAVITY_CSRF_TOKEN: ls.csrfToken,
     },
     async () => {
+      const oldArchivedIso = new Date(Date.now() - 60_000).toISOString();
+      const nowIso = new Date().toISOString();
+      const sk = normalizeKey(repoRun);
+      saveRegistry({
+        coordinators: {
+          [sk]: {
+            conversationId: 'conv-coord-revrun',
+            workspacePath: repoRun,
+            repoRoot: repoRun,
+            projectId: 'proj-revrun',
+          },
+        },
+        threads: {
+          'pt-revrun-1': {
+            threadId: 'pt-revrun-1',
+            localId: 'thr-001',
+            projectSeq: 1,
+            workspaceKey: sk,
+            workspacePath: repoRun,
+            repoRoot: repoRun,
+            conversationId: 'conv-revrun-1',
+            coordinatorId: 'conv-coord-revrun',
+            engine: 'antigravity',
+            title: 'Revived Running Worker',
+            archived: true,
+            archivedAt: oldArchivedIso,
+            lastSyncedStepIndex: 2,
+            archivedMaxStepIndex: 2,
+            updatedAt: oldArchivedIso,
+            createdAt: oldArchivedIso,
+          },
+        },
+        tasks: {},
+        decisions: {},
+      });
+
+      ls.setConvHandler(async (body) => ({
+        conversation: { id: body.conversationId, metadata: { projectId: 'proj-revrun' }, state: { runState: 'RUN_STATE_IDLE' } },
+      }));
+      ls.setListHandler(async () => ({
+        conversations: [
+          {
+            id: 'conv-revrun-1',
+            annotations: { tags: ['project-thread'], archived: false },
+            state: { runState: 'RUN_STATE_RUNNING', updateTime: nowIso },
+          },
+        ],
+      }));
+
+      resetDbPerfStats();
+      const snap = await syncThreads({ workspacePath: repoRun });
+      const activeIds = (snap.threads || []).filter((x) => !x.archived).map((x) => x.threadId);
+      assert.equal(activeIds.includes('pt-revrun-1'), true, 'Revived RUNNING thread must appear immediately in active threads snapshot');
+    },
+  );
+});
+
+test('[P0-3 / P2-4] getConversationMetaCached coalesces by timeout tier, shields 1200ms timeout from 10s negative cache, and prevents 0-active-thread sync_timeout', async (t) => {
+  const env = createIsolatedEnv(t, 'pt-p03-');
+  const ls = await startControllableLsServer(t);
+  let hangMetaResolvers = [];
+  ls.setConvHandler(async (body) => {
+    if (body.conversationId === 'conv-meta-slow-1' || body.conversationId === 'conv-meta-default-timeout' || body.conversationId === 'conv-host-home' || body.conversationId === 'conv-coord-home' || body.conversationId === 'conv-worker-busy') {
+      return new Promise((r) => hangMetaResolvers.push(() => r({ conversation: {} })));
+    }
+    if (body.conversationId === 'conv-p24-tier') {
+      await new Promise((r) => setTimeout(r, 250));
+      return { conversation: { id: 'conv-p24-tier', metadata: { projectId: 'proj-p24-ok' } } };
+    }
+    return { conversation: { id: body.conversationId, metadata: {} } };
+  });
+  t.after(() => {
+    for (const r of hangMetaResolvers) r();
+    hangMetaResolvers = [];
+  });
+
+  // 1) Unit contracts:
+  await withEnv(
+    {
+      ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+      ANTIGRAVITY_LS_ADDRESS: ls.address,
+      ANTIGRAVITY_CSRF_TOKEN: ls.csrfToken,
+    },
+    async () => {
+      // 1a) Short timeout (< CONV_META_TIMEOUT_MS=3000) coalesces concurrent short calls AND does NOT poison 10s negative cache
       ls.resetCounts();
-      const batch = await Promise.all(
+      const shortBatch = await Promise.all(
         Array.from({ length: 6 }, () => getConversationMetaCached('conv-meta-slow-1', { timeoutMs: 120 })),
       );
-      for (const item of batch) assert.equal(item.projectId, '');
-      assert.equal(ls.counts.getConversation, 1, '6 concurrent getConversationMetaCached calls must coalesce to 1 RPC');
+      for (const item of shortBatch) assert.equal(item.projectId, '');
+      assert.equal(ls.counts.getConversation, 1, '6 concurrent 120ms calls must coalesce to 1 RPC');
+
+      await getConversationMetaCached('conv-meta-slow-1', { timeoutMs: 120 });
+      assert.equal(ls.counts.getConversation, 2, 'Short <3000ms timeout must NOT write 10s negative cache');
+
+      // 1b) Longer timeout (3000ms) MUST NOT coalesce onto in-flight shorter 120ms flight, and resolves cleanly
+      ls.resetCounts();
+      const shortP = getConversationMetaCached('conv-p24-tier', { timeoutMs: 120 });
+      await new Promise((r) => setTimeout(r, 20));
+      const longP = getConversationMetaCached('conv-p24-tier', { timeoutMs: 3000 });
+      const [shortRes, longRes] = await Promise.all([shortP, longP]);
+      assert.equal(shortRes.projectId, '', '120ms caller times out cleanly without stalling');
+      assert.equal(longRes.projectId, 'proj-p24-ok', '3000ms caller must bypass shorter 120ms flight and succeed');
+
+      // 1c) Standard >= 3000ms timeout coalesces AND writes 10s negative cache
+      ls.resetCounts();
+      const stdBatch = await Promise.all(
+        Array.from({ length: 4 }, () => getConversationMetaCached('conv-meta-default-timeout')),
+      );
+      for (const item of stdBatch) assert.equal(item.projectId, '');
+      assert.equal(ls.counts.getConversation, 1, 'Concurrent 3000ms calls coalesce to 1 RPC');
 
       const tNeg0 = Date.now();
-      const negSecond = await getConversationMetaCached('conv-meta-slow-1', { timeoutMs: 120 });
+      const negSecond = await getConversationMetaCached('conv-meta-default-timeout');
       assert.equal(negSecond.projectId, '');
-      assert.ok(Date.now() - tNeg0 < 30, '10s negative cache must serve subsequent calls immediately');
+      assert.ok(Date.now() - tNeg0 < 30, '10s negative cache must serve subsequent >=3000ms timeout calls immediately');
       assert.equal(ls.counts.getConversation, 1, '10s negative cache must suppress repeat GetConversation');
     },
   );
@@ -1090,7 +1219,7 @@ test('[P0-3] getConversationMetaCached single-flight & 10s negative cache preven
   );
   assert.equal(homeWarm.status, 200);
   assert.equal(Boolean(homeWarm.json.degraded), false);
-  assert.ok(Date.now() - tWarm0 < 300, 'Second poll on Home must hit negative caches rapidly');
+  assert.ok(Date.now() - tWarm0 < 1600, 'Home bound scope must complete promptly within non-critical fast timeout & live backoff');
 });
 
 test('[P1-1] probeCoordinatorLiveState tiered TTL + exponential backoff & getProjectMetadata disk-first / single-flight / backoff', async (t) => {
@@ -1123,10 +1252,10 @@ test('[P1-1] probeCoordinatorLiveState tiered TTL + exponential backoff & getPro
         probeCoordinatorLiveState('coord-idle-1', { nowMs: baseNow, getConversation: idleGetConv }),
       ]);
       assert.equal(idleCount, 1, 'Concurrent live probe calls must single-flight');
-      await probeCoordinatorLiveState('coord-idle-1', { nowMs: baseNow + 7999, getConversation: idleGetConv });
-      assert.equal(idleCount, 1, 'IDLE coordinator state must reuse 8000ms tiered TTL cache');
-      await probeCoordinatorLiveState('coord-idle-1', { nowMs: baseNow + 8000, getConversation: idleGetConv });
-      assert.equal(idleCount, 2, 'IDLE coordinator cache must refresh at >= 8000ms');
+      await probeCoordinatorLiveState('coord-idle-1', { nowMs: baseNow + 2999, getConversation: idleGetConv });
+      assert.equal(idleCount, 1, 'IDLE coordinator state must reuse 3000ms tiered TTL cache');
+      await probeCoordinatorLiveState('coord-idle-1', { nowMs: baseNow + 3000, getConversation: idleGetConv });
+      assert.equal(idleCount, 2, 'IDLE coordinator cache must refresh at >= 3000ms');
 
       // Failure exponential backoff: 5s -> 15s -> 30s -> 60s
       let failCalls = 0;
@@ -1228,7 +1357,7 @@ test('[P1-1] probeCoordinatorLiveState tiered TTL + exponential backoff & getPro
   );
 });
 
-test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks pre-boot focus races, staggers aux requests, and keeps CSS/I18N/rev39 contracts', async () => {
+test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks pre-boot focus races, staggers aux requests, preserves scope epochs, dedups metadata/updates, and keeps CSS/I18N/rev39 contracts', async (t) => {
   const appSrc = readFileSync(APP_JS_PATH, 'utf8');
   const cssSrc = readFileSync(THEME_CSS_PATH, 'utf8');
   const mainSrc = readFileSync(MAIN_MJS_PATH, 'utf8');
@@ -1268,22 +1397,49 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
   assert.deepEqual(walkLeafKeys(i18n['zh-CN']), enLeaf);
   assert.deepEqual(walkLeafKeys(i18n['zh-TW']), enLeaf);
 
-  // Helper to boot full app.js VM sandbox with deferred workspace/state control
-  async function bootAppWithDeferredGates({ stateSnapAfterLoad }) {
+  // Helper to boot full app.js VM sandbox with deferred workspace/state & host metadata control + strict timer cleanup (P2-9)
+  async function bootAppWithDeferredGates({
+    stateSnapAfterLoad = null,
+    fetchHandler = null,
+    getWorkspaceUris = null,
+    getConversationMetadata = null,
+    hostConvId = 'conv-host-1',
+    hostMetaTimeoutMs = null,
+  } = {}) {
     const { doc } = createMiniDom();
     const winListeners = new Map();
     let resolveWsUris = null;
     let resolveStateFetch = null;
     const requestedUrls = [];
     const fetchOrder = [];
+    const trackedTimers = new Set();
 
-    const instrumented = appSrc.replace(
+    const cleanupTimers = () => {
+      for (const tid of trackedTimers) clearTimeout(tid);
+      trackedTimers.clear();
+    };
+    t.after(cleanupTimers);
+
+    let modifiedSrc = appSrc;
+    if (Number.isFinite(Number(hostMetaTimeoutMs)) && Number(hostMetaTimeoutMs) > 0) {
+      modifiedSrc = modifiedSrc.replace(
+        /const HOST_META_TIMEOUT_MS = \d+;/,
+        `const HOST_META_TIMEOUT_MS = ${Number(hostMetaTimeoutMs)};`,
+      );
+    }
+    const instrumented = modifiedSrc.replace(
       /\n\s*start\(\);\s*\n\s*\}\)\(\);\s*$/,
       `\n  globalThis.__PT_93_HOOKS = {\n` +
         `    startPromise: start(),\n` +
         `    applyLocale,\n` +
         `    renderGoalCompanion,\n` +
         `    renderBoard,\n` +
+        `    syncHostConversationScope,\n` +
+        `    resetScopeOnWorkspaceChange,\n` +
+        `    resetScopeOnConversationChange,\n` +
+        `    loadPluginUpdateStatus,\n` +
+        `    refreshBoard,\n` +
+        `    getBootFlags: () => ({ boardBooting, hasCompletedFirstBoardLoad, boardInitErrorActive, scopeEpoch, hostProjectId, lastHostConvId }),\n` +
         `  };\n})();\n`,
     );
 
@@ -1306,26 +1462,29 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
         getComputedStyle: () => ({ color: 'rgb(19, 20, 22)', display: 'block' }),
         localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
         sidecar: {
-          conversationId: 'conv-host-1',
-          getWorkspaceUris: () => new Promise((r) => { resolveWsUris = r; }),
+          conversationId: hostConvId,
+          getWorkspaceUris: getWorkspaceUris || (() => new Promise((r) => { resolveWsUris = r; })),
           onWorkspaceChange: () => {},
           onConversationChange: () => {},
           agent: {
-            getConversationMetadata: () => new Promise(() => {}),
+            getConversationMetadata: getConversationMetadata || (() => new Promise(() => {})),
           },
         },
         matchMedia: () => ({ matches: false, addEventListener: () => {} }),
       },
-      fetch: async (rawUrl) => {
+      fetch: async (rawUrl, init) => {
         const u = String(rawUrl || '');
         requestedUrls.push(u);
-        const makeRes = (obj) => ({
-          ok: true,
-          status: 200,
+        const makeRes = (obj, status = 200) => ({
+          ok: status >= 200 && status < 300,
+          status,
           headers: { get: () => 'application/json' },
           text: async () => JSON.stringify(obj),
           json: async () => obj,
         });
+        if (fetchHandler) {
+          return fetchHandler(u, { init, makeRes, fetchOrder });
+        }
         if (u.startsWith('/api/state')) {
           fetchOrder.push('state_start');
           return new Promise((r) => {
@@ -1369,8 +1528,18 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
       RegExp,
       encodeURIComponent,
       decodeURIComponent,
-      setTimeout,
-      clearTimeout,
+      setTimeout: (fn, ms, ...args) => {
+        const handle = setTimeout((...cbArgs) => {
+          trackedTimers.delete(handle);
+          fn(...cbArgs);
+        }, ms, ...args);
+        trackedTimers.add(handle);
+        return handle;
+      },
+      clearTimeout: (handle) => {
+        trackedTimers.delete(handle);
+        clearTimeout(handle);
+      },
       setInterval: () => 1,
       clearInterval: () => {},
       requestAnimationFrame: (fn) => fn(),
@@ -1385,8 +1554,9 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
       sandbox,
       requestedUrls,
       fetchOrder,
-      resolveWorkspaceUris: (uris) => resolveWsUris(uris),
-      releaseStateFetch: () => resolveStateFetch(),
+      cleanupTimers,
+      resolveWorkspaceUris: (uris) => resolveWsUris?.(uris),
+      releaseStateFetch: () => resolveStateFetch?.(),
     };
   }
 
@@ -1449,6 +1619,7 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
   // Complete /api/state -> transitions straight to 'idle', then staggers models -> update_status
   boundVm.releaseStateFetch();
   await boundVm.sandbox.__PT_93_HOOKS.startPromise;
+  boundVm.cleanupTimers();
   assert.equal(boundVm.doc.getElementById('goal-companion').getAttribute('data-mood'), 'idle');
   assert.equal(boundVm.doc.getElementById('goal-card').getAttribute('data-mood'), 'idle');
   assert.deepEqual(
@@ -1478,6 +1649,7 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
   assert.equal(unboundVm.doc.getElementById('goal-companion').getAttribute('data-mood'), 'booting');
   unboundVm.releaseStateFetch();
   await unboundVm.sandbox.__PT_93_HOOKS.startPromise;
+  unboundVm.cleanupTimers();
   assert.equal(unboundVm.doc.getElementById('goal-companion').getAttribute('data-mood'), 'unbound');
 
   // Scenario C: Standalone VM extractBalancedFn compatibility without top-level boardBooting variables
@@ -1560,4 +1732,170 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
   const sExplicitBoot = sliceSb.sliceApi.computeGoalCompanionState(null, { booting: true });
   assert.equal(sExplicitBoot.mood, 'booting');
   assert.equal(sExplicitBoot.headline, i18n['zh-CN'].gcBootingTitle);
+
+  // Scenario D (P1-2): Old scope refreshBoard error / reject MUST NOT clobber new scope's booting state or show stale init error card
+  let rejectOldState = null;
+  let oldStateCalls = 0;
+  const raceVm = await bootAppWithDeferredGates({
+    fetchHandler: async (u, { makeRes }) => {
+      if (u.startsWith('/api/state')) {
+        oldStateCalls += 1;
+        if (oldStateCalls === 1) {
+          return new Promise((_, reject) => {
+            rejectOldState = reject;
+          });
+        }
+        return makeRes({ ok: true, scopeKey: '/repo-new', coordinator: null, threads: [], decisions: [], tasks: [], serverInfo: { apiRevision: 39, capabilities: capsList } });
+      }
+      return makeRes({ ok: true, models: [], currentVersion: '3.1.0-rc.1', hasUpdate: false });
+    },
+  });
+  try {
+    raceVm.resolveWorkspaceUris(['/repo-old']);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(oldStateCalls, 1);
+    assert.equal(raceVm.sandbox.__PT_93_HOOKS.resetScopeOnWorkspaceChange('/repo-new'), true);
+    assert.equal(raceVm.doc.getElementById('goal-companion').getAttribute('data-mood'), 'booting');
+    rejectOldState(new Error('network_failed_old_scope'));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(raceVm.sandbox.__PT_93_HOOKS.getBootFlags().boardBooting, true, 'Stale scope rejection must preserve new scope boardBooting');
+    assert.equal(raceVm.sandbox.__PT_93_HOOKS.getBootFlags().boardInitErrorActive, false, 'Stale scope rejection must NOT show init error card on new scope');
+    assert.equal(raceVm.doc.getElementById('goal-companion').getAttribute('data-mood'), 'booting');
+    await raceVm.sandbox.__PT_93_HOOKS.startPromise;
+  } finally {
+    raceVm.cleanupTimers();
+  }
+
+  // Scenario E (P1-3): No-workspace scope ("Sou") > 400ms metadata reuses in-flight single-flight AND late metadata arrival triggers compensating refresh
+  let souMetaCalls = 0;
+  let souStateUrls = [];
+  const souInFlightVm = await bootAppWithDeferredGates({
+    hostConvId: 'conv-sou-1',
+    getWorkspaceUris: async () => [],
+    getConversationMetadata: async () => {
+      souMetaCalls += 1;
+      await new Promise((r) => setTimeout(r, 460));
+      return { response: { conversationMetadata: { metadata: { projectId: 'proj-sou-460ms' } } } };
+    },
+    fetchHandler: async (u, { makeRes }) => {
+      if (u.startsWith('/api/state')) {
+        souStateUrls.push(u);
+        return makeRes({
+          ok: true,
+          scopeKey: 'conv:conv-sou-1',
+          projectId: 'proj-sou-460ms',
+          coordinator: { conversationId: 'conv-sou-coord', title: '[Coordinator] Sou' },
+          threads: [],
+          decisions: [],
+          tasks: [],
+          serverInfo: { apiRevision: 39, capabilities: capsList },
+        });
+      }
+      return makeRes({ ok: true, models: [], currentVersion: '3.1.0-rc.1', hasUpdate: false });
+    },
+  });
+  try {
+    await souInFlightVm.sandbox.__PT_93_HOOKS.startPromise;
+    assert.equal(souMetaCalls, 1, 'refreshBoard(true) after 400ms must reuse in-flight single-flight instead of duplicating RPC');
+    assert.ok(souStateUrls[0]?.includes('projectId=proj-sou-460ms'), 'First /api/state on no-workspace project must receive single-flight projectId');
+  } finally {
+    souInFlightVm.cleanupTimers();
+  }
+
+  // Late metadata resolution beyond HOST_META_TIMEOUT_MS triggers compensating refreshBoard(true)
+  let lateMetaCount = 0;
+  let lateStateUrls = [];
+  const souLateVm = await bootAppWithDeferredGates({
+    hostConvId: 'conv-sou-late',
+    hostMetaTimeoutMs: 60,
+    getWorkspaceUris: async () => [],
+    getConversationMetadata: async () => {
+      lateMetaCount += 1;
+      await new Promise((r) => setTimeout(r, 150));
+      return { response: { conversationMetadata: { metadata: { projectId: 'proj-sou-late-pid' } } } };
+    },
+    fetchHandler: async (u, { makeRes }) => {
+      if (u.startsWith('/api/state')) {
+        lateStateUrls.push(u);
+        const hasPid = u.includes('projectId=proj-sou-late-pid');
+        return makeRes({
+          ok: true,
+          scopeKey: hasPid ? 'proj:proj-sou-late-pid' : 'conv:conv-sou-late',
+          projectId: hasPid ? 'proj-sou-late-pid' : '',
+          coordinator: hasPid ? { conversationId: 'conv-sou-late-coord', title: '[Coordinator] Sou' } : null,
+          threads: [],
+          decisions: [],
+          tasks: [],
+          serverInfo: { apiRevision: 39, capabilities: capsList },
+        });
+      }
+      return makeRes({ ok: true, models: [], currentVersion: '3.1.0-rc.1', hasUpdate: false });
+    },
+  });
+  try {
+    await souLateVm.sandbox.__PT_93_HOOKS.startPromise;
+    await new Promise((r) => setTimeout(r, 160));
+    assert.equal(lateMetaCount, 1);
+    assert.equal(lateStateUrls[0].includes('projectId=proj-sou-late-pid'), false, 'Initial timed-out /api/state fires without projectId');
+    assert.ok(lateStateUrls.some((u) => u.includes('projectId=proj-sou-late-pid')), 'Late metadata arrival on no-workspace scope must trigger compensating refreshBoard(true) with projectId');
+    assert.equal(souLateVm.doc.getElementById('goal-companion').getAttribute('data-mood'), 'idle');
+  } finally {
+    souLateVm.cleanupTimers();
+  }
+
+  // Scenario F (P2-6 & P2-7): Error recovery card cleared + synchronous booting redraw on workspace & conversation switch; loadPluginUpdateStatus single-flight
+  let updateStatusFetches = 0;
+  let resolveUpdateStatus = null;
+  const resetVm = await bootAppWithDeferredGates({
+    hostConvId: 'conv-fail-1',
+    getWorkspaceUris: async () => [],
+    getConversationMetadata: async () => ({ response: { conversationMetadata: { metadata: {} } } }),
+    fetchHandler: async (u, { makeRes }) => {
+      if (u.startsWith('/api/state')) {
+        return makeRes({ ok: false, error: 'backend_boot_fail' });
+      }
+      if (u.startsWith('/api/update_status')) {
+        updateStatusFetches += 1;
+        return new Promise((r) => {
+          resolveUpdateStatus = () => r(makeRes({ ok: true, currentVersion: '3.1.0-rc.1', hasUpdate: false }));
+        });
+      }
+      return makeRes({ ok: true, models: [] });
+    },
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(resetVm.sandbox.__PT_93_HOOKS.getBootFlags().boardInitErrorActive, true);
+    assert.equal(resetVm.doc.getElementById('goal-companion').getAttribute('data-mood'), 'unbound');
+
+    // Concurrent loadPluginUpdateStatus calls dedup to 1 fetch (P2-7)
+    const pUpd1 = resetVm.sandbox.__PT_93_HOOKS.loadPluginUpdateStatus({ bg: true });
+    const pUpd2 = resetVm.sandbox.__PT_93_HOOKS.loadPluginUpdateStatus({ bg: true });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(updateStatusFetches, 1, 'Concurrent loadPluginUpdateStatus calls must share in-flight request');
+    resolveUpdateStatus?.();
+    await Promise.all([pUpd1, pUpd2, resetVm.sandbox.__PT_93_HOOKS.startPromise]);
+
+    // resetScopeOnConversationChange clears error card & synchronously renders booting
+    resetVm.sandbox.__PT_93_HOOKS.resetScopeOnConversationChange('conv-next-2');
+    assert.equal(resetVm.sandbox.__PT_93_HOOKS.getBootFlags().boardInitErrorActive, false);
+    assert.equal(resetVm.sandbox.__PT_93_HOOKS.getBootFlags().boardBooting, true);
+    assert.equal(resetVm.doc.getElementById('goal-companion').getAttribute('data-mood'), 'booting');
+    assert.equal(resetVm.doc.getElementById('goal-title').textContent, i18n.en.bootingProjTitle);
+
+    // Trigger init failure again, then switch workspace -> synchronous booting redraw & cleared error card
+    await resetVm.sandbox.__PT_93_HOOKS.refreshBoard(true);
+    assert.equal(resetVm.sandbox.__PT_93_HOOKS.getBootFlags().boardInitErrorActive, true);
+    resetVm.sandbox.__PT_93_HOOKS.resetScopeOnWorkspaceChange('/repo-switch-clean');
+    assert.equal(resetVm.sandbox.__PT_93_HOOKS.getBootFlags().boardInitErrorActive, false);
+    assert.equal(resetVm.doc.getElementById('goal-companion').getAttribute('data-mood'), 'booting');
+  } finally {
+    resetVm.cleanupTimers();
+  }
+
+  // Scenario G (P2-8): No unused dead `isBooting` inside buildGoalCompanionParallelTracks & soft motion selectors exclude booting
+  const tracksFnSrc = appSrc.match(/function buildGoalCompanionParallelTracks\([\s\S]*?\n  \}/)?.[0] || '';
+  assert.ok(tracksFnSrc.length > 0);
+  assert.equal(/\bisBooting\b/.test(tracksFnSrc), false, 'buildGoalCompanionParallelTracks must not keep dead isBooting var');
+  assert.match(cssNoComments, /:root\[data-motion="soft"\][^\{]*:not\(\[data-mood="booting"\]\)[^\{]*\.gc-orb-ring/);
 });

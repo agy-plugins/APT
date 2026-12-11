@@ -1391,31 +1391,31 @@ test('Goal Companion static hygiene: HTML mount, rev 38 aligned, 19 CSS infinite
   assert.match(extractCssRuleBlock(css, '.gc-svg-pulse[data-mood="working"] .gc-pulse-bar {'), /animation-duration:\s*0\.85s;/);
   assert.match(extractCssRuleBlock(css, '.gc-px-eyes {'), /animation:\s*ptGcPxBlink 5s ease-in-out infinite;/);
 
-  // Soft tier slows rotating/pulsing rhythms without reviving idle/ready/unbound static states
+  // Soft tier slows rotating/pulsing rhythms without reviving idle/ready/unbound/booting static states
   assert.match(
     cssNoComments,
-    /:root\[data-motion="soft"\]\s+\.gc-svg-orb:not\(\[data-mood="idle"\]\):not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\)\s+\.gc-orb-ring\s*\{\s*animation-duration:\s*16s;/,
+    /:root\[data-motion="soft"\]\s+\.gc-svg-orb:not\(\[data-mood="idle"\]\):not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\):not\(\[data-mood="booting"\]\)\s+\.gc-orb-ring\s*\{\s*animation-duration:\s*16s;/,
   );
   assert.match(
     cssNoComments,
-    /:root\[data-motion="soft"\]\s+\.gc-svg-orb:not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\)\s+\.gc-geo-core,\s*\n:root\[data-motion="soft"\]\s+\.gc-svg-geo:not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\)\s+\.gc-geo-core\s*\{\s*animation-duration:\s*6s;/,
+    /:root\[data-motion="soft"\]\s+\.gc-svg-orb:not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\):not\(\[data-mood="booting"\]\)\s+\.gc-geo-core,\s*\n:root\[data-motion="soft"\]\s+\.gc-svg-geo:not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\):not\(\[data-mood="booting"\]\)\s+\.gc-geo-core\s*\{\s*animation-duration:\s*6s;/,
   );
   assert.match(
     cssNoComments,
-    /:root\[data-motion="soft"\]\s+\.gc-svg-fluid:not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\)\s+\.gc-fluid-blob\s*\{\s*animation-duration:\s*6s;/,
+    /:root\[data-motion="soft"\]\s+\.gc-svg-fluid:not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\):not\(\[data-mood="booting"\]\)\s+\.gc-fluid-blob\s*\{\s*animation-duration:\s*6s;/,
   );
   assert.match(
     cssNoComments,
-    /:root\[data-motion="soft"\]\s+\.gc-svg-pulse:not\(\[data-mood="idle"\]\):not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\)\s+\.gc-pulse-bar\s*\{\s*animation-duration:\s*6s;/,
+    /:root\[data-motion="soft"\]\s+\.gc-svg-pulse:not\(\[data-mood="idle"\]\):not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\):not\(\[data-mood="booting"\]\)\s+\.gc-pulse-bar\s*\{\s*animation-duration:\s*6s;/,
   );
   assert.match(
     cssNoComments,
-    /:root\[data-motion="soft"\]\s+\.gc-svg:not\(\[data-mood="idle"\]\):not\(\[data-mood="unbound"\]\)\s+\.gc-px-eyes\s*\{\s*animation-duration:\s*9s;/,
+    /:root\[data-motion="soft"\]\s+\.gc-svg:not\(\[data-mood="idle"\]\):not\(\[data-mood="unbound"\]\):not\(\[data-mood="booting"\]\)\s+\.gc-px-eyes\s*\{\s*animation-duration:\s*9s;/,
   );
   assert.equal(
-    /:root\[data-motion="soft"\][^\{]*(?<!:not\()\[data-mood="(?:idle|ready|unbound)"\]/.test(cssNoComments),
+    /:root\[data-motion="soft"\][^\{]*(?<!:not\()\[data-mood="(?:idle|ready|unbound|booting)"\]/.test(cssNoComments),
     false,
-    ':root[data-motion="soft"] must never positively target idle/ready/unbound static states',
+    ':root[data-motion="soft"] must never positively target idle/ready/unbound/booting static states',
   );
   // Settings appearance card placed inside #settings-screen .settings-body with zero layout-mode switcher
   const settingsBodyHtml = sliceBetween(html, '<div class="settings-body">', '<!-- ==================== VIEW D:');

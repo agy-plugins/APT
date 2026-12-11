@@ -7639,6 +7639,7 @@
   // ---------- Application State ----------
   let workspace = '';
   let lastHostConvId = '';
+  const hostConvMetaInFlight = new Map(); // convId -> { promise, startEpoch }
   let manualPopoutConvId = '';
   let hostProjectId = '';
   let activeScopeKey = null;
@@ -8936,6 +8937,7 @@
   let pluginUpdateApplying = false;
   let pluginUpdateAppliedVersion = '';
   let pluginUpdatePollTimer = null;
+  let pluginUpdateStatusInFlight = null; // { promise, bg }
   let backendVersionMismatch = null;
   let serverCapabilities = new Set();
   let updateCardError = '';
@@ -10128,51 +10130,116 @@
       (Boolean(document.hidden) || document.visibilityState === 'hidden')) ||
     (typeof window !== 'undefined' && (window.innerWidth === 0 || window.innerHeight === 0));
 
-  async function syncHostConversationScope() {
+  function extractHostProjectIdFromMeta(meta) {
+    const nestedMeta =
+      meta?.response?.conversationMetadata?.metadata ||
+      meta?.response?.conversation_metadata?.metadata ||
+      meta?.conversation?.metadata ||
+      meta?.metadata ||
+      meta;
+    const rawPid = nestedMeta?.projectId || nestedMeta?.project_id || '';
+    return rawPid && rawPid !== 'outside-of-project' ? String(rawPid).trim() : '';
+  }
+
+  async function syncHostConversationScope(opts = {}) {
     const startEpoch = scopeEpoch;
     const convId = getHostConvId();
+    const hasWs = Boolean(String(workspace || '').trim());
+    const waitForMeta = opts?.waitForMeta !== false;
     const boundCoordId = String(lastSnap?.coordinator?.conversationId || '').trim();
     if (convId && boundCoordId && convId === boundCoordId && manualPopoutConvId) {
       manualPopoutConvId = '';
       lastBoardKey = '';
     }
+    const flightMap = typeof hostConvMetaInFlight !== 'undefined' ? hostConvMetaInFlight : null;
+    const existingFlight = convId && flightMap ? flightMap.get(convId) : null;
+    if (existingFlight && existingFlight.startEpoch === startEpoch) {
+      return waitForMeta ? existingFlight.promise : false;
+    }
     if (convId === lastHostConvId) {
       return false;
     }
-    lastHostConvId = convId;
     manualPopoutConvId = '';
     hostProjectId = '';
     lastBoardKey = '';
-    if (!String(workspace || '').trim()) {
+    if (!hasWs) {
       lastSnapScopeEpoch = -1;
     }
-    if (convId && window.sidecar?.agent?.getConversationMetadata) {
+    if (!convId || !window.sidecar?.agent?.getConversationMetadata) {
+      lastHostConvId = convId;
+      return true;
+    }
+
+    let flightEntry = null;
+    const flightPromise = (async () => {
       let metaTimer = null;
+      let raceSettled = false;
       try {
+        const rawMetaPromise = Promise.resolve(window.sidecar.agent.getConversationMetadata(convId));
+        rawMetaPromise
+          .then((lateMeta) => {
+            if (raceSettled) return;
+            const cleanPid = extractHostProjectIdFromMeta(lateMeta);
+            if (!cleanPid || getHostConvId() !== convId || scopeEpoch !== startEpoch) return;
+            const prevPid = hostProjectId;
+            hostProjectId = cleanPid;
+            lastHostConvId = convId;
+            if (!String(workspace || '').trim() && prevPid !== cleanPid) {
+              lastBoardKey = '';
+              lastSnapScopeEpoch = -1;
+              if (typeof boardRefreshInFlight !== 'undefined' && boardRefreshInFlight) {
+                if (typeof boardRefreshQueuedForce !== 'undefined') boardRefreshQueuedForce = true;
+              } else if (typeof refreshBoard === 'function') {
+                Promise.resolve().then(() => {
+                  if (
+                    getHostConvId() === convId &&
+                    scopeEpoch === startEpoch &&
+                    !String(workspace || '').trim()
+                  ) {
+                    refreshBoard(true);
+                  }
+                });
+              }
+            }
+          })
+          .catch(() => {});
+
+        const metaTimeoutMs =
+          typeof HOST_META_TIMEOUT_MS === 'number' && HOST_META_TIMEOUT_MS > 0
+            ? HOST_META_TIMEOUT_MS
+            : 2000;
         const meta = await Promise.race([
-          Promise.resolve(window.sidecar.agent.getConversationMetadata(convId)),
+          rawMetaPromise,
           new Promise((_, reject) => {
-            metaTimer = setTimeout(() => reject(new Error('host_meta_timeout')), HOST_META_TIMEOUT_MS);
+            metaTimer = setTimeout(() => reject(new Error('host_meta_timeout')), metaTimeoutMs);
           }),
         ]);
-        const nestedMeta =
-          meta?.response?.conversationMetadata?.metadata ||
-          meta?.response?.conversation_metadata?.metadata ||
-          meta?.conversation?.metadata ||
-          meta?.metadata ||
-          meta;
-        const rawPid = nestedMeta?.projectId || nestedMeta?.project_id || '';
+        raceSettled = true;
+        const cleanPid = extractHostProjectIdFromMeta(meta);
         if (getHostConvId() === convId && scopeEpoch === startEpoch) {
-          hostProjectId =
-            rawPid && rawPid !== 'outside-of-project' ? String(rawPid).trim() : '';
+          hostProjectId = cleanPid;
+          lastHostConvId = convId;
         }
       } catch {
-        // Backend also resolves authoritative projectId via LS GetConversation
+        // Backend also resolves authoritative projectId via LS GetConversation;
+        // on timeout, allow late metadata arrival above to trigger compensating refresh if unresolved.
+        if (getHostConvId() === convId && scopeEpoch === startEpoch) {
+          lastHostConvId = convId;
+        }
       } finally {
         if (metaTimer) clearTimeout(metaTimer);
+        if (flightMap && flightMap.get(convId) === flightEntry) {
+          flightMap.delete(convId);
+        }
       }
+      return true;
+    })();
+
+    flightEntry = { promise: flightPromise, startEpoch };
+    if (flightMap) {
+      flightMap.set(convId, flightEntry);
     }
-    return true;
+    return waitForMeta ? flightPromise : true;
   }
 
   function getEffectiveScopeProjectId() {
@@ -10296,6 +10363,26 @@
     releaseMemorySaveLockUi();
   }
 
+  function syncPreSnapHeaderAndCompanionUi({ booting = false } = {}) {
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const tUi = typeof L === 'function' ? L() : null;
+      const kickerEl = document.getElementById('goal-kicker-text');
+      const titleEl = document.getElementById('goal-title');
+      if (tUi && kickerEl) {
+        kickerEl.textContent = booting ? tUi.kickerSyncing || tUi.kickerProject : tUi.kickerProject;
+      }
+      if (tUi && titleEl) {
+        titleEl.textContent = booting
+          ? tUi.bootingProjTitle || tUi.gcBootingTitle || tUi.defaultProjTitle
+          : tUi.defaultProjTitle;
+        titleEl.title = '';
+      }
+    }
+    if (typeof renderGoalCompanion === 'function') {
+      renderGoalCompanion(null);
+    }
+  }
+
   function resetScopeOnWorkspaceChange(nextWs) {
     const cleanNext = String(nextWs || '');
     if (cleanNext === workspace) return false;
@@ -10316,7 +10403,8 @@
     manualPopoutConvId = '';
     lastBoardKey = '';
     if (typeof lastBoardHeaderKey !== 'undefined') lastBoardHeaderKey = '';
-    if (typeof lastSnap === 'undefined' || !lastSnap) {
+    const shouldRenderBootingReset = Boolean(typeof lastSnap === 'undefined' || !lastSnap);
+    if (shouldRenderBootingReset) {
       if (typeof boardBooting !== 'undefined') boardBooting = true;
       if (typeof hasCompletedFirstBoardLoad !== 'undefined') {
         hasCompletedFirstBoardLoad = false;
@@ -10324,6 +10412,13 @@
     }
     if (typeof resetGoalCompanionState === 'function') resetGoalCompanionState();
     else if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
+    if (shouldRenderBootingReset) {
+      if (typeof syncPreSnapHeaderAndCompanionUi === 'function') {
+        syncPreSnapHeaderAndCompanionUi({ booting: true });
+      } else if (typeof renderGoalCompanion === 'function') {
+        renderGoalCompanion(null);
+      }
+    }
     if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
     if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
     if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = false;
@@ -10532,6 +10627,7 @@
       );
       if (!belongsToCurrentBoard) {
         if (typeof resetMemoryScopeState === 'function') resetMemoryScopeState();
+        if (typeof clearBoardInitErrorCard === 'function') clearBoardInitErrorCard();
         if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
         if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
         if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
@@ -10575,7 +10671,8 @@
         if (typeof resetTasksUiState === 'function') {
           resetTasksUiState();
         }
-        if (typeof lastSnap === 'undefined' || !lastSnap) {
+        const shouldRenderBootingReset = Boolean(typeof lastSnap === 'undefined' || !lastSnap);
+        if (shouldRenderBootingReset) {
           if (typeof boardBooting !== 'undefined') boardBooting = true;
           if (typeof hasCompletedFirstBoardLoad !== 'undefined') {
             hasCompletedFirstBoardLoad = false;
@@ -10583,6 +10680,13 @@
         }
         if (typeof resetGoalCompanionState === 'function') resetGoalCompanionState();
         else if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
+        if (shouldRenderBootingReset) {
+          if (typeof syncPreSnapHeaderAndCompanionUi === 'function') {
+            syncPreSnapHeaderAndCompanionUi({ booting: true });
+          } else if (typeof renderGoalCompanion === 'function') {
+            renderGoalCompanion(null);
+          }
+        }
         if (typeof boardScrollTop !== 'undefined') boardScrollTop = 0;
         if (
           typeof elBoardBody !== 'undefined' &&
@@ -38094,16 +38198,6 @@
       typeof opts.hasCoord === 'boolean'
         ? opts.hasCoord
         : Boolean(snap?.coordinator?.conversationId);
-    const isBooting =
-      typeof opts.booting === 'boolean'
-        ? opts.booting
-        : Boolean(
-            !snap &&
-              !hasCoord &&
-              typeof boardBooting !== 'undefined' &&
-              Boolean(boardBooting) &&
-              (typeof hasCompletedFirstBoardLoad === 'undefined' || !hasCompletedFirstBoardLoad),
-          );
     if (!hasCoord) return [];
 
     const t = typeof L === 'function' ? L() : {};
@@ -64359,6 +64453,7 @@
     const uiPrefsToken =
       typeof captureUiPrefsHintToken === 'function' ? captureUiPrefsHintToken() : null;
     const finalizePreSnapBoardError = (errMsg) => {
+      if (reqEpoch !== scopeEpoch) return;
       if (typeof hasCompletedFirstBoardLoad !== 'undefined') {
         hasCompletedFirstBoardLoad = true;
       }
@@ -64367,16 +64462,20 @@
       }
       setLiveStatus(false);
       if (!lastSnap) {
-        const tErr = typeof L === 'function' ? L() : null;
-        const kickerEl = document.getElementById('goal-kicker-text');
-        const titleEl = document.getElementById('goal-title');
-        if (tErr && kickerEl) kickerEl.textContent = tErr.kickerProject;
-        if (tErr && titleEl) {
-          titleEl.textContent = tErr.defaultProjTitle;
-          titleEl.title = '';
-        }
-        if (typeof renderGoalCompanion === 'function') {
-          renderGoalCompanion(null);
+        if (typeof syncPreSnapHeaderAndCompanionUi === 'function') {
+          syncPreSnapHeaderAndCompanionUi({ booting: false });
+        } else {
+          const tErr = typeof L === 'function' ? L() : null;
+          const kickerEl = document.getElementById('goal-kicker-text');
+          const titleEl = document.getElementById('goal-title');
+          if (tErr && kickerEl) kickerEl.textContent = tErr.kickerProject;
+          if (tErr && titleEl) {
+            titleEl.textContent = tErr.defaultProjTitle;
+            titleEl.title = '';
+          }
+          if (typeof renderGoalCompanion === 'function') {
+            renderGoalCompanion(null);
+          }
         }
         if (typeof renderBoardInitErrorCard === 'function') {
           renderBoardInitErrorCard(errMsg || '');
@@ -64384,7 +64483,9 @@
       }
     };
     try {
-      const convChanged = await syncHostConversationScope();
+      const convChanged = await syncHostConversationScope({
+        waitForMeta: !String(workspace || '').trim(),
+      });
       if (reqEpoch !== scopeEpoch) return;
       const wantLegacyArchived = Boolean(lastSnap?.serverInfo && !supportsCompactStatePayload());
       const qs = new URLSearchParams(
@@ -64868,6 +64969,7 @@
         loadAllTasksForArchivedScope({ force: false });
       }
     } catch (err) {
+      if (reqEpoch !== scopeEpoch) return;
       finalizePreSnapBoardError(err?.message || '');
     } finally {
       boardRefreshInFlight = false;
@@ -74162,6 +74264,14 @@
   }
 
   async function loadPluginUpdateStatus({ bg = true, retryCount = 0 } = {}) {
+    if (
+      !retryCount &&
+      typeof pluginUpdateStatusInFlight !== 'undefined' &&
+      pluginUpdateStatusInFlight &&
+      (Boolean(bg) || !pluginUpdateStatusInFlight.bg)
+    ) {
+      return pluginUpdateStatusInFlight.promise;
+    }
     if (pluginUpdatePollTimer) {
       clearTimeout(pluginUpdatePollTimer);
       pluginUpdatePollTimer = null;
@@ -74170,55 +74280,70 @@
     const url = `/api/update_status?${qs}`;
     const uiLangToken =
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
-    try {
-      const { data } = await fetchJsonWithTimeout(
-        url,
-        { method: 'GET' },
-        { timeoutMs: API_READ_TIMEOUT_MS },
-      );
-      if (typeof applyServerLocaleHint === 'function') {
-        applyServerLocaleHint(data, uiLangToken);
-      } else if (data?.locale && typeof applyLocale === 'function') {
-        applyLocale(data.locale);
-      }
-      const hasUpdatePayload = Boolean(
-        data && typeof data === 'object' && ('currentVersion' in data || 'hasUpdate' in data),
-      );
-      if (hasUpdatePayload) {
-        const prevCheckedAt = pluginUpdateState?.checkedAt || '';
-        pluginUpdateState = data;
-        if (data.ok === false && data.error) {
-          updateCardError = String(data.error);
-        } else if (!bg || (data.checkedAt && data.checkedAt !== prevCheckedAt)) {
-          updateCardError = '';
+    let flightEntry = null;
+    const runPromise = (async () => {
+      try {
+        const { data } = await fetchJsonWithTimeout(
+          url,
+          { method: 'GET' },
+          { timeoutMs: API_READ_TIMEOUT_MS },
+        );
+        if (typeof applyServerLocaleHint === 'function') {
+          applyServerLocaleHint(data, uiLangToken);
+        } else if (data?.locale && typeof applyLocale === 'function') {
+          applyLocale(data.locale);
+        }
+        const hasUpdatePayload = Boolean(
+          data && typeof data === 'object' && ('currentVersion' in data || 'hasUpdate' in data),
+        );
+        if (hasUpdatePayload) {
+          const prevCheckedAt = pluginUpdateState?.checkedAt || '';
+          pluginUpdateState = data;
+          if (data.ok === false && data.error) {
+            updateCardError = String(data.error);
+          } else if (!bg || (data.checkedAt && data.checkedAt !== prevCheckedAt)) {
+            updateCardError = '';
+          }
+        }
+        if (
+          hasUpdatePayload ||
+          (data && typeof data === 'object' && data.serverInfo) ||
+          !(typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot)
+        ) {
+          inspectServerInfo(data, { expectServerInfo: true });
+        }
+        if (hasUpdatePayload) {
+          syncSettingsUpdateDot();
+          if (settingsScreenOpen) renderUpdateCard();
+          if (data.checking && retryCount < 3) {
+            pluginUpdatePollTimer = setTimeout(() => {
+              loadPluginUpdateStatus({ bg: false, retryCount: retryCount + 1 });
+            }, 2500);
+          }
+        }
+      } catch (err) {
+        if (err?.isBackendMismatch) {
+          markStaleBackendMismatch(err.code || 'route_not_found');
+          updateCardError = err.message || L().sidecarMismatchErr;
+          if (settingsScreenOpen) renderUpdateCard();
+        } else if (!pluginUpdateState && settingsScreenOpen && err?.message) {
+          updateCardError = err.message;
+          renderUpdateCard();
+        }
+      } finally {
+        if (
+          typeof pluginUpdateStatusInFlight !== 'undefined' &&
+          pluginUpdateStatusInFlight === flightEntry
+        ) {
+          pluginUpdateStatusInFlight = null;
         }
       }
-      if (
-        hasUpdatePayload ||
-        (data && typeof data === 'object' && data.serverInfo) ||
-        !(typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot)
-      ) {
-        inspectServerInfo(data, { expectServerInfo: true });
-      }
-      if (hasUpdatePayload) {
-        syncSettingsUpdateDot();
-        if (settingsScreenOpen) renderUpdateCard();
-        if (data.checking && retryCount < 3) {
-          pluginUpdatePollTimer = setTimeout(() => {
-            loadPluginUpdateStatus({ bg: false, retryCount: retryCount + 1 });
-          }, 2500);
-        }
-      }
-    } catch (err) {
-      if (err?.isBackendMismatch) {
-        markStaleBackendMismatch(err.code || 'route_not_found');
-        updateCardError = err.message || L().sidecarMismatchErr;
-        if (settingsScreenOpen) renderUpdateCard();
-      } else if (!pluginUpdateState && settingsScreenOpen && err?.message) {
-        updateCardError = err.message;
-        renderUpdateCard();
-      }
+    })();
+    if (!retryCount && typeof pluginUpdateStatusInFlight !== 'undefined') {
+      flightEntry = { promise: runPromise, bg: Boolean(bg) };
+      pluginUpdateStatusInFlight = flightEntry;
     }
+    return runPromise;
   }
 
   async function runManualUpdateCheck(channelOverride = '') {
