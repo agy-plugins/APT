@@ -986,7 +986,7 @@ async function main() {
                 );
               }
               if (!stopCompPre.waitingOnBackgroundTask) {
-                let fallbackTriggered = false;
+                let suppressCompletionSync = false;
                 if (!resumedFromCancel && !activeThread.canceledAt && activeThread._fallbackPlan?.enabled) {
                   try {
                     const stopAct = peekLiveActivity(convId, {
@@ -1002,13 +1002,19 @@ async function main() {
                         act: stopAct,
                         errorMessage: stopAct.lastError || '',
                       });
-                      fallbackTriggered = Boolean(fbRes?.triggered);
+                      suppressCompletionSync = Boolean(
+                        fbRes?.triggered ||
+                          fbRes?.exhausted ||
+                          fbRes?.reason === 'lock_contended' ||
+                          fbRes?.reason === 'stale_after_lock' ||
+                          fbRes?.reason === 'stale_after_dispatch',
+                      );
                     }
                   } catch {
                     // Non-fatal: continue with normal Stop completion flow
                   }
                 }
-                if (!fallbackTriggered) {
+                if (!suppressCompletionSync) {
                   try {
                     await syncCompletionToCoordinator({
                     threadId: activeThread.threadId,
@@ -1049,6 +1055,10 @@ async function main() {
                       db,
                       activeThread.threadId,
                       (freshT) => {
+                        if (!freshT) return null;
+                        if (freshT.conversationId && freshT.conversationId !== convId) return null;
+                        if (freshT.fallbackInfo?.exhausted) return null;
+                        if (freshT._fallbackPlan?.switchingHop != null) return null;
                         if (freshT.canceledAt) {
                           const freshComp = extractAnyEngineCompletion(
                             freshT,

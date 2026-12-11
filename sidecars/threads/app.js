@@ -48825,7 +48825,14 @@
               : getCurrentEffectiveSettings()?.claude || null;
           const tr = String(effClaude?.transport || '').trim().toLowerCase();
           const sshMode = String(effClaude?.ssh?.mode || 'stdin_review').trim().toLowerCase() || 'stdin_review';
-          if (tr === 'ssh' && (sshMode === 'stdin_review' || sshMode === 'remote_mirror')) {
+          const mirrorWriteMode =
+            typeof resolveEffectiveClaudeSshMirrorWriteMode === 'function'
+              ? resolveEffectiveClaudeSshMirrorWriteMode(effClaude)
+              : String(effClaude?.ssh?.mirrorWriteMode || '').trim().toLowerCase() || 'off';
+          if (
+            tr === 'ssh' &&
+            (sshMode === 'stdin_review' || (sshMode === 'remote_mirror' && mirrorWriteMode === 'off'))
+          ) {
             warns.push(t.settingsFbWarnClaudeSshWorktree || '');
           }
         }
@@ -49088,6 +49095,20 @@
     return map[code] || code || '';
   }
 
+  function formatFallbackSameEngineEndpoint(ep, t = L()) {
+    if (!ep || typeof ep !== 'object') return '';
+    const eng = String(ep.engine || '').trim().toLowerCase();
+    const rawModel = String(ep.model || '').trim();
+    if (eng === 'antigravity') {
+      if (!rawModel) return formatFallbackEngineShortName(eng, t);
+      if (rawModel.toLowerCase() === 'inherit') {
+        return resolveSettingsModelDisplay('inherit', { compactInherit: true });
+      }
+      return resolveSettingsModelDisplay(rawModel) || rawModel;
+    }
+    return rawModel || formatFallbackEngineShortName(eng, t);
+  }
+
   function renderThreadFallbackPillHtml(th, t = L()) {
     const info = th?.fallbackInfo;
     if (!info || typeof info !== 'object') return '';
@@ -49109,10 +49130,10 @@
       info.to?.engine &&
       String(info.from.engine).toLowerCase() === String(info.to.engine).toLowerCase();
     const fromShort = sameEngine
-      ? info.from?.model || formatFallbackEngineShortName(info.from?.engine, t)
+      ? formatFallbackSameEngineEndpoint(info.from, t)
       : formatFallbackEngineShortName(info.from?.engine, t);
     const toShort = sameEngine
-      ? info.to?.model || formatFallbackEngineShortName(info.to?.engine, t)
+      ? formatFallbackSameEngineEndpoint(info.to, t)
       : formatFallbackEngineShortName(info.to?.engine, t);
     const lbl =
       typeof t.fbBadgeLabel === 'function'
@@ -49163,10 +49184,10 @@
           info.to?.engine &&
           String(info.from.engine).toLowerCase() === String(info.to.engine).toLowerCase();
         const fromShort = sameEngine
-          ? info.from?.model || formatFallbackEngineShortName(info.from?.engine, t)
+          ? formatFallbackSameEngineEndpoint(info.from, t)
           : formatFallbackEngineShortName(info.from?.engine, t);
         const toShort = sameEngine
-          ? info.to?.model || formatFallbackEngineShortName(info.to?.engine, t)
+          ? formatFallbackSameEngineEndpoint(info.to, t)
           : formatFallbackEngineShortName(info.to?.engine, t);
         hdrFbBadge.className = 'o2-fb-pill is-applied';
         hdrFbBadge.textContent =
@@ -49245,10 +49266,7 @@
       settingsScope === 'project' ? t.settingsProjectHint(projLabel) : t.settingsGlobalHint;
 
     document.getElementById('lbl-settings-models-hdr').textContent = t.settingsModelsHdr;
-    if (typeof initSettingsFallbackDomEvents === 'function') {
-    initSettingsFallbackDomEvents();
-  }
-  if (elBtnSettingsRefreshModels) {
+    if (elBtnSettingsRefreshModels) {
       elBtnSettingsRefreshModels.title = t.settingsRefreshModelsTip;
       elBtnSettingsRefreshModels.setAttribute('aria-label', t.settingsRefreshModelsTip);
     }

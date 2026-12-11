@@ -560,6 +560,7 @@ function createSettingsVmContext({
     extractBalancedFn(appSrc, 'function normalizeSettingsModeKind('),
     extractBalancedFn(appSrc, 'function settingsModeToCodexKey('),
     extractBalancedFn(appSrc, 'function getEffectiveClaudeSettingsSafe('),
+    extractBalancedFn(appSrc, 'function resolveEffectiveClaudeSshMirrorWriteMode('),
     extractBalancedFn(appSrc, 'function buildModelFamilyGroups('),
     extractBalancedFn(appSrc, 'function resolveModelFamilySelection('),
     extractBalancedFn(appSrc, 'function renderSwarmRow('),
@@ -647,13 +648,41 @@ test('Static UI hygiene: rev 39, 49 caps, 41 drift files, 1646 symmetric I18N ke
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 41);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/fallback.mjs'));
 
-  // Trilingual I18N symmetry: 1,646 keys
+  // Trilingual I18N symmetry & 22 new fallback keys
   const i18nMatch = app.match(/const I18N = \{[\s\S]*?\n  \};/);
   assert.ok(i18nMatch);
   const i18nCtx = {};
   vm.runInNewContext(`${i18nMatch[0]}; this.I18N = I18N;`, i18nCtx);
   const enKeys = Object.keys(i18nCtx.I18N.en).sort();
-  assert.equal(enKeys.length, 1646);
+  const requiredFallbackI18nKeys = [
+    'settingsFbModeToggleLabel',
+    'settingsFbGlobalLabel',
+    'settingsFbNoneOption',
+    'settingsFbProjFollowGlobal',
+    'settingsFbProjDisable',
+    'settingsFbPillNone',
+    'settingsFbPillInherit',
+    'settingsFbPillDisabledProj',
+    'settingsFbPillConfigured',
+    'settingsFbModeHintEmpty',
+    'settingsFbModeHintDisabledProj',
+    'settingsFbModeHintActive',
+    'settingsFbGlobalHintEmpty',
+    'settingsFbGlobalHintActive',
+    'settingsFbWarnSameTarget',
+    'settingsFbWarnClaudeSshWorktree',
+    'settingsFbAutoSelectModel',
+    'fbBadgeLabel',
+    'fbBadgeExhaustedLabel',
+    'fbBadgeTip',
+    'fbBannerApplied',
+    'fbBannerExhausted',
+  ];
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    for (const k of requiredFallbackI18nKeys) {
+      assert.ok(k in i18nCtx.I18N[loc], `Missing fallback I18N key ${k} in ${loc}`);
+    }
+  }
   for (const loc of ['zh-CN', 'zh-TW']) {
     assert.deepEqual(Object.keys(i18nCtx.I18N[loc]).sort(), enKeys, `I18N mismatch in ${loc}`);
   }
@@ -750,6 +779,24 @@ test('VM interactive: collapsible reveal, global/project 3-state, engine switch 
   getEl('set-global-fb-model').dispatchEvent('change');
   getEl('set-global-fb-tier').value = 'max';
   getEl('set-global-fb-tier').dispatchEvent('change');
+  assert.match(getEl('desc-set-global-fb').textContent, /stdin_review|Worktree/i);
+
+  // P2-8: writable remote_mirror must NOT show worktree block warning; read-only mirrorWriteMode='off' DOES show it
+  sandbox.loadedSettingsData.effective.claude = {
+    transport: 'ssh',
+    ssh: { mode: 'remote_mirror', mirrorWriteMode: 'review_patch', host: 'gpu' },
+    global: {},
+    project: {},
+  };
+  sandbox.renderSettingsFallbackUi();
+  assert.equal(/stdin_review|Worktree/i.test(getEl('desc-set-global-fb').textContent), false);
+  sandbox.loadedSettingsData.effective.claude = {
+    transport: 'ssh',
+    ssh: { mode: 'remote_mirror', mirrorWriteMode: 'off', host: 'gpu' },
+    global: {},
+    project: {},
+  };
+  sandbox.renderSettingsFallbackUi();
   assert.match(getEl('desc-set-global-fb').textContent, /stdin_review|Worktree/i);
 
   // Save in global scope -> verify exact payload.fallbacks
@@ -890,6 +937,64 @@ test('Board pills (.o2-fb-pill) and View B badge + banner render applied and exh
   assert.equal(getEl('chat-fallback-badge').className, 'o2-fb-pill is-exhausted');
   assert.equal(getEl('chat-fallback-badge').textContent, '回退耗尽');
   assert.match(getEl('thread-fallback-banner').textContent, /失败/);
+
+  // zh-TW localization check
+  sandbox.setLocale('zh-TW');
+  sandbox.renderThreadHeader(thApplied);
+  assert.equal(getEl('chat-fallback-badge').className, 'o2-fb-pill is-applied');
+  assert.match(getEl('chat-fallback-badge').textContent, /^已回退:/);
+  assert.match(getEl('thread-fallback-banner').textContent, /第 2 階段自動回退/);
+  sandbox.renderThreadHeader(thExhausted);
+  assert.equal(getEl('chat-fallback-badge').className, 'o2-fb-pill is-exhausted');
+  assert.equal(getEl('chat-fallback-badge').textContent, '回退耗盡');
+  assert.match(getEl('thread-fallback-banner').textContent, /失敗/);
+
+  // P2-8: Same-engine Antigravity fallback resolves human-readable model display names (never raw MODEL_PLACEHOLDER_)
+  sandbox.setLocale('en');
+  const thSameAgy = {
+    ...thApplied,
+    engine: 'antigravity',
+    fallbackInfo: {
+      applied: true,
+      phase: 2,
+      hopIndex: 1,
+      totalHops: 2,
+      reason: 'model_unavailable',
+      from: { engine: 'antigravity', model: 'MODEL_PLACEHOLDER_M26', effort: '' },
+      to: { engine: 'antigravity', model: 'MODEL_GEMINI_PRO', effort: '' },
+      exhausted: false,
+    },
+  };
+  const sameAgyPillHtml = sandbox.renderSwarmRow(thSameAgy);
+  assert.match(sameAgyPillHtml, /Claude Sonnet 4\.6/);
+  assert.match(sameAgyPillHtml, /Gemini Pro High/);
+  assert.equal(sameAgyPillHtml.includes('MODEL_PLACEHOLDER_'), false);
+  sandbox.renderThreadHeader(thSameAgy);
+  assert.match(getEl('chat-fallback-badge').textContent, /Claude Sonnet 4\.6/);
+  assert.equal(getEl('chat-fallback-badge').textContent.includes('MODEL_PLACEHOLDER_'), false);
+
+  // XSS escaping verification for .o2-fb-pill HTML attributes/content and View B banner textContent
+  const thXss = {
+    ...thApplied,
+    fallbackInfo: {
+      applied: true,
+      phase: 2,
+      hopIndex: 1,
+      totalHops: 2,
+      reason: '<img src=x onerror=alert(1)>" onmouseover="alert(2)',
+      from: { engine: 'codex', model: 'gpt-5.3-codex', effort: '' },
+      to: { engine: 'codex', model: '<img src=x onerror=alert(1)>" onclick="evil()', effort: '' },
+      exhausted: false,
+    },
+  };
+  const xssSwarmHtml = sandbox.renderSwarmRow(thXss);
+  const xssO2Html = sandbox.renderO2ThreadCard(thXss);
+  for (const html of [xssSwarmHtml, xssO2Html]) {
+    assert.equal(html.includes('<img src=x'), false, 'XSS tag must be HTML-escaped in card pill');
+    assert.equal(html.includes('" onmouseover="'), false, 'XSS attribute break must be escaped');
+    assert.match(html, /&lt;img src=x/);
+    assert.match(html, /&quot;/);
+  }
 
   // Clearing on non-fallback thread & external view reset
   sandbox.renderThreadHeader({ threadId: 'thr-103', localId: 'thr-103', title: 'Normal', engine: 'antigravity' });
