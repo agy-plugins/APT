@@ -1987,16 +1987,25 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
   let updCalls = 0;
   let switchStateUrls = [];
   let switchMetadataThrowsOnce = true;
+  let releaseConvBMeta = null;
+  let deferConvBMeta = false;
   const resilienceVm = await bootAppWithDeferredGates({
     hostConvId: 'conv-A',
     getWorkspaceUris: async () => [],
-    getConversationMetadata: async (cid) => ({
-      response: {
-        conversationMetadata: {
-          metadata: { projectId: cid === 'conv-A' ? 'proj-A' : 'proj-B' },
+    getConversationMetadata: async (cid) => {
+      if (cid === 'conv-B' && deferConvBMeta) {
+        await new Promise((r) => {
+          releaseConvBMeta = r;
+        });
+      }
+      return {
+        response: {
+          conversationMetadata: {
+            metadata: { projectId: cid === 'conv-A' ? 'proj-A' : 'proj-B' },
+          },
         },
-      },
-    }),
+      };
+    },
     fetchHandler: async (u, { makeRes }) => {
       if (u.startsWith('/api/state')) {
         switchStateUrls.push(u);
@@ -2033,15 +2042,47 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
     assert.equal(resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().pluginUpdateVersion, '3.1.0-rc.1');
     assert.equal(resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().hostProjectId, 'proj-A');
 
-    // conv-A -> conv-B -> conv-A rapid switch restores hostProjectId = 'proj-A' instead of dropping it (P2-2)
+    // conv-A -> conv-B -> conv-A rapid switch increments scopeEpoch symmetrically, voids delayed conv-B refreshBoard, and restores hostProjectId = 'proj-A' (R3 P1-1 & P2-1)
+    const epochBefore = resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().scopeEpoch;
+    deferConvBMeta = true;
     resilienceVm.sandbox.window.sidecar.conversationId = 'conv-B';
     resilienceVm.sandbox.__PT_93_HOOKS.resetScopeOnConversationChange('conv-B');
+    assert.equal(
+      resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().scopeEpoch,
+      epochBefore + 1,
+      'Switching conv-A -> conv-B must increment scopeEpoch by 1',
+    );
+    const convBRefreshPromise = resilienceVm.sandbox.__PT_93_HOOKS.refreshBoard(true);
+    await new Promise((r) => setTimeout(r, 10));
+    const stateCountBeforeSwitchBack = switchStateUrls.length;
+
     resilienceVm.sandbox.window.sidecar.conversationId = 'conv-A';
     resilienceVm.sandbox.__PT_93_HOOKS.resetScopeOnConversationChange('conv-A');
+    assert.equal(
+      resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().scopeEpoch,
+      epochBefore + 2,
+      'Rapid switch back conv-B -> conv-A must increment scopeEpoch to epochBefore + 2',
+    );
     assert.equal(resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().lastHostConvId, '');
+
+    releaseConvBMeta?.();
+    deferConvBMeta = false;
+    await convBRefreshPromise;
+    assert.equal(
+      switchStateUrls.length,
+      stateCountBeforeSwitchBack,
+      'Delayed conv-B refreshBoard must abort cleanly under new scopeEpoch without firing /api/state',
+    );
+
     await resilienceVm.sandbox.__PT_93_HOOKS.refreshBoard(true);
+    assert.equal(switchStateUrls.length, stateCountBeforeSwitchBack + 1);
     assert.equal(resilienceVm.sandbox.__PT_93_HOOKS.getBootFlags().hostProjectId, 'proj-A', 'conv-A -> conv-B -> conv-A switch back must recover hostProjectId');
     assert.ok(switchStateUrls.at(-1)?.includes('projectId=proj-A'));
+    assert.equal(
+      switchStateUrls.some((u) => u.includes('projectId=proj-B')),
+      false,
+      'Voided conv-B request must never emit projectId=proj-B to /api/state',
+    );
 
     // Synchronous throw inside getConversationMetadata must NOT leak entry in hostConvMetaInFlight (P2-1)
     const origGetMeta = resilienceVm.sandbox.window.sidecar.agent.getConversationMetadata;

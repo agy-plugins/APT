@@ -10611,7 +10611,11 @@
     const cleanNext =
       rawNext && rawNext.length <= 200 && !/[\r\n\t\s]/.test(rawNext) ? rawNext : '';
     const hasWs = Boolean(String(workspace || '').trim());
-    const prevHostId = lastHostConvId || getHostConvId();
+    const prevHostId =
+      lastHostConvId ||
+      (typeof eventHostConvId !== 'undefined' ? eventHostConvId : '') ||
+      (typeof lastSdkConvId !== 'undefined' ? lastSdkConvId : '') ||
+      (typeof readParamConvId === 'function' ? readParamConvId() : '');
     if (cleanNext) {
       eventHostConvId = cleanNext;
       lastSdkConvId =
