@@ -41,6 +41,7 @@ import {
   isSameScopeKey,
   isTaskDossierRefreshThread,
   loadSettings,
+  maybeExecuteAsyncFirstTurnFallback,
   syncCompletionToCoordinator,
   unarchiveThread,
 } from '../lib/store.mjs';
@@ -56,6 +57,7 @@ import {
 import {
   extractThreadCompletion,
   getTranscriptPath,
+  peekLiveActivity,
   resolvePendingBgMaxAgeMs,
 } from '../lib/transcript.mjs';
 import {
@@ -984,8 +986,31 @@ async function main() {
                 );
               }
               if (!stopCompPre.waitingOnBackgroundTask) {
-                try {
-                  await syncCompletionToCoordinator({
+                let fallbackTriggered = false;
+                if (!resumedFromCancel && !activeThread.canceledAt && activeThread._fallbackPlan?.enabled) {
+                  try {
+                    const stopAct = peekLiveActivity(convId, {
+                      runState: 'RUN_STATE_IDLE',
+                      canceledAt: '',
+                      bgTasksKilledAt: activeThread.bgTasksKilledAt || '',
+                      maxAgeMs: stopPendingBgMaxAgeMs,
+                    });
+                    if (stopAct?.hasTurnError) {
+                      const fbRes = await maybeExecuteAsyncFirstTurnFallback({
+                        threadId: activeThread.threadId,
+                        trigger: 'hook_stop',
+                        act: stopAct,
+                        errorMessage: stopAct.lastError || '',
+                      });
+                      fallbackTriggered = Boolean(fbRes?.triggered);
+                    }
+                  } catch {
+                    // Non-fatal: continue with normal Stop completion flow
+                  }
+                }
+                if (!fallbackTriggered) {
+                  try {
+                    await syncCompletionToCoordinator({
                     threadId: activeThread.threadId,
                     transcriptPath: input.transcriptPath || '',
                     force: false,
@@ -1054,6 +1079,7 @@ async function main() {
                       { nowIso: completedAt },
                     );
                   }
+                }
                 }
               }
             }

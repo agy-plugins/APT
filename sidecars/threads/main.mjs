@@ -120,7 +120,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 38;
+const SERVER_API_REVISION = 39;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -170,6 +170,7 @@ const SERVER_CAPABILITIES = [
   'task_dossier_review_approval',
   'ui_language_setting',
   'coordinator_task_labels',
+  'model_fallback_settings',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');
@@ -1385,6 +1386,12 @@ async function handleDispatch(data = {}) {
       permissionMode: rawPermissionMode,
       sandboxMode: data.sandboxMode || '',
       taskId: data.taskId || '',
+      ...(data.fromSettingsDefault !== undefined
+        ? { fromSettingsDefault: parseBool(data.fromSettingsDefault, false) }
+        : {}),
+      ...(data.allowFallback !== undefined && data.allowFallback !== ''
+        ? { allowFallback: data.allowFallback }
+        : {}),
       ...(parsedReviewContext !== undefined ? { reviewContext: parsedReviewContext } : {}),
       ...(hasExplicitCreateWt ? { createWorktree: explicitCreateWt } : {}),
     });
@@ -2172,6 +2179,9 @@ function findForbiddenGetSettingsField(data = {}) {
   }
   if (hasForbiddenGetSshFieldInput(data, 'claude') || hasForbiddenGetSshFieldInput(data, 'ssh')) {
     return 'claude';
+  }
+  if (hasForbiddenGetSshFieldInput(data, 'fallbacks')) {
+    return 'fallbacks';
   }
   return '';
 }

@@ -10,6 +10,7 @@ import {
   buildBoardDecisions,
   dismissDecision,
   dispatchThread,
+  formatFallbackSummary,
   getTaskDisplayId,
   getThreadDetail,
   getThreadDisplayId,
@@ -1055,6 +1056,9 @@ async function handleToolCall(name, args = {}) {
       const text = [
         `Dispatched Worker Thread ${idHeading}: ${titlePart}`,
         overrideBanner,
+        t.fallbackInfo?.applied
+          ? `> **Auto-Fallback Applied** (${t.fallbackInfo.reason || 'fallback'}, hop ${t.fallbackInfo.hopIndex}/${Math.max(1, (t.fallbackInfo.totalHops || 1) - 1)}): ${formatFallbackSummary(t.fallbackInfo, 'en')}`
+          : '',
         t.permissionModeNotice ? `> **Note**: ${t.permissionModeNotice}` : '',
         `- Engine: \`${t.engine || 'antigravity'}\` (source: \`${engineSourceLabel}\`)${engineMetaNote}`,
         `- Conversation ID: \`${t.conversationId}\``,
