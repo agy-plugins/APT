@@ -895,7 +895,7 @@ test('Static HTML, first-frame #pt-client-boot script, Appearance DOM & backend 
   );
 
   assert.equal(/data-layout-mode|apt\.layoutMode/i.test(html + appJs), false, 'Must never reintroduce layoutMode');
-  assert.match(mainMjs, /const SERVER_API_REVISION = 38;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 39;/);
   assert.equal(mainMjs.includes('layoutWidthMode'), false, 'Backend must remain untouched');
 });
 

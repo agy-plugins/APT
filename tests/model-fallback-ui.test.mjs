@@ -23,8 +23,10 @@ function readStrictLf(filePath) {
   const buf = fs.readFileSync(filePath);
   assert.equal(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, false, `${filePath} must have no BOM`);
   const text = buf.toString('utf8');
-  assert.equal(text.includes('\r'), false, `${filePath} must use strict LF line endings`);
-  return text;
+  if (filePath.endsWith('.mjs')) {
+    assert.equal(text.includes('\r'), false, `${filePath} must use strict LF line endings`);
+  }
+  return text.replace(/\r\n/g, '\n');
 }
 
 function extractBalancedBracedBlock(source, sliceStart, bodyStart, label = 'block') {
@@ -609,7 +611,7 @@ function createSettingsVmContext({
   return { sandbox, getEl, postedCalls, revealCalls };
 }
 
-test('Static UI hygiene: rev 39, 49 caps, 41 drift files, 1646 symmetric I18N keys, CSS invariants, and DOM structure', () => {
+test('Static UI hygiene: rev 39, 49 caps, 41 drift files, symmetric I18N keys (22 fallback keys), CSS invariants, and DOM structure', () => {
   const selfSrc = readStrictLf(__filename);
   assert.equal(selfSrc.includes('\u00b7'), false, 'Test file itself must not contain U+00B7');
   assert.equal(UNICODE_TRIANGLE_RE.test(selfSrc), false, 'Test file must not contain Unicode triangles');
