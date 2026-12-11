@@ -6627,6 +6627,78 @@ button.msg-user-att-thumb-btn.is-fallback:disabled {
   border-radius: 0;
 }
 
+/* Inline clickable thr-NNN thread reference pills */
+button.pt-thread-ref,
+.pt-thread-ref {
+  display: inline;
+  appearance: none;
+  -webkit-appearance: none;
+  vertical-align: baseline;
+  margin: 0 1px;
+  padding: 0.5px 5px;
+  border-radius: 4.5px;
+  border: 1px solid color-mix(in srgb, var(--pt-accent) 26%, transparent);
+  background: var(--pt-accent-soft);
+  color: var(--pt-accent);
+  font-family: var(--pt-mono);
+  font-size: 0.92em;
+  font-weight: 550;
+  line-height: 1.25;
+  white-space: inherit;
+  user-select: text;
+  text-align: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color 0.14s var(--pt-ease), border-color 0.14s var(--pt-ease), color 0.14s var(--pt-ease);
+}
+button.pt-thread-ref:hover:not(:disabled),
+.pt-thread-ref:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--pt-accent) 44%, transparent);
+  color: color-mix(in srgb, var(--pt-accent) 92%, var(--pt-fg));
+}
+button.pt-thread-ref:active:not(:disabled),
+.pt-thread-ref:active:not(:disabled) {
+  transform: none;
+}
+button.pt-thread-ref:focus-visible,
+.pt-thread-ref:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--pt-accent) 75%, transparent);
+  outline-offset: 1px;
+}
+button.pt-thread-ref[aria-busy="true"],
+.pt-thread-ref[aria-busy="true"] {
+  opacity: 0.65;
+  cursor: progress;
+}
+:root[data-motion="soft"] button.pt-thread-ref,
+:root[data-motion="soft"] .pt-thread-ref {
+  transition-duration: 0.2s;
+}
+.pt-thread-ref.is-code code,
+.msg-assistant .pt-thread-ref.is-code code,
+.msg-progress .pt-thread-ref.is-code code,
+.pt-dossier-md .pt-thread-ref.is-code code,
+.pt-dossier-todo-text .pt-thread-ref.is-code code,
+.pt-dossier-roadmap-next .pt-thread-ref.is-code code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.pt-dossier-todo-text.is-done .pt-thread-ref {
+  opacity: 0.72;
+}
+.pt-dossier-todo-text.is-done .pt-thread-ref:hover:not(:disabled) {
+  opacity: 1;
+}
+
 /* Subtle icon-only copy + relative timestamp footer under completed turns */
 .msg-foot {
   display: flex;
@@ -23029,4 +23101,47 @@ button.pt-ctask-detail-arch-clear[hidden] {
 :root[data-theme="light"][data-status-tint="off"] .pt-thread-fallback-banner.is-exhausted {
   border-color: color-mix(in srgb, var(--pt-danger) 42%, var(--pt-line));
   color: var(--pt-fg);
+}
+
+/* Light theme & status-tint-off semantic blue link styling for inline thr-NNN refs */
+:root[data-theme="light"] button.pt-thread-ref,
+:root[data-theme="light"] .pt-thread-ref {
+  background: color-mix(in srgb, #2563eb 8%, transparent);
+  border-color: color-mix(in srgb, #2563eb 22%, transparent);
+  color: #1d4ed8;
+}
+:root[data-theme="light"] button.pt-thread-ref:hover:not(:disabled),
+:root[data-theme="light"] .pt-thread-ref:hover:not(:disabled) {
+  background: color-mix(in srgb, #2563eb 15%, transparent);
+  border-color: color-mix(in srgb, #2563eb 40%, transparent);
+  color: #1e40af;
+}
+:root[data-theme="light"] button.pt-thread-ref:focus-visible,
+:root[data-theme="light"] .pt-thread-ref:focus-visible {
+  outline: 2px solid color-mix(in srgb, #1d4ed8 72%, transparent);
+  outline-offset: 1px;
+}
+:root[data-status-tint="off"] button.pt-thread-ref,
+:root[data-status-tint="off"] .pt-thread-ref {
+  background: var(--pt-accent-soft);
+  border-color: color-mix(in srgb, var(--pt-accent) 26%, transparent);
+  color: var(--pt-accent);
+}
+:root[data-status-tint="off"] button.pt-thread-ref:hover:not(:disabled),
+:root[data-status-tint="off"] .pt-thread-ref:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--pt-accent) 44%, transparent);
+  color: color-mix(in srgb, var(--pt-accent) 92%, var(--pt-fg));
+}
+:root[data-theme="light"][data-status-tint="off"] button.pt-thread-ref,
+:root[data-theme="light"][data-status-tint="off"] .pt-thread-ref {
+  background: color-mix(in srgb, #2563eb 8%, transparent);
+  border-color: color-mix(in srgb, #2563eb 22%, transparent);
+  color: #1d4ed8;
+}
+:root[data-theme="light"][data-status-tint="off"] button.pt-thread-ref:hover:not(:disabled),
+:root[data-theme="light"][data-status-tint="off"] .pt-thread-ref:hover:not(:disabled) {
+  background: color-mix(in srgb, #2563eb 15%, transparent);
+  border-color: color-mix(in srgb, #2563eb 40%, transparent);
+  color: #1e40af;
 }

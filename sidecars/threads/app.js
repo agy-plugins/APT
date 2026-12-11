@@ -2623,6 +2623,9 @@
         `Auto-fallback (Phase ${phase}) switched from ${fromDisp} to ${toDisp}${reasonLabel ? ` (${reasonLabel})` : ''}.`,
       fbBannerExhausted: (detail) =>
         `All auto-fallback hops failed before completion${detail ? `: ${detail}` : '.'}`,
+      threadRefOpenTip: (id) => (id ? `Open thread ${id} preview` : 'Open thread preview'),
+      threadRefNotFound: (id) =>
+        id ? `Thread ${id} not found in this project` : 'Thread not found in this project',
     },
 
     'zh-CN': {
@@ -5063,6 +5066,9 @@
         `已触发第 ${phase} 阶段自动回退：从 ${fromDisp} 切换为 ${toDisp}${reasonLabel ? `（原因: ${reasonLabel}）` : ''}。`,
       fbBannerExhausted: (detail) =>
         `所有自动回退节点均已失败${detail ? `：${detail}` : '。'}`,
+      threadRefOpenTip: (id) => (id ? `点击预览线程 ${id}` : '点击预览线程'),
+      threadRefNotFound: (id) =>
+        id ? `当前项目中未找到线程 ${id}` : '当前项目中未找到该线程',
     },
 
     'zh-TW': {
@@ -7503,6 +7509,9 @@
         `已觸發第 ${phase} 階段自動回退：從 ${fromDisp} 切換為 ${toDisp}${reasonLabel ? `（原因: ${reasonLabel}）` : ''}。`,
       fbBannerExhausted: (detail) =>
         `所有自動回退節點均已失敗${detail ? `：${detail}` : '。'}`,
+      threadRefOpenTip: (id) => (id ? `點擊預覽執行緒 ${id}` : '點擊預覽執行緒'),
+      threadRefNotFound: (id) =>
+        id ? `目前專案中找不到執行緒 ${id}` : '目前專案中找不到該執行緒',
     },
   };
 
@@ -7786,6 +7795,7 @@
   let dossierReturnTaskKey = '';
   let dossierReturnView = 'overview';
   let dossierReturnDocPath = '';
+  let dossierReturnDocId = '';
   let dossierReturnInternalThreadId = '';
   const dossierToastState = {
     text: '',
@@ -8757,6 +8767,9 @@
   let openThreadReqSeq = 0;
   let openThreadAbortController = null;
   let openThreadEpochRetryCount = 0;
+  let threadRefOpenSeq = 0;
+  let threadRefAbortController = null;
+  let threadRefBusyBtn = null;
   const openTraceIds = new Set();
   const closedLiveTraceIds = new Set();
   const openSubDetailIds = new Set();
@@ -9536,6 +9549,7 @@
       if (typeof releaseMemorySaveLockUi === 'function') releaseMemorySaveLockUi();
     }
     if (typeof abortArchivedThreadsLoad === 'function') abortArchivedThreadsLoad();
+    if (typeof cancelPendingThreadRefOpen === 'function') cancelPendingThreadRefOpen();
     if (typeof clearBoardInitErrorCard === 'function') clearBoardInitErrorCard();
     if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
     hostProjectId = '';
@@ -9635,6 +9649,7 @@
     if (typeof dossierReturnTaskKey !== 'undefined') dossierReturnTaskKey = '';
     if (typeof dossierReturnView !== 'undefined') dossierReturnView = 'overview';
     if (typeof dossierReturnDocPath !== 'undefined') dossierReturnDocPath = '';
+    if (typeof dossierReturnDocId !== 'undefined') dossierReturnDocId = '';
     if (typeof dossierReturnInternalThreadId !== 'undefined') {
       dossierReturnInternalThreadId = '';
     }
@@ -9731,6 +9746,7 @@
       if (typeof abortInFlightMemoryRequest === 'function') abortInFlightMemoryRequest();
       if (typeof releaseMemorySaveLockUi === 'function') releaseMemorySaveLockUi();
       if (typeof abortArchivedThreadsLoad === 'function') abortArchivedThreadsLoad();
+      if (typeof cancelPendingThreadRefOpen === 'function') cancelPendingThreadRefOpen();
       hostProjectId = '';
       if (typeof claudeProbeLoading !== 'undefined') claudeProbeLoading = false;
       const belongsToCurrentBoard = Boolean(
@@ -9762,6 +9778,7 @@
         if (typeof dossierReturnTaskKey !== 'undefined') dossierReturnTaskKey = '';
         if (typeof dossierReturnView !== 'undefined') dossierReturnView = 'overview';
         if (typeof dossierReturnDocPath !== 'undefined') dossierReturnDocPath = '';
+        if (typeof dossierReturnDocId !== 'undefined') dossierReturnDocId = '';
         if (typeof dossierReturnInternalThreadId !== 'undefined') {
           dossierReturnInternalThreadId = '';
         }
@@ -14732,6 +14749,7 @@
     if (typeof dossierReturnTaskKey !== 'undefined') dossierReturnTaskKey = '';
     if (typeof dossierReturnView !== 'undefined') dossierReturnView = 'overview';
     if (typeof dossierReturnDocPath !== 'undefined') dossierReturnDocPath = '';
+    if (typeof dossierReturnDocId !== 'undefined') dossierReturnDocId = '';
     if (typeof dossierReturnInternalThreadId !== 'undefined') {
       dossierReturnInternalThreadId = '';
     }
@@ -15987,7 +16005,11 @@
         : '';
 
     const summaryHtml = task.summary
-      ? `<div class="pt-ctask-summary">${esc(task.summary)}</div>`
+      ? `<div class="pt-ctask-summary">${
+          typeof renderTextWithThreadRefs === 'function'
+            ? renderTextWithThreadRefs(task.summary)
+            : esc(task.summary)
+        }</div>`
       : '';
     const docsRowHtml =
       typeof renderCoordTaskDocsHtml === 'function'
@@ -16582,7 +16604,11 @@
         : '';
     const title = String(task?.title || localId);
     const summaryHtml = task?.summary
-      ? `<div class="pt-ctask-summary pt-ctask-detail-summary">${esc(task.summary)}</div>`
+      ? `<div class="pt-ctask-summary pt-ctask-detail-summary">${
+          typeof renderTextWithThreadRefs === 'function'
+            ? renderTextWithThreadRefs(task.summary)
+            : esc(task.summary)
+        }</div>`
       : '';
     const docsHtml =
       typeof renderCoordTaskDocsHtml === 'function' ? renderCoordTaskDocsHtml(task, taskKey, t) : '';
@@ -19334,7 +19360,15 @@
             ${labelsHtml}
             ${ago ? `<span class="o2-time" data-rel-ts="${esc(relTs)}" data-rel-fmt="short">${esc(ago)}</span>` : ''}
           </div>
-          ${tk.summary ? `<div class="pt-ctask-summary">${esc(tk.summary)}</div>` : ''}
+          ${
+            tk.summary
+              ? `<div class="pt-ctask-summary">${
+                  typeof renderTextWithThreadRefs === 'function'
+                    ? renderTextWithThreadRefs(tk.summary)
+                    : esc(tk.summary)
+                }</div>`
+              : ''
+          }
           <div class="pt-ctask-arch-task-acts">
             <button type="button" class="row-act act-primary" data-action="coord-task-reopen" data-task-key="${esc(tkKey)}"${isBusy ? ' disabled' : ''}>${esc(lt.coordTaskActReopen)}</button>
             ${typeof supportsCoordinatorTaskDossier === 'function' && supportsCoordinatorTaskDossier() ? `<button type="button" class="row-act act-dossier" data-action="coord-task-dossier" data-task-key="${esc(tkKey)}" title="${esc(lt.coordTaskActDossierTip)}"${isBusy ? ' disabled' : ''}>${esc(lt.coordTaskActDossier)}</button>` : ''}
@@ -22813,7 +22847,11 @@
       ? `<div class="pt-dossier-review-meta">${metaItems.join('')}</div>`
       : '';
     const summaryHtml = pr.summary
-      ? `<div class="pt-dossier-review-summary"><span class="pt-dossier-meta-lbl">${esc(t.dossierReviewMetaSummary)}</span><span>${esc(pr.summary)}</span></div>`
+      ? `<div class="pt-dossier-review-summary"><span class="pt-dossier-meta-lbl">${esc(t.dossierReviewMetaSummary)}</span><span>${
+          typeof renderTextWithThreadRefs === 'function'
+            ? renderTextWithThreadRefs(pr.summary)
+            : esc(pr.summary)
+        }</span></div>`
       : '';
 
     const reviewConflictSrc =
@@ -23307,8 +23345,20 @@
               <span class="pt-dossier-tl-status ${statusCls}">${esc(statusText)}</span>
               ${ago ? `<span class="o2-time" data-rel-ts="${esc(relTs)}" data-rel-fmt="short">${esc(ago)}</span>` : ''}
             </div>
-            <div class="pt-dossier-tl-title" title="${esc(title)}">${esc(title)}</div>
-            ${summaryText ? `<div class="pt-dossier-tl-summary">${esc(summaryText)}</div>` : ''}
+            <div class="pt-dossier-tl-title" title="${esc(title)}">${
+              typeof renderTextWithThreadRefs === 'function'
+                ? renderTextWithThreadRefs(title)
+                : esc(title)
+            }</div>
+            ${
+              summaryText
+                ? `<div class="pt-dossier-tl-summary">${
+                    typeof renderTextWithThreadRefs === 'function'
+                      ? renderTextWithThreadRefs(summaryText)
+                      : esc(summaryText)
+                  }</div>`
+                : ''
+            }
             <div class="pt-dossier-tl-acts">
               ${tid ? `<button type="button" class="row-act act-primary" data-action="dossier-tl-preview" data-thread-id="${esc(tid)}">${esc(t.dossierTlPreviewBtn)}</button>` : ''}
               ${canMain ? `<button type="button" class="row-act" data-action="dossier-tl-popout" data-thread-id="${esc(tid)}" data-conv-id="${esc(th.conversationId || '')}">${esc(t.dossierTlOpenMainBtn)}</button>` : ''}
@@ -24865,6 +24915,9 @@
           ? document.getElementById('task-dossier-screen')
           : null;
     const wasVisible = Boolean(openDossierTaskKey || (screenEl && !screenEl.hidden));
+    if (!silent && typeof cancelPendingThreadRefOpen === 'function') {
+      cancelPendingThreadRefOpen();
+    }
     abortTaskDossierRequest();
     abortTaskDossierDocRequest();
     dossierReqSeq += 1;
@@ -25001,6 +25054,7 @@
           dossierReturnTaskKey = openDossierTaskKey;
           dossierReturnView = dossierActiveView || 'overview';
           dossierReturnDocPath = dossierDocPath;
+          if (typeof dossierReturnDocId !== 'undefined') dossierReturnDocId = dossierDocId || '';
           if (typeof dossierReturnInternalThreadId !== 'undefined') {
             dossierReturnInternalThreadId = tid;
           }
@@ -25885,6 +25939,9 @@
       });
 
       bodyEl.addEventListener('click', async (e) => {
+        if (typeof handleThreadRefClickEvent === 'function' && handleThreadRefClickEvent(e)) {
+          return;
+        }
         const actionEl =
           e.target?.closest?.('button[data-action]') ||
           e.target?.closest?.('[data-action]') ||
@@ -26198,6 +26255,7 @@
           dossierReturnTaskKey = openDossierTaskKey;
           dossierReturnView = 'timeline';
           dossierReturnDocPath = dossierDocPath;
+          if (typeof dossierReturnDocId !== 'undefined') dossierReturnDocId = dossierDocId || '';
           await openThreadDrawer(tid);
           return;
         }
@@ -28695,6 +28753,128 @@
     return extractFromRef(label) || extractFromRef(uri);
   }
 
+  const THREAD_REF_BOUNDARY_BLOCK_RE = /[A-Za-z0-9_\-/:.\\]/;
+  const THREAD_REF_URL_PREFIX_RE = /(?:https?|ftps?|wss?|file):\/\/|mailto:/i;
+  const THREAD_REF_SKIP_TAGS = new Set([
+    'a',
+    'button',
+    'code',
+    'pre',
+    'script',
+    'style',
+    'textarea',
+  ]);
+
+  function formatThreadRefOpenTip(ref) {
+    const cleanRef = String(ref || '').trim().toLowerCase();
+    const tipTpl = typeof L === 'function' ? L()?.threadRefOpenTip : null;
+    if (typeof tipTpl === 'function') return tipTpl(cleanRef);
+    if (typeof tipTpl === 'string' && tipTpl) return tipTpl.replace(/\{id\}/g, cleanRef);
+    return cleanRef ? `Open thread ${cleanRef} preview` : 'Open thread preview';
+  }
+
+  function buildThreadRefButtonHtml(rawLabel, { isCode = false } = {}) {
+    const label = String(rawLabel || '').trim();
+    const ref = label.toLowerCase();
+    if (!/^thr-\d+$/.test(ref)) {
+      return isCode ? `<code>${esc(label)}</code>` : esc(label);
+    }
+    const tipText = formatThreadRefOpenTip(ref);
+    const inner = isCode ? `<code>${esc(label)}</code>` : esc(label);
+    const cls = isCode ? 'pt-thread-ref is-code' : 'pt-thread-ref';
+    return `<button type="button" class="${cls}" data-thread-ref="${esc(ref)}" title="${esc(tipText)}">${inner}</button>`;
+  }
+
+  function linkifyPlainEscapedThreadRefSegment(seg) {
+    const src = String(seg || '');
+    if (!src || !/thr-\d/i.test(src)) return src;
+    const re = /thr-\d+(?:\/thr-\d+)*/gi;
+    let out = '';
+    let lastIdx = 0;
+    let m;
+    while ((m = re.exec(src)) !== null) {
+      const matchText = m[0];
+      const start = m.index;
+      const end = start + matchText.length;
+      const prev = start > 0 ? src[start - 1] : '';
+      const next = end < src.length ? src[end] : '';
+      if (
+        (prev && THREAD_REF_BOUNDARY_BLOCK_RE.test(prev)) ||
+        (next && THREAD_REF_BOUNDARY_BLOCK_RE.test(next))
+      ) {
+        continue;
+      }
+      let wsIdx = start;
+      while (wsIdx > 0 && !/[\s\u00A0<>()[\]{}"'（）【】]/.test(src[wsIdx - 1])) {
+        wsIdx -= 1;
+      }
+      if (wsIdx < start && THREAD_REF_URL_PREFIX_RE.test(src.slice(wsIdx, start))) {
+        continue;
+      }
+      out += src.slice(lastIdx, start);
+      if (matchText.includes('/')) {
+        out += matchText
+          .split('/')
+          .map((part) => buildThreadRefButtonHtml(part, { isCode: false }))
+          .join('/');
+      } else {
+        out += buildThreadRefButtonHtml(matchText, { isCode: false });
+      }
+      lastIdx = end;
+    }
+    if (lastIdx === 0) return src;
+    out += src.slice(lastIdx);
+    return out;
+  }
+
+  function linkifyThreadRefsHtml(escapedHtml) {
+    const html = String(escapedHtml || '');
+    if (!html || !/thr-\d/i.test(html)) return html;
+    if (!html.includes('<')) {
+      return linkifyPlainEscapedThreadRefSegment(html);
+    }
+    const tagRe = /<\/?([A-Za-z][A-Za-z0-9-]*)(?:\s[^>]*)?>/g;
+    const skipStack = [];
+    let out = '';
+    let lastIdx = 0;
+    let m;
+    while ((m = tagRe.exec(html)) !== null) {
+      const textChunk = html.slice(lastIdx, m.index);
+      if (textChunk) {
+        out += skipStack.length === 0 ? linkifyPlainEscapedThreadRefSegment(textChunk) : textChunk;
+      }
+      const tagRaw = m[0];
+      const tagName = m[1].toLowerCase();
+      const isClosing = tagRaw.startsWith('</');
+      const isSelfClosing = tagRaw.endsWith('/>');
+      if (THREAD_REF_SKIP_TAGS.has(tagName) && !isSelfClosing) {
+        if (isClosing) {
+          for (let i = skipStack.length - 1; i >= 0; i -= 1) {
+            if (skipStack[i] === tagName) {
+              skipStack.splice(i, 1);
+              break;
+            }
+          }
+        } else {
+          skipStack.push(tagName);
+        }
+      }
+      out += tagRaw;
+      lastIdx = m.index + tagRaw.length;
+    }
+    if (lastIdx < html.length) {
+      const tail = html.slice(lastIdx);
+      out += skipStack.length === 0 ? linkifyPlainEscapedThreadRefSegment(tail) : tail;
+    }
+    return out;
+  }
+
+  function renderTextWithThreadRefs(rawText) {
+    const escaped = esc(rawText);
+    if (!escaped) return '';
+    return linkifyThreadRefsHtml(escaped);
+  }
+
   const POSIX_SYS_ROOT_PREFIXES = [
     '/Users/',
     '/home/',
@@ -29220,13 +29400,18 @@
     return `<button type="button" class="file-pill" data-file-uri="${esc(fileUri)}" title="${esc(fileUri)}"><span class="file-pill-ext">${esc(ext)}</span><span>${esc(shortLabel)}</span></button>`;
   }
 
-  function renderInlineMd(text) {
+  function renderInlineMd(text, opts = {}) {
+    const linkifyRefs = !opts || opts.linkifyThreadRefs !== false;
     let s = esc(text);
     const codeSpans = [];
     let codeToken = '\u0000PTCODE';
     while (s.includes(codeToken)) codeToken += 'X';
     s = s.replace(/`([^`\n]+)`/g, (_, code) => {
-      const idx = codeSpans.push(`<code>${code}</code>`) - 1;
+      const renderedCode =
+        linkifyRefs && /^thr-\d+$/i.test(code) && typeof buildThreadRefButtonHtml === 'function'
+          ? buildThreadRefButtonHtml(code, { isCode: true })
+          : `<code>${code}</code>`;
+      const idx = codeSpans.push(renderedCode) - 1;
       return `${codeToken}${idx}\u0000`;
     });
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -29255,6 +29440,9 @@
         return `<button type="button" class="file-pill" data-file-rel="${esc(parsed.relPath)}"${lineAttr} title="${esc(titleText)}"><span class="file-pill-ext">${esc(ext)}</span><span>${label}</span></button>`;
       },
     );
+    if (linkifyRefs && typeof linkifyThreadRefsHtml === 'function') {
+      s = linkifyThreadRefsHtml(s);
+    }
     if (codeSpans.length) {
       for (let i = 0; i < codeSpans.length; i += 1) {
         s = s.split(`${codeToken}${i}\u0000`).join(codeSpans[i]);
@@ -29300,11 +29488,13 @@
   }
 
   let codeBlockSeq = 0;
-  function renderMarkdown(md) {
+  function renderMarkdown(md, opts = {}) {
     if (!md) return '';
     const rawMd = String(md);
+    const linkifyRefs = !opts || opts.linkifyThreadRefs !== false;
+    const inlineOpts = linkifyRefs ? undefined : { linkifyThreadRefs: false };
     const cacheLocale = typeof curLocale === 'string' && curLocale ? curLocale : 'en';
-    const cacheKey = `${cacheLocale}\u0000${rawMd}`;
+    const cacheKey = `${cacheLocale}\u0000${linkifyRefs ? '1' : '0'}\u0000${rawMd}`;
     if (renderMdCache.has(cacheKey)) {
       const hit = renderMdCache.get(cacheKey);
       renderMdCache.delete(cacheKey);
@@ -29339,14 +29529,17 @@
           .map((c) => c.trim()),
       );
       if (parsed.length >= 2 && parsed[1].every((c) => /^[-:\s]+$/.test(c))) {
-        const head = parsed[0].map((c) => `<th>${renderInlineMd(c)}</th>`).join('');
+        const head = parsed[0].map((c) => `<th>${renderInlineMd(c, inlineOpts)}</th>`).join('');
         const body = parsed
           .slice(2)
-          .map((row) => `<tr>${row.map((c) => `<td>${renderInlineMd(c)}</td>`).join('')}</tr>`)
+          .map(
+            (row) =>
+              `<tr>${row.map((c) => `<td>${renderInlineMd(c, inlineOpts)}</td>`).join('')}</tr>`,
+          )
           .join('');
         html += `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
       } else {
-        html += parsed.map((r) => `<p>${renderInlineMd(r.join(' | '))}</p>`).join('');
+        html += parsed.map((r) => `<p>${renderInlineMd(r.join(' | '), inlineOpts)}</p>`).join('');
       }
       tableRows = [];
     };
@@ -29384,12 +29577,12 @@
       const hMatch = line.match(/^(#{1,4})\s+(.+)$/);
       if (hMatch) {
         flushList();
-        html += `<h${hMatch[1].length}>${renderInlineMd(hMatch[2])}</h${hMatch[1].length}>`;
+        html += `<h${hMatch[1].length}>${renderInlineMd(hMatch[2], inlineOpts)}</h${hMatch[1].length}>`;
         continue;
       }
       if (line.startsWith('> ')) {
         flushList();
-        html += `<blockquote>${renderInlineMd(line.slice(2))}</blockquote>`;
+        html += `<blockquote>${renderInlineMd(line.slice(2), inlineOpts)}</blockquote>`;
         continue;
       }
       const ulMatch = line.match(/^\s*[-*+]\s+(.+)$/);
@@ -29402,9 +29595,9 @@
         const taskCheckMatch = ulMatch[1].match(/^\[([ xX])\]\s*(.*)$/);
         if (taskCheckMatch) {
           const isChecked = taskCheckMatch[1].toLowerCase() === 'x';
-          html += `<li class="pt-md-task-item${isChecked ? ' is-done' : ''}"><span class="pt-md-chk${isChecked ? ' is-checked' : ''}" role="checkbox" aria-checked="${isChecked ? 'true' : 'false'}" aria-hidden="true">${isChecked ? '✓' : ''}</span><span class="pt-md-task-text">${renderInlineMd(taskCheckMatch[2])}</span></li>`;
+          html += `<li class="pt-md-task-item${isChecked ? ' is-done' : ''}"><span class="pt-md-chk${isChecked ? ' is-checked' : ''}" role="checkbox" aria-checked="${isChecked ? 'true' : 'false'}" aria-hidden="true">${isChecked ? '✓' : ''}</span><span class="pt-md-task-text">${renderInlineMd(taskCheckMatch[2], inlineOpts)}</span></li>`;
         } else {
-          html += `<li>${renderInlineMd(ulMatch[1])}</li>`;
+          html += `<li>${renderInlineMd(ulMatch[1], inlineOpts)}</li>`;
         }
         continue;
       }
@@ -29415,14 +29608,14 @@
           listType = 'ol';
           html += '<ol>';
         }
-        html += `<li>${renderInlineMd(olMatch[1])}</li>`;
+        html += `<li>${renderInlineMd(olMatch[1], inlineOpts)}</li>`;
         continue;
       }
       flushList();
       if (line.trim() === '---' || line.trim() === '***') {
         html += '<hr>';
       } else if (line.trim()) {
-        html += `<p>${renderInlineMd(line)}</p>`;
+        html += `<p>${renderInlineMd(line, inlineOpts)}</p>`;
       }
     }
 
@@ -30028,6 +30221,9 @@
     if (typeof container.addEventListener === 'function' && container.dataset) {
       container.dataset.streamClickDelegated = '1';
       container.addEventListener('click', (e) => {
+        if (typeof handleThreadRefClickEvent === 'function' && handleThreadRefClickEvent(e)) {
+          return;
+        }
         const copyBtn = e.target?.closest?.('.code-copy');
         if (copyBtn) {
           const codeEl =
@@ -31323,6 +31519,10 @@
         const decAutoTagHtml = isAuto
           ? `<span class="dec-auto-tag">${esc(t.decisionAutoTag)}</span>`
           : '';
+        const renderDecText = (rawVal) =>
+          typeof renderTextWithThreadRefs === 'function'
+            ? renderTextWithThreadRefs(rawVal)
+            : esc(rawVal);
         const topHtml = hasMetaRow
           ? `
             <div class="decision-top">
@@ -31333,16 +31533,16 @@
               </div>
               ${dismissBtnHtml}
             </div>
-            <div class="decision-title">${esc(view.title)}</div>
+            <div class="decision-title">${renderDecText(view.title)}</div>
           `
           : `
             <div class="decision-top">
-              <div class="decision-title">${esc(view.title)}</div>
+              <div class="decision-title">${renderDecText(view.title)}</div>
               ${dismissBtnHtml}
             </div>
           `;
         const summaryHtml = view.summary
-          ? `<div class="decision-summary" title="${esc(view.summary)}">${esc(view.summary)}</div>`
+          ? `<div class="decision-summary" title="${esc(view.summary)}">${renderDecText(view.summary)}</div>`
           : '';
         const opts = (view.options || []).slice(0, 3);
         const optBtnsHtml = opts
@@ -32083,6 +32283,9 @@
         drafts: decisionCustomDrafts,
         customReplyEnabled: allowCustomReply,
       });
+      if (typeof bindThreadRefLinksEvents === 'function') {
+        bindThreadRefLinksEvents(elDecisionsPanel);
+      }
       if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
 
       const toggleBtn = elDecisionsPanel.querySelector('button[data-action="toggle-decisions"]');
@@ -34884,9 +35087,13 @@
     }
     clearToast({ target: 'board', onlyTone: 'err' });
     clearToast({ target: 'thread' });
+    if (typeof cancelPendingThreadRefOpen === 'function') {
+      cancelPendingThreadRefOpen();
+    }
     if (typeof dossierReturnTaskKey !== 'undefined') dossierReturnTaskKey = '';
     if (typeof dossierReturnView !== 'undefined') dossierReturnView = 'overview';
     if (typeof dossierReturnDocPath !== 'undefined') dossierReturnDocPath = '';
+    if (typeof dossierReturnDocId !== 'undefined') dossierReturnDocId = '';
     if (typeof dossierReturnInternalThreadId !== 'undefined') {
       dossierReturnInternalThreadId = '';
     }
@@ -35154,6 +35361,9 @@
     }
 
     container.addEventListener('click', async (e) => {
+      if (typeof handleThreadRefClickEvent === 'function' && handleThreadRefClickEvent(e)) {
+        return;
+      }
       const actionEl =
         e.target?.closest?.('button[data-action]') ||
         e.target?.closest?.('[data-action]') ||
@@ -49707,9 +49917,13 @@
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
       if (typeof closeThreadDrawer === 'function') closeThreadDrawer({ refresh: false });
     }
+    if (typeof cancelPendingThreadRefOpen === 'function') {
+      cancelPendingThreadRefOpen();
+    }
     if (typeof dossierReturnTaskKey !== 'undefined') dossierReturnTaskKey = '';
     if (typeof dossierReturnView !== 'undefined') dossierReturnView = 'overview';
     if (typeof dossierReturnDocPath !== 'undefined') dossierReturnDocPath = '';
+    if (typeof dossierReturnDocId !== 'undefined') dossierReturnDocId = '';
     if (typeof dossierReturnInternalThreadId !== 'undefined') {
       dossierReturnInternalThreadId = '';
     }
@@ -53074,8 +53288,19 @@
     syncSendButtonState();
   }
 
-  async function openThreadDrawer(threadId) {
+  async function openThreadDrawer(threadId, opts = {}) {
     if (!threadId) return;
+    const prefetched =
+      opts && typeof opts === 'object' && opts.prefetchedResponse
+        ? opts.prefetchedResponse
+        : null;
+    const preserveReturn = Boolean(opts && typeof opts === 'object' && opts.preserveDossierReturn);
+    const hasPrefetchedItems = Boolean(
+      prefetched && prefetched.ok && Array.isArray(prefetched.items),
+    );
+    if (typeof cancelPendingThreadRefOpen === 'function') {
+      cancelPendingThreadRefOpen();
+    }
     const isSameThreadReopen = Boolean(openThreadId && openThreadId === threadId);
     if (openThreadId && openThreadId !== threadId && typeof saveComposerDraftForThread === 'function') {
       saveComposerDraftForThread(openThreadId);
@@ -53132,10 +53357,11 @@
     const comingFromDossier = Boolean(
       typeof openDossierTaskKey !== 'undefined' && openDossierTaskKey,
     );
-    if (!comingFromDossier && typeof dossierReturnTaskKey !== 'undefined') {
+    if (!comingFromDossier && !preserveReturn && typeof dossierReturnTaskKey !== 'undefined') {
       dossierReturnTaskKey = '';
       if (typeof dossierReturnView !== 'undefined') dossierReturnView = 'overview';
       if (typeof dossierReturnDocPath !== 'undefined') dossierReturnDocPath = '';
+      if (typeof dossierReturnDocId !== 'undefined') dossierReturnDocId = '';
       if (typeof dossierReturnInternalThreadId !== 'undefined') {
         dossierReturnInternalThreadId = '';
       }
@@ -53185,6 +53411,9 @@
     briefExpanded = false;
 
     const preview =
+      (prefetched && prefetched.thread && typeof prefetched.thread === 'object'
+        ? prefetched.thread
+        : null) ||
       cachedThreads.find((x) => x.threadId === threadId) ||
       (typeof cachedArchivedThreads !== 'undefined'
         ? cachedArchivedThreads.find((x) => x.threadId === threadId)
@@ -53259,7 +53488,9 @@
     }
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
 
-    elChatStream.innerHTML = renderSkeletonLoader();
+    if (!hasPrefetchedItems && elChatStream) {
+      elChatStream.innerHTML = renderSkeletonLoader();
+    }
     const previewIsCodex = typeof isCodexThread === 'function' && isCodexThread(preview);
     const previewIsClaude =
       typeof isClaudeThread === 'function'
@@ -53317,7 +53548,9 @@
       prewarmedClaude = true;
       triggerPrewarmClaudeProbe();
     }
-    await refreshOpenThread(true, true);
+    await (hasPrefetchedItems
+      ? refreshOpenThread(true, true, { prefetchedResponse: prefetched })
+      : refreshOpenThread(true, true));
     if (
       !prewarmedProbe &&
       openThreadId === threadId &&
@@ -53456,9 +53689,12 @@
       typeof dossierReturnView !== 'undefined' ? dossierReturnView || 'overview' : 'overview';
     const returnDocPath =
       typeof dossierReturnDocPath !== 'undefined' ? dossierReturnDocPath || '' : '';
+    const returnDocId =
+      typeof dossierReturnDocId !== 'undefined' ? dossierReturnDocId || '' : '';
     if (typeof dossierReturnTaskKey !== 'undefined') dossierReturnTaskKey = '';
     if (typeof dossierReturnView !== 'undefined') dossierReturnView = 'overview';
     if (typeof dossierReturnDocPath !== 'undefined') dossierReturnDocPath = '';
+    if (typeof dossierReturnDocId !== 'undefined') dossierReturnDocId = '';
     if (typeof dossierReturnInternalThreadId !== 'undefined') {
       dossierReturnInternalThreadId = '';
     }
@@ -53471,6 +53707,7 @@
       openTaskDossierDrawer(returnTaskKey, {
         view: returnView,
         docPath: returnDocPath,
+        docId: returnDocId,
         fromThreadReturn: true,
       });
       return;
@@ -53484,8 +53721,301 @@
     }
   }
 
+  function cancelPendingThreadRefOpen() {
+    if (typeof threadRefOpenSeq !== 'undefined') {
+      threadRefOpenSeq += 1;
+    }
+    if (typeof threadRefAbortController !== 'undefined' && threadRefAbortController) {
+      try {
+        threadRefAbortController.abort();
+      } catch {
+        // Ignore abort failures
+      }
+      threadRefAbortController = null;
+    }
+    if (typeof threadRefBusyBtn !== 'undefined' && threadRefBusyBtn) {
+      threadRefBusyBtn.removeAttribute?.('aria-busy');
+      if (threadRefBusyBtn.dataset) delete threadRefBusyBtn.dataset.threadRefBusy;
+      threadRefBusyBtn = null;
+    }
+  }
+
+  function captureThreadRefDossierReturnContext() {
+    const dossierEl =
+      typeof elTaskDossierScreen !== 'undefined' && elTaskDossierScreen
+        ? elTaskDossierScreen
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('task-dossier-screen')
+          : null;
+    const inDossier = Boolean(
+      typeof openDossierTaskKey !== 'undefined' &&
+        openDossierTaskKey &&
+        (!dossierEl || !dossierEl.hidden),
+    );
+    if (inDossier) {
+      return {
+        taskKey: String(openDossierTaskKey || '').trim(),
+        view: typeof dossierActiveView !== 'undefined' ? dossierActiveView || 'overview' : 'overview',
+        docPath: typeof dossierDocPath !== 'undefined' ? String(dossierDocPath || '').trim() : '',
+        docId: typeof dossierDocId !== 'undefined' ? String(dossierDocId || '').trim() : '',
+      };
+    }
+    const existingKey =
+      typeof dossierReturnTaskKey !== 'undefined' ? String(dossierReturnTaskKey || '').trim() : '';
+    const inThread = Boolean(
+      typeof openThreadId !== 'undefined' && openThreadId,
+    );
+    if (inThread && existingKey) {
+      return {
+        taskKey: existingKey,
+        view:
+          typeof dossierReturnView !== 'undefined' ? dossierReturnView || 'overview' : 'overview',
+        docPath:
+          typeof dossierReturnDocPath !== 'undefined' ? String(dossierReturnDocPath || '').trim() : '',
+        docId:
+          typeof dossierReturnDocId !== 'undefined' ? String(dossierReturnDocId || '').trim() : '',
+      };
+    }
+    return null;
+  }
+
+  function applyThreadRefDossierReturnContext(ctx) {
+    if (!ctx || !ctx.taskKey) return;
+    if (typeof dossierReturnTaskKey !== 'undefined') dossierReturnTaskKey = ctx.taskKey;
+    if (typeof dossierReturnView !== 'undefined') dossierReturnView = ctx.view || 'overview';
+    if (typeof dossierReturnDocPath !== 'undefined') dossierReturnDocPath = ctx.docPath || '';
+    if (typeof dossierReturnDocId !== 'undefined') dossierReturnDocId = ctx.docId || '';
+  }
+
+  function findLocalThreadByRefForPreview(rawRef) {
+    const ref = String(rawRef || '').trim().toLowerCase();
+    if (!/^thr-\d+$/.test(ref)) return null;
+    const seqMatch = ref.match(/^thr-0*(\d+)$/);
+    const targetSeq = seqMatch ? Number(seqMatch[1]) : 0;
+
+    const candidates = [];
+    const seen = new Set();
+    const pushList = (list) => {
+      if (!Array.isArray(list)) return;
+      for (const th of list) {
+        if (!th || typeof th !== 'object') continue;
+        const tid = String(th.threadId || '').trim();
+        if (!tid || seen.has(tid)) continue;
+        seen.add(tid);
+        candidates.push(th);
+      }
+    };
+
+    if (typeof lastSnap !== 'undefined' && Array.isArray(lastSnap?.threads)) {
+      pushList(lastSnap.threads);
+    }
+    if (typeof cachedThreads !== 'undefined' && Array.isArray(cachedThreads)) {
+      pushList(cachedThreads);
+    }
+    const snapScope =
+      typeof lastSnap !== 'undefined' && lastSnap?.scopeKey ? String(lastSnap.scopeKey) : '';
+    if (
+      typeof cachedArchivedThreads !== 'undefined' &&
+      Array.isArray(cachedArchivedThreads) &&
+      (!snapScope ||
+        typeof cachedArchivedScopeKey === 'undefined' ||
+        !cachedArchivedScopeKey ||
+        cachedArchivedScopeKey === snapScope)
+    ) {
+      pushList(cachedArchivedThreads);
+    }
+    if (typeof cachedTaskDetailByKey !== 'undefined' && cachedTaskDetailByKey) {
+      for (const entry of cachedTaskDetailByKey.values()) {
+        pushList(entry?.task?.threads);
+      }
+    }
+    if (typeof dossierData !== 'undefined' && Array.isArray(dossierData?.timeline)) {
+      pushList(dossierData.timeline);
+    }
+
+    const matchExact = (th) => {
+      const rawLocal = String(th.localId || '').trim().toLowerCase();
+      if (rawLocal && rawLocal === ref) return true;
+      const rawDisp = String(th.displayId || '').trim().toLowerCase();
+      if (rawDisp && rawDisp === ref) return true;
+      if (typeof resolveThreadDisplayId === 'function') {
+        const disp = String(resolveThreadDisplayId(th) || '').trim().toLowerCase();
+        if (disp && disp === ref) return true;
+      }
+      return String(th.threadId || '').trim().toLowerCase() === ref;
+    };
+
+    const matchSeq = (th) => {
+      if (targetSeq <= 0) return false;
+      if (Number(th.projectSeq) === targetSeq) return true;
+      const rawLocal = String(th.localId || th.displayId || '').trim().toLowerCase();
+      const lm = rawLocal.match(/^thr-0*(\d+)$/);
+      return Boolean(lm && Number(lm[1]) === targetSeq);
+    };
+
+    const nonInternal = candidates.filter((th) => th.purpose !== 'task_dossier_refresh');
+    return (
+      nonInternal.find(matchExact) ||
+      nonInternal.find(matchSeq) ||
+      candidates.find(matchExact) ||
+      candidates.find(matchSeq) ||
+      null
+    );
+  }
+
+  function formatThreadRefNotFoundMsg(ref) {
+    const cleanRef = String(ref || '').trim().toLowerCase();
+    const t = typeof L === 'function' ? L() : {};
+    const tpl = t?.threadRefNotFound;
+    if (typeof tpl === 'function') return tpl(cleanRef);
+    if (typeof tpl === 'string' && tpl) return tpl.replace(/\{id\}/g, cleanRef);
+    return cleanRef ? `Thread ${cleanRef} not found in this project` : 'Thread not found in this project';
+  }
+
+  async function openThreadRefPreview(rawRef, triggerEl = null) {
+    const ref = String(rawRef || '').trim().toLowerCase();
+    if (!/^thr-\d+$/.test(ref)) return false;
+
+    const localHit = findLocalThreadByRefForPreview(ref);
+    const returnCtx = captureThreadRefDossierReturnContext();
+    if (localHit && String(localHit.threadId || '').trim()) {
+      cancelPendingThreadRefOpen();
+      if (returnCtx) applyThreadRefDossierReturnContext(returnCtx);
+      await openThreadDrawer(String(localHit.threadId).trim(), {
+        preserveDossierReturn: Boolean(returnCtx),
+      });
+      return true;
+    }
+
+    if (triggerEl && triggerEl.getAttribute?.('aria-busy') === 'true') {
+      return false;
+    }
+    cancelPendingThreadRefOpen();
+    const reqSeq = ++threadRefOpenSeq;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    threadRefAbortController = controller;
+    threadRefBusyBtn = triggerEl || null;
+    if (triggerEl) {
+      triggerEl.setAttribute?.('aria-busy', 'true');
+      if (triggerEl.dataset) triggerEl.dataset.threadRefBusy = '1';
+    }
+
+    try {
+      const scopeParams =
+        typeof buildScopePayload === 'function'
+          ? buildScopePayload(
+              { threadId: ref, stamp: '', markRead: '1' },
+              { stripUnmatchedHostConv: true },
+            )
+          : { threadId: ref, stamp: '', markRead: '1' };
+      const qs = new URLSearchParams(scopeParams);
+      const url = `/api/thread_messages?${qs}`;
+      const { data } = await fetchJsonWithTimeout(
+        url,
+        { method: 'GET' },
+        {
+          timeoutMs: typeof API_READ_TIMEOUT_MS === 'number' ? API_READ_TIMEOUT_MS : 8000,
+          signal: controller ? controller.signal : null,
+        },
+      );
+      if (
+        reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+        reqSeq !== threadRefOpenSeq
+      ) {
+        return false;
+      }
+      const resolvedTid =
+        data && data.ok && data.thread && typeof data.thread === 'object'
+          ? String(data.thread.threadId || '').trim()
+          : '';
+      if (!resolvedTid) {
+        if (typeof flashToast === 'function') {
+          flashToast(formatThreadRefNotFoundMsg(ref), 'warn', 3200);
+        }
+        return false;
+      }
+      if (triggerEl) {
+        triggerEl.removeAttribute?.('aria-busy');
+        if (triggerEl.dataset) delete triggerEl.dataset.threadRefBusy;
+      }
+      if (threadRefBusyBtn === triggerEl) threadRefBusyBtn = null;
+      if (threadRefAbortController === controller) threadRefAbortController = null;
+      if (returnCtx) applyThreadRefDossierReturnContext(returnCtx);
+      await openThreadDrawer(resolvedTid, {
+        preserveDossierReturn: Boolean(returnCtx),
+        prefetchedResponse: data,
+      });
+      return true;
+    } catch (err) {
+      if (
+        err?.code === 'aborted' ||
+        err?.name === 'AbortError' ||
+        reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+        reqSeq !== threadRefOpenSeq
+      ) {
+        return false;
+      }
+      if (typeof flashToast === 'function') {
+        flashToast(formatThreadRefNotFoundMsg(ref), 'warn', 3200);
+      }
+      return false;
+    } finally {
+      if (triggerEl) {
+        triggerEl.removeAttribute?.('aria-busy');
+        if (triggerEl.dataset) delete triggerEl.dataset.threadRefBusy;
+      }
+      if (threadRefBusyBtn === triggerEl) {
+        threadRefBusyBtn = null;
+      }
+      if (threadRefAbortController === controller) {
+        threadRefAbortController = null;
+      }
+    }
+  }
+
+  function handleThreadRefClickEvent(e) {
+    if (!e) return false;
+    const refBtn = e.target?.closest?.('.pt-thread-ref[data-thread-ref]');
+    if (!refBtn || refBtn.disabled) return false;
+    e.preventDefault?.();
+    e.stopPropagation?.();
+    if (e.__ptThreadRefHandled) return true;
+    e.__ptThreadRefHandled = true;
+    const ref = refBtn.dataset?.threadRef || refBtn.getAttribute?.('data-thread-ref') || '';
+    if (ref && typeof openThreadRefPreview === 'function') {
+      Promise.resolve(openThreadRefPreview(ref, refBtn)).catch(() => {});
+    }
+    return true;
+  }
+
+  function bindThreadRefLinksEvents(
+    container = typeof document !== 'undefined' ? document.body : null,
+    { capture = false } = {},
+  ) {
+    if (!container || typeof container.addEventListener !== 'function') return false;
+    if (container.dataset?.threadRefDelegated === '1') return false;
+    if (container.dataset) container.dataset.threadRefDelegated = '1';
+    container.addEventListener(
+      'click',
+      (e) => {
+        handleThreadRefClickEvent(e);
+      },
+      Boolean(capture),
+    );
+    return true;
+  }
+
   async function refreshOpenThread(forceBottom = false, markRead = false, opts = {}) {
     if (!openThreadId || (isPanelHidden() && !forceBottom)) return;
+    const prefetchedData =
+      opts &&
+      typeof opts === 'object' &&
+      opts.prefetchedResponse &&
+      opts.prefetchedResponse.ok &&
+      Array.isArray(opts.prefetchedResponse.items)
+        ? opts.prefetchedResponse
+        : null;
     const fromPoll = Boolean(opts && opts.fromPoll);
     const unfocusedNow =
       typeof isWindowUnfocused === 'function' ? isWindowUnfocused() : isPanelHidden();
@@ -53493,6 +54023,7 @@
     const minChatPollMs =
       typeof getEffectiveChatPollMs === 'function' ? getEffectiveChatPollMs() : baseChatPollFloor;
     if (
+      !prefetchedData &&
       !forceBottom &&
       !markRead &&
       (fromPoll || unfocusedNow) &&
@@ -53504,13 +54035,14 @@
       return;
     }
     if (threadRefreshInFlight) {
-      if (!forceBottom) return;
+      if (!forceBottom && !prefetchedData) return;
       abortOpenThreadRequest();
     }
     const reqSeq = ++openThreadReqSeq;
     const reqEpoch = scopeEpoch;
     const reqThreadId = openThreadId;
-    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const controller =
+      !prefetchedData && typeof AbortController === 'function' ? new AbortController() : null;
     openThreadAbortController = controller;
     threadRefreshInFlight = true;
     let needsEpochResync = false;
@@ -53518,22 +54050,28 @@
     const uiLangToken =
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
-      const qs = new URLSearchParams(
-        buildScopePayload({
-          threadId: reqThreadId,
-          stamp: forceBottom ? '' : lastThreadStamp,
-          markRead: markRead ? '1' : '0',
-        }),
-      );
-      const url = `/api/thread_messages?${qs}`;
-      const { data } = await fetchJsonWithTimeout(
-        url,
-        { method: 'GET' },
-        {
-          timeoutMs: API_READ_TIMEOUT_MS,
-          signal: controller ? controller.signal : null,
-        },
-      );
+      let data;
+      if (prefetchedData) {
+        data = prefetchedData;
+      } else {
+        const qs = new URLSearchParams(
+          buildScopePayload({
+            threadId: reqThreadId,
+            stamp: forceBottom ? '' : lastThreadStamp,
+            markRead: markRead ? '1' : '0',
+          }),
+        );
+        const url = `/api/thread_messages?${qs}`;
+        const res = await fetchJsonWithTimeout(
+          url,
+          { method: 'GET' },
+          {
+            timeoutMs: API_READ_TIMEOUT_MS,
+            signal: controller ? controller.signal : null,
+          },
+        );
+        data = res?.data;
+      }
       if (reqSeq !== openThreadReqSeq) return;
       if (reqEpoch !== scopeEpoch && openThreadId === reqThreadId && lastRenderedItems === null) {
         needsEpochResync = true;
@@ -53574,7 +54112,9 @@
         openThreadObj.runState === 'RUN_STATE_RUNNING'
       ) {
         // Keep live tail elapsed seconds ticking smoothly even between transcript writes
-        const liveDurEl = elChatStream.querySelector('details.trace-box[data-live-tail="1"] > summary > .trace-dur');
+        const liveDurEl = elChatStream?.querySelector?.(
+          'details.trace-box[data-live-tail="1"] > summary > .trace-dur',
+        );
         const tailItem = lastRenderedItems[lastRenderedItems.length - 1];
         if (liveDurEl && tailItem?.kind === 'trace' && tailItem.startedAt) {
           const elapsed = Math.round((Date.now() - Date.parse(tailItem.startedAt)) / 1000);
@@ -53584,6 +54124,7 @@
         }
         if (
           typeof refreshRelativeTimeElements === 'function' &&
+          elChatStream &&
           Date.now() - (elChatStream._lastRelRefreshAt || 0) >=
             (typeof REL_TIME_REFRESH_MIN_MS === 'number' ? REL_TIME_REFRESH_MIN_MS : 15_000)
         ) {
@@ -53593,6 +54134,7 @@
       } else if (data.unchanged && Array.isArray(lastRenderedItems)) {
         if (
           typeof refreshRelativeTimeElements === 'function' &&
+          elChatStream &&
           Date.now() - (elChatStream._lastRelRefreshAt || 0) >=
             (typeof REL_TIME_REFRESH_MIN_MS === 'number' ? REL_TIME_REFRESH_MIN_MS : 15_000)
         ) {
@@ -63469,6 +64011,9 @@
   if (typeof bindThreadAttachmentsEvents === 'function') {
     bindThreadAttachmentsEvents();
   }
+  if (typeof bindThreadRefLinksEvents === 'function' && typeof document !== 'undefined') {
+    bindThreadRefLinksEvents(document.body, { capture: true });
+  }
 
   document.getElementById('btn-back').addEventListener('click', closeThreadDrawer);
 
@@ -71851,7 +72396,7 @@
     const text = String(md || '').trim();
     if (!text) return '';
     if (typeof renderMarkdown === 'function') {
-      return renderMarkdown(text);
+      return renderMarkdown(text, { linkifyThreadRefs: false });
     }
     return `<p>${esc(text).replace(/\n+/g, '<br>')}</p>`;
   }
