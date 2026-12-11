@@ -20,6 +20,7 @@ import {
   queryThreadById,
   updateThreadFieldsOptimistic,
 } from '../lib/db.mjs';
+import { createClaudeEngineAdapter, createCodexEngineAdapter } from '../lib/engines/index.mjs';
 import { resetClaudeProbeCache } from '../lib/engines/claude-client.mjs';
 import { peekClaudeLiveActivity, resetClaudeEventsCache } from '../lib/engines/claude-events.mjs';
 import { resetCodexProbeCache } from '../lib/engines/codex-client.mjs';
@@ -40,6 +41,7 @@ import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mj
 import {
   dispatchThread,
   getEffectiveSettings,
+  isFallbackSwitchingPlaceholderActive,
   loadRegistry,
   loadSettings,
   maybeExecuteAsyncFirstTurnFallback,
@@ -249,6 +251,7 @@ function makeFakeCodexDeps({
   dispatchedCalls = [],
   killedPids = [],
   onSpawn = null,
+  isPidAlive = null,
 } = {}) {
   let pidCounter = 91000;
   return {
@@ -287,7 +290,7 @@ function makeFakeCodexDeps({
       }
       return { pid: pidCounter, pidStartedAt: new Date().toISOString(), spawnCommand: 'mock-codex' };
     },
-    isPidAlive: () => false,
+    isPidAlive: isPidAlive || (() => false),
     killCodexProcessTree: async (pid) => {
       killedPids.push(pid);
       return { killed: true };
@@ -307,6 +310,11 @@ function makeFakeClaudeDeps({
   dispatchedCalls = [],
   killedPids = [],
   onSpawn = null,
+  isPidAlive = null,
+  syncRemoteMirror = null,
+  cleanupRemoteMirrorSnapshot = null,
+  pullAndResolveMirrorTurn = null,
+  killRemoteClaudeProcess = null,
 } = {}) {
   let pidCounter = 92000;
   return {
@@ -322,6 +330,9 @@ function makeFakeClaudeDeps({
       source: 'configured',
       spawnTarget: sshFound ? { command: '/mock/ssh', prefixArgs: [], resolvedType: 'native' } : null,
     }),
+    ...(syncRemoteMirror ? { syncRemoteMirror } : {}),
+    ...(cleanupRemoteMirrorSnapshot ? { cleanupRemoteMirrorSnapshot } : {}),
+    ...(pullAndResolveMirrorTurn ? { pullAndResolveMirrorTurn } : {}),
     spawnClaudeTurn: ({ args, cwd, promptText, eventsFilePath, onExit }) => {
       pidCounter += 1;
       const callIdx = dispatchedCalls.length;
@@ -351,11 +362,13 @@ function makeFakeClaudeDeps({
       }
       return { pid: pidCounter, pidStartedAt: new Date().toISOString(), spawnCommand: 'mock-claude' };
     },
-    isPidAlive: () => false,
-    killRemoteClaudeProcess: async (_host, pid) => {
-      killedPids.push(pid);
-      return { ok: true, killed: true, status: 'killed' };
-    },
+    isPidAlive: isPidAlive || (() => false),
+    killRemoteClaudeProcess:
+      killRemoteClaudeProcess ||
+      (async (_host, pid) => {
+        killedPids.push(pid);
+        return { ok: true, killed: true, status: 'killed' };
+      }),
     killClaudeProcessTree: async (pid) => {
       killedPids.push(pid);
       return { killed: true };
@@ -1399,13 +1412,13 @@ test('R1 regressions: stale engine cleanup & bucket (P0-1), 3-hop same-engine (P
   assert.equal(classifyFallbackError({ phase: 2, error: 'HTTP status 503 upstream overload' }).fallbackable, true);
   assert.equal(classifyFallbackError({ phase: 2, error: 'Rate limit exceeded (429)' }).fallbackable, true);
 
-  // P2-2: 'inherit' and empty CLI slug deduplicate against resolved coordinator/primary baseline
+  // P2-2: 'inherit' and empty CLI slug deduplicate against REAL configured coordinator/modeModels baselines (P2-5 hardened)
   saveSettings({
     scope: 'global',
     defaultEngines: { worktree: 'antigravity', readonly: 'codex', review: 'claude' },
-    defaults: { worktree: 'MODEL_PRO', readonly: 'gpt-5.4', review: 'sonnet' },
-    codex: { reasoningEffort: 'high', worktreeEffort: 'high' },
-    claude: { effort: 'medium', worktreeEffort: 'medium' },
+    defaults: { worktree: 'MODEL_PRO' },
+    codex: { modeModels: { readonly: { model: 'gpt-5.4', reasoningEffort: 'high' } } },
+    claude: { modeModels: { review: { model: 'sonnet', effort: 'medium' } } },
     fallbacks: {
       modes: {
         worktree: { engine: 'antigravity', model: 'inherit' },
@@ -1435,10 +1448,28 @@ test('R1 regressions: stale engine cleanup & bucket (P0-1), 3-hop same-engine (P
     createWorktree: false,
     codexDeps: makeFakeCodexDeps({ manualExit: true, pendingExits: dedupCodexManual, exitCode: 0 }),
   });
+  assert.equal(dedupCodexThr.codex.model, 'gpt-5.4');
+  assert.equal(dedupCodexThr.codex.reasoningEffort, 'high');
   assert.equal('_fallbackPlan' in dedupCodexThr, false);
   assert.equal(queryThreadById(openStoreDb(), dedupCodexThr.threadId, { includeTaskPrompt: true })._fallbackPlan, undefined);
   while (dedupCodexManual.length > 0) dedupCodexManual.shift()(0);
   await waitFor(() => queryThreadById(openStoreDb(), dedupCodexThr.threadId)?.runState === 'RUN_STATE_IDLE');
+
+  const dedupClaudeManual = [];
+  const dedupClaudeThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r1a',
+    title: 'Dedup Claude Blank Slug',
+    taskPrompt: 'Check Claude blank dedup.',
+    threadType: 'review',
+    createWorktree: false,
+    claudeDeps: makeFakeClaudeDeps({ manualExit: true, pendingExits: dedupClaudeManual, exitCode: 0 }),
+  });
+  assert.equal(dedupClaudeThr.claude.model, 'sonnet');
+  assert.equal(dedupClaudeThr.claude.effort, 'medium');
+  assert.equal(queryThreadById(openStoreDb(), dedupClaudeThr.threadId, { includeTaskPrompt: true })._fallbackPlan, undefined);
+  while (dedupClaudeManual.length > 0) dedupClaudeManual.shift()(0);
+  await waitFor(() => queryThreadById(openStoreDb(), dedupClaudeThr.threadId)?.runState === 'RUN_STATE_IDLE');
 
   // P0-1: Cross-engine Phase 2 fallback atomically clears stale engine fields & computeThreadBucket recovers cleanly
   saveSettings({
@@ -1569,15 +1600,14 @@ test('R1 regressions: stale engine cleanup & bucket (P0-1), 3-hop same-engine (P
   assert.notEqual(exhAfterFollow.waitingReason, 'error', 'P1-5: completed retry must not remain in waiting/error');
   assert.equal(exhAfterFollow.waitingReason, 'review');
 
-  // P1-5 (applied branch): when Hop 1 was applied before exhausting Hop 2, follow-up preserves applied=true & clears exhausted=false
+  // P1-5 (applied branch, P2-5 hardened with real codex.modeModels & strict waitFor assertions)
   saveSettings({
     scope: 'global',
     defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
-    defaults: { readonly: 'gpt-5.4' },
-    codex: { readonlyEffort: 'high' },
+    codex: { modeModels: { readonly: { model: 'gpt-5.4', reasoningEffort: 'high' } } },
     fallbacks: {
       modes: { readonly: { engine: 'codex', model: 'gpt-5.3-codex', effort: 'high' } },
-      global: null,
+      global: { engine: 'claude', model: 'sonnet', effort: 'high' },
     },
   });
   const exhAppliedThr = await dispatchThread({
@@ -1592,8 +1622,17 @@ test('R1 regressions: stale engine cleanup & bucket (P0-1), 3-hop same-engine (P
       exitCode: () => 1,
       turn1Events: () => [{ type: 'turn.failed', error: { message: 'HTTP status 503 down' } }],
     }),
+    claudeDeps: makeFakeClaudeDeps({ found: false }),
   });
-  await waitFor(() => queryThreadById(openStoreDb(), exhAppliedThr.threadId)?.fallbackInfo?.exhausted);
+  assert.equal(exhAppliedThr.codex.model, 'gpt-5.4');
+  const exhReady = await waitFor(() => {
+    const cur = queryThreadById(openStoreDb(), exhAppliedThr.threadId);
+    return cur?.fallbackInfo?.exhausted ? cur : null;
+  });
+  assert.ok(exhReady, 'P1-5 applied branch must reach exhausted state after Hop 1 fails');
+  assert.equal(exhReady.codex.model, 'gpt-5.3-codex');
+  assert.equal(exhReady.fallbackInfo.applied, true);
+  assert.equal(exhReady.fallbackInfo.exhausted, true);
   await sendThreadMessage({
     threadId: exhAppliedThr.threadId,
     coordinatorId: 'conv-coord-r1a',
@@ -1605,6 +1644,7 @@ test('R1 regressions: stale engine cleanup & bucket (P0-1), 3-hop same-engine (P
     const cur = queryThreadById(openStoreDb(), exhAppliedThr.threadId);
     return cur && cur.runState === 'RUN_STATE_IDLE' && cur.fallbackInfo?.exhausted === false ? cur : null;
   });
+  assert.ok(exhAppliedAfterFollow, 'Follow-up after exhaustion must complete and clear exhausted=false');
   assert.equal(exhAppliedAfterFollow.fallbackInfo.applied, true);
   assert.equal(exhAppliedAfterFollow.fallbackInfo.exhausted, false);
   assert.equal(exhAppliedAfterFollow.waitingReason, 'review');
@@ -1980,4 +2020,913 @@ test('R1 regressions: stale_after_dispatch orphan cleanup (P1-1), AGY exhaust pr
   assert.equal(p21After.engine, 'antigravity');
   assert.equal(p21After._fallbackPlan?.enabled, false, 'P2-1: terminal guardrail persists enabled=false');
   assert.ok(p21After.notifiedCoordinatorAt || mockLs2.callbacks.length > 0, 'P2-1: syncThreads must unblock coordinator completion sync');
+});
+
+test('R2 P1 regressions: exhaust CAS strictness (P1-1), dead-PID & heartbeat & Stop SSH defer (P1-2), 409 lock & PID exit/cancel guard (P1-3)', async (t) => {
+  const env = setupIsolatedEnv(t, 'pt-fb-r2-p1-');
+  const repoDir = join(env.tempRoot, 'repo-r2p1');
+  initGitRepo(repoDir, 'dev');
+  const key = normalizeKey(repoDir);
+
+  let delayCreateMs = 0;
+  const mockLs = await startMockLsServer(t, {
+    models: [{ modelId: 'gemini-pro', modelOrAlias: { model: 'MODEL_PRO' }, label: 'Gemini Pro', isRecommended: true }],
+    onCreateConversation: async () => {
+      if (delayCreateMs > 0) {
+        const waitMs = delayCreateMs;
+        delayCreateMs = 0;
+        await new Promise((r) => setTimeout(r, waitMs));
+      }
+      return null;
+    },
+  });
+  const reg = loadRegistry();
+  reg.coordinators[key] = {
+    key,
+    conversationId: 'conv-coord-r2p1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'dev',
+    title: '[Coordinator] R2P1',
+    directiveVersion: 25,
+  };
+  saveRegistry(reg);
+
+  // 1. P1-1: exhaustRes strict CAS blocks writeback when concurrent sendThreadMessage deletes _fallbackPlan
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+    fallbacks: {
+      modes: { readonly: { engine: 'claude', model: 'sonnet', effort: 'high' } },
+      global: null,
+    },
+  });
+  const r21Exits0 = [];
+  const r21Thr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p1',
+    title: 'P1-1 Exhaust Strict CAS',
+    taskPrompt: 'Test exhaust CAS.',
+    threadType: 'readonly',
+    createWorktree: false,
+    codexDeps: makeFakeCodexDeps({ manualExit: true, pendingExits: r21Exits0, exitCode: 1 }),
+  });
+  const r21Res = await maybeExecuteAsyncFirstTurnFallback({
+    threadId: r21Thr.threadId,
+    errorMessage: 'HTTP status 503 service unavailable',
+    act: { toolStepCount: 0, hasSubstantiveAssistantText: false, hasTurnError: true },
+    claudeDeps: makeFakeClaudeDeps({
+      failDispatchWith: () => {
+        // Simulate concurrent follow-up deleting _fallbackPlan and starting Turn 2 during failing hop
+        updateThreadFieldsOptimistic(openStoreDb(), r21Thr.threadId, (f) => {
+          delete f._fallbackPlan;
+          f.runState = 'RUN_STATE_RUNNING';
+          f.bucket = 'working';
+          f.waitingReason = '';
+          return f;
+        });
+        return Object.assign(new Error('HTTP 503 overloaded'), { statusCode: 503 });
+      },
+    }),
+  });
+  assert.equal(r21Res.triggered, false);
+  assert.equal(r21Res.exhausted, false, 'P1-1: stale exhaust writeback MUST report exhausted: false');
+  assert.equal(r21Res.reason, 'stale_after_dispatch');
+  const r21After = queryThreadById(openStoreDb(), r21Thr.threadId, { includeTaskPrompt: true });
+  assert.equal(r21After.runState, 'RUN_STATE_RUNNING', 'P1-1: skipped exhaustRes must preserve active follow-up');
+  assert.equal(r21After.fallbackInfo, undefined);
+  while (r21Exits0.length > 0) r21Exits0.shift()(0);
+
+  // 2. P1-2 (dead owner PID takeover + firstFailedAtMs anchor + disableFallbackPlanInDb zombie cleanup)
+  const deadPidExits = [];
+  const deadTakeoverThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p1',
+    title: 'P1-2 Dead PID Immediate Takeover',
+    taskPrompt: 'Test dead owner PID reclaim.',
+    threadType: 'readonly',
+    createWorktree: false,
+    codexDeps: makeFakeCodexDeps({ manualExit: true, pendingExits: deadPidExits, exitCode: 1 }),
+  });
+  const fakeDeadPid = 999999991;
+  claimInFlightLockInDb(openStoreDb(), {
+    lockKind: 'thread_fallback',
+    lockKey: `${deadTakeoverThr.threadId}:hop:1`,
+    ownerPid: fakeDeadPid,
+    claimToken: 'dead-lock-tok',
+    state: 'sending',
+    nowMs: Date.now(),
+    ttlMs: 300_000,
+    pidGraceMs: 0,
+    isPidAliveFn: () => false,
+  });
+  updateThreadFieldsOptimistic(openStoreDb(), deadTakeoverThr.threadId, (f) => {
+    f._fallbackPlan.switchingHop = 1;
+    f._fallbackPlan.switchToken = 'dead-switch-tok';
+    f._fallbackPlan.switchingStartedAtMs = Date.now();
+    f._fallbackPlan.switchingOwnerPid = fakeDeadPid;
+    // Original failure happened inside 90s window (at +80s), while takeover occurs at +95s
+    f._fallbackPlan.turnStartedAt = new Date(Date.now() - 95_000).toISOString();
+    f._fallbackPlan.firstFailedAtMs = Date.now() - 15_000;
+    return f;
+  });
+  const takeoverRes = await maybeExecuteAsyncFirstTurnFallback({
+    threadId: deadTakeoverThr.threadId,
+    errorMessage: 'HTTP status 429 rate_limit',
+    act: { toolStepCount: 0, hasSubstantiveAssistantText: false, hasTurnError: true },
+    isPidAliveFn: (pid) => pid !== fakeDeadPid,
+    claudeDeps: makeFakeClaudeDeps({ delayMs: 20, exitCode: 0 }),
+  });
+  assert.equal(takeoverRes.triggered, true, 'P1-2: dead owner PID + firstFailedAtMs anchor must allow immediate takeover');
+  await waitFor(() => queryThreadById(openStoreDb(), deadTakeoverThr.threadId)?.runState === 'RUN_STATE_IDLE');
+  while (deadPidExits.length > 0) deadPidExits.shift()(0);
+
+  // Verify disableFallbackPlanInDb cleans dead-PID zombie placeholder when terminal guardrail fires
+  const zombieExits = [];
+  const zombieThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p1',
+    title: 'P1-2 Zombie Placeholder Cleanup',
+    taskPrompt: 'Test zombie cleanup.',
+    threadType: 'readonly',
+    createWorktree: false,
+    codexDeps: makeFakeCodexDeps({ manualExit: true, pendingExits: zombieExits, exitCode: 1 }),
+  });
+  updateThreadFieldsOptimistic(openStoreDb(), zombieThr.threadId, (f) => {
+    f._fallbackPlan.switchingHop = 1;
+    f._fallbackPlan.switchToken = 'zombie-tok';
+    f._fallbackPlan.switchingStartedAtMs = Date.now();
+    f._fallbackPlan.switchingOwnerPid = fakeDeadPid;
+    return f;
+  });
+  const zombieTerm = await maybeExecuteAsyncFirstTurnFallback({
+    threadId: zombieThr.threadId,
+    errorMessage: 'HTTP status 429 rate_limit',
+    act: { toolStepCount: 1, hasSubstantiveAssistantText: false, hasTurnError: true },
+    isPidAliveFn: () => false,
+    claudeDeps: makeFakeClaudeDeps(),
+  });
+  assert.equal(zombieTerm.reason, 'has_tool_steps');
+  const zombieAfter = queryThreadById(openStoreDb(), zombieThr.threadId, { includeTaskPrompt: true });
+  assert.equal(zombieAfter._fallbackPlan.enabled, false);
+  assert.equal(zombieAfter._fallbackPlan.switchingHop, undefined);
+  assert.equal(zombieAfter._fallbackPlan.switchingOwnerPid, undefined);
+  while (zombieExits.length > 0) zombieExits.shift()(0);
+
+  // 3. P1-2 (Dual-layer heartbeat renews switchingStartedAtMs during slow async dispatch)
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+    fallbacks: {
+      modes: { readonly: { engine: 'antigravity', model: 'MODEL_PRO' } },
+      global: null,
+    },
+  });
+  const hbExits = [];
+  const hbThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p1',
+    title: 'P1-2 Dual-Layer Heartbeat',
+    taskPrompt: 'Test heartbeat renewal.',
+    threadType: 'readonly',
+    createWorktree: false,
+    codexDeps: makeFakeCodexDeps({ manualExit: true, pendingExits: hbExits, exitCode: 1 }),
+  });
+  let observedTs1 = 0;
+  let observedTs2 = 0;
+  delayCreateMs = 95;
+  const hbPromise = maybeExecuteAsyncFirstTurnFallback({
+    threadId: hbThr.threadId,
+    errorMessage: 'HTTP status 503 down',
+    act: { toolStepCount: 0, hasSubstantiveAssistantText: false, hasTurnError: true },
+    heartbeatMs: 25,
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  observedTs1 = Number(
+    queryThreadById(openStoreDb(), hbThr.threadId, { includeTaskPrompt: true })?._fallbackPlan?.switchingStartedAtMs || 0,
+  );
+  await new Promise((r) => setTimeout(r, 55));
+  observedTs2 = Number(
+    queryThreadById(openStoreDb(), hbThr.threadId, { includeTaskPrompt: true })?._fallbackPlan?.switchingStartedAtMs || 0,
+  );
+  const hbRes = await hbPromise;
+  assert.equal(hbRes.triggered, true);
+  assert.ok(observedTs1 > 0 && observedTs2 > observedTs1, `P1-2: heartbeat must renew switchingStartedAtMs (${observedTs1} -> ${observedTs2})`);
+  while (hbExits.length > 0) hbExits.shift()(0);
+
+  // 4. P1-2 (Stop hook 8s deferral for SSH Claude hop -> deferred_to_sidecar, then syncThreads executes cleanly)
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'antigravity', readonly: 'antigravity', review: 'antigravity' },
+    claude: { transport: 'ssh', ssh: { host: 'gpu-box.example', mode: 'stdin_review' } },
+    fallbacks: {
+      modes: { readonly: { engine: 'claude', model: 'sonnet', effort: 'high' } },
+      global: null,
+    },
+  });
+  const sshDeferThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p1',
+    title: 'P1-2 Stop Hook Defer SSH',
+    taskPrompt: 'Test Stop deferral.',
+    threadType: 'readonly',
+    createWorktree: false,
+    claudeDeps: makeFakeClaudeDeps({ delayMs: 20, exitCode: 0 }),
+  });
+  const deferLogDir = join(env.appDataDir, 'brain', sshDeferThr.conversationId, '.system_generated', 'logs');
+  mkdirSync(deferLogDir, { recursive: true });
+  writeFileSync(
+    join(deferLogDir, 'transcript.jsonl'),
+    [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'start', created_at: new Date().toISOString() }),
+      JSON.stringify({ step_index: 1, type: 'ERROR_MESSAGE', content: 'HTTP 429 rate_limit', created_at: new Date().toISOString() }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  mockLs.convStates.set(sshDeferThr.conversationId, {
+    id: sshDeferThr.conversationId,
+    state: { runState: 'RUN_STATE_IDLE' },
+    annotations: {},
+  });
+  const cbBeforeDefer = mockLs.callbacks.length;
+  const stopScript = join(REPO_ROOT, 'scripts', 'hook-handler.mjs');
+  const stopDeferProc = spawnSync(process.execPath, [stopScript, 'Stop'], {
+    input: JSON.stringify({
+      hookEventName: 'Stop',
+      conversationId: sshDeferThr.conversationId,
+      transcriptPath: join(deferLogDir, 'transcript.jsonl'),
+      terminationReason: 'NO_TOOL_CALL',
+    }),
+    encoding: 'utf8',
+    env: process.env,
+  });
+  assert.equal(stopDeferProc.status, 0);
+  assert.equal(mockLs.callbacks.length, cbBeforeDefer, 'P1-2: deferred Stop hook must NOT sync completion callback');
+  const afterDeferStop = queryThreadById(openStoreDb(), sshDeferThr.threadId, { includeTaskPrompt: true });
+  assert.equal(afterDeferStop.engine, 'antigravity', 'Stop hook must defer SSH Claude execution');
+  assert.equal(afterDeferStop._fallbackPlan?.enabled, true);
+  assert.ok(Number(afterDeferStop._fallbackPlan?.firstFailedAtMs) > 0, 'P1-2: deferred Stop must anchor firstFailedAtMs');
+
+  await syncThreads({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p1',
+    backgroundSideEffects: false,
+  });
+  const afterSidecarSwitch = await waitFor(() => {
+    const cur = queryThreadById(openStoreDb(), sshDeferThr.threadId);
+    return cur && cur.engine === 'claude' && cur.runState === 'RUN_STATE_IDLE' ? cur : null;
+  });
+  assert.ok(afterSidecarSwitch, 'P1-2: Sidecar syncThreads must pick up deferred SSH Claude fallback');
+  saveSettings({ scope: 'global', claude: { transport: 'local' } });
+
+  // 5. P1-3: Active switchingHop blocks sendThreadMessage with 409 thread_fallback_in_progress (both AGY & CLI)
+  const mutAgyThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p1',
+    title: 'P1-3 409 AGY Check',
+    taskPrompt: 'Test AGY 409.',
+    threadType: 'readonly',
+    engine: 'antigravity',
+    createWorktree: false,
+  });
+  updateThreadFieldsOptimistic(openStoreDb(), mutAgyThr.threadId, (f) => {
+    f._fallbackPlan = {
+      enabled: true,
+      currentHopIndex: 0,
+      switchingHop: 1,
+      switchToken: 'live-409-agy-tok',
+      switchingStartedAtMs: Date.now(),
+      switchingOwnerPid: process.pid,
+      chain: [],
+    };
+    return f;
+  });
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: mutAgyThr.threadId,
+        coordinatorId: 'conv-coord-r2p1',
+        workspacePath: repoDir,
+        message: 'Must be rejected with 409 on AGY too',
+      }),
+    (err) => err?.statusCode === 409 && err?.code === 'thread_fallback_in_progress',
+  );
+  // Seed live switchingHop (process.pid) on an idle Codex thread and verify exact 409
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+    fallbacks: {
+      modes: { readonly: { engine: 'claude', model: 'sonnet', effort: 'high' } },
+      global: null,
+    },
+  });
+  const mutExits = [];
+  const mutThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p1',
+    title: 'P1-3 409 Mutual Exclusion',
+    taskPrompt: 'Test 409.',
+    threadType: 'readonly',
+    createWorktree: false,
+    codexDeps: makeFakeCodexDeps({ manualExit: true, pendingExits: mutExits, exitCode: 0 }),
+  });
+  while (mutExits.length > 0) mutExits.shift()(0);
+  await waitFor(() => queryThreadById(openStoreDb(), mutThr.threadId)?.runState === 'RUN_STATE_IDLE');
+  updateThreadFieldsOptimistic(openStoreDb(), mutThr.threadId, (f) => {
+    f._fallbackPlan = {
+      enabled: true,
+      currentHopIndex: 0,
+      switchingHop: 1,
+      switchToken: 'live-409-tok',
+      switchingStartedAtMs: Date.now(),
+      switchingOwnerPid: process.pid,
+      chain: [],
+    };
+    return f;
+  });
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: mutThr.threadId,
+        coordinatorId: 'conv-coord-r2p1',
+        workspacePath: repoDir,
+        message: 'Must be rejected with 409',
+      }),
+    (err) => err?.statusCode === 409 && err?.code === 'thread_fallback_in_progress',
+  );
+
+  // 6. P1-3: Orphan onTurnExit gate + callbackPid filter drops delayed orphan exit after stale_after_dispatch
+  updateThreadFieldsOptimistic(openStoreDb(), mutThr.threadId, (f) => {
+    f.lastCompletedAt = '';
+    f.runState = 'RUN_STATE_RUNNING';
+    f._fallbackPlan = {
+      enabled: true,
+      currentHopIndex: 0,
+      expectedTurnSeq: 1,
+      fastFailWindowMs: 90_000,
+      turnStartedAt: new Date().toISOString(),
+      resolvedThreadType: 'readonly',
+      effectiveCreateWorktree: false,
+      chain: [
+        { hopIndex: 0, engine: 'codex', model: 'gpt-5.4', effort: 'high' },
+        { hopIndex: 1, engine: 'codex', model: 'gpt-5.3-codex', effort: 'high' },
+      ],
+    };
+    return f;
+  });
+  let capturedOrphanExit = null;
+  const orphanGateRes = await maybeExecuteAsyncFirstTurnFallback({
+    threadId: mutThr.threadId,
+    errorMessage: 'HTTP status 429 rate_limit',
+    act: { toolStepCount: 0, hasSubstantiveAssistantText: false, hasTurnError: true },
+    codexDeps: makeFakeCodexDeps({
+      manualExit: true,
+      pendingExits: [],
+      onSpawn: ({ onExit }) => {
+        capturedOrphanExit = onExit;
+        updateThreadFieldsOptimistic(openStoreDb(), mutThr.threadId, (f) => {
+          f.pendingUserMessages = [{ text: 'race follow-up' }];
+          return f;
+        });
+      },
+    }),
+  });
+  assert.equal(orphanGateRes.reason, 'stale_after_dispatch');
+  assert.ok(typeof capturedOrphanExit === 'function');
+  // Simulate follow-up starting a new active Codex child PID, then delayed orphan exit firing with code 1
+  const followLivePid = 88088;
+  updateThreadFieldsOptimistic(openStoreDb(), mutThr.threadId, (f) => {
+    delete f._fallbackPlan;
+    f.pendingUserMessages = [];
+    f.runState = 'RUN_STATE_RUNNING';
+    f.codex = { ...(f.codex || {}), pid: followLivePid, turnSeq: 2, abnormalExit: false, lastError: '' };
+    return f;
+  });
+  capturedOrphanExit({ code: 1, signal: '' });
+  await new Promise((r) => setTimeout(r, 40));
+  const afterOrphanExit = queryThreadById(openStoreDb(), mutThr.threadId);
+  assert.equal(afterOrphanExit.runState, 'RUN_STATE_RUNNING', 'P1-3: gated/PID-filtered orphan exit MUST NOT overwrite running follow-up');
+  assert.equal(afterOrphanExit.codex.pid, followLivePid);
+
+  // 7. P1-3: Engine adapter cancel() PID guard never evicts newer child PID
+  const directKilledPids = [];
+  const directPending = [];
+  const codexAdapter = createCodexEngineAdapter(
+    makeFakeCodexDeps({ manualExit: true, pendingExits: directPending, killedPids: directKilledPids }),
+  );
+  const firstChild = await codexAdapter.dispatch({
+    threadId: 'thr-cancel-pid-guard',
+    threadType: 'readonly',
+    createWorktree: false,
+    workDir: repoDir,
+    isGitRepo: true,
+    fullPrompt: 'First child',
+  });
+  const secondChild = await codexAdapter.dispatch({
+    threadId: 'thr-cancel-pid-guard',
+    threadType: 'readonly',
+    createWorktree: false,
+    workDir: repoDir,
+    isGitRepo: true,
+    fullPrompt: 'Second child',
+    turnSeq: 2,
+  });
+  assert.notEqual(firstChild.codex.pid, secondChild.codex.pid);
+  // Canceling stale PID 1 kills PID 1 without deleting secondChild from activeCodexChildren!
+  await codexAdapter.cancel({ threadId: 'thr-cancel-pid-guard', codex: { pid: firstChild.codex.pid } });
+  const liveCancelRes = await codexAdapter.cancel({
+    threadId: 'thr-cancel-pid-guard',
+    codex: { pid: secondChild.codex.pid },
+  });
+  assert.equal(liveCancelRes.canceled, true, 'P1-3: stale cancel(pidA) must NOT evict live pidB tracker');
+  assert.deepEqual(directKilledPids, [firstChild.codex.pid, secondChild.codex.pid]);
+
+  const clKilledPids = [];
+  const clPending = [];
+  const claudeAdapter = createClaudeEngineAdapter(
+    makeFakeClaudeDeps({ manualExit: true, pendingExits: clPending, killedPids: clKilledPids }),
+  );
+  const clFirst = await claudeAdapter.dispatch({
+    threadId: 'thr-cancel-claude-pid-guard',
+    threadType: 'readonly',
+    createWorktree: false,
+    workDir: repoDir,
+    fullPrompt: 'First claude',
+  });
+  const clSecond = await claudeAdapter.dispatch({
+    threadId: 'thr-cancel-claude-pid-guard',
+    threadType: 'readonly',
+    createWorktree: false,
+    workDir: repoDir,
+    fullPrompt: 'Second claude',
+    turnSeq: 2,
+  });
+  assert.notEqual(clFirst.claude.pid, clSecond.claude.pid);
+  await claudeAdapter.cancel({ threadId: 'thr-cancel-claude-pid-guard', claude: { pid: clFirst.claude.pid } });
+  const liveClCancelRes = await claudeAdapter.cancel({
+    threadId: 'thr-cancel-claude-pid-guard',
+    claude: { pid: clSecond.claude.pid },
+  });
+  assert.equal(liveClCancelRes.canceled, true, 'P1-3: Claude stale cancel(pidA) must NOT evict live pidB tracker');
+  assert.deepEqual(clKilledPids, [clFirst.claude.pid, clSecond.claude.pid]);
+});
+
+test('R2 P1/P2 regressions: security tier strictness (P1-4), Claude->Codex->Claude turnSeq (P2-1), mirrorPullback wipe (P2-2), remoteVerificationFailed SSH lock (P2-3), Stop no_plan suppression (P2-4)', async (t) => {
+  const env = setupIsolatedEnv(t, 'pt-fb-r2-p2-');
+  const repoDir = join(env.tempRoot, 'repo-r2p2');
+  initGitRepo(repoDir, 'dev');
+  const key = normalizeKey(repoDir);
+
+  const mockLs = await startMockLsServer(t, {
+    models: [{ modelId: 'gemini-pro', modelOrAlias: { model: 'MODEL_PRO' }, label: 'Gemini Pro', isRecommended: true }],
+  });
+  const reg = loadRegistry();
+  reg.coordinators[key] = {
+    key,
+    conversationId: 'conv-coord-r2p2',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'dev',
+    title: '[Coordinator] R2P2',
+    directiveVersion: 25,
+  };
+  saveRegistry(reg);
+
+  // 1. P1-4: explicit sandboxMode='read-only' on Worktree skips Antigravity (capability_incompatible) & locks Claude dontAsk+Read,Grep,Glob, preserved across follow-up
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+    codex: { worktreeSandboxMode: 'danger-full-access' },
+    claude: { worktreePermissionMode: 'bypassPermissions' },
+    fallbacks: {
+      modes: { worktree: { engine: 'antigravity', model: 'MODEL_PRO' } },
+      global: { engine: 'claude', model: 'sonnet', effort: 'high' },
+    },
+  });
+  const secClaudeCalls = [];
+  const secRoThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p2',
+    title: 'P1-4 Explicit ReadOnly Across Fallback',
+    taskPrompt: 'Inspect safely in worktree.',
+    threadType: 'worktree',
+    createWorktree: true,
+    sandboxMode: 'read-only',
+    codexDeps: makeFakeCodexDeps({ found: false }),
+    claudeDeps: makeFakeClaudeDeps({ dispatchedCalls: secClaudeCalls, delayMs: 20, exitCode: 0 }),
+  });
+  assert.equal(secRoThr.engine, 'claude', 'P1-4: Antigravity skipped, landed on Claude Hop 2');
+  assert.equal(secRoThr.claude.permissionMode, 'dontAsk');
+  assert.equal(secRoThr.claude.forceReadOnly, true);
+  assert.equal(secRoThr.fallbackInfo.attempts.some((a) => a.engine === 'antigravity' && a.reason === 'capability_incompatible'), true);
+  const roArgs = secClaudeCalls[0].args;
+  assert.equal(roArgs[roArgs.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.equal(roArgs[roArgs.indexOf('--tools') + 1], 'Read,Grep,Glob');
+  assert.ok(roArgs.includes('--strict-mcp-config'));
+  assert.equal(roArgs[roArgs.indexOf('--disallowedTools') + 1], 'mcp__*');
+  await waitFor(() => queryThreadById(openStoreDb(), secRoThr.threadId)?.runState === 'RUN_STATE_IDLE');
+  // Follow-up on the forceReadOnly Worktree thread must stay locked on dontAsk + Read,Grep,Glob
+  await sendThreadMessage({
+    threadId: secRoThr.threadId,
+    coordinatorId: 'conv-coord-r2p2',
+    workspacePath: repoDir,
+    message: 'Follow up must stay readonly',
+    claudeDeps: makeFakeClaudeDeps({ dispatchedCalls: secClaudeCalls, delayMs: 20, exitCode: 0 }),
+  });
+  await waitFor(() => queryThreadById(openStoreDb(), secRoThr.threadId)?.runState === 'RUN_STATE_IDLE');
+  const roFollowArgs = secClaudeCalls[1].args;
+  assert.equal(roFollowArgs[roFollowArgs.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.equal(roFollowArgs[roFollowArgs.indexOf('--tools') + 1], 'Read,Grep,Glob');
+
+  // P1-4 same-engine Phase 2: Codex explicit read-only stays read-only even when settings say danger-full-access
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+    codex: {
+      worktreeSandboxMode: 'danger-full-access',
+      modeModels: { worktree: { model: 'gpt-5.4', reasoningEffort: 'high' } },
+    },
+    fallbacks: {
+      modes: { worktree: { engine: 'codex', model: 'gpt-5.3-codex', effort: 'high' } },
+      global: null,
+    },
+  });
+  const cxSameRoCalls = [];
+  const cxSameRoThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p2',
+    title: 'P1-4 Codex Same-Engine ReadOnly',
+    taskPrompt: 'Readonly same engine.',
+    threadType: 'worktree',
+    createWorktree: true,
+    sandboxMode: 'read-only',
+    codexDeps: makeFakeCodexDeps({
+      dispatchedCalls: cxSameRoCalls,
+      delayMs: 20,
+      exitCode: (idx) => (idx === 0 ? 1 : 0),
+      turn1Events: (idx) =>
+        idx === 0
+          ? [{ type: 'turn.failed', error: { message: 'HTTP status 503 overload' } }]
+          : [{ type: 'turn.completed' }],
+    }),
+  });
+  const cxSameRoDone = await waitFor(() => {
+    const cur = queryThreadById(openStoreDb(), cxSameRoThr.threadId);
+    return cur && cur.codex?.turnSeq === 2 && cur.runState === 'RUN_STATE_IDLE' ? cur : null;
+  });
+  assert.ok(cxSameRoDone);
+  assert.equal(cxSameRoDone.codex.sandboxMode, 'read-only', 'P1-4: same-engine Codex fallback must preserve read-only');
+  assert.equal(cxSameRoCalls.length, 2);
+
+  // P1-4 explicit permissionMode='acceptEdits' -> Antigravity skipped & Codex clamped from danger-full-access to workspace-write
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'claude', readonly: 'claude', review: 'claude' },
+    codex: { worktreeSandboxMode: 'danger-full-access' },
+    claude: { worktreePermissionMode: 'bypassPermissions' },
+    fallbacks: {
+      modes: { worktree: { engine: 'antigravity', model: 'MODEL_PRO' } },
+      global: { engine: 'codex', model: 'gpt-5.4', effort: 'high' },
+    },
+  });
+  const cxClampedCalls = [];
+  const acceptThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p2',
+    title: 'P1-4 AcceptEdits Clamps Codex',
+    taskPrompt: 'Test acceptEdits clamp.',
+    threadType: 'worktree',
+    createWorktree: true,
+    permissionMode: 'acceptEdits',
+    claudeDeps: makeFakeClaudeDeps({
+      delayMs: 20,
+      exitCode: 1,
+      turn1Events: [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } }],
+    }),
+    codexDeps: makeFakeCodexDeps({
+      dispatchedCalls: cxClampedCalls,
+      delayMs: 20,
+      exitCode: 0,
+      turn1Events: [{ type: 'turn.completed' }],
+    }),
+  });
+  const acceptDone = await waitFor(() => {
+    const cur = queryThreadById(openStoreDb(), acceptThr.threadId);
+    return cur && cur.engine === 'codex' && cur.runState === 'RUN_STATE_IDLE' ? cur : null;
+  });
+  assert.ok(acceptDone, 'P1-4: Antigravity skipped in Phase 2, clamped Codex executed');
+  assert.equal(acceptDone.codex.sandboxMode, 'workspace-write', 'P1-4: acceptEdits must clamp danger-full-access down to workspace-write');
+  assert.equal(acceptDone.fallbackInfo.attempts.some((a) => a.engine === 'antigravity' && a.reason === 'capability_incompatible'), true);
+
+  // Same-engine Claude explicit acceptEdits keeps acceptEdits on Hop 1
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'claude', readonly: 'claude', review: 'claude' },
+    claude: {
+      worktreePermissionMode: 'bypassPermissions',
+      modeModels: { worktree: { model: 'sonnet', effort: 'high' } },
+    },
+    fallbacks: {
+      modes: { worktree: { engine: 'claude', model: 'opus', effort: 'high' } },
+      global: null,
+    },
+  });
+  const clSameCalls = [];
+  const clSameThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p2',
+    title: 'P1-4 Claude Same-Engine AcceptEdits',
+    taskPrompt: 'Preserve acceptEdits.',
+    threadType: 'worktree',
+    createWorktree: true,
+    permissionMode: 'acceptEdits',
+    claudeDeps: makeFakeClaudeDeps({
+      dispatchedCalls: clSameCalls,
+      delayMs: 20,
+      exitCode: (idx) => (idx === 0 ? 1 : 0),
+      turn1Events: (idx) =>
+        idx === 0
+          ? [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } }]
+          : [{ type: 'result', subtype: 'success', is_error: false, result: 'ok' }],
+    }),
+  });
+  const clSameDone = await waitFor(() => {
+    const cur = queryThreadById(openStoreDb(), clSameThr.threadId);
+    return cur && cur.claude?.turnSeq === 2 && cur.runState === 'RUN_STATE_IDLE' ? cur : null;
+  });
+  assert.ok(clSameDone);
+  assert.equal(clSameDone.claude.permissionMode, 'acceptEdits', 'P1-4: same-engine Claude must preserve acceptEdits');
+
+  // 2. P2-1: Claude -> Codex -> Claude round-trip 3-hop increments Claude turnSeq to 2 (never resets to 1)
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'claude', readonly: 'claude', review: 'claude' },
+    claude: { modeModels: { readonly: { model: 'sonnet', effort: 'high' } } },
+    fallbacks: {
+      modes: { readonly: { engine: 'codex', model: 'gpt-5.4', effort: 'high' } },
+      global: { engine: 'claude', model: 'opus', effort: 'max' },
+    },
+  });
+  const rtClaudeCalls = [];
+  const rtCodexCalls = [];
+  const rtThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p2',
+    title: 'P2-1 Round-Trip Claude->Codex->Claude',
+    taskPrompt: 'Round trip test.',
+    threadType: 'readonly',
+    createWorktree: false,
+    claudeDeps: makeFakeClaudeDeps({
+      dispatchedCalls: rtClaudeCalls,
+      delayMs: 20,
+      exitCode: (idx) => (idx === 0 ? 1 : 0),
+      turn1Events: (idx) =>
+        idx === 0
+          ? [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } }]
+          : [{ type: 'result', subtype: 'success', is_error: false, result: 'Claude Hop 2 ok' }],
+    }),
+    codexDeps: makeFakeCodexDeps({
+      dispatchedCalls: rtCodexCalls,
+      delayMs: 20,
+      exitCode: 1,
+      turn1Events: [{ type: 'turn.failed', error: { message: 'HTTP status 503 overload' } }],
+    }),
+  });
+  const rtDone = await waitFor(() => {
+    const cur = queryThreadById(openStoreDb(), rtThr.threadId);
+    return cur && cur.engine === 'claude' && cur.fallbackInfo?.hopIndex === 2 && cur.runState === 'RUN_STATE_IDLE'
+      ? cur
+      : null;
+  });
+  assert.ok(rtDone, 'P2-1: Claude->Codex->Claude 3-hop chain must complete on Hop 2');
+  assert.equal(rtClaudeCalls.length, 2);
+  assert.equal(rtCodexCalls.length, 1);
+  assert.equal(rtDone.claude.turnSeq, 2, 'P2-1: returning to Claude on Hop 2 MUST increment turnSeq to 2, not reset to 1');
+
+  // 3. P2-2: Writable remote_mirror fallback unconditionally deletes stale mirrorPullback on hop transition
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'claude', readonly: 'claude', review: 'claude' },
+    claude: {
+      transport: 'ssh',
+      ssh: { host: 'mirror-box.example', mode: 'remote_mirror', mirrorRoot: '~/.apt-mirrors', mirrorWriteMode: 'review_patch' },
+      modeModels: { worktree: { model: 'sonnet', effort: 'high' } },
+    },
+    fallbacks: {
+      modes: { worktree: { engine: 'claude', model: 'opus', effort: 'high' } },
+      global: null,
+    },
+  });
+  const mirrorFakeSync = async () => ({
+    remoteWorkDir: '~/.apt-mirrors/snap-1',
+    snapshotOid: 'abc123',
+    headCommit: 'abc123',
+    syncMode: 'incremental',
+    bundleBytes: 128,
+    mirrorSnapshotDir: '~/.apt-mirrors/snap-1',
+    mirrorBaseDir: '~/.apt-mirrors/base',
+    repoHash: 'repohash1',
+    baselinePath: '~/.apt-mirrors/base',
+  });
+  const mirrorManualExits = [];
+  const mirrorCalls = [];
+  const mirrorThr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p2',
+    title: 'P2-2 Wipe MirrorPullback On New Hop',
+    taskPrompt: 'Test writable mirror wipe.',
+    threadType: 'worktree',
+    createWorktree: true,
+    claudeDeps: makeFakeClaudeDeps({
+      dispatchedCalls: mirrorCalls,
+      manualExit: true,
+      pendingExits: mirrorManualExits,
+      syncRemoteMirror: mirrorFakeSync,
+      pullAndResolveMirrorTurn: async () => ({ status: 'applied', turnSeq: 1, fileCount: 0 }),
+    }),
+  });
+  // Seed stale mirrorPullback from Turn 1 before switching via Phase 2 to writable mirror Hop 1
+  updateThreadFieldsOptimistic(openStoreDb(), mirrorThr.threadId, (f) => {
+    f.mirrorPullback = { status: 'failed', lastError: 'stale mirror error', fileCount: 0 };
+    return f;
+  });
+  const mirrorP2Res = await maybeExecuteAsyncFirstTurnFallback({
+    threadId: mirrorThr.threadId,
+    errorMessage: 'HTTP status 503 overload',
+    act: { toolStepCount: 0, hasSubstantiveAssistantText: false, hasTurnError: true },
+    claudeDeps: makeFakeClaudeDeps({
+      dispatchedCalls: mirrorCalls,
+      manualExit: true,
+      pendingExits: mirrorManualExits,
+      syncRemoteMirror: mirrorFakeSync,
+      pullAndResolveMirrorTurn: async () => ({ status: 'applied', turnSeq: 2, fileCount: 0 }),
+    }),
+  });
+  assert.equal(mirrorP2Res.triggered, true);
+  const afterMirrorHop = queryThreadById(openStoreDb(), mirrorThr.threadId);
+  assert.equal(afterMirrorHop.mirrorPullback, undefined, 'P2-2: stale mirrorPullback MUST be deleted unconditionally even on writable remote_mirror');
+  while (mirrorManualExits.length > 0) mirrorManualExits.shift()(0);
+  await waitFor(() => queryThreadById(openStoreDb(), mirrorThr.threadId)?.runState === 'RUN_STATE_IDLE');
+
+  // 4. P2-3: Orphan cancel with remoteVerificationFailed: true retains nextSshSerialLock until TTL
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+    claude: {
+      transport: 'ssh',
+      ssh: { host: 'verify-fail.example', mode: 'stdin_review' },
+    },
+    fallbacks: {
+      modes: { readonly: { engine: 'claude', model: 'sonnet', effort: 'high' } },
+      global: null,
+    },
+  });
+  const p23Exits = [];
+  const aliveSshPids = new Set();
+  const isSshPidAlive = (pid) => aliveSshPids.has(pid);
+  const p23Thr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p2',
+    title: 'P2-3 Keep SSH Lock On RemoteVerifyFail',
+    taskPrompt: 'Test remoteVerificationFailed lock retain.',
+    threadType: 'readonly',
+    createWorktree: false,
+    codexDeps: makeFakeCodexDeps({ manualExit: true, pendingExits: p23Exits, exitCode: 1 }),
+  });
+  const p23Res = await maybeExecuteAsyncFirstTurnFallback({
+    threadId: p23Thr.threadId,
+    errorMessage: 'HTTP status 429 rate_limit',
+    act: { toolStepCount: 0, hasSubstantiveAssistantText: false, hasTurnError: true },
+    claudeDeps: makeFakeClaudeDeps({
+      manualExit: true,
+      pendingExits: [],
+      isPidAlive: isSshPidAlive,
+      killRemoteClaudeProcess: async () => ({
+        ok: false,
+        killed: false,
+        verified: false,
+        status: 'token_mismatch',
+        reason: 'token_mismatch',
+        remoteVerificationFailed: true,
+      }),
+      onSpawn: ({ pid, eventsFilePath }) => {
+        aliveSshPids.add(pid);
+        writeFileSync(
+          eventsFilePath,
+          readFileSync(eventsFilePath, 'utf8') +
+            JSON.stringify({ type: 'pt.ssh_meta', remotePid: 55443, runToken: 'tok-p23' }) +
+            '\n',
+          'utf8',
+        );
+        updateThreadFieldsOptimistic(openStoreDb(), p23Thr.threadId, (f) => {
+          f.canceledAt = new Date().toISOString();
+          return f;
+        });
+      },
+    }),
+  });
+  assert.equal(p23Res.reason, 'stale_after_dispatch');
+  // Next immediate SSH dispatch on verify-fail.example MUST fail with claude_ssh_serial_busy!
+  await assert.rejects(
+    () =>
+      dispatchThread({
+        workspacePath: repoDir,
+        coordinatorId: 'conv-coord-r2p2',
+        title: 'Must See Busy SSH Lock',
+        taskPrompt: 'Verify lock held.',
+        threadType: 'readonly',
+        engine: 'claude',
+        model: 'sonnet',
+        createWorktree: false,
+        claudeDeps: makeFakeClaudeDeps({ manualExit: true, pendingExits: [], isPidAlive: isSshPidAlive }),
+      }),
+    (err) => err?.code === 'claude_ssh_serial_busy',
+  );
+  aliveSshPids.clear();
+  while (p23Exits.length > 0) p23Exits.shift()(0);
+  saveSettings({ scope: 'global', claude: { transport: 'local' } });
+
+  // 5. P2-4: Stop hook receiving reason='no_plan' after concurrent switch suppresses syncCompletionToCoordinator
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'antigravity', readonly: 'antigravity', review: 'antigravity' },
+    fallbacks: {
+      modes: { readonly: { engine: 'codex', model: 'gpt-5.4', effort: 'high' } },
+      global: null,
+    },
+  });
+  const p24Thr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-r2p2',
+    title: 'P2-4 Stop No-Plan Race Suppression',
+    taskPrompt: 'Test no_plan race.',
+    threadType: 'readonly',
+    createWorktree: false,
+  });
+  const p24LogDir = join(env.appDataDir, 'brain', p24Thr.conversationId, '.system_generated', 'logs');
+  mkdirSync(p24LogDir, { recursive: true });
+  writeFileSync(
+    join(p24LogDir, 'transcript.jsonl'),
+    [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'start', created_at: new Date().toISOString() }),
+      JSON.stringify({ step_index: 1, type: 'ERROR_MESSAGE', content: 'HTTP 429 rate_limit', created_at: new Date().toISOString() }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  // Real store wrapper loader that simulates concurrent switch between hook entry query & maybeExecuteAsyncFirstTurnFallback
+  const storeWrapperPath = join(env.tempRoot, 'p24-store-wrapper.mjs');
+  const realStoreUrl = pathToFileURL(join(REPO_ROOT, 'lib', 'store.mjs')).href;
+  const hookPathUrl = pathToFileURL(join(REPO_ROOT, 'scripts', 'hook-handler.mjs')).href;
+  writeFileSync(
+    storeWrapperPath,
+    `import * as realStore from ${JSON.stringify(realStoreUrl)};
+import { openStoreDb, updateThreadFieldsOptimistic } from ${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'lib', 'db.mjs')).href)};
+export * from ${JSON.stringify(realStoreUrl)};
+export async function maybeExecuteAsyncFirstTurnFallback(args) {
+  updateThreadFieldsOptimistic(openStoreDb(), ${JSON.stringify(p24Thr.threadId)}, (f) => {
+    delete f._fallbackPlan;
+    f.engine = 'codex';
+    f.conversationId = 'codex:switched-concurrently';
+    return f;
+  });
+  return realStore.maybeExecuteAsyncFirstTurnFallback(args);
+}
+`,
+    'utf8',
+  );
+  const p24LoaderPath = join(env.tempRoot, 'p24-loader.mjs');
+  writeFileSync(
+    p24LoaderPath,
+    `export async function resolve(specifier, ctx, nextResolve) {
+  if (specifier === '../lib/store.mjs' && !ctx.parentURL.endsWith('p24-store-wrapper.mjs')) {
+    return { url: ${JSON.stringify(pathToFileURL(storeWrapperPath).href)}, shortCircuit: true };
+  }
+  return nextResolve(specifier, ctx);
+}`,
+    'utf8',
+  );
+  const cbBeforeP24 = mockLs.callbacks.length;
+  const p24HookOut = execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `import { register } from 'node:module';
+register(${JSON.stringify(pathToFileURL(p24LoaderPath).href)});
+process.argv = [process.execPath, 'hook-handler.mjs', 'Stop'];
+await import(${JSON.stringify(hookPathUrl)});`,
+    ],
+    {
+      input: JSON.stringify({
+        hookEventName: 'Stop',
+        conversationId: p24Thr.conversationId,
+        transcriptPath: join(p24LogDir, 'transcript.jsonl'),
+        terminationReason: 'NO_TOOL_CALL',
+      }),
+      encoding: 'utf8',
+      env: process.env,
+    },
+  );
+  assert.ok(p24HookOut !== undefined);
+  assert.equal(mockLs.callbacks.length, cbBeforeP24, 'P2-4: Stop hook no_plan after concurrent switch MUST NOT sync completion callback');
 });

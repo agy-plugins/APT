@@ -38,6 +38,7 @@ import {
   hasPostArchiveUserTurnEvidence,
   initCoordinator,
   inspectWorktreeGit,
+  isFallbackSwitchingPlaceholderActive,
   isSameScopeKey,
   isTaskDossierRefreshThread,
   loadSettings,
@@ -999,15 +1000,32 @@ async function main() {
                       const fbRes = await maybeExecuteAsyncFirstTurnFallback({
                         threadId: activeThread.threadId,
                         trigger: 'hook_stop',
+                        caller: 'stop_hook',
                         act: stopAct,
                         errorMessage: stopAct.lastError || '',
                       });
+                      let suppressByNoPlanRace = false;
+                      if (fbRes?.reason === 'no_plan') {
+                        const freshProbe = queryThreadById(db, activeThread.threadId, {
+                          includeTaskPrompt: true,
+                        });
+                        if (
+                          freshProbe &&
+                          ((freshProbe.conversationId && freshProbe.conversationId !== convId) ||
+                            freshProbe.fallbackInfo?.exhausted === true ||
+                            isFallbackSwitchingPlaceholderActive(freshProbe._fallbackPlan))
+                        ) {
+                          suppressByNoPlanRace = true;
+                        }
+                      }
                       suppressCompletionSync = Boolean(
                         fbRes?.triggered ||
+                          fbRes?.deferred ||
                           fbRes?.exhausted ||
                           fbRes?.reason === 'lock_contended' ||
                           fbRes?.reason === 'stale_after_lock' ||
-                          fbRes?.reason === 'stale_after_dispatch',
+                          fbRes?.reason === 'stale_after_dispatch' ||
+                          suppressByNoPlanRace,
                       );
                     }
                   } catch {
@@ -1058,7 +1076,7 @@ async function main() {
                         if (!freshT) return null;
                         if (freshT.conversationId && freshT.conversationId !== convId) return null;
                         if (freshT.fallbackInfo?.exhausted) return null;
-                        if (freshT._fallbackPlan?.switchingHop != null) return null;
+                        if (isFallbackSwitchingPlaceholderActive(freshT._fallbackPlan)) return null;
                         if (freshT.canceledAt) {
                           const freshComp = extractAnyEngineCompletion(
                             freshT,
