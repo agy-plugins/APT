@@ -36388,51 +36388,66 @@
       taskKey: '',
       threadId: tid,
     });
-    if (src === 'coordinator') {
+    if (src === 'coordinator' || src === 'idle') {
       return { kind: 'coordinator', taskKey: '', threadId: '' };
     }
-    if (src === 'tasks' || src === 'task_todos' || src === 'task_threads') {
-      if (cleanTaskKey && dossierSupported) {
-        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
-      }
+    const isTaskCapableSource =
+      src === 'tasks' ||
+      src === 'task_todos' ||
+      src === 'task_threads' ||
+      src === 'task_steps' ||
+      src === 'steps' ||
+      src === 'ready' ||
+      src === 'tracking';
+    if (isTaskCapableSource && cleanTaskKey && dossierSupported) {
+      return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+    }
+    if (
+      src === 'tasks' ||
+      src === 'task_todos' ||
+      src === 'task_threads' ||
+      src === 'steps' ||
+      src === 'task_steps'
+    ) {
       if (cleanThreadId) return threadTarget(cleanThreadId);
-      return { kind: 'coordinator', taskKey: '', threadId: '' };
-    }
-    if (src === 'steps' || src === 'task_steps') {
-      if (cleanThreadId) return threadTarget(cleanThreadId);
-      if (cleanTaskKey && dossierSupported) {
-        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
-      }
-      return { kind: 'coordinator', taskKey: '', threadId: '' };
-    }
-    if (src === 'ready') {
-      if (fKind === 'task' && cleanTaskKey && dossierSupported) {
-        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
-      }
       if (fKind === 'decisions') {
         return { kind: 'decisions', taskKey: '', threadId: '' };
       }
-      if (cleanThreadId) return threadTarget(cleanThreadId);
-      if (cleanTaskKey && dossierSupported) {
-        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
-      }
       return { kind: 'coordinator', taskKey: '', threadId: '' };
     }
-    if (src === 'tracking') {
-      if (fKind === 'task' && cleanTaskKey && dossierSupported) {
-        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
-      }
+    if (src === 'ready' || src === 'tracking') {
       if (fKind === 'decisions') {
         return { kind: 'decisions', taskKey: '', threadId: '' };
-      }
-      if (fKind === 'thread' && cleanThreadId) return threadTarget(cleanThreadId);
-      if (cleanTaskKey && dossierSupported) {
-        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
       }
       if (cleanThreadId) return threadTarget(cleanThreadId);
       return { kind: 'coordinator', taskKey: '', threadId: '' };
     }
     return { kind: 'coordinator', taskKey: '', threadId: '' };
+  }
+
+  function resolveGoalCompanionThreadTaskKey(th, activeTasks) {
+    if (!th || typeof th !== 'object' || !Array.isArray(activeTasks) || activeTasks.length === 0) {
+      return '';
+    }
+    const thTaskId = String(th.taskId || '').trim();
+    const tid = String(th.threadId || '').trim();
+    for (const tk of activeTasks) {
+      if (!tk || typeof tk !== 'object') continue;
+      const tkKey = String(tk.taskKey || tk.id || '').trim();
+      if (!tkKey) continue;
+      const rawLid = String(tk.localId || tk.id || '').trim();
+      if (thTaskId && (thTaskId === tkKey || (rawLid && thTaskId === rawLid))) {
+        return tkKey;
+      }
+      if (
+        tid &&
+        Array.isArray(tk.threadIds) &&
+        tk.threadIds.some((id) => String(id || '').trim() === tid)
+      ) {
+        return tkKey;
+      }
+    }
+    return '';
   }
 
   function resolveGoalCompanionProgressTip(target, source = '', t = typeof L === 'function' ? L() : {}) {
@@ -36744,6 +36759,7 @@
           mood,
           label,
           primaryTaskKey: tkKey,
+          primaryThreadId: String(priorityThread?.threadId || '').trim(),
         });
         rowCounterText = `${rmDone}/${rmTotal}`;
       } else {
@@ -37422,6 +37438,19 @@
 
     // Priority 4: Fallback when neither coordinator steps, task todos, nor thread steps exist
     if (mood === 'ready') {
+      const primaryReadyTh =
+        active.find(
+          (th) =>
+            typeof isGoalCompanionThreadMergeable === 'function' &&
+            isGoalCompanionThreadMergeable(th),
+        ) ||
+        active[0] ||
+        null;
+      const readyTaskKey = primaryReadyTh
+        ? typeof resolveGoalCompanionThreadTaskKey === 'function'
+          ? resolveGoalCompanionThreadTaskKey(primaryReadyTh, activeTasks)
+          : ''
+        : fallbackActiveTaskKey;
       return {
         source: 'ready',
         done: 1,
@@ -37433,8 +37462,8 @@
         activeSegmentIdx: -1,
         label: t.gcProgressReady || 'All ready',
         isReadyComplete: true,
-        primaryTaskKey: fallbackActiveTaskKey,
-        primaryThreadId: String(active[0]?.threadId || '').trim(),
+        primaryTaskKey: readyTaskKey,
+        primaryThreadId: String(primaryReadyTh?.threadId || '').trim(),
       };
     }
     if ((active.length === 0 && !isCoordRunning) || mood === 'idle' || mood === 'unbound') {
@@ -37449,10 +37478,28 @@
         activeSegmentIdx: -1,
         label: t.gcProgressIdle || 'Resting',
         isReadyComplete: false,
-        primaryTaskKey: fallbackActiveTaskKey,
+        primaryTaskKey: '',
         primaryThreadId: '',
       };
     }
+    const primaryTrackTh =
+      active.find(
+        (th) =>
+          typeof isGoalCompanionThreadErrorOrStalled === 'function' &&
+          isGoalCompanionThreadErrorOrStalled(th),
+      ) ||
+      active.find((th) => th && th.bucket === 'waiting') ||
+      active.find(
+        (th) =>
+          typeof isGoalCompanionThreadWorking === 'function' &&
+          isGoalCompanionThreadWorking(th),
+      ) ||
+      active[0] ||
+      null;
+    const trackingTaskKey =
+      primaryTrackTh && typeof resolveGoalCompanionThreadTaskKey === 'function'
+        ? resolveGoalCompanionThreadTaskKey(primaryTrackTh, activeTasks)
+        : '';
     return {
       source: 'tracking',
       done: 0,
@@ -37464,8 +37511,8 @@
       activeSegmentIdx: mood === 'working' || mood === 'turbo' ? 0 : -1,
       label: t.gcProgressTracking || 'In progress',
       isReadyComplete: false,
-      primaryTaskKey: fallbackActiveTaskKey,
-      primaryThreadId: String(active[0]?.threadId || '').trim(),
+      primaryTaskKey: trackingTaskKey,
+      primaryThreadId: String(primaryTrackTh?.threadId || '').trim(),
     };
   }
 

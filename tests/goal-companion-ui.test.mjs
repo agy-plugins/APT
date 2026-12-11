@@ -931,6 +931,7 @@ async function bootGoalCompanionSandbox({
       `    openThreadDrawer,\n` +
       `    openExternalCodexSessionDrawer,\n` +
       `    openTaskDossierDrawer,\n` +
+      `    closeTaskDossierDrawer,\n` +
       `    openRebindCoordinatorModal,\n` +
       `    resetExtraModalBoxes,\n` +
       `    setActiveModalCtx: (v) => { activeModalCtx = v; },\n` +
@@ -941,6 +942,8 @@ async function bootGoalCompanionSandbox({
       `    setSettingsDirty: (v) => { settingsDirtyByUser = Boolean(v); },\n` +
       `    computeGoalCompanionState,\n` +
       `    computeGoalCompanionProgress,\n` +
+      `    resolveGoalCompanionProgressJumpTarget,\n` +
+      `    resolveGoalCompanionProgressTip,\n` +
       `    buildGoalCompanionParallelTracks,\n` +
       `    buildGoalCompanionRatioProgress,\n` +
       `    syncGoalCompanionSegTrackNodes,\n` +
@@ -5627,23 +5630,34 @@ test('tsk-036 D5: review thr-520 fixes — multi-track default global signals, l
     assert.equal(gcEl.getAttribute('data-mood'), 'alert');
     assert.equal(gcEl.querySelectorAll('.gc-track-row.is-selected').length, 0);
 
-    // 4. P2-1 alignment: task with 0 todos/0 steps and error thread (source === 'tracking', focusKind === 'thread')
-    //    must have matching thread progressTip AND jump-progress scrolls/opens t-c-err (NOT dossier)
+    // 4. Unified task progress bar jump: locked tsk-c (error thread t-c-err, 0 todos, 0 steps -> source === 'tracking',
+    //    focusKind === 'thread') keeps .gc-focus-btn jumping to t-c-err, while .gc-prog-btn shows gcProgressTaskTip
+    //    and opens tsk-c View D dossier
     curSnap = {
       ...curSnap,
       degraded: false,
       decisions: [],
     };
     hooks.renderBoard(curSnap);
-    // Lock tsk-c (error thread t-c-err, 0 todos, 0 steps -> progress.source === 'tracking')
     gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-c"]').click();
+    const focusBtnC = gcEl.querySelector('[data-companion-action="jump-focus"]');
     const progBtnC = gcEl.querySelector('[data-companion-action="jump-progress"]');
+    assert.equal(focusBtnC.getAttribute('data-focus-kind'), 'thread');
+    assert.equal(focusBtnC.title, hooks.I18N.en.gcFocusThreadTip);
     assert.equal(progBtnC.getAttribute('data-progress-source'), 'tracking');
-    assert.equal(progBtnC.title, hooks.I18N.en.gcFocusThreadTip);
+    assert.equal(progBtnC.getAttribute('data-task-key'), 'tsk-c');
+    assert.equal(progBtnC.title, hooks.I18N.en.gcProgressTaskTip);
+    assert.equal(progBtnC.getAttribute('aria-label'), hooks.I18N.en.gcProgressTaskTip);
+
     errCard.classList.remove('dec-highlight');
-    progBtnC.click();
+    focusBtnC.click();
     assert.equal(hooks.getState().openDossierTaskKey, '');
     assert.equal(errCard.classList.contains('dec-highlight'), true);
+
+    progBtnC.click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(hooks.getState().openDossierTaskKey, 'tsk-c');
+    hooks.closeTaskDossierDrawer({ refresh: false });
 
     // Unlock back to global
     gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-c"]').click();
@@ -5696,5 +5710,431 @@ test('tsk-036 D5: review thr-520 fixes — multi-track default global signals, l
     assert.equal(hooks.buildGoalCompanionParallelTracks(curSnap).length, 1);
   } finally {
     env.cleanup();
+  }
+});
+
+test('thr-840: task-level progress bar unifies View D dossier jump, keeps non-task & focus-row paths, degrades cleanly without dossier capability, and syncs 3-locale tips', async () => {
+  const makeMultiTrackSnap = () => ({
+    ok: true,
+    scopeKey: '/repo-view-d',
+    projectName: 'ViewD',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-view-d', title: '[Coordinator] ViewD' },
+    coordinatorLive: {
+      isRunning: true,
+      currentStepTitle: 'Coordinating tracks',
+      stepsDone: 2,
+      stepsTotal: 5,
+      stepsPercent: 40,
+    },
+    tasks: [
+      {
+        taskKey: 'tsk-todos',
+        localId: 'tsk-010',
+        title: 'Task Todos',
+        status: 'active',
+        roadmapSummary: { done: 1, total: 4 },
+      },
+      {
+        taskKey: 'tsk-steps',
+        localId: 'tsk-020',
+        title: 'Task Steps',
+        status: 'active',
+      },
+      {
+        taskKey: 'tsk-threads',
+        localId: 'tsk-030',
+        title: 'Task Threads',
+        status: 'active',
+        counts: { active: 2, archived: 1, total: 3 },
+      },
+      {
+        taskKey: 'tsk-tracking',
+        localId: 'tsk-040',
+        title: 'Task Tracking',
+        status: 'active',
+      },
+    ],
+    threads: [
+      {
+        threadId: 't-steps-run',
+        localId: 'thr-201',
+        title: 'Steps Runner',
+        bucket: 'working',
+        archived: false,
+        taskId: 'tsk-steps',
+        stepsProgress: { done: 2, total: 4, currentTitle: 'Step 2 of 4' },
+      },
+      {
+        threadId: 't-threads-a',
+        localId: 'thr-301',
+        title: 'Threads A',
+        bucket: 'working',
+        archived: false,
+        taskId: 'tsk-threads',
+      },
+      {
+        threadId: 't-threads-b',
+        localId: 'thr-302',
+        title: 'Threads B',
+        bucket: 'working',
+        archived: false,
+        taskId: 'tsk-threads',
+      },
+      {
+        threadId: 't-tracking-run',
+        localId: 'thr-401',
+        title: 'Tracking Runner',
+        bucket: 'working',
+        archived: false,
+        taskId: 'tsk-tracking',
+      },
+      {
+        threadId: 't-ug-837',
+        localId: 'thr-837',
+        title: 'Ungrouped Standalone',
+        bucket: 'working',
+        archived: false,
+        stepsProgress: { done: 1, total: 3, currentTitle: 'Standalone step' },
+      },
+    ],
+    decisions: [],
+  });
+
+  // 1. Direct production function contracts + 3-locale I18N symmetry
+  let curSnap = makeMultiTrackSnap();
+  const envSupported = await bootGoalCompanionSandbox({
+    getSnap: () => curSnap,
+    extraCapabilities: ['coordinator_task_dossier'],
+  });
+  try {
+    const { doc, hooks, toggleCalls, fetchUrls } = envSupported;
+    const gcEl = doc.getElementById('goal-companion');
+
+    for (const loc of ['zh-CN', 'zh-TW']) {
+      assert.deepEqual(
+        Object.keys(hooks.I18N[loc]).sort(),
+        Object.keys(hooks.I18N.en).sort(),
+        `I18N.${loc} keys must stay 1:1 symmetric with en`,
+      );
+      assert.equal(String(hooks.I18N[loc].gcProgressTaskTip).includes('\u00B7'), false);
+    }
+
+    // Direct resolveGoalCompanionProgressJumpTarget checks
+    for (const src of ['task_todos', 'task_steps', 'task_threads', 'tracking', 'tasks', 'ready']) {
+      const target = hooks.resolveGoalCompanionProgressJumpTarget({
+        source: src,
+        taskKey: 'tsk-demo',
+        threadId: 'thr-demo',
+        focusKind: 'thread',
+        focusTarget: 'board',
+        dossierSupported: true,
+      });
+      assert.deepEqual(
+        { ...target },
+        { kind: 'task', taskKey: 'tsk-demo', threadId: '' },
+        `${src} with taskKey and dossierSupported=true must resolve to task View D`,
+      );
+      assert.equal(
+        hooks.resolveGoalCompanionProgressTip(target, src, hooks.I18N['zh-CN']),
+        hooks.I18N['zh-CN'].gcProgressTaskTip,
+      );
+    }
+    assert.deepEqual(
+      {
+        ...hooks.resolveGoalCompanionProgressJumpTarget({
+          source: 'coordinator',
+          taskKey: 'tsk-demo',
+          dossierSupported: true,
+        }),
+      },
+      { kind: 'coordinator', taskKey: '', threadId: '' },
+    );
+    assert.deepEqual(
+      {
+        ...hooks.resolveGoalCompanionProgressJumpTarget({
+          source: 'idle',
+          taskKey: 'tsk-demo',
+          dossierSupported: true,
+        }),
+      },
+      { kind: 'coordinator', taskKey: '', threadId: '' },
+    );
+    assert.deepEqual(
+      {
+        ...hooks.resolveGoalCompanionProgressJumpTarget({
+          source: 'steps',
+          taskKey: '',
+          threadId: 't-ug-837',
+          focusKind: 'thread',
+          focusTarget: 'view-b',
+          dossierSupported: true,
+        }),
+      },
+      { kind: 'view-b', taskKey: '', threadId: 't-ug-837' },
+    );
+
+    // 2. Global overview on coordinator live steps keeps jumping to coordinator
+    const progBtn = () => gcEl.querySelector('[data-companion-action="jump-progress"]');
+    const focusBtn = () => gcEl.querySelector('[data-companion-action="jump-focus"]');
+    assert.equal(progBtn().getAttribute('data-progress-source'), 'coordinator');
+    assert.equal(progBtn().title, hooks.I18N.en.gcProgressCoordTip);
+    assert.equal(progBtn().getAttribute('aria-label'), hooks.I18N.en.gcProgressCoordTip);
+    toggleCalls.length = 0;
+    progBtn().click();
+    assert.deepEqual(toggleCalls, ['conv-view-d']);
+    assert.equal(hooks.getState().openDossierTaskKey, '');
+
+    // 3. Locked task tracks across task_todos, task_steps, task_threads, and tracking ALL open View D dossier
+    //    while .gc-focus-btn keeps locating the focused thread
+    const moreBtn = gcEl.querySelector('.gc-tracks-more');
+    if (moreBtn && moreBtn.getAttribute('aria-expanded') !== 'true') {
+      moreBtn.click();
+    }
+    const expectedTaskProgressSources = [
+      ['tsk-todos', 'task_todos', false],
+      ['tsk-steps', 'task_steps', true],
+      ['tsk-threads', 'task_threads', false],
+      ['tsk-tracking', 'tracking', true],
+    ];
+    for (const [taskKey, expectedSrc, expectFocusThread] of expectedTaskProgressSources) {
+      const row = gcEl.querySelector(`.gc-track-row[data-track-key="task:${taskKey}"]`);
+      assert.ok(row, `Missing track row for ${taskKey}`);
+      row.click();
+      assert.equal(progBtn().getAttribute('data-progress-source'), expectedSrc);
+      assert.equal(progBtn().getAttribute('data-task-key'), taskKey);
+      assert.equal(progBtn().title, hooks.I18N.en.gcProgressTaskTip);
+      assert.equal(progBtn().getAttribute('aria-label'), hooks.I18N.en.gcProgressTaskTip);
+
+      // Verify 3-locale tooltip synchronization
+      hooks.applyLocale('zh-CN');
+      assert.equal(progBtn().title, hooks.I18N['zh-CN'].gcProgressTaskTip);
+      assert.equal(progBtn().getAttribute('aria-label'), hooks.I18N['zh-CN'].gcProgressTaskTip);
+      hooks.applyLocale('zh-TW');
+      assert.equal(progBtn().title, hooks.I18N['zh-TW'].gcProgressTaskTip);
+      assert.equal(progBtn().getAttribute('aria-label'), hooks.I18N['zh-TW'].gcProgressTaskTip);
+      hooks.applyLocale('en');
+      assert.equal(progBtn().title, hooks.I18N.en.gcProgressTaskTip);
+
+      if (expectFocusThread) {
+        assert.equal(focusBtn().getAttribute('data-focus-kind'), 'thread');
+        assert.equal(focusBtn().title, hooks.I18N.en.gcFocusThreadTip);
+        const focusTid = focusBtn().getAttribute('data-thread-id');
+        assert.ok(focusTid);
+        focusBtn().click();
+        const thCard = [...doc.querySelectorAll('.o2-th[data-th-card]')].find(
+          (n) => n.dataset.thCard === focusTid,
+        );
+        assert.ok(thCard);
+        assert.equal(thCard.classList.contains('dec-highlight'), true);
+      }
+
+      fetchUrls.length = 0;
+      progBtn().click();
+      await new Promise((r) => setTimeout(r, 15));
+      assert.equal(
+        hooks.getState().openDossierTaskKey,
+        taskKey,
+        `${expectedSrc} progress bar click must open View D dossier for ${taskKey}`,
+      );
+      assert.ok(
+        fetchUrls.some((u) => u.startsWith('/api/task_dossier') && u.includes(`taskId=${taskKey}`)),
+      );
+      hooks.closeTaskDossierDrawer({ refresh: false });
+    }
+
+    // 4. Locked ungrouped standalone thread track (thr-837, no taskKey) keeps View B jump
+    gcEl.querySelector('.gc-track-row[data-track-key="thread:t-ug-837"]').click();
+    assert.equal(progBtn().getAttribute('data-progress-source'), 'steps');
+    assert.equal(progBtn().getAttribute('data-task-key'), null);
+    assert.equal(progBtn().title, hooks.I18N.en.gcFocusThreadViewBTip);
+    assert.equal(progBtn().getAttribute('aria-label'), hooks.I18N.en.gcFocusThreadViewBTip);
+    progBtn().click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(hooks.getState().openDossierTaskKey, '');
+    assert.equal(doc.getElementById('thread-screen').hidden, false);
+    assert.equal(doc.getElementById('board-screen').hidden, true);
+    doc.getElementById('thread-screen').hidden = true;
+    doc.getElementById('board-screen').hidden = false;
+
+    // 5. Global overview task progress with taskKey (tracking & ready attributed to task, plus tasks with thread focus)
+    //    opens View D dossier while .gc-focus-btn keeps thread jump; ungrouped thread & coordinator tracking keep old jumps
+    curSnap = {
+      ok: true,
+      scopeKey: '/repo-view-d',
+      projectName: 'ViewD',
+      currentBranch: 'dev',
+      coordinator: { conversationId: 'conv-view-d', title: '[Coordinator] ViewD' },
+      coordinatorLive: null,
+      tasks: [{ taskKey: 'tsk-global-track', localId: 'tsk-050', title: 'Global Track', status: 'active' }],
+      threads: [
+        {
+          threadId: 't-global-track',
+          localId: 'thr-501',
+          title: 'Global Worker',
+          bucket: 'working',
+          archived: false,
+          taskId: 'tsk-global-track',
+        },
+      ],
+      decisions: [],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.querySelector('.gc-tracks'), null);
+    assert.equal(progBtn().getAttribute('data-progress-source'), 'tracking');
+    assert.equal(progBtn().getAttribute('data-task-key'), 'tsk-global-track');
+    assert.equal(progBtn().title, hooks.I18N.en.gcProgressTaskTip);
+    assert.equal(focusBtn().getAttribute('data-focus-kind'), 'thread');
+    progBtn().click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(hooks.getState().openDossierTaskKey, 'tsk-global-track');
+    hooks.closeTaskDossierDrawer({ refresh: false });
+
+    // Global overview ready attributed to task -> opens View D dossier
+    curSnap = {
+      ...curSnap,
+      threads: [
+        {
+          threadId: 't-global-track',
+          localId: 'thr-501',
+          title: 'Global Ready',
+          bucket: 'idle',
+          archived: false,
+          taskId: 'tsk-global-track',
+        },
+      ],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(progBtn().getAttribute('data-progress-source'), 'ready');
+    assert.equal(progBtn().getAttribute('data-task-key'), 'tsk-global-track');
+    assert.equal(progBtn().title, hooks.I18N.en.gcProgressTaskTip);
+    progBtn().click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(hooks.getState().openDossierTaskKey, 'tsk-global-track');
+    hooks.closeTaskDossierDrawer({ refresh: false });
+
+    // Global overview ungrouped thread alongside unrelated empty task -> must NOT hijack to empty task
+    curSnap = {
+      ...curSnap,
+      tasks: [{ taskKey: 'tsk-unrelated-empty', localId: 'tsk-051', title: 'Empty', status: 'active' }],
+      threads: [
+        {
+          threadId: 't-ug-only',
+          localId: 'thr-837',
+          title: 'Ungrouped Only',
+          bucket: 'working',
+          archived: false,
+        },
+      ],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(progBtn().getAttribute('data-progress-source'), 'tracking');
+    assert.equal(progBtn().getAttribute('data-task-key'), null);
+    assert.equal(progBtn().title, hooks.I18N.en.gcFocusThreadTip);
+    progBtn().click();
+    assert.equal(hooks.getState().openDossierTaskKey, '');
+    const ugCard = [...doc.querySelectorAll('.o2-th[data-th-card]')].find(
+      (n) => n.dataset.thCard === 't-ug-only',
+    );
+    assert.ok(ugCard);
+    assert.equal(ugCard.classList.contains('dec-highlight'), true);
+
+    // Global overview Coordinator running without stepsTotal alongside empty task -> jumps to Coordinator
+    curSnap = {
+      ...curSnap,
+      coordinatorLive: { isRunning: true },
+      threads: [],
+    };
+    hooks.renderBoard(curSnap);
+    toggleCalls.length = 0;
+    assert.equal(progBtn().getAttribute('data-progress-source'), 'tracking');
+    assert.equal(progBtn().getAttribute('data-task-key'), null);
+    assert.equal(progBtn().title, hooks.I18N.en.gcFocusCoordTip);
+    progBtn().click();
+    assert.equal(hooks.getState().openDossierTaskKey, '');
+    assert.deepEqual(toggleCalls, ['conv-view-d']);
+  } finally {
+    envSupported.cleanup();
+  }
+
+  // 6. Legacy backend without coordinator_task_dossier capability (!supportsTaskDossier)
+  //    gracefully degrades to thread / decisions / coordinator fallback without throwing or dead button
+  const legacySnap = makeMultiTrackSnap();
+  const envLegacy = await bootGoalCompanionSandbox({
+    getSnap: () => legacySnap,
+    extraCapabilities: [],
+  });
+  try {
+    const { doc, hooks, toggleCalls, fetchUrls } = envLegacy;
+    const gcEl = doc.getElementById('goal-companion');
+    const progBtn = () => gcEl.querySelector('[data-companion-action="jump-progress"]');
+
+    assert.deepEqual(
+      {
+        ...hooks.resolveGoalCompanionProgressJumpTarget({
+          source: 'task_steps',
+          taskKey: 'tsk-steps',
+          threadId: 't-steps-run',
+          focusKind: 'thread',
+          dossierSupported: false,
+        }),
+      },
+      { kind: 'thread', taskKey: '', threadId: 't-steps-run' },
+    );
+    assert.deepEqual(
+      {
+        ...hooks.resolveGoalCompanionProgressJumpTarget({
+          source: 'task_todos',
+          taskKey: 'tsk-todos',
+          threadId: '',
+          focusKind: 'decisions',
+          dossierSupported: false,
+        }),
+      },
+      { kind: 'decisions', taskKey: '', threadId: '' },
+    );
+    assert.deepEqual(
+      {
+        ...hooks.resolveGoalCompanionProgressJumpTarget({
+          source: 'task_todos',
+          taskKey: 'tsk-todos',
+          threadId: '',
+          focusKind: 'task',
+          dossierSupported: false,
+        }),
+      },
+      { kind: 'coordinator', taskKey: '', threadId: '' },
+    );
+
+    const moreBtn = gcEl.querySelector('.gc-tracks-more');
+    if (moreBtn && moreBtn.getAttribute('aria-expanded') !== 'true') {
+      moreBtn.click();
+    }
+
+    // Locked task_steps without dossier capability -> falls back to thread jump + gcProgressThreadTip
+    gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-steps"]').click();
+    assert.equal(progBtn().getAttribute('data-progress-source'), 'task_steps');
+    assert.equal(progBtn().title, hooks.I18N.en.gcProgressThreadTip);
+    assert.equal(progBtn().getAttribute('aria-label'), hooks.I18N.en.gcProgressThreadTip);
+    fetchUrls.length = 0;
+    progBtn().click();
+    assert.equal(hooks.getState().openDossierTaskKey, '');
+    assert.equal(fetchUrls.some((u) => u.startsWith('/api/task_dossier')), false);
+    const stepsCard = [...doc.querySelectorAll('.o2-th[data-th-card]')].find(
+      (n) => n.dataset.thCard === 't-steps-run',
+    );
+    assert.ok(stepsCard);
+    assert.equal(stepsCard.classList.contains('dec-highlight'), true);
+
+    // Locked task_todos with 0 threads without dossier capability -> falls back to coordinator (never dead)
+    gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-todos"]').click();
+    assert.equal(progBtn().getAttribute('data-progress-source'), 'task_todos');
+    assert.equal(progBtn().title, hooks.I18N.en.gcFocusCoordTip);
+    toggleCalls.length = 0;
+    progBtn().click();
+    assert.equal(hooks.getState().openDossierTaskKey, '');
+    assert.deepEqual(toggleCalls, ['conv-view-d']);
+  } finally {
+    envLegacy.cleanup();
   }
 });
