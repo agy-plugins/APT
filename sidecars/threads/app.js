@@ -1758,6 +1758,11 @@
       coordTaskArchEmpty: 'No archived threads linked to this task.',
       coordTaskArchLoadErr: 'Failed to load linked archived threads',
       coordTaskArchRetryBtn: 'Retry',
+      archSortAria: 'Sort archived threads',
+      archSortDescLabel: 'Newest',
+      archSortAscLabel: 'Oldest',
+      archSortDescTip: 'Newest archived or created threads first (descending)',
+      archSortAscTip: 'Oldest archived or created threads first (ascending)',
       coordTaskLaneBlocked: 'Needs attention',
       coordTaskLaneActive: 'In progress',
       coordTaskLaneCompleted: 'Completed',
@@ -4345,6 +4350,11 @@
       coordTaskArchEmpty: '该任务下暂无已归档关联线程。',
       coordTaskArchLoadErr: '加载已归档关联线程失败',
       coordTaskArchRetryBtn: '重试',
+      archSortAria: '排序已归档线程',
+      archSortDescLabel: '倒序',
+      archSortAscLabel: '顺序',
+      archSortDescTip: '按最新时间倒序排列（最新在前）',
+      archSortAscTip: '按最早时间顺序排列（最早在前）',
       coordTaskLaneBlocked: '待关注',
       coordTaskLaneActive: '进行中',
       coordTaskLaneCompleted: '已完成',
@@ -6896,6 +6906,11 @@
       coordTaskArchEmpty: '此任務下暫無已封存關聯執行緒。',
       coordTaskArchLoadErr: '載入已封存關聯執行緒失敗',
       coordTaskArchRetryBtn: '重試',
+      archSortAria: '排序已封存執行緒',
+      archSortDescLabel: '倒序',
+      archSortAscLabel: '順序',
+      archSortDescTip: '按最新時間倒序排列（最新在前）',
+      archSortAscTip: '按最早時間順序排列（最早在前）',
       coordTaskLaneBlocked: '待關注',
       coordTaskLaneActive: '進行中',
       coordTaskLaneCompleted: '已完成',
@@ -7914,6 +7929,31 @@
   let sortMode = 'priority'; // 'priority' | 'recent'
   let archivedFilterMode = 'all'; // 'all' | 'pending_worktree'
   let archivedSubtab = 'threads'; // 'threads' | 'external_codex'
+  const ARCHIVED_SORT_STORAGE_KEY = 'apt.archivedSortOrder';
+  const DETAIL_ARCHIVED_SORT_STORAGE_KEY = 'apt.detailArchivedSortOrder';
+  function readArchivedSortOrderPref(storageKey = ARCHIVED_SORT_STORAGE_KEY) {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return 'desc';
+      const raw = String(storage.getItem(storageKey) || '').trim().toLowerCase();
+      return raw === 'asc' ? 'asc' : 'desc';
+    } catch {
+      return 'desc';
+    }
+  }
+  function writeArchivedSortOrderPref(storageKey = ARCHIVED_SORT_STORAGE_KEY, nextOrder = 'desc') {
+    const val = nextOrder === 'asc' ? 'asc' : 'desc';
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      storage.setItem(storageKey, val);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  let archivedSortOrder = readArchivedSortOrderPref(ARCHIVED_SORT_STORAGE_KEY); // 'desc' | 'asc'
+  let detailArchivedSortOrder = readArchivedSortOrderPref(DETAIL_ARCHIVED_SORT_STORAGE_KEY); // 'desc' | 'asc'
   const THREADS_SECTION_COLLAPSED_STORAGE_KEY = 'apt.threadsSectionCollapsed';
   function getSafeLocalStorage() {
     try {
@@ -11659,6 +11699,9 @@
     if (lblArchTasksSec) lblArchTasksSec.textContent = t.archivedTasksSecTitle;
     if (typeof syncArchivedTaskFilterSelect === 'function') {
       syncArchivedTaskFilterSelect();
+    }
+    if (typeof syncArchivedSortBar === 'function') {
+      syncArchivedSortBar();
     }
     if (typeof syncArchivedSearchToolbar === 'function') {
       syncArchivedSearchToolbar(typeof lastSnap !== 'undefined' ? lastSnap : null);
@@ -17419,9 +17462,17 @@
         } else if (detailEntry?.error) {
           archBodyHtml = `<div class="pt-ctask-arch-state is-err">${esc(detailEntry.error)} <button type="button" class="row-act" data-action="coord-task-arch-retry" data-task-key="${esc(taskKey)}">${esc(t.coordTaskArchRetryBtn)}</button></div>`;
         } else if (detailEntry?.loaded || detailEntry?.task) {
-          const archThreads = (Array.isArray(detailEntry.task?.threads) ? detailEntry.task.threads : []).filter(
+          const rawArchThreads = (Array.isArray(detailEntry.task?.threads) ? detailEntry.task.threads : []).filter(
             (th) => th && th.archived,
           );
+          const archOrder =
+            typeof detailArchivedSortOrder !== 'undefined' && detailArchivedSortOrder === 'asc'
+              ? 'asc'
+              : 'desc';
+          const archThreads =
+            typeof sortArchivedThreadsByOrder === 'function'
+              ? sortArchivedThreadsByOrder(rawArchThreads, archOrder, { defaultDir: 'asc_input' })
+              : rawArchThreads;
           archBodyHtml = archThreads.length
             ? archThreads.map(renderSwarmRow).join('')
             : `<div class="pt-ctask-arch-state">${esc(t.coordTaskArchEmpty)}</div>`;
@@ -18021,10 +18072,16 @@
         { loaded: false },
       );
     }
-    const archThreads = (Array.isArray(entry.task?.threads) ? entry.task.threads : []).filter(
+    const rawArchThreads = (Array.isArray(entry.task?.threads) ? entry.task.threads : []).filter(
       (th) => th && th.archived && th.purpose !== 'task_dossier_refresh',
     );
-    if (!archThreads.length) return stateView('', esc(t.coordTaskArchEmpty));
+    if (!rawArchThreads.length) return stateView('', esc(t.coordTaskArchEmpty));
+    const archOrder =
+      typeof detailArchivedSortOrder !== 'undefined' && detailArchivedSortOrder === 'asc' ? 'asc' : 'desc';
+    const archThreads =
+      typeof sortArchivedThreadsByOrder === 'function'
+        ? sortArchivedThreadsByOrder(rawArchThreads, archOrder, { defaultDir: 'asc_input' })
+        : rawArchThreads;
     const taskLookup = new Map();
     for (const ref of [task?.taskKey, task?.localId, task?.id]) {
       const cleanRef = String(ref || '').trim();
@@ -18061,7 +18118,10 @@
           : `${archView.shown} / ${archView.total}`
         : '';
     const clearTip = t.coordTaskDetailArchClearTip || '';
-    return `<div class="pt-ctask-detail-arch-search" data-detail-slot="arch-toolbar"${isHidden ? ' hidden' : ''}><div class="pt-ctask-detail-arch-field"><span class="pt-ctask-detail-arch-ico" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></span><input type="text" id="coord-task-detail-arch-input" class="pt-ctask-detail-arch-input" data-task-key="${esc(taskKey)}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="${esc(t.coordTaskDetailArchSearchPh || '')}" aria-label="${esc(t.coordTaskDetailArchSearchAria || '')}" value="${esc(query)}"><button type="button" class="pt-ctask-detail-arch-clear" data-action="coord-task-detail-arch-clear" title="${esc(clearTip)}" aria-label="${esc(clearTip)}"${query ? '' : ' hidden'}>×</button></div><span class="pt-ctask-detail-arch-count tabular" aria-live="polite">${esc(countText)}</span></div>`;
+    const sortOrder =
+      typeof detailArchivedSortOrder !== 'undefined' && detailArchivedSortOrder === 'asc' ? 'asc' : 'desc';
+    const sortHtml = `<div class="pt-arch-sort-group" role="group" aria-label="${esc(t.archSortAria || '')}"><button type="button" class="pt-arch-sort-btn${sortOrder === 'desc' ? ' is-active' : ''}" data-action="coord-task-detail-arch-sort" data-sort="desc" aria-pressed="${sortOrder === 'desc' ? 'true' : 'false'}" title="${esc(t.archSortDescTip || '')}">${esc(t.archSortDescLabel || 'Newest')}</button><button type="button" class="pt-arch-sort-btn${sortOrder === 'asc' ? ' is-active' : ''}" data-action="coord-task-detail-arch-sort" data-sort="asc" aria-pressed="${sortOrder === 'asc' ? 'true' : 'false'}" title="${esc(t.archSortAscTip || '')}">${esc(t.archSortAscLabel || 'Oldest')}</button></div>`;
+    return `<div class="pt-ctask-detail-arch-search" data-detail-slot="arch-toolbar"${isHidden ? ' hidden' : ''}><div class="pt-ctask-detail-arch-field"><span class="pt-ctask-detail-arch-ico" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></span><input type="text" id="coord-task-detail-arch-input" class="pt-ctask-detail-arch-input" data-task-key="${esc(taskKey)}" maxlength="200" autocomplete="off" spellcheck="false" placeholder="${esc(t.coordTaskDetailArchSearchPh || '')}" aria-label="${esc(t.coordTaskDetailArchSearchAria || '')}" value="${esc(query)}"><button type="button" class="pt-ctask-detail-arch-clear" data-action="coord-task-detail-arch-clear" title="${esc(clearTip)}" aria-label="${esc(clearTip)}"${query ? '' : ' hidden'}>×</button></div><div class="pt-ctask-detail-arch-meta"><span class="pt-ctask-detail-arch-count tabular" aria-live="polite">${esc(countText)}</span>${sortHtml}</div></div>`;
   }
 
   function getCoordTaskDetailFoldState(threads = [], t = L()) {
@@ -18243,6 +18303,28 @@
     if (Boolean(clearBtn.hidden) !== nextHidden) clearBtn.hidden = nextHidden;
   }
 
+  function setDetailArchivedSortOrder(nextOrder) {
+    const normalized = String(nextOrder || '').trim().toLowerCase() === 'asc' ? 'asc' : 'desc';
+    const cur = typeof detailArchivedSortOrder !== 'undefined' ? detailArchivedSortOrder : 'desc';
+    if (cur === normalized) return false;
+    if (typeof detailArchivedSortOrder !== 'undefined') detailArchivedSortOrder = normalized;
+    if (typeof writeArchivedSortOrderPref === 'function') {
+      writeArchivedSortOrderPref(
+        typeof DETAIL_ARCHIVED_SORT_STORAGE_KEY !== 'undefined'
+          ? DETAIL_ARCHIVED_SORT_STORAGE_KEY
+          : 'apt.detailArchivedSortOrder',
+        normalized,
+      );
+    }
+    const pageSize =
+      typeof COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE === 'number' ? COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE : 20;
+    if (typeof detailArchivedVisibleLimit !== 'undefined') {
+      detailArchivedVisibleLimit = pageSize;
+    }
+    rerenderThreadsWorkspace();
+    return true;
+  }
+
   function commitDetailArchivedQuery(rawValue, { force = false } = {}) {
     if (typeof detailArchivedDebounceTimer !== 'undefined' && detailArchivedDebounceTimer) {
       if (typeof clearTimeout === 'function') clearTimeout(detailArchivedDebounceTimer);
@@ -18402,6 +18484,15 @@
       focusThreadsElementSafely(findCoordTaskDetailArchInput(container));
       return true;
     }
+    if (action === 'coord-task-detail-arch-sort') {
+      const nextOrder = actionEl?.dataset?.sort === 'asc' ? 'asc' : 'desc';
+      const scope = container && typeof container.querySelector === 'function' ? container : null;
+      setDetailArchivedSortOrder(nextOrder);
+      focusThreadsElementSafely(
+        scope?.querySelector?.(`[data-action="coord-task-detail-arch-sort"][data-sort="${nextOrder}"]`) || null,
+      );
+      return true;
+    }
     if (action === 'coord-detail-fold-threads') {
       if (actionEl?.disabled || actionEl?.hidden) return true;
       const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
@@ -18506,6 +18597,21 @@
       }
       const navKeys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
       if (!navKeys.includes(e.key)) return;
+      const sortBtnEl = e?.target?.closest?.('.pt-arch-sort-btn');
+      if (sortBtnEl && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        const sortGroup = sortBtnEl.closest?.('.pt-arch-sort-group');
+        const sortBtns = [...(sortGroup?.querySelectorAll?.('.pt-arch-sort-btn') || [])];
+        if (sortBtns.length >= 2) {
+          const curIdx = sortBtns.indexOf(sortBtnEl);
+          const delta = e.key === 'ArrowRight' ? 1 : -1;
+          const nextBtn = sortBtns[(Math.max(0, curIdx) + delta + sortBtns.length) % sortBtns.length];
+          if (nextBtn) {
+            e.preventDefault?.();
+            nextBtn.click?.();
+            return;
+          }
+        }
+      }
       const tabEl = e?.target?.closest?.('.pt-ctask-detail-tab');
       const itemEl = !tabEl ? e?.target?.closest?.('.pt-ctask-master-item') : null;
       const groupEl = tabEl
@@ -19227,6 +19333,50 @@
       out.push(s);
     }
     return out;
+  }
+
+  function parseArchivedThreadSortTsMs(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return 0;
+    const ms = Date.parse(s);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  function resolveArchivedThreadSortSeq(th) {
+    const seq = Number(th?.projectSeq);
+    return Number.isFinite(seq) && seq > 0 ? seq : 0;
+  }
+
+  function sortArchivedThreadsByOrder(list = [], order = 'desc', { defaultDir = 'desc_input' } = {}) {
+    const arr = Array.isArray(list) ? list : [];
+    if (arr.length <= 1) return [...arr];
+    const normOrder = String(order || '').trim().toLowerCase() === 'asc' ? 'asc' : 'desc';
+    const dir = normOrder === 'asc' ? 1 : -1;
+    const keyed = arr.map((item, idx) => {
+      const th = item || {};
+      const archMs = parseArchivedThreadSortTsMs(th.archivedAt);
+      const updMs = parseArchivedThreadSortTsMs(th.updatedAt);
+      const creMs = parseArchivedThreadSortTsMs(th.createdAt);
+      return {
+        item,
+        idx,
+        effMs: archMs || updMs || creMs,
+        updMs: updMs || creMs,
+        creMs,
+        seq: resolveArchivedThreadSortSeq(th),
+      };
+    });
+    keyed.sort((a, b) => {
+      if (a.effMs !== b.effMs) return dir * (a.effMs - b.effMs);
+      if (a.updMs !== b.updMs) return dir * (a.updMs - b.updMs);
+      if (a.creMs !== b.creMs) return dir * (a.creMs - b.creMs);
+      if (a.seq !== b.seq) return dir * (a.seq - b.seq);
+      if (defaultDir === 'asc_input') {
+        return normOrder === 'asc' ? a.idx - b.idx : b.idx - a.idx;
+      }
+      return normOrder === 'asc' ? b.idx - a.idx : a.idx - b.idx;
+    });
+    return keyed.map((entry) => entry.item);
   }
 
   function getVisibleArchivedThreads(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
@@ -20691,9 +20841,15 @@
         } else if (detailEntry?.error) {
           threadsHtml = `<div class="pt-ctask-arch-state is-err">${esc(detailEntry.error)} <button type="button" class="row-act" data-action="coord-task-arch-retry" data-task-key="${esc(tkKey)}">${esc(lt.coordTaskArchRetryBtn)}</button></div>`;
         } else if (detailEntry?.loaded || detailEntry?.task) {
-          const archThreads = (
+          const rawArchThreads = (
             Array.isArray(detailEntry.task?.threads) ? detailEntry.task.threads : []
           ).filter((th) => th && th.archived && th.purpose !== 'task_dossier_refresh');
+          const archOrder =
+            typeof archivedSortOrder !== 'undefined' && archivedSortOrder === 'asc' ? 'asc' : 'desc';
+          const archThreads =
+            typeof sortArchivedThreadsByOrder === 'function'
+              ? sortArchivedThreadsByOrder(rawArchThreads, archOrder, { defaultDir: 'asc_input' })
+              : rawArchThreads;
           threadsHtml = archThreads.length
             ? archThreads.map(renderSwarmRow).join('')
             : `<div class="pt-ctask-arch-state">${esc(lt.coordTaskArchEmpty)}</div>`;
@@ -43414,6 +43570,39 @@
     if (typeof syncArchivedThreadsCollapsedUi === 'function') {
       syncArchivedThreadsCollapsedUi();
     }
+    if (typeof syncArchivedSortBar === 'function') {
+      syncArchivedSortBar();
+    }
+  }
+
+  function syncArchivedSortBar(
+    activeSort = typeof archivedSortOrder !== 'undefined' ? archivedSortOrder : 'desc',
+  ) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const t = typeof L === 'function' ? L() : {};
+    const sortBar = document.getElementById('archived-sort-bar');
+    const btnDesc = document.getElementById('btn-arch-sort-desc');
+    const btnAsc = document.getElementById('btn-arch-sort-asc');
+    const lblDesc = document.getElementById('lbl-arch-sort-desc');
+    const lblAsc = document.getElementById('lbl-arch-sort-asc');
+    const isAsc = activeSort === 'asc';
+    if (sortBar && typeof sortBar.setAttribute === 'function' && t.archSortAria) {
+      sortBar.setAttribute('aria-label', t.archSortAria);
+    }
+    if (lblDesc && t.archSortDescLabel) lblDesc.textContent = t.archSortDescLabel;
+    if (lblAsc && t.archSortAscLabel) lblAsc.textContent = t.archSortAscLabel;
+    if (btnDesc) {
+      btnDesc.classList?.toggle?.('is-active', !isAsc);
+      btnDesc.setAttribute?.('aria-pressed', !isAsc ? 'true' : 'false');
+      if (t.archSortDescTip) btnDesc.title = t.archSortDescTip;
+      if (!lblDesc && t.archSortDescLabel) btnDesc.textContent = t.archSortDescLabel;
+    }
+    if (btnAsc) {
+      btnAsc.classList?.toggle?.('is-active', isAsc);
+      btnAsc.setAttribute?.('aria-pressed', isAsc ? 'true' : 'false');
+      if (t.archSortAscTip) btnAsc.title = t.archSortAscTip;
+      if (!lblAsc && t.archSortAscLabel) btnAsc.textContent = t.archSortAscLabel;
+    }
   }
 
   function bindArchivedFilterEvents(root = document) {
@@ -43446,6 +43635,40 @@
           }
         } else if (typeof clearCollapsibleReveal === 'function' && archTarget) {
           clearCollapsibleReveal(archTarget);
+        }
+      });
+    }
+    const sortBar = root?.getElementById
+      ? root.getElementById('archived-sort-bar')
+      : root?.querySelector?.('#archived-sort-bar');
+    if (sortBar && sortBar.dataset?.boundArchSort !== '1') {
+      if (sortBar.dataset) sortBar.dataset.boundArchSort = '1';
+      sortBar.addEventListener('click', (e) => {
+        const btn =
+          e.target?.closest?.('button[data-arch-sort]') ||
+          (e.target?.dataset?.archSort ? e.target : null);
+        if (!btn) return;
+        e.stopPropagation?.();
+        if (typeof setArchivedSortOrder === 'function') {
+          setArchivedSortOrder(btn.dataset.archSort);
+        }
+      });
+      sortBar.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        const buttons = [...(sortBar.querySelectorAll?.('button[data-arch-sort]') || [])];
+        if (buttons.length < 2) return;
+        const curOrder =
+          typeof archivedSortOrder !== 'undefined' && archivedSortOrder === 'asc' ? 'asc' : 'desc';
+        const curIdx = buttons.findIndex(
+          (b) => b === document.activeElement || b.dataset?.archSort === curOrder,
+        );
+        const delta = e.key === 'ArrowRight' ? 1 : -1;
+        const nextBtn = buttons[(Math.max(0, curIdx) + delta + buttons.length) % buttons.length];
+        if (!nextBtn) return;
+        e.preventDefault();
+        nextBtn.focus?.();
+        if (typeof setArchivedSortOrder === 'function') {
+          setArchivedSortOrder(nextBtn.dataset.archSort);
         }
       });
     }
@@ -43536,6 +43759,54 @@
                 ? cachedArchivedThreads.filter((x) => x && x.purpose !== 'task_dossier_refresh')
                 : [];
           })();
+    if (typeof renderArchivedPane === 'function') {
+      const archCnt =
+        lastSnap?.archivedCount !== null &&
+        lastSnap?.archivedCount !== undefined &&
+        lastSnap?.archivedCount !== '' &&
+        Number.isFinite(Number(lastSnap.archivedCount))
+          ? Math.max(0, Number(lastSnap.archivedCount))
+          : archived.length;
+      renderArchivedPane(archived, archCnt, lastSnap);
+    } else if (lastSnap) {
+      renderBoard(lastSnap);
+    }
+    return true;
+  }
+
+  function setArchivedSortOrder(nextOrder) {
+    const normalized = String(nextOrder || '').trim().toLowerCase() === 'asc' ? 'asc' : 'desc';
+    if (
+      typeof archivedThreadsCollapsed !== 'undefined' &&
+      archivedThreadsCollapsed &&
+      typeof setArchivedThreadsCollapsed === 'function'
+    ) {
+      setArchivedThreadsCollapsed(false);
+    }
+    const prevOrder =
+      typeof archivedSortOrder !== 'undefined' && archivedSortOrder === 'asc' ? 'asc' : 'desc';
+    if (prevOrder === normalized) return false;
+    if (typeof archivedSortOrder !== 'undefined') archivedSortOrder = normalized;
+    if (typeof writeArchivedSortOrderPref === 'function') {
+      writeArchivedSortOrderPref(
+        typeof ARCHIVED_SORT_STORAGE_KEY !== 'undefined'
+          ? ARCHIVED_SORT_STORAGE_KEY
+          : 'apt.archivedSortOrder',
+        normalized,
+      );
+    }
+    if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+    if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+    if (typeof lastArchivedTasksSecRenderKey !== 'undefined') lastArchivedTasksSecRenderKey = '';
+    const resetPageSize =
+      typeof ARCHIVED_PAGE_SIZE === 'number' && ARCHIVED_PAGE_SIZE > 0 ? ARCHIVED_PAGE_SIZE : 20;
+    if (typeof archivedVisibleLimit !== 'undefined') archivedVisibleLimit = resetPageSize;
+    if (typeof renderArchivedPane === 'function') {
+      renderArchivedPane._visLimit = resetPageSize;
+      renderArchivedPane._renderKey = '';
+    }
+    const archived =
+      typeof getVisibleArchivedThreads === 'function' ? getVisibleArchivedThreads(lastSnap) : [];
     if (typeof renderArchivedPane === 'function') {
       const archCnt =
         lastSnap?.archivedCount !== null &&
@@ -43896,10 +44167,16 @@
       typeof filterArchivedThreads === 'function'
         ? filterArchivedThreads(archived, 'all', activeTaskFilter, searchOpts)
         : archived;
-    const filtered =
+    const rawFiltered =
       typeof filterArchivedThreads === 'function'
         ? filterArchivedThreads(archived, activeFilter, activeTaskFilter, searchOpts)
         : archived;
+    const activeSortOrder =
+      typeof archivedSortOrder !== 'undefined' && archivedSortOrder === 'asc' ? 'asc' : 'desc';
+    const filtered =
+      activeSortOrder === 'asc' && typeof sortArchivedThreadsByOrder === 'function'
+        ? sortArchivedThreadsByOrder(rawFiltered, 'asc', { defaultDir: 'desc_input' })
+        : rawFiltered;
     const hasExplicitArchivedCount =
       snap &&
       snap.archivedCount !== null &&
@@ -43938,6 +44215,7 @@
             visibleItems: visiblePrev,
             searchQuery: curQuery,
             selectedLabels: curSelLabels,
+            sortOrder: activeSortOrder,
           })
         : '';
     const storedPrevKey =
@@ -44034,6 +44312,7 @@
             visibleItems: visibleAfter,
             searchQuery: curQuery,
             selectedLabels: curSelLabels,
+            sortOrder: activeSortOrder,
           })
         : '';
     if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = syncedKey;
@@ -44209,7 +44488,13 @@
         : baseTaskFiltered;
     const pendingThreads = taskFiltered.filter(isPendingWt);
     const pendingCount = pendingThreads.length;
-    const filtered = activeFilter === 'pending_worktree' ? pendingThreads : taskFiltered;
+    const rawFiltered = activeFilter === 'pending_worktree' ? pendingThreads : taskFiltered;
+    const activeSortOrder =
+      typeof archivedSortOrder !== 'undefined' && archivedSortOrder === 'asc' ? 'asc' : 'desc';
+    const filtered =
+      activeSortOrder === 'asc' && typeof sortArchivedThreadsByOrder === 'function'
+        ? sortArchivedThreadsByOrder(rawFiltered, 'asc', { defaultDir: 'desc_input' })
+        : rawFiltered;
     const pageSize =
       typeof ARCHIVED_PAGE_SIZE === 'number' && ARCHIVED_PAGE_SIZE > 0
         ? ARCHIVED_PAGE_SIZE
@@ -44236,6 +44521,7 @@
       visibleItems,
       searchQuery: curQuery,
       selectedLabels: curSelLabels,
+      sortOrder: activeSortOrder,
     });
     const prevArchKey =
       typeof lastArchivedRenderKey !== 'undefined'
@@ -44373,6 +44659,14 @@
                   <span id="cnt-arch-pending-wt" class="arch-filter-count tabular${pendingCount > 0 ? ' is-warn' : ''}">${pendingCount}</span>
                 </button>
               </div>
+              <div id="archived-sort-bar" class="pt-arch-sort-group" role="group" aria-label="${esc(t.archSortAria || '')}">
+                <button type="button" id="btn-arch-sort-desc" class="pt-arch-sort-btn${activeSortOrder === 'desc' ? ' is-active' : ''}" data-arch-sort="desc" aria-pressed="${activeSortOrder === 'desc' ? 'true' : 'false'}" title="${esc(t.archSortDescTip || '')}">
+                  <span id="lbl-arch-sort-desc" class="pt-arch-sort-lbl">${esc(t.archSortDescLabel || 'Newest')}</span>
+                </button>
+                <button type="button" id="btn-arch-sort-asc" class="pt-arch-sort-btn${activeSortOrder === 'asc' ? ' is-active' : ''}" data-arch-sort="asc" aria-pressed="${activeSortOrder === 'asc' ? 'true' : 'false'}" title="${esc(t.archSortAscTip || '')}">
+                  <span id="lbl-arch-sort-asc" class="pt-arch-sort-lbl">${esc(t.archSortAscLabel || 'Oldest')}</span>
+                </button>
+              </div>
             </div>
             ${listHtml}
           </div>
@@ -44430,6 +44724,7 @@
     visibleItems = [],
     searchQuery = undefined,
     selectedLabels = undefined,
+    sortOrder = undefined,
   } = {}) {
     const q =
       searchQuery !== undefined
@@ -44556,6 +44851,12 @@
       filteredLen: Array.isArray(filtered) ? filtered.length : 0,
       activeFilter,
       activeTaskFilter: normTaskFilter,
+      sortOrder:
+        sortOrder !== undefined
+          ? String(sortOrder || 'desc')
+          : typeof archivedSortOrder !== 'undefined' && archivedSortOrder === 'asc'
+            ? 'asc'
+            : 'desc',
       searchQuery: q,
       selectedLabels: selLabels,
       taskSearchMetaSig,

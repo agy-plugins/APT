@@ -13261,6 +13261,76 @@ button.row-act.act-legacy-split:disabled {
   border-color: transparent;
 }
 
+.pt-arch-sort-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  max-width: 100%;
+  min-width: 0;
+  flex: none;
+  border-radius: var(--pt-r-md);
+  background: var(--pt-surface-2);
+  border: 1px solid var(--pt-line);
+}
+
+.pt-arch-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--pt-r-sm);
+  background: transparent;
+  color: var(--pt-sub);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color 0.14s var(--pt-ease), color 0.14s var(--pt-ease), border-color 0.14s var(--pt-ease), box-shadow 0.14s var(--pt-ease);
+}
+
+.pt-arch-sort-btn:hover:not(.is-active) {
+  background: var(--pt-hover);
+  color: var(--pt-fg);
+}
+
+.pt-arch-sort-btn.is-active {
+  background: var(--pt-bg);
+  color: var(--pt-fg);
+  font-weight: 600;
+  border-color: var(--pt-line);
+  box-shadow: var(--pt-shadow-sm);
+}
+
+.pt-arch-sort-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--pt-accent) 70%, transparent);
+  outline-offset: 1px;
+}
+
+:root[data-theme="light"] .pt-arch-sort-group {
+  background: var(--pt-surface-2);
+  border-color: var(--pt-line);
+}
+
+:root[data-theme="light"] .pt-arch-sort-btn.is-active {
+  background: #ffffff;
+  border-color: var(--pt-line);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.pt-ctask-detail-arch-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+}
+
 @media (max-width: 320px) {
   .archived-card-hdr {
     gap: 5px 6px;
@@ -13276,6 +13346,11 @@ button.row-act.act-legacy-split:disabled {
     height: 14px;
     padding: 0 4px;
     font-size: 9.5px;
+  }
+  .pt-arch-sort-btn {
+    height: 21px;
+    padding: 0 6px;
+    font-size: 10.5px;
   }
 }
 
