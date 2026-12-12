@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readFileSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -463,7 +464,11 @@ function createFullTodoWorkbenchHarness({
       this.disabled = false;
       this.value = '';
       this.checked = false;
+      this.scrollLeft = 0;
       this.scrollTop = 0;
+      this._ownScrollWidth = undefined;
+      this._ownClientWidth = undefined;
+      this._ownOffsetWidth = undefined;
       this.dataset = new Proxy(
         {},
         {
@@ -499,6 +504,36 @@ function createFullTodoWorkbenchHarness({
     }
     set className(v) {
       this._attrs.set('class', String(v || ''));
+    }
+    get scrollWidth() {
+      if (this._ownScrollWidth !== undefined) return this._ownScrollWidth;
+      if (this.classList.contains('pt-gantt-scroll')) {
+        return Number(this.ownerDocument?.__ganttLayoutSpec?.scrollWidth) || 0;
+      }
+      return 0;
+    }
+    set scrollWidth(v) {
+      this._ownScrollWidth = Number(v);
+    }
+    get clientWidth() {
+      if (this._ownClientWidth !== undefined) return this._ownClientWidth;
+      if (this.classList.contains('pt-gantt-scroll')) {
+        return Number(this.ownerDocument?.__ganttLayoutSpec?.clientWidth) || 0;
+      }
+      return 0;
+    }
+    set clientWidth(v) {
+      this._ownClientWidth = Number(v);
+    }
+    get offsetWidth() {
+      if (this._ownOffsetWidth !== undefined) return this._ownOffsetWidth;
+      if (this.classList.contains('pt-gantt-left-cell')) {
+        return Number(this.ownerDocument?.__ganttLayoutSpec?.leftCellWidth) || 0;
+      }
+      return 0;
+    }
+    set offsetWidth(v) {
+      this._ownOffsetWidth = Number(v);
     }
     get options() {
       return this.querySelectorAll('option');
@@ -958,12 +993,15 @@ function createFullTodoWorkbenchHarness({
       inspectServerInfo,
       stripMarkdownForDispatchTitle,
       stripTodoPriorityDisplayTokens,
+      resolveTodoPriorityTag,
       renderInlineMd,
       formatTodoSectionBreadcrumb,
       isDefaultDossierTodosHeading,
       computeTodoNavBadgeCount,
       computeGanttItemPosition,
       syncGanttHorizontalScrollFocus,
+      get todoGanttAutoScrollPending() { return todoGanttAutoScrollPending; },
+      set todoGanttAutoScrollPending(v) { todoGanttAutoScrollPending = Boolean(v); },
       get taskTodosLoaded() { return taskTodosLoaded; },
       set taskTodosLoaded(v) { taskTodosLoaded = v; },
     };
@@ -1026,7 +1064,8 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   assert.match(cssSrc, /\.pt-gantt-scroll\s*\{[\s\S]*?overflow:\s*auto;/);
   assert.match(cssSrc, /\.pt-todo-chk\s*\{[\s\S]*?appearance:\s*none;[\s\S]*?border-radius:\s*999px;/);
   assert.match(cssSrc, /\.pt-todo-sel-pill\s*\{[\s\S]*?border-radius:\s*4px;/);
-  assert.match(cssSrc, /\.pt-dossier-hdr\s+\.hdr-title\s*\{[\s\S]*?min-width:\s*72px;/);
+  assert.match(cssSrc, /\.pt-dossier-hdr\s+\.hdr-title\s*\{[\s\S]*?display:\s*block;[\s\S]*?min-width:\s*72px;[\s\S]*?overflow:\s*hidden;[\s\S]*?text-overflow:\s*ellipsis;[\s\S]*?white-space:\s*nowrap;[\s\S]*?margin-right:\s*6px;/);
+  assert.match(cssSrc, /\.pt-dossier-todo-text\.is-done\s+\.pt-todo-prio-pill\s*\{[\s\S]*?text-decoration:\s*none;/);
   assert.match(cssSrc, /\.pt-dossier-roadmap-next\.is-superseded,\s*\.pt-dossier-roadmap-next\[hidden\]\s*\{[\s\S]*?display:\s*none;/);
   assert.match(cssSrc, /:root\[data-status-tint="off"\]\s+\.pt-todo-dec-pill,\s*:root\[data-status-tint="off"\]\s+\.pt-gantt-dec-diamond\s*\{[\s\S]*?--pt-warn/);
   const mq520Slice = cssSrc.slice(cssSrc.indexOf('@media (max-width: 520px)'));
@@ -1941,6 +1980,14 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
     '1. JinFeng Shoot',
   );
   assert.equal(
+    harness.api.formatTodoSectionBreadcrumb(
+      { sectionGroup: 'Sec', sectionHeading: 'Phase 2 (`D:\\Pic\\01_Audio_Master`)' },
+      { kind: 'checklist_doc' },
+    ),
+    'Phase 2 (D:\\Pic\\01_Audio_Master)',
+    'Checklist sub-section breadcrumb strips raw backticks while preserving underscores and backslashes',
+  );
+  assert.equal(
     harness.api.stripTodoPriorityDisplayTokens('[P0] Confirm pricing in `01_Audio_Master`', 'P0'),
     'Confirm pricing in `01_Audio_Master`',
   );
@@ -2079,8 +2126,11 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   assert.equal(docBar.getAttribute('style').includes('left:50%'), true, 'First focus next bar aligns at exact 50% baseline');
   assert.equal(docBar.querySelector('.pt-gantt-bar-label').textContent, 'Charge batteries before departure', 'Checklist doc bar shows own item text, not section heading');
 
+  // R3/R4 [P1 + P2-1]: Narrow viewport auto-focuses baseline on time switch (consuming autoScroll flag), then preserves manual scroll across silent refresh & step click
+  harness.docObj.__ganttLayoutSpec = { scrollWidth: 640, clientWidth: 336, leftCellWidth: 138 };
   pane.querySelector('[data-action="todos-set-gantt-mode"][data-gantt-mode="time"]').click();
   assert.equal(harness.api.todoGanttMode, 'time');
+  assert.equal(harness.api.todoGanttAutoScrollPending, false, 'Auto-focus clears pending flag when container overflows');
   const timeCols = [...pane.querySelectorAll('.pt-gantt-header .pt-gantt-grid-cols span')].map((s) => s.textContent);
   assert.equal(timeCols.includes('Now'), false, 'Time mode does not render duplicate Now column tick under badge');
   assert.equal(timeCols.some((c) => c.includes('%')), false, 'Time mode avoids raw +20%..+80% ticks');
@@ -2090,17 +2140,21 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   assert.equal(pane.querySelector('.pt-gantt-now-badge').getAttribute('style').includes('left:68%'), true);
   const timeDocSummaryStyle = pane.querySelector('.pt-gantt-row[data-source-id="tdoc-abc"] .pt-gantt-summary-bar').getAttribute('style');
   assert.equal(timeDocSummaryStyle.includes('left:68%'), true, 'Time summary bar spans real child step bounds');
-  // Narrow Gantt auto-scroll helper centers baseline in visible track window
-  const mockScrollEl = pane.querySelector('.pt-gantt-scroll');
-  mockScrollEl.scrollWidth = 560;
-  mockScrollEl.clientWidth = 336;
-  mockScrollEl.scrollLeft = 0;
-  pane.querySelector('.pt-gantt-header .pt-gantt-left-cell').offsetWidth = 138;
-  assert.equal(harness.api.syncGanttHorizontalScrollFocus(pane), true);
-  assert.equal(mockScrollEl.scrollLeft > 0, true, 'Narrow viewport Gantt auto-scrolls baseline into visible viewport');
+  const scrollTargetEl = pane.querySelector('.pt-gantt-scroll');
+  assert.equal(scrollTargetEl.scrollLeft > 0, true, 'Narrow viewport Gantt auto-scrolls baseline into visible viewport');
+  scrollTargetEl.scrollLeft = 247;
+  scrollTargetEl.scrollTop = 44;
+  await harness.api.loadTaskTodos({ force: true, silent: true });
+  const scrollAfterSilent = pane.querySelector('.pt-gantt-scroll');
+  assert.equal(scrollAfterSilent.scrollLeft, 247, 'Silent /api/task_todos refresh preserves Gantt scrollLeft');
+  assert.equal(scrollAfterSilent.scrollTop, 44, 'Silent /api/task_todos refresh preserves Gantt scrollTop');
   const openBar = pane.querySelector('.pt-gantt-row[data-item-key="tsk-078::h1#0"] .pt-gantt-bar');
   assert.ok(openBar);
   openBar.click();
+  const scrollAfterInsp = pane.querySelector('.pt-gantt-scroll');
+  assert.equal(scrollAfterInsp.scrollLeft, 247, 'Gantt step Inspector click preserves scrollLeft');
+  assert.equal(scrollAfterInsp.scrollTop, 44, 'Gantt step Inspector click preserves scrollTop');
+  delete harness.docObj.__ganttLayoutSpec;
   assert.ok(pane.querySelector('.pt-gantt-inspector .pt-gantt-insp-hdr'), 'Inspector wraps header top + actions cleanly');
   assert.equal(Boolean(pane.querySelector('.pt-gantt-inspector').classList.contains('is-empty')), false);
   // P1-3: Click Inspector button (<button data-action="todos-toggle">) -> fires toggle_todo checked: true
@@ -2238,14 +2292,14 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   fetchState.viewDDossier = {
     exists: true,
     contentSha256: 'c'.repeat(64),
-    content: '## Roadmap & Todos\n- [x] Done 0\n- [ ] [P0] Open 1 thr-002\n- [x] Done 2\n- [ ] Open 3\n',
+    content: '## Roadmap & Todos\n- [x] Done 0\n- [ ] **【最优先】川西备机（`P0` 必带）** 最优先 thr-002\n- [x] Done 2\n- [ ] Open 3\n',
     todos: [
       { todoIndex: 0, lineIndex: 1, lineHash: 'a0', checked: true, text: 'Done 0' },
-      { todoIndex: 1, lineIndex: 2, lineHash: 'a1', checked: false, text: '[P0] Open 1 thr-002', priorityTag: 'P0', linkedThreadIds: ['thr-002'] },
+      { todoIndex: 1, lineIndex: 2, lineHash: 'a1', checked: false, text: '**【最优先】川西备机（`P0` 必带）** 最优先 thr-002', priorityTag: 'P0', linkedThreadIds: ['thr-002'] },
       { todoIndex: 2, lineIndex: 3, lineHash: 'a2', checked: true, text: 'Done 2' },
       { todoIndex: 3, lineIndex: 4, lineHash: 'a3', checked: false, text: 'Open 3' },
     ],
-    roadmapSummary: { total: 4, done: 2, nextTodo: '[P0] Open 1 thr-002' },
+    roadmapSummary: { total: 4, done: 2, nextTodo: '**【最优先】川西备机（`P0` 必带）** 最优先 thr-002' },
   };
   harness.api.openDossierTaskKey = 'tsk-078';
   harness.api.dossierData = {
@@ -2279,10 +2333,18 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   harness.api.renderTaskDossierOverviewPane();
   const ovPane = harness.getEl('dossier-pane-overview');
   assert.ok(ovPane.querySelector('.pt-dossier-next-card'), 'View D renders Focused Next Step card');
+  assert.ok(ovPane.querySelector('.pt-dossier-next-card .pt-todo-prio-pill.is-p0'), 'Focus card priority pill carries .is-p0 class');
   const nextTextPlain = ovPane.querySelector('.pt-dossier-next-text').textContent;
-  assert.ok(nextTextPlain.includes('Open 1'));
-  assert.equal(nextTextPlain.includes('[P0]'), false, 'Priority pill deduplicated in View D focus card display without mutating raw text');
-  assert.equal(fetchState.viewDDossier.todos[1].text, '[P0] Open 1 thr-002');
+  assert.ok(nextTextPlain.includes('川西备机'));
+  assert.equal(nextTextPlain.includes('**'), false, 'No orphaned ** in View D focus card display');
+  assert.equal(nextTextPlain.includes('P0'), false, 'Priority pill deduplicated in View D focus card display without mutating raw text');
+  assert.equal(nextTextPlain.includes('最优先'), false);
+  const viewDRow1TextEl = ovPane.querySelector('.pt-dossier-todo-item[data-todo-index="1"] .pt-dossier-todo-text');
+  assert.ok(viewDRow1TextEl.querySelector('.pt-todo-prio-pill.is-p0'), 'View D interactive todo row renders .pt-todo-prio-pill.is-p0');
+  assert.ok(viewDRow1TextEl.querySelector('strong'), 'View D todo row keeps intact <strong> bold span');
+  assert.equal(viewDRow1TextEl.textContent.includes('**'), false, 'View D todo row has no orphaned **');
+  assert.equal(viewDRow1TextEl.textContent.includes('最优先'), false, 'View D todo row strips duplicate suffix 最优先');
+  assert.equal(fetchState.viewDDossier.todos[1].text, '**【最优先】川西备机（`P0` 必带）** 最优先 thr-002');
   const rmNextSup = ovPane.querySelector('.pt-dossier-roadmap-next');
   assert.ok(rmNextSup && rmNextSup.classList.contains('is-superseded') && rmNextSup.hidden, 'Legacy next line hidden when Focus card shown');
   assert.ok(ovPane.querySelector('.pt-dossier-next-card .pt-dossier-next-thr[data-thread-id="thr-002"]'), 'Focus card shows todo linked thread pill');
@@ -2428,6 +2490,49 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
     true,
     'Project B selection remains intact',
   );
+
+  // R3/R4 [P1]: Persisted todoViewMode === 'gantt' on fresh boot waits for horizontal overflow before consuming autoScroll, then focuses baseline
+  const persistedGanttHarness = createFullTodoWorkbenchHarness({
+    initialStorage: { 'apt.todoViewMode': 'gantt' },
+    onFetch: async (url) => {
+      if (url.startsWith('/api/state')) {
+        return {
+          ...snapStub,
+          serverInfo: { apiRevision: 41, capabilities: fullCaps },
+        };
+      }
+      if (url.startsWith('/api/task_todos?')) {
+        return { ...samplePayload, serverInfo: { apiRevision: 41, capabilities: fullCaps } };
+      }
+      return { ok: true, serverInfo: { apiRevision: 41, capabilities: fullCaps } };
+    },
+  });
+  await persistedGanttHarness.api.startPromise;
+  persistedGanttHarness.api.workspace = '/repo-todo-wb';
+  persistedGanttHarness.api.inspectServerInfo({ serverInfo: { apiRevision: 41, capabilities: fullCaps } });
+  persistedGanttHarness.api.renderBoard(snapStub);
+  persistedGanttHarness.docObj.__ganttLayoutSpec = { scrollWidth: 0, clientWidth: 0, leftCellWidth: 138 };
+  persistedGanttHarness.api.switchBoardTab('todos');
+  assert.equal(persistedGanttHarness.api.currentTab, 'todos');
+  await persistedGanttHarness.api.loadTaskTodos({ force: true });
+  assert.equal(persistedGanttHarness.api.todoViewMode, 'gantt');
+  assert.equal(
+    persistedGanttHarness.api.todoGanttAutoScrollPending,
+    true,
+    'Auto-scroll flag stays pending when container is unexpanded / scrollWidth <= clientWidth',
+  );
+  persistedGanttHarness.docObj.__ganttLayoutSpec = { scrollWidth: 640, clientWidth: 336, leftCellWidth: 138 };
+  persistedGanttHarness.api.renderTodosWorkbenchPane({ bodyOnly: false });
+  assert.equal(
+    persistedGanttHarness.api.todoGanttAutoScrollPending,
+    false,
+    'Auto-scroll flag clears only after genuine horizontal overflow focus',
+  );
+  assert.equal(
+    persistedGanttHarness.getEl('todos-pane').querySelector('.pt-gantt-scroll').scrollLeft > 0,
+    true,
+    'Persisted gantt boot auto-focuses baseline once container overflows horizontally',
+  );
 });
 
 test('Backend R3 parity: live -> degraded -> live digest/progress match, /api/tasks list/detail match, computeTasksDigest ignores rm.updatedAt, and degraded /api/state keeps todoOpenCount (#94)', async (t) => {
@@ -2543,8 +2648,58 @@ test('Backend R3 parity: live -> degraded -> live digest/progress match, /api/ta
   assert.equal(liveState2.status, 200);
   assert.equal(liveState2.json.tasksDigest, liveState1.json.tasksDigest);
 
-  // Resetting perf caches clears liveTaskRoadmapCache cleanly
+  // Resetting perf caches clears liveTaskRoadmapCache cleanly before DB has synced summary
   storeMod.resetStorePerfCaches();
   const coldAfterReset = storeMod.buildCachedStateSnapshot({ workspacePath: env.repoDir, compact: true });
   assert.equal(coldAfterReset.tasks[0].roadmapSummary, null, 'resetStorePerfCaches clears liveTaskRoadmapCache');
+
+  // Re-warm cache from disk, then verify R4 [P2-2]: Deleting dossier on disk syncs liveTaskRoadmapCache fallback cleanly (null fallback + non-null SQLite fallback)
+  await storeMod.syncThreads({ workspacePath: env.repoDir });
+  unlinkSync(dossierPath);
+  tasksMod.invalidateTodoDocParseCache(dossierPath);
+  const liveAfterDeleteNull = await storeMod.syncThreads({ workspacePath: env.repoDir });
+  const degradedAfterDeleteNull = storeMod.buildCachedStateSnapshot({ workspacePath: env.repoDir, compact: true });
+  assert.equal(liveAfterDeleteNull.tasks[0].roadmapSummary, null);
+  assert.equal(degradedAfterDeleteNull.tasks[0].roadmapSummary, null);
+  assert.equal(degradedAfterDeleteNull.tasksDigest, liveAfterDeleteNull.tasksDigest);
+
+  // Non-null SQLite roadmapSummary fallback: DB holds 1/2, disk edited to 2/2 then deleted -> live & degraded both match 1/2
+  const dbReseed = await storeMod.executeTaskDossierAction({
+    workspacePath: env.repoDir,
+    taskId: created.task.taskKey,
+    action: 'add_todo',
+    text: 'Fallback step 1 thr-001',
+  });
+  assert.equal(dbReseed.ok, true);
+  await storeMod.executeTaskDossierAction({
+    workspacePath: env.repoDir,
+    taskId: created.task.taskKey,
+    action: 'add_todo',
+    text: 'Fallback step 2',
+    expectedBaseSha256: dbReseed.dossier.contentSha256,
+  });
+  const seededBeforeToggle = await storeMod.executeTaskDossierAction({
+    workspacePath: env.repoDir,
+    taskId: created.task.taskKey,
+    action: 'toggle_todo',
+    todoIndex: 0,
+    checked: true,
+  });
+  assert.equal(seededBeforeToggle.task.roadmapSummary.done, 1);
+  assert.equal(seededBeforeToggle.task.roadmapSummary.total, 2);
+  writeFileSync(
+    dossierPath,
+    `# ${created.task.localId}\n\n## Roadmap & Todos\n- [x] Fallback step 1 thr-001\n- [x] Fallback step 2\n`,
+    'utf8',
+  );
+  tasksMod.invalidateTodoDocParseCache(dossierPath);
+  const liveDiskEdit = await storeMod.syncThreads({ workspacePath: env.repoDir });
+  assert.equal(liveDiskEdit.tasks[0].roadmapSummary.done, 2);
+  unlinkSync(dossierPath);
+  tasksMod.invalidateTodoDocParseCache(dossierPath);
+  const liveAfterDeleteSeeded = await storeMod.syncThreads({ workspacePath: env.repoDir });
+  const degradedAfterDeleteSeeded = storeMod.buildCachedStateSnapshot({ workspacePath: env.repoDir, compact: true });
+  assert.equal(liveAfterDeleteSeeded.tasks[0].roadmapSummary.done, 1);
+  assert.equal(degradedAfterDeleteSeeded.tasks[0].roadmapSummary.done, 1, 'Fallback sync updates liveTaskRoadmapCache instead of leaving stale 2/2');
+  assert.equal(degradedAfterDeleteSeeded.tasksDigest, liveAfterDeleteSeeded.tasksDigest);
 });

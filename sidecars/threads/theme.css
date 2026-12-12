@@ -16866,8 +16866,13 @@ button.pt-ctask-cnt.is-review:focus-visible {
   min-width: 96px;
 }
 .pt-dossier-hdr .hdr-title {
+  display: block;
   flex: 1 1 auto;
   min-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 6px;
 }
 .pt-dossier-hdr .back-btn {
   height: 26px;
@@ -18980,6 +18985,10 @@ button.row-act.pt-dossier-bg-diff-toggle:active {
   color: var(--pt-dim);
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--pt-dim) 60%, transparent);
+}
+.pt-dossier-todo-text.is-done .pt-todo-prio-pill {
+  text-decoration: none;
+  opacity: 0.72;
 }
 .pt-dossier-todo-text code {
   font-size: 11px;

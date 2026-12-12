@@ -8061,6 +8061,7 @@
     }
   }
   let todoGanttMode = readTodoGanttModePref(); // 'phase' | 'time'
+  let todoGanttAutoScrollPending = true;
   const collapsedTaskIds = new Set();
   const expandedArchivedTaskThreadIds = new Set();
   const expandedTaskLabelKeys = new Set();
@@ -9762,10 +9763,16 @@
     if (key === 'todoViewMode') {
       if (fromBoot) {
         if (typeof todoViewMode !== 'undefined') todoViewMode = value;
+        if (value === 'gantt' && typeof todoGanttAutoScrollPending !== 'undefined') {
+          todoGanttAutoScrollPending = true;
+        }
       } else if (typeof setTodoViewMode === 'function') {
         setTodoViewMode(value, { persist: false, fromServerSync: true });
       } else if (typeof todoViewMode !== 'undefined') {
         todoViewMode = value;
+        if (value === 'gantt' && typeof todoGanttAutoScrollPending !== 'undefined') {
+          todoGanttAutoScrollPending = true;
+        }
       }
       return true;
     }
@@ -24013,6 +24020,20 @@
             const lineHash = String(todo.lineHash || '');
             const todoKey = identityEntries[arrayIdx]?.idKey || '';
             const rawText = String(todo.text || '');
+            const todoPrioTag =
+              typeof resolveTodoPriorityTag === 'function'
+                ? resolveTodoPriorityTag(todo)
+                : String(todo.priorityTag || '').trim();
+            const displayText =
+              typeof stripTodoPriorityDisplayTokens === 'function'
+                ? stripTodoPriorityDisplayTokens(rawText, todoPrioTag)
+                : rawText;
+            const prioPillHtml =
+              typeof renderTodoPriorityPillHtml === 'function'
+                ? renderTodoPriorityPillHtml(todoPrioTag)
+                : todoPrioTag
+                  ? `<span class="pt-todo-prio-pill">${esc(todoPrioTag)}</span>`
+                  : '';
             const isDone = Boolean(todo.checked);
             const isEditing = dossierTodoEditIndex === todoIdx;
             const isSelected = Boolean(
@@ -24076,7 +24097,7 @@
                     <button type="button" class="btn-secondary btn-xs" data-action="dossier-todo-cancel-edit"${busyAttr}>${esc(t.fCancel)}</button>
                   </div>
                 </div>`
-              : `<div class="pt-dossier-todo-text${isDone ? ' is-done' : ''}">${renderInlineMd(rawText)}</div>`;
+              : `<div class="pt-dossier-todo-text${isDone ? ' is-done' : ''}">${prioPillHtml}${renderInlineMd(displayText)}</div>`;
             const actsHtml = isEditing
               ? ''
               : `
@@ -24815,7 +24836,16 @@
         const nextIdx = Number(nextPendingTodo.todoIndex);
         const nextLineIdx = Number(nextPendingTodo.lineIndex);
         const nextLineHash = String(nextPendingTodo.lineHash || '');
-        const nextPrio = String(nextPendingTodo.priorityTag || '').trim();
+        const nextPrio =
+          typeof resolveTodoPriorityTag === 'function'
+            ? resolveTodoPriorityTag(nextPendingTodo)
+            : String(nextPendingTodo.priorityTag || '').trim();
+        const nextPrioPillHtml =
+          typeof renderTodoPriorityPillHtml === 'function'
+            ? renderTodoPriorityPillHtml(nextPrio)
+            : nextPrio
+              ? `<span class="pt-todo-prio-pill">${esc(nextPrio)}</span>`
+              : '';
         const nextRawText = String(nextPendingTodo.text || '');
         const nextDisplayText =
           typeof stripTodoPriorityDisplayTokens === 'function'
@@ -24935,7 +24965,7 @@
             <div class="pt-dossier-next-top">
               <span class="pt-dossier-next-badge">${esc(t.dossierFocusNextTitle || 'Focused Next Step')}</span>
               ${nextSec ? `<span class="pt-dossier-next-sec" title="${esc(nextSec)}">${esc(nextSec)}</span>` : ''}
-              ${nextPrio ? `<span class="pt-todo-prio-pill">${esc(nextPrio)}</span>` : ''}
+              ${nextPrioPillHtml}
             </div>
             <div class="pt-dossier-next-text">${renderInlineMd(nextDisplayText)}</div>
             ${focusLinksRowHtml}
@@ -66172,7 +66202,6 @@
   let todoImeComposing = false;
   let todoBatchAdvanceNote = '';
   let todoSelectedGanttItemKey = '';
-  let todoGanttAutoScrollPending = true;
   const todoSelectedMap = new Map(); // itemKey -> item descriptor
   const todoExpandedNotesSet = new Set(); // itemKey -> expanded
   const todoCollapsedGanttSources = new Set(); // sourceId -> collapsed
@@ -67316,6 +67345,21 @@
     );
   }
 
+  function detectTodoPriorityTagFromText(rawText) {
+    const s = String(rawText || '');
+    if (!s) return '';
+    if (/(?<![a-zA-Z0-9])P0(?![a-zA-Z0-9])/i.test(s)) return 'P0';
+    if (/最优先|最優先/.test(s)) return '最优先';
+    if (/(?<![a-zA-Z0-9])P1(?![a-zA-Z0-9])/i.test(s)) return 'P1';
+    if (/选拍|選拍/.test(s)) return '选拍';
+    return '';
+  }
+
+  function resolveTodoPriorityTag(td) {
+    const explicit = String(td?.priorityTag || '').trim();
+    return explicit || detectTodoPriorityTagFromText(td?.text || '');
+  }
+
   function stripTodoPriorityDisplayTokens(rawText, priorityTag) {
     const orig = String(rawText || '');
     const tag = String(priorityTag || '').trim();
@@ -67383,12 +67427,18 @@
   function formatTodoSectionBreadcrumb(td, src = null) {
     const g = String(td?.sectionGroup || '').trim();
     const h = String(td?.sectionHeading || '').trim();
+    let picked = '';
     if (src && src.kind === 'checklist_doc') {
-      return h || g || '';
+      picked = h || g || '';
+    } else if (h && !isDefaultDossierTodosHeading(h)) {
+      picked = h;
+    } else if (g && !isDefaultDossierTodosHeading(g)) {
+      picked = g;
     }
-    if (h && !isDefaultDossierTodosHeading(h)) return h;
-    if (g && !isDefaultDossierTodosHeading(g)) return g;
-    return '';
+    if (!picked) return '';
+    return typeof stripMarkdownForDispatchTitle === 'function'
+      ? stripMarkdownForDispatchTitle(picked)
+      : picked.replace(/`([^`]+)`/g, '$1').trim();
   }
 
   function formatTodoDurationShort(ms) {
@@ -67577,6 +67627,7 @@
                 : src.filePath
                   ? `<button type="button" class="row-act" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}">${esc(t.todoOpenDocBtn)}</button>`
                   : '';
+            const todoPrio = resolveTodoPriorityTag(td);
             return `
               <div class="pt-todo-row${isDone ? ' is-done' : ''}${isSel ? ' is-selected' : ''}" data-item-key="${esc(itemKey)}" data-source-id="${esc(src.sourceId)}">
                 <div class="pt-todo-left-ctrls">
@@ -67589,7 +67640,7 @@
                 </div>
                 <div class="pt-todo-main">
                   <div class="pt-todo-headline">
-                    ${renderTodoPriorityPillHtml(td.priorityTag)}<span class="pt-todo-text${isDone ? ' is-done' : ''}">${renderInlineMd(stripTodoPriorityDisplayTokens(td.text || '', td.priorityTag))}</span>
+                    ${renderTodoPriorityPillHtml(todoPrio)}<span class="pt-todo-text${isDone ? ' is-done' : ''}">${renderInlineMd(stripTodoPriorityDisplayTokens(td.text || '', todoPrio))}</span>
                   </div>
                   <div class="pt-todo-meta">
                     ${srcPillHtml}
@@ -67869,7 +67920,7 @@
                   ? 'is-backlog'
                   : 'is-next';
             const cleanTxt = stripMarkdownForDispatchTitle(
-              stripTodoPriorityDisplayTokens(item.td.text || '', item.td.priorityTag),
+              stripTodoPriorityDisplayTokens(item.td.text || '', resolveTodoPriorityTag(item.td)),
             );
             const subSecLabelRaw =
               src.kind === 'checklist_doc'
@@ -67941,7 +67992,8 @@
           : src.filePath
             ? `<button type="button" class="pt-todo-src-pill is-doc is-clickable" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}">${esc(srcBadge)} ${esc(src.title || '')}</button>`
             : `<span class="pt-todo-src-pill${src.kind === 'checklist_doc' ? ' is-doc' : ''}">${esc(srcBadge)} ${esc(src.title || '')}</span>`;
-      const inspDisplayText = stripTodoPriorityDisplayTokens(td.text || '', td.priorityTag);
+      const inspPrio = resolveTodoPriorityTag(td);
+      const inspDisplayText = stripTodoPriorityDisplayTokens(td.text || '', inspPrio);
       inspectorHtml = `
         <div class="pt-gantt-inspector" data-item-key="${esc(itemKey)}">
           <div class="pt-gantt-insp-hdr">
@@ -67949,7 +68001,7 @@
               <span class="pt-gantt-insp-status is-${esc(isDone ? 'done' : lane)}">${esc(laneText)}</span>
               ${inspSrcPillHtml}
               ${secBread ? `<span class="pt-todo-sec-pill">${esc(secBread)}</span>` : ''}
-              ${renderTodoPriorityPillHtml(td.priorityTag)}
+              ${renderTodoPriorityPillHtml(inspPrio)}
               ${renderTodoDecisionPillsHtml(src, t, { diamond: false })}
             </div>
             <div class="pt-gantt-insp-acts">
@@ -68037,6 +68089,51 @@
     return true;
   }
 
+  function reconcileGanttScrollAfterRender(
+    pane,
+    vMode,
+    { hadPrevScroll = false, prevLeft = 0, prevTop = 0 } = {},
+  ) {
+    if (!pane || vMode !== 'gantt') return;
+    const applyScrollState = () => {
+      const scrollEl = pane.querySelector?.('.pt-gantt-scroll');
+      if (!scrollEl) return false;
+      const sw = Number(scrollEl.scrollWidth) || 0;
+      const cw = Number(scrollEl.clientWidth) || 0;
+      if (todoGanttAutoScrollPending) {
+        if (sw > cw + 2 && syncGanttHorizontalScrollFocus(pane)) {
+          todoGanttAutoScrollPending = false;
+          if (prevTop > 0) scrollEl.scrollTop = prevTop;
+          return true;
+        }
+        if (hadPrevScroll) {
+          scrollEl.scrollLeft = prevLeft;
+          scrollEl.scrollTop = prevTop;
+        }
+        return false;
+      }
+      if (hadPrevScroll) {
+        scrollEl.scrollLeft = prevLeft;
+        scrollEl.scrollTop = prevTop;
+      }
+      return true;
+    };
+    const done = applyScrollState();
+    if (!done && todoGanttAutoScrollPending && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (
+          todoGanttAutoScrollPending &&
+          todoViewMode === 'gantt' &&
+          typeof currentTab !== 'undefined' &&
+          currentTab === 'todos' &&
+          syncGanttHorizontalScrollFocus(pane)
+        ) {
+          todoGanttAutoScrollPending = false;
+        }
+      });
+    }
+  }
+
   function renderTodosWorkbenchPane({ bodyOnly = false } = {}) {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     const pane = document.getElementById('todos-pane');
@@ -68057,6 +68154,12 @@
     const busyAttr = taskTodosActionBusy ? ' disabled' : '';
     const vMode = typeof todoViewMode !== 'undefined' && todoViewMode === 'gantt' ? 'gantt' : 'list';
     const gMode = typeof todoGanttMode !== 'undefined' && todoGanttMode === 'time' ? 'time' : 'phase';
+    const prevScrollEl = vMode === 'gantt' ? pane.querySelector?.('.pt-gantt-scroll') : null;
+    const prevGanttScroll = {
+      hadPrevScroll: Boolean(prevScrollEl),
+      prevLeft: prevScrollEl ? Number(prevScrollEl.scrollLeft) || 0 : 0,
+      prevTop: prevScrollEl ? Number(prevScrollEl.scrollTop) || 0 : 0,
+    };
 
     let bodyHtml = '';
     if (taskTodosLoading && !data) {
@@ -68094,6 +68197,7 @@
           cntEl.textContent = String(laneCountsMap[lk]);
         }
       });
+      reconcileGanttScrollAfterRender(pane, vMode, prevGanttScroll);
       return;
     }
 
@@ -68175,20 +68279,7 @@
       <div id="pt-todos-body">${bodyHtml}</div>
       <div id="pt-todos-batch-float-wrap">${batchHtml}</div>
     `;
-    if (vMode === 'gantt' && todoGanttAutoScrollPending) {
-      const didScrollSync = syncGanttHorizontalScrollFocus(pane);
-      if (didScrollSync) {
-        todoGanttAutoScrollPending = false;
-      } else if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => {
-          if (todoGanttAutoScrollPending && todoViewMode === 'gantt') {
-            if (syncGanttHorizontalScrollFocus(pane)) {
-              todoGanttAutoScrollPending = false;
-            }
-          }
-        });
-      }
-    }
+    reconcileGanttScrollAfterRender(pane, vMode, prevGanttScroll);
   }
 
   function bindTodosWorkbenchEvents(pane) {
