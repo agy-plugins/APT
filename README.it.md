@@ -4,7 +4,7 @@
   <h1>APT (Antigravity Project Threads)</h1>
 
   <p>
-    Usa una sola chat Coordinator in <strong>Antigravity 2.0 Desktop</strong> per dividere il lavoro, avviare più agenti in parallelo e raccogliere le decisioni che richiedono la tua conferma.
+    Uno spazio di lavoro di ingegneria parallela multi-agente per <strong>Antigravity 2.0 Desktop</strong>: suddividi le attività da una sola sessione Coordinator, orchestra thread in background e centralizza le decisioni in sospeso.
   </p>
 
   <p>
@@ -23,21 +23,21 @@
 
 ## Video di Presentazione
 
-Demo commentata di 52 secondi: il Coordinator assegna i compiti, i thread lavorano in Worktree isolati e tu gestisci le decisioni in sospeso dalla bacheca.
+Demo commentata di 52 secondi: il Coordinator suddivide e assegna le attività, i thread lavorano in Git Worktree isolati e le decisioni in sospeso vengono gestite nella bacheca laterale.
 
 https://github.com/user-attachments/assets/7198ddff-1ff8-44e3-8e5e-ff631f6e0d06
 
 ## 7 Capacità Chiave della 3.x
 
-| Funzione | Cosa fa |
+| Capacità | Descrizione |
 | --- | --- |
-| 🧭 **Coordinator e suddivisione attività (cuore)** | Fissa la chat principale come Coordinator con `/coord`. Divide il lavoro e avvia sotto-agenti in background: le modifiche al codice usano Git Worktree isolati, mentre ricerca e revisione restano in sola lettura. Al termine puoi approvare il merge. |
-| 🧠 **Regole di progetto condivise** | Il Coordinator salva convenzioni ed errori passati nella memoria condivisa: un breve indice sempre caricato e file tematici letti su richiesta. I nuovi thread ereditano queste regole e riducono le ipotesi. |
-| 📥 **Decisioni in sospeso** | Gli elementi che richiedono una scelta (blocchi, merge, archiviazione) restano in cima alla bacheca, ciascuno con 1–3 opzioni rapide o una risposta libera. |
-| 📁 **Dossier attività** | Ogni attività (`tsk-NNN`) ha un dossier che registra thread collegati, cronologia e documenti associati. L'IA può aggiornarlo in background, con revisione Diff riga per riga opzionale prima di applicare le modifiche. |
-| ✅ **Da fare (Todos)** | La scheda Todos raccoglie le attività in sospeso in vista Lista o Gantt, traccia fasi e tempo effettivo impiegato e si sincronizza in entrambi i sensi con dossier e liste `.md` esterne. |
-| ✨ **Interfaccia comoda** | Il layout si adatta a pannelli larghi e stretti. Cita testo selezionato, allega immagini, cerca e ordina i thread archiviati, cambia lingua e conserva le preferenze di vista al riavvio. |
-| 🤖 **Supporto terze parti** | Esegui thread su Antigravity, Codex CLI o Claude Code; Claude Code funziona anche su macchine remote via SSH. Imposta modelli predefiniti per tipo di thread, con passaggio automatico a un modello di riserva quando non disponibile. |
+| 🧭 **Coordinator e orchestrazione attività (cuore)** | Associa la chat principale come Coordinator persistente tramite `/coord` per scomporre il lavoro e orchestrare sotto-agenti in modo asincrono. I thread di modifica codice operano in Git Worktree isolati, mentre ricerca e revisione operano in sola lettura; al termine inviano il resoconto per l'approvazione del merge. |
+| 🧠 **Knowledge base ed estrazione regole** | Estrae automaticamente convenzioni di progetto, vincoli architetturali ed esperienza pregressa in una memoria condivisa a due livelli (indice sintetico sempre caricato e documenti tematici su richiesta). I nuovi thread ereditano tali regole per ridurre errori e derive. |
+| 📥 **Coda delle decisioni in sospeso** | Centralizza blocchi, approvazioni di merge e conferme di archiviazione in cima alla bacheca con 1–3 azioni rapide e istruzioni personalizzate, riducendo i cambi di contesto e l'onere decisionale. |
+| 📁 **Gestione dossier attività** | Mantiene un dossier strutturato per ciascuna attività (`tsk-NNN`) tracciando thread collegati, cronologia di esecuzione e documenti allegati, con aggiornamenti IA in background e revisione Diff riga per riga in caso di conflitti o modalità di approvazione. |
+| ✅ **Gestione attività e avanzamento (Todos)** | Aggrega le voci in sospeso tra le attività nell'area Todos con viste Lista e Gantt (fasi / timeline reale), sincronizzate senza perdite in entrambe le direzioni con i dossier e le checklist `.md` esterne. |
+| ✨ **Interfaccia adattiva ed ergonomia** | Layout reattivo tra viste ampie e barre laterali strette, con citazioni dal testo selezionato, allegati immagine, ricerca e ordinamento bidirezionale in Archivio, UI multilingua e preferenze di vista persistenti. |
+| 🤖 **Multi-motore e modelli di terze parti** | Orchestra Antigravity, Codex CLI e Claude Code (in locale o remoto via SSH) da un'unica interfaccia, con instradamento predefinito per modalità e fallback automatico quando un modello non è disponibile. |
 
 ## Flusso di Lavoro Principale
 
@@ -45,18 +45,18 @@ https://github.com/user-attachments/assets/7198ddff-1ff8-44e3-8e5e-ff631f6e0d06
   <img src="./assets/workflow-it-light.svg#gh-light-mode-only" width="100%" alt="Flusso di Lavoro Principale di APT (Antigravity Project Threads)" />
   <img src="./assets/workflow-it-dark.svg#gh-dark-mode-only" width="100%" alt="Flusso di Lavoro Principale di APT (Antigravity Project Threads)" />
 </p>
-<p align="center"><sub>Decidi tu. Il Coordinator avvia thread di codice, sola lettura e revisione, e i risultati tornano sulla bacheca per essere gestiti con un clic.</sub></p>
+<p align="center"><sub>Le persone si concentrano sulle decisioni chiave; il Coordinator orchestra in modo asincrono thread di codice, ricerca in sola lettura e revisione con risultati raccolti in bacheca.</sub></p>
 
 ## Avvio Rapido
 
-> Nessun `npm install` richiesto. Serve Node.js >= 22.13.0 (`node:sqlite` integrato); se il Node di sistema non è aggiornato, gli hook passano automaticamente ad `agy-node`.
+> Zero dipendenze runtime (`npm install` non richiesto). Richiede Node.js >= 22.13.0 (`node:sqlite` integrato); gli hook passano automaticamente ad `agy-node` se il Node di sistema è datato.
 
-**Opzione 1: installazione con `npx` (consigliata)** — Clona il repository in `~/.gemini/config/plugins/apt`, con aggiornamento integrato per controllare e installare le novità dalle Impostazioni della bacheca.
+**Opzione 1: installazione con `npx` (consigliata)** — Clona il plugin in `~/.gemini/config/plugins/apt` con controllo e installazione degli aggiornamenti integrati dalla pagina Impostazioni della bacheca.
 
 ```bash
 npx @agy-tools/apt                 # Canale stabile (branch main)
 npx @agy-tools/apt --channel dev   # Pre-release (branch dev)
-npx @agy-tools/apt doctor          # Diagnostica (git / Node / rilevamento doppia installazione)
+npx @agy-tools/apt doctor          # Diagnostica ambiente (git, Node, rilevamento doppia installazione)
 npx @agy-tools/apt status          # Versione, branch e canale di aggiornamento
 ```
 

@@ -4,7 +4,7 @@
   <h1>APT (Antigravity Project Threads)</h1>
 
   <p>
-    Usa un único chat Coordinator en <strong>Antigravity 2.0 Desktop</strong> para dividir tareas, ejecutar agentes en paralelo y reunir las decisiones que necesitan tu confirmación.
+    Un espacio de trabajo de ingeniería paralela multiagente para <strong>Antigravity 2.0 Desktop</strong>: divide tareas desde una sola sesión Coordinator, orquesta hilos en segundo plano y centraliza las decisiones pendientes.
   </p>
 
   <p>
@@ -23,21 +23,21 @@
 
 ## Video de Presentación
 
-Demostración narrada de 52 segundos: el Coordinator reparte tareas, los hilos trabajan en Worktrees aislados y tú resuelves las decisiones pendientes en el panel.
+Demostración narrada de 52 segundos: el Coordinator divide y asigna tareas, los hilos trabajan en Git Worktrees aislados y las decisiones pendientes aparecen en el panel lateral.
 
 https://github.com/user-attachments/assets/fd7a6a78-ef67-4e7a-821c-0dea3c6d7dee
 
 ## 7 Capacidades Clave en 3.x
 
-| Capacidad | Qué hace |
+| Capacidad | Descripción |
 | --- | --- |
-| 🧭 **Coordinator y división de tareas (base)** | Fija el chat principal como Coordinator con `/coord`. Divide el trabajo y lanza subagentes en segundo plano: los cambios de código van en Git Worktrees aislados, mientras investigación y revisión son de solo lectura. Al terminar, informan para que apruebes el merge. |
-| 🧠 **Reglas de proyecto compartidas** | El Coordinator guarda convenciones y errores previos en una memoria compartida: un índice breve siempre cargado y archivos temáticos bajo demanda. Los hilos nuevos heredan estas reglas y suponen menos. |
-| 📥 **Decisiones pendientes** | Los puntos que requieren tu decisión (bloqueos, merges, archivado) se fijan arriba en el panel, cada uno con 1 a 3 opciones rápidas o respuesta de texto libre. |
-| 📁 **Expediente de tarea** | Cada tarea (`tsk-NNN`) tiene un expediente con hilos vinculados, cronología y documentos asociados. La IA puede actualizarlo en segundo plano, con revisión Diff línea a línea opcional antes de aplicar cambios. |
-| ✅ **Panel de pendientes (Todos)** | La pestaña Todos reúne las tareas pendientes en vista de Lista o Gantt, registra fases y tiempo real dedicado, y sincroniza en ambos sentidos con expedientes y listas `.md` externas. |
-| ✨ **Interfaz cómoda y práctica** | El diseño se adapta a paneles anchos y estrechos. Cita texto seleccionado, adjunta imágenes, busca y ordena hilos archivados, cambia el idioma y conserva tus ajustes de vista al reiniciar. |
-| 🤖 **Modelos de terceros** | Ejecuta hilos con Antigravity, Codex CLI o Claude Code; Claude Code también funciona en equipos remotos por SSH. Configura modelos por defecto según el tipo de hilo, con cambio automático a un modelo de respaldo si falla. |
+| 🧭 **Coordinator y orquestación de tareas (base)** | Vincula el chat principal como Coordinator permanente mediante `/coord` para descomponer tareas y orquestar subagentes de forma asíncrona. Los hilos de código se ejecutan en Git Worktrees aislados, mientras investigación y revisión operan en solo lectura; al finalizar informan para aprobar el merge. |
+| 🧠 **Base de conocimiento y extracción de reglas** | Extrae automáticamente convenciones, restricciones de arquitectura y lecciones aprendidas en una memoria compartida en dos niveles (índice breve siempre cargado y documentos temáticos bajo demanda). Los nuevos hilos heredan estas reglas para reducir alucinaciones y desvíos. |
+| 📥 **Cola de decisiones pendientes** | Centraliza bloqueos, aprobaciones de merge y confirmaciones de archivado en la parte superior del panel con 1 a 3 acciones rápidas e instrucciones personalizadas, reduciendo cambios de contexto. |
+| 📁 **Gestión de expedientes de tareas** | Mantiene un expediente estructurado por tarea (`tsk-NNN`) con hilos vinculados, cronología de ejecución y documentos adjuntos, con actualizaciones IA en segundo plano y revisión Diff línea a línea ante conflictos o modo de aprobación. |
+| ✅ **Panel de pendientes y progreso (Todos)** | Agrupa los elementos pendientes entre tareas en el espacio Todos con vistas Lista y Gantt (fases / cronología real), sincronizadas sin pérdida en ambos sentidos con los expedientes y listas `.md` externas. |
+| ✨ **Interfaz adaptable y ergonomía** | Diseño responsivo entre vistas anchas y barras laterales estrechas, con citas de texto seleccionado, adjuntos de imagen, búsqueda y ordenación bidireccional en Archivo, interfaz multilingüe y preferencias de vista persistentes. |
+| 🤖 **Multimotor y modelos de terceros** | Orquesta Antigravity, Codex CLI y Claude Code (local o remoto vía SSH) desde una interfaz unificada, con enrutamiento predeterminado por modo y respaldo automático cuando un modelo no está disponible. |
 
 ## Flujo de Trabajo Principal
 
@@ -45,18 +45,18 @@ https://github.com/user-attachments/assets/fd7a6a78-ef67-4e7a-821c-0dea3c6d7dee
   <img src="./assets/workflow-es-light.svg#gh-light-mode-only" width="100%" alt="Flujo de Trabajo Principal de APT (Antigravity Project Threads)" />
   <img src="./assets/workflow-es-dark.svg#gh-dark-mode-only" width="100%" alt="Flujo de Trabajo Principal de APT (Antigravity Project Threads)" />
 </p>
-<p align="center"><sub>Tú decides. El Coordinator lanza hilos de código, solo lectura y revisión, y los resultados vuelven al panel para actuar con un clic.</sub></p>
+<p align="center"><sub>Las personas se enfocan en las decisiones clave; el Coordinator orquesta de forma asíncrona hilos de código, investigación en solo lectura y revisión, mostrando los resultados en el panel.</sub></p>
 
 ## Inicio Rápido
 
-> No requiere `npm install`. Necesita Node.js >= 22.13.0 (`node:sqlite` integrado); si la versión del sistema no alcanza, los hooks usan `agy-node` automáticamente.
+> Sin dependencias en tiempo de ejecución (no requiere `npm install`). Requiere Node.js >= 22.13.0 (`node:sqlite` integrado); los hooks recurren automáticamente a `agy-node` si el Node del sistema es anterior.
 
-**Opción 1: instalación con `npx` (recomendada)** — Clona el repositorio en `~/.gemini/config/plugins/apt`, para comprobar e instalar actualizaciones desde la página de Ajustes del panel.
+**Opción 1: instalación con `npx` (recomendada)** — Clona el plugin en `~/.gemini/config/plugins/apt` con comprobación e instalación de actualizaciones integradas desde la página de Ajustes del panel.
 
 ```bash
 npx @agy-tools/apt                 # Canal estable (rama main)
 npx @agy-tools/apt --channel dev   # Prelanzamiento (rama dev)
-npx @agy-tools/apt doctor          # Diagnóstico (git / Node / detección de instalación duplicada)
+npx @agy-tools/apt doctor          # Diagnóstico de entorno (git, Node, detección de instalación duplicada)
 npx @agy-tools/apt status          # Versión, rama y canal de actualización
 ```
 

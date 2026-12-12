@@ -4,7 +4,7 @@
   <h1>APT (Antigravity Project Threads)</h1>
 
   <p>
-    Use one Coordinator chat in <strong>Antigravity 2.0 Desktop</strong> to split work, dispatch parallel agents, and collect the decisions that need you.
+    A multi-agent parallel engineering workspace for <strong>Antigravity 2.0 Desktop</strong>: split work from a single Coordinator session, orchestrate background worker threads, and centralize pending decisions.
   </p>
 
   <p>
@@ -23,21 +23,21 @@
 
 ## 52-Second Overview Video
 
-A 52-second narrated demo: the Coordinator dispatches tasks, threads run in isolated Worktrees, and you resolve Pending Decisions on the board.
+52-second narrated demo: the Coordinator splits and dispatches tasks, worker threads execute in isolated Git Worktrees, and pending decisions appear in the side board.
 
 https://github.com/user-attachments/assets/cb8a6e1f-eb79-4ec9-bb1b-42531a631f74
 
 ## 7 Core Capabilities in 3.x
 
-| Capability | What it does |
+| Capability | Description |
 | --- | --- |
-| 🧭 **Coordinator & Task Splitting (core)** | Pin your main chat as the Coordinator with `/coord`. It splits the work and dispatches sub-agents in the background: code-change threads run in isolated Git Worktrees, research and review threads run read-only. Threads report back when done, and you approve the merge. |
-| 🧠 **Shared Project Rules** | The Coordinator records project conventions and past mistakes in shared memory: a short always-loaded index plus topic files read on demand. New threads inherit these rules, so agents guess less. |
-| 📥 **Pending Decisions** | Items that need your call (blockers, merges, archiving) are pinned to the top of the board, each with 1 to 3 quick options or a free-text reply. |
-| 📁 **Task Dossier** | Each task (`tsk-NNN`) has a dossier that records linked threads, a timeline, and related docs. AI can update it in the background, with optional line-by-line diff review before changes are applied. |
-| ✅ **Todos** | The Todos tab collects todo items from all tasks in a list or Gantt view, tracks phases and actual time spent, and syncs both ways with dossiers and external `.md` checklists. |
-| ✨ **Easy-to-Use UI** | The layout adapts to wide and narrow panels. Quote selected text, attach images, search and sort archived threads, switch the UI language, and keep view settings across restarts. |
-| 🤖 **Third-Party Engines** | Run threads on Antigravity, Codex CLI, or Claude Code; Claude Code can also run on a remote machine over SSH. Set default models per thread type, with automatic fallback when a model is unavailable. |
+| 🧭 **Coordinator & Task Orchestration (Core)** | Bind the primary chat as a persistent Coordinator via `/coord` to decompose tasks and dispatch sub-agents asynchronously. Code-editing threads run in isolated Git Worktrees, while research and review threads run read-only; completed threads report back for human-approved merges. |
+| 🧠 **Knowledge Base & Rule Extraction** | Automatically extract project conventions, architectural constraints, and lessons learned into two-tier shared memory (a concise always-loaded index plus on-demand topic docs). New worker threads inherit these rules to reduce hallucination and drift. |
+| 📥 **Pending Decisions Queue** | Centralize blocking approvals, branch merges, and archiving actions at the top of the board with 1–3 quick actions and custom follow-up instructions, reducing context switching and decision overhead. |
+| 📁 **Task Dossier Management** | Maintain a structured dossier per task (`tsk-NNN`) tracking linked threads, execution timelines, and attached documents, with background AI updates and line-by-line diff review on conflicts or approval mode. |
+| ✅ **Todos & Progress Tracking** | Aggregate cross-task todo items in the Todos workbench with List and Gantt (Phase / Actual Timeline) views, synchronized losslessly in both directions with task dossiers and external `.md` checklists. |
+| ✨ **Adaptive UI & Ergonomics** | Responsive layout across wide master-detail views and narrow sidebars, featuring inline text quotes, image attachments, archive search and bidirectional sorting, multi-language UI, and persisted view preferences. |
+| 🤖 **Multi-Engine & Third-Party Models** | Orchestrate Antigravity, Codex CLI, and Claude Code (local or remote over SSH) from one interface, with per-mode default engine/model routing and automatic fallback when a model is unavailable. |
 
 ## Core Workflow
 
@@ -45,18 +45,18 @@ https://github.com/user-attachments/assets/cb8a6e1f-eb79-4ec9-bb1b-42531a631f74
   <img src="./assets/workflow-en-light.svg#gh-light-mode-only" width="100%" alt="APT (Antigravity Project Threads) Core Workflow" />
   <img src="./assets/workflow-en-dark.svg#gh-dark-mode-only" width="100%" alt="APT (Antigravity Project Threads) Core Workflow" />
 </p>
-<p align="center"><sub>You decide. The Coordinator dispatches code, read-only, and review threads, and their results come back to the board for one-click action.</sub></p>
+<p align="center"><sub>Humans focus on key decisions; the Coordinator asynchronously orchestrates code, read-only research, and review threads with results surfaced on the board.</sub></p>
 
 ## Quick Start
 
-> No `npm install` needed. Requires Node.js >= 22.13.0 (built-in `node:sqlite`); if the system Node is too old, hooks fall back to `agy-node` automatically.
+> Zero runtime dependencies (`npm install` not required). Requires Node.js >= 22.13.0 (built-in `node:sqlite`); hooks automatically fall back to `agy-node` if system Node is older.
 
-**Option 1: `npx` install (recommended)** — Clones the repo into `~/.gemini/config/plugins/apt`, so you can check for and install updates from the board's Settings page.
+**Option 1: `npx` install (recommended)** — Clones the plugin into `~/.gemini/config/plugins/apt` with built-in update checks and installation from the board Settings page.
 
 ```bash
 npx @agy-tools/apt                 # Stable channel (default main branch)
 npx @agy-tools/apt --channel dev   # Pre-release channel (dev branch)
-npx @agy-tools/apt doctor          # Diagnostics (git, Node, duplicate installs)
+npx @agy-tools/apt doctor          # Environment diagnostics (git, Node, duplicate installs)
 npx @agy-tools/apt status          # Version, branch, and update channel
 ```
 
