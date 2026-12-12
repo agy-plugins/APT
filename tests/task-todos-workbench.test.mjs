@@ -555,6 +555,9 @@ function createFullTodoWorkbenchHarness({
     blur() {
       if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = null;
     }
+    getBoundingClientRect() {
+      return this._rect || { top: 0, bottom: 20, height: 20, left: 0, right: 200, width: 200 };
+    }
     scrollIntoView() {
       this._scrolledIntoView = true;
     }
@@ -594,7 +597,7 @@ function createFullTodoWorkbenchHarness({
     _matchesSingle(sel) {
       const s = String(sel || '').trim();
       if (!s) return false;
-      const parts = s.split(/(?=[.#\[])/);
+      const parts = s.match(/\[[^\]]*\]|[.#]?[^.#\[]+/g) || [];
       for (const p of parts) {
         if (p.startsWith('#')) {
           if (this.id !== p.slice(1)) return false;
@@ -756,6 +759,12 @@ function createFullTodoWorkbenchHarness({
     removeEventListener(type, fn) {
       this._listeners = this._listeners.filter((l) => l.type !== type || l.fn !== fn);
     },
+    dispatchEvent(ev = {}) {
+      const evt = { type: ev.type || '', target: ev.target || this, preventDefault() {}, stopPropagation() {}, ...ev };
+      for (const l of [...this._listeners]) {
+        if (l.type === evt.type) l.fn(evt);
+      }
+    },
   };
   const htmlOpen = html.match(/<html([^>]*)>/i);
   docObj.documentElement = new MockEl('html', docObj, htmlOpen ? htmlOpen[1] : '');
@@ -881,9 +890,16 @@ function createFullTodoWorkbenchHarness({
       get todoViewMode() { return todoViewMode; },
       get todoGanttMode() { return todoGanttMode; },
       get taskTodosData() { return taskTodosData; },
+      get taskTodosLoading() { return taskTodosLoading; },
+      get taskTodosError() { return taskTodosError; },
+      get taskTodosErrorAt() { return taskTodosErrorAt; },
+      get scopeEpoch() { return scopeEpoch; },
       get todoSelectedMap() { return todoSelectedMap; },
       get todoSelectedGanttItemKey() { return todoSelectedGanttItemKey; },
       get dossierTodoHideDone() { return dossierTodoHideDone; },
+      get dossierTodoEditIndex() { return dossierTodoEditIndex; },
+      set dossierTodoEditIndex(v) { dossierTodoEditIndex = v; },
+      get dispatchPrefilledFromTodo() { return dispatchPrefilledFromTodo; },
       set serverCapabilities(v) { serverCapabilities = v; },
       get serverCapabilities() { return serverCapabilities; },
       set lastSnap(v) { lastSnap = v; },
@@ -894,6 +910,7 @@ function createFullTodoWorkbenchHarness({
       get openDossierTaskKey() { return openDossierTaskKey; },
       set workspace(v) { workspace = v; },
       set cachedDecisions(v) { cachedDecisions = v; },
+      set decisionsPanelCollapsed(v) { decisionsPanelCollapsed = v; },
       refreshBoard,
       renderBoard,
       switchBoardTab,
@@ -901,6 +918,9 @@ function createFullTodoWorkbenchHarness({
       renderTodosWorkbenchPane,
       setTodoViewMode,
       setTodoGanttMode,
+      setDrawerOpen,
+      resetScopeOnWorkspaceChange,
+      resetScopeOnConversationChange,
       renderTaskDossierOverviewPane,
       bindTaskDossierEvents,
       openMountChecklistDocModal,
@@ -969,6 +989,9 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   const enKeys = Object.keys(i18nCtx.I18N.en).sort();
   assert.deepEqual(Object.keys(i18nCtx.I18N['zh-CN']).sort(), enKeys);
   assert.deepEqual(Object.keys(i18nCtx.I18N['zh-TW']).sort(), enKeys);
+  assert.equal(i18nCtx.I18N.en.todoMarkOpenBtn, 'Reopen');
+  assert.equal(i18nCtx.I18N['zh-CN'].todoMarkOpenBtn, '标为未完成');
+  assert.equal(i18nCtx.I18N['zh-TW'].todoMarkOpenBtn, '標為未完成');
 });
 
 test('Multi-section parser (prep_todo_checklist blueprint) & byte-preserving toggle/add writeback (#94)', async (t) => {
@@ -1092,6 +1115,28 @@ test('Checklist doc path security whitelist & LRU mtime cache with zero SQLite s
   writeFileSync(badBrainDoc, '- [ ] nope\n', 'utf8');
   assert.throws(() => tasksMod.resolveSafeChecklistDocPath(badBrainDoc, { baseDir: env.repoDir, appDataDir: env.appDataDir }));
 
+  // P2-1: Reject .system_generated/, subdirectories, and dotfiles under brain/<uuid>/
+  const brainSysDoc = join(brainDir, '.system_generated', 'logs', 'leak.md');
+  mkdirSync(dirname(brainSysDoc), { recursive: true });
+  writeFileSync(brainSysDoc, '- [ ] hidden log\n', 'utf8');
+  assert.throws(
+    () => tasksMod.resolveSafeChecklistDocPath(brainSysDoc, { baseDir: env.repoDir, appDataDir: env.appDataDir }),
+    (err) => err?.statusCode === 403 && err?.code === 'SYMLINK_ESCAPE',
+  );
+  const brainSubDoc = join(brainDir, 'nested', 'sub.md');
+  mkdirSync(dirname(brainSubDoc), { recursive: true });
+  writeFileSync(brainSubDoc, '- [ ] nested\n', 'utf8');
+  assert.throws(
+    () => tasksMod.resolveSafeChecklistDocPath(brainSubDoc, { baseDir: env.repoDir, appDataDir: env.appDataDir }),
+    (err) => err?.statusCode === 403 && err?.code === 'SYMLINK_ESCAPE',
+  );
+  const brainDotDoc = join(brainDir, '.hidden.md');
+  writeFileSync(brainDotDoc, '- [ ] dotfile\n', 'utf8');
+  assert.throws(
+    () => tasksMod.resolveSafeChecklistDocPath(brainDotDoc, { baseDir: env.repoDir, appDataDir: env.appDataDir }),
+    (err) => err?.statusCode === 403 && err?.code === 'SYMLINK_ESCAPE',
+  );
+
   const bigMd = join(env.repoDir, 'docs', 'big.md');
   writeFileSync(bigMd, `- [ ] ${'x'.repeat(520 * 1024)}\n`, 'utf8');
   assert.throws(() => tasksMod.resolveSafeChecklistDocPath(bigMd, { baseDir: env.repoDir, appDataDir: env.appDataDir }));
@@ -1139,6 +1184,55 @@ test('Checklist doc path security whitelist & LRU mtime cache with zero SQLite s
     filePath: brainDoc,
   });
 
+  // P2-2: Reject unmounted/unlinked workspace files (e.g. README.md) and ignore client-forged docId
+  const readmeRaw = readFileSync(join(env.repoDir, 'README.md'), 'utf8');
+  const readmeSha = tasksMod.computeDossierContentSha256(readmeRaw);
+  await assert.rejects(
+    () =>
+      storeMod.executeTaskTodosAction({
+        workspacePath: env.repoDir,
+        action: 'add_doc_todo',
+        filePath: 'README.md',
+        text: 'Unauthorized write',
+        expectedBaseSha256: readmeSha,
+      }),
+    (err) => err?.statusCode === 403,
+  );
+  await assert.rejects(
+    () =>
+      storeMod.executeTaskTodosAction({
+        workspacePath: env.repoDir,
+        action: 'toggle_doc_todo',
+        docId: 'tdoc-deadbeef00',
+        lineIndex: 0,
+        checked: true,
+        expectedBaseSha256: readmeSha,
+      }),
+    (err) => err?.statusCode === 404,
+  );
+  const brainRaw = readFileSync(brainDoc, 'utf8');
+  const brainSha = tasksMod.computeDossierContentSha256(brainRaw);
+  const forgedToggle = await storeMod.executeTaskTodosAction({
+    workspacePath: env.repoDir,
+    action: 'toggle_doc_todo',
+    docId: 'tdoc-0000000000',
+    filePath: brainDoc,
+    lineIndex: 1,
+    checked: true,
+    expectedBaseSha256: brainSha,
+  });
+  assert.notEqual(forgedToggle.docId, 'tdoc-0000000000', 'Server must ignore client-forged docId');
+  assert.equal(forgedToggle.source.docId, forgedToggle.docId);
+  // Restore brainDoc back to original unchecked content for downstream count assertions
+  await storeMod.executeTaskTodosAction({
+    workspacePath: env.repoDir,
+    action: 'toggle_doc_todo',
+    docId: forgedToggle.docId,
+    lineIndex: 1,
+    checked: false,
+    expectedBaseSha256: forgedToggle.contentSha256,
+  });
+
   // Advance wall-clock beyond 3s racy window so LRU mtime/ctime cache populates & hits deterministically on all OSes (incl. Windows NTFS)
   const fakeNow = Date.now() + 15_000;
   const nowMock = t.mock.method(Date, 'now', () => fakeNow);
@@ -1177,11 +1271,39 @@ test('Checklist doc path security whitelist & LRU mtime cache with zero SQLite s
   await storeMod.initCoordinator({ workspacePath: otherRepo, coordinatorId: 'coord-other-1' });
   const resOther = await storeMod.getTaskTodosForScope({ workspacePath: otherRepo });
   assert.equal(resOther.sources.length, 0);
+
+  // P2-3: Enforce 40 mounted checklist docs limit with explicit 400 too_many_docs (idempotent re-mount still allowed)
+  for (let i = 1; i <= 40; i += 1) {
+    const fName = `limit-doc-${String(i).padStart(2, '0')}.md`;
+    writeFileSync(join(otherRepo, fName), `# Doc ${i}\n- [ ] Step ${i}\n`, 'utf8');
+    const m = await storeMod.executeTaskTodosAction({
+      workspacePath: otherRepo,
+      action: 'mount_checklist_doc',
+      filePath: fName,
+    });
+    assert.equal(m.ok, true);
+  }
+  const remountFirst = await storeMod.executeTaskTodosAction({
+    workspacePath: otherRepo,
+    action: 'mount_checklist_doc',
+    filePath: 'limit-doc-01.md',
+  });
+  assert.equal(remountFirst.alreadyMounted, true);
+  writeFileSync(join(otherRepo, 'limit-doc-41.md'), '# Doc 41\n- [ ] Overflow\n', 'utf8');
+  await assert.rejects(
+    () =>
+      storeMod.executeTaskTodosAction({
+        workspacePath: otherRepo,
+        action: 'mount_checklist_doc',
+        filePath: 'limit-doc-41.md',
+      }),
+    (err) => err?.statusCode === 400 && err?.code === 'too_many_docs',
+  );
 });
 
 test('HTTP E2E: GET /api/task_todos & POST-only /api/task_todos_action (405/404/409, cross-source advance_multi_todos & unmount) (#94)', async (t) => {
   const env = createTempEnv(t, 'apt-todos-http-');
-  const { storeMod, restore } = await importFreshModules(env);
+  const { storeMod, tasksMod, restore } = await importFreshModules(env);
   t.after(restore);
 
   const ls = await startTrackedMockLs(t);
@@ -1195,7 +1317,7 @@ test('HTTP E2E: GET /api/task_todos & POST-only /api/task_todos_action (405/404/
   mkdirSync(dirname(dossierPath), { recursive: true });
   writeFileSync(
     dossierPath,
-    `# ${t1.task.localId}\n\n## Roadmap & Todos\n- [ ] Task open step A\n`,
+    `# ${t1.task.localId}\n\n## Pre-Setup\n- [ ] Pre-section setup check\n\n## Roadmap & Todos\n- [ ] Task open step A\n`,
     'utf8',
   );
   storeMod.addDecision({
@@ -1241,6 +1363,65 @@ test('HTTP E2E: GET /api/task_todos & POST-only /api/task_todos_action (405/404/
   const taskSrc = getTodos.json.sources.find((s) => s.kind === 'task');
   const docSrc = getTodos.json.sources.find((s) => s.kind === 'checklist_doc');
   assert.ok(taskSrc && docSrc);
+  const stepATodo = taskSrc.todos.find((td) => td.text === 'Task open step A');
+  assert.ok(stepATodo && stepATodo.todoIndex === 1 && stepATodo.inTodosSection === true);
+
+  // P2-2 over HTTP: writing unmounted workspace README.md fails with 403
+  const readmeShaHttp = tasksMod.computeDossierContentSha256(readFileSync(join(env.repoDir, 'README.md'), 'utf8'));
+  const unauthDoc = await sidecar.request('/api/task_todos_action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      workspacePath: env.repoDir,
+      action: 'add_doc_todo',
+      filePath: 'README.md',
+      text: 'Injected',
+      expectedBaseSha256: readmeShaHttp,
+    }),
+  });
+  assert.equal(unauthDoc.status, 403);
+
+  // P1-1 over HTTP: toggling Roadmap todo with pre-section checkbox using includeAllSections: true succeeds (no 409)
+  const togTaskSec = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      workspacePath: env.repoDir,
+      action: 'toggle_todo',
+      taskId: t1.task.taskKey,
+      todoIndex: stepATodo.todoIndex,
+      lineIndex: stepATodo.lineIndex,
+      lineHash: stepATodo.lineHash,
+      checked: true,
+      expectedBaseSha256: taskSrc.contentSha256,
+      includeAllSections: true,
+    }),
+  });
+  assert.equal(togTaskSec.status, 200);
+  const dossierAfterToggle = readFileSync(dossierPath, 'utf8');
+  assert.equal(dossierAfterToggle.includes('- [ ] Pre-section setup check'), true);
+  assert.equal(dossierAfterToggle.includes('- [x] Task open step A'), true);
+  // Restore unchecked using refreshed lineHash from togTaskSec.json.dossier.todos[1]
+  const stepAAfterTog = togTaskSec.json.dossier.todos.find((td) => td.todoIndex === stepATodo.todoIndex);
+  assert.ok(stepAAfterTog);
+  const resetTaskSec = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      workspacePath: env.repoDir,
+      action: 'toggle_todo',
+      taskId: t1.task.taskKey,
+      todoIndex: stepAAfterTog.todoIndex,
+      lineIndex: stepAAfterTog.lineIndex,
+      lineHash: stepAAfterTog.lineHash,
+      checked: false,
+      expectedBaseSha256: togTaskSec.json.dossier.contentSha256,
+      includeAllSections: true,
+    }),
+  });
+  assert.equal(resetTaskSec.status, 200);
+  const getTodosAfterReset = await sidecar.request(`/api/task_todos?${qs}`);
+  const taskSrcFresh = getTodosAfterReset.json.sources.find((s) => s.kind === 'task');
 
   // 4. Stale expectedBaseSha256 rejected with 409 without mutating disk or invoking LS/agentapi
   ls.clearCalls();
@@ -1266,7 +1447,7 @@ test('HTTP E2E: GET /api/task_todos & POST-only /api/task_todos_action (405/404/
       action: 'advance_multi_todos',
       note: 'Prioritize tonight',
       items: [
-        { sourceId: taskSrc.sourceId, selector: taskSrc.todos[0].selector, expectedBaseSha256: taskSrc.contentSha256 },
+        { sourceId: taskSrcFresh.sourceId, selector: taskSrcFresh.todos[1].selector, expectedBaseSha256: taskSrcFresh.contentSha256 },
         { sourceId: docSrc.sourceId, selector: docSrc.todos[0].selector, expectedBaseSha256: docSrc.contentSha256 },
       ],
     }),
@@ -1402,7 +1583,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
       {
         sourceId: 'tdoc-abc',
         kind: 'checklist_doc',
-        mountKind: 'manual',
+        mountKind: 'mounted',
         docId: 'tdoc-abc',
         filePath: '/repo-todo-wb/prep_todo_checklist.md',
         title: 'prep_todo_checklist',
@@ -1445,28 +1626,110 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
     'task_todos_workbench',
   ];
   const posted = [];
+  const fetchState = {
+    failTodos500: false,
+    forceDossierConflict409: false,
+    todosGetCount: 0,
+    holdNextTodos: false,
+    heldTodosResolvers: [],
+    viewDDossier: null,
+    viewDTask: null,
+  };
   const harness = createFullTodoWorkbenchHarness({
     onFetch: (url, init) => {
       if (url.startsWith('/api/task_todos?')) {
+        fetchState.todosGetCount += 1;
+        if (fetchState.holdNextTodos) {
+          fetchState.holdNextTodos = false;
+          return new Promise((resolveFn) => {
+            fetchState.heldTodosResolvers.push(() =>
+              resolveFn({
+                status: 200,
+                body: { ...samplePayload, serverInfo: { apiRevision: 41, capabilities: fullCaps } },
+              }),
+            );
+          });
+        }
+        if (fetchState.failTodos500) {
+          return {
+            status: 500,
+            body: { ok: false, statusCode: 500, error: 'Temporary todo failure' },
+          };
+        }
         return { ...samplePayload, serverInfo: { apiRevision: 41, capabilities: fullCaps } };
       }
       if (url.startsWith('/api/task_todos_action')) {
-        posted.push({ url, method: init.method, body: JSON.parse(init.body || '{}') });
+        const body = JSON.parse(init.body || '{}');
+        posted.push({ url, method: init.method, body });
         return {
           ok: true,
+          action: body.action || 'advance_multi_todos',
           sentCount: 2,
           serverInfo: { apiRevision: 41, capabilities: fullCaps },
         };
       }
       if (url.startsWith('/api/task_dossier_action')) {
-        posted.push({ url, method: init.method, body: JSON.parse(init.body || '{}') });
-        return { ok: true, serverInfo: { apiRevision: 41, capabilities: fullCaps } };
+        const body = JSON.parse(init.body || '{}');
+        posted.push({ url, method: init.method, body });
+        if (fetchState.forceDossierConflict409 && body.action === 'toggle_todo') {
+          return {
+            status: 409,
+            body: {
+              ok: false,
+              action: 'toggle_todo',
+              statusCode: 409,
+              errorCode: 'dossier_conflict',
+              error: 'Conflict on disk',
+              serverInfo: { apiRevision: 41, capabilities: fullCaps },
+            },
+          };
+        }
+        return {
+          ok: true,
+          action: body.action || 'toggle_todo',
+          ...(fetchState.viewDTask ? { task: fetchState.viewDTask } : {}),
+          ...(fetchState.viewDDossier ? { dossier: fetchState.viewDDossier } : {}),
+          serverInfo: { apiRevision: 41, capabilities: fullCaps },
+        };
+      }
+      if (url.startsWith('/api/task_dossier?')) {
+        return {
+          ok: true,
+          ...(fetchState.viewDTask ? { task: fetchState.viewDTask } : {}),
+          ...(fetchState.viewDDossier ? { dossier: fetchState.viewDDossier } : {}),
+          serverInfo: { apiRevision: 41, capabilities: fullCaps },
+        };
       }
       if (url.startsWith('/api/settings_save')) {
-        posted.push({ url, method: init.method, body: JSON.parse(init.body || '{}') });
+        const body = JSON.parse(init.body || '{}');
+        posted.push({ url, method: init.method, body });
         return {
           ok: true,
           uiPrefs: { todoViewMode: 'gantt', todoGanttMode: 'time' },
+          serverInfo: { apiRevision: 41, capabilities: fullCaps },
+        };
+      }
+      if (url.startsWith('/api/state?')) {
+        return {
+          ok: true,
+          scopeKey: 'ws:/repo-todo-wb',
+          tasks: [
+            {
+              taskKey: 'tsk-078',
+              localId: 'tsk-078',
+              title: 'Field Shooting',
+              status: 'active',
+              roadmapSummary: { total: 3, done: 1, nextTodo: 'Run focus shoot' },
+            },
+          ],
+          threads: [],
+          decisions: [
+            {
+              id: 'dec-001',
+              title: 'Confirm location',
+              options: [{ id: 'ok', label: 'Yes', action: 'send_coordinator' }],
+            },
+          ],
           serverInfo: { apiRevision: 41, capabilities: fullCaps },
         };
       }
@@ -1517,6 +1780,16 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   harness.api.renderBoard(snapStub);
   assert.equal(harness.getEl('cnt-todos').textContent, '2');
 
+  // P2-4: Updating roadmapSummary in subsequent renderBoard refreshes #cnt-todos via nextHeaderKey
+  const snapStub2 = {
+    ...snapStub,
+    tasks: [{ ...snapStub.tasks[0], roadmapSummary: { total: 4, done: 1, nextTodo: 'Run focus shoot' } }],
+  };
+  harness.api.renderBoard(snapStub2);
+  assert.equal(harness.getEl('cnt-todos').textContent, '3');
+  harness.api.renderBoard(snapStub);
+  assert.equal(harness.getEl('cnt-todos').textContent, '2');
+
   // Protect View D #dossier-nav-tabs from switchBoardTab
   const dossierOverviewTab = harness.docObj.querySelector('#dossier-nav-tabs .nav-tab[data-dossier-view="overview"]');
   dossierOverviewTab.classList.add('active');
@@ -1532,6 +1805,22 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   assert.equal(String(pane._rawInnerHtml || '').includes('&lt;img src=x'), true);
   assert.equal(pane.querySelectorAll('.pt-todo-row').length, 3, 'Done items hidden by default in List view');
 
+  // P1-2: Unmount button MUST render when mountKind === 'mounted'
+  assert.ok(pane.querySelector('[data-action="todos-unmount-doc"][data-source-id="tdoc-abc"]'));
+  // P2-5: Task & doc source badges are clickable buttons
+  assert.equal(pane.querySelector('.pt-todo-src-pill[data-action="todos-open-dossier"]').tagName, 'BUTTON');
+  assert.equal(pane.querySelector('.pt-todo-src-pill[data-action="todos-open-doc"]').tagName, 'BUTTON');
+
+  // P2-5: bodyOnly: true search filtering updates .pt-todos-lane-pill[data-lane] counts in place
+  const searchInput = harness.getEl('pt-todos-search');
+  searchInput.value = 'Color grade';
+  searchInput.dispatchEvent({ type: 'input', bubbles: true });
+  assert.equal(pane.querySelector('.pt-todos-lane-pill[data-lane="all"] .tabular').textContent, '1');
+  assert.equal(pane.querySelector('.pt-todos-lane-pill[data-lane="backlog"] .tabular').textContent, '1');
+  assert.equal(pane.querySelector('.pt-todos-lane-pill[data-lane="next"] .tabular').textContent, '0');
+  searchInput.value = '';
+  searchInput.dispatchEvent({ type: 'input', bubbles: true });
+
   // Toggle completed shows all 4 rows
   pane.querySelector('[data-action="todos-toggle-done"]').click();
   assert.equal(pane.querySelectorAll('.pt-todo-row').length, 4);
@@ -1540,6 +1829,22 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   // Expand notes -> reveals Day 1 sub-instruction
   pane.querySelector('[data-action="todos-toggle-notes"]').click();
   assert.ok(pane.querySelector('.pt-todo-notes').textContent.includes('Day 1: golden hour shot'));
+
+  // P1-5: Select item then hit 409 dossier_conflict on toggle -> rolls back checked, doneCount, openCount & todoSelectedMap
+  const firstSelBtn = pane.querySelector('.pt-todo-row[data-item-key="tsk-078::h1#0"] [data-action="todos-select"]');
+  firstSelBtn.click();
+  assert.equal(harness.api.todoSelectedMap.has('tsk-078::h1#0'), true);
+  fetchState.forceDossierConflict409 = true;
+  pane.querySelector('.pt-todo-row[data-item-key="tsk-078::h1#0"] [data-action="todos-toggle"]').click();
+  await new Promise((r) => setTimeout(r, 30));
+  fetchState.forceDossierConflict409 = false;
+  const rolledSrc = harness.api.taskTodosData.sources.find((s) => s.sourceId === 'tsk-078');
+  const rolledItem = rolledSrc.todos.find((td) => td.selector === 'h1#0');
+  assert.equal(rolledItem.checked, false, '409 rollback restores td.checked');
+  assert.equal(rolledSrc.doneCount, 1, '409 rollback restores doneCount');
+  assert.equal(rolledSrc.openCount, 2, '409 rollback restores openCount');
+  assert.equal(harness.api.todoSelectedMap.has('tsk-078::h1#0'), true, '409 rollback keeps multi-select item');
+  pane.querySelector('[data-action="todos-clear-select"]').click();
 
   // Cross-source multi-select + floating batch advance bar
   const selBtns = pane.querySelectorAll('[data-action="todos-select"]');
@@ -1553,33 +1858,71 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   assert.equal(batchPost.method, 'POST');
   assert.equal(batchPost.body.items.length, 2);
 
-  // Clicking cross-section task checkbox passes includeAllSections: true
-  const taskChk = pane.querySelector('.pt-todo-row[data-source-id="tsk-078"] [data-action="todos-toggle"]');
-  taskChk.click();
+  // P1-1: Clicking task checkbox even when inTodosSection === true ALWAYS passes includeAllSections: true
+  const inSectionChk = pane.querySelector('.pt-todo-row[data-item-key="tsk-078::h2#0"] [data-action="todos-toggle"]');
+  assert.ok(inSectionChk);
+  inSectionChk.click();
   await new Promise((r) => setTimeout(r, 25));
   const toggleTaskPost = posted.find((p) => p.url === '/api/task_dossier_action' && p.body.action === 'toggle_todo');
   assert.ok(toggleTaskPost);
   assert.equal(toggleTaskPost.body.includeAllSections, true);
 
-  // Switch to Refined D Gantt view + time submode + click bar -> populates Inspector
+  // P1-2: Clicking mounted doc Unmount button calls POST /api/task_todos_action unmount_checklist_doc
+  pane.querySelector('[data-action="todos-unmount-doc"][data-source-id="tdoc-abc"]').click();
+  await new Promise((r) => setTimeout(r, 25));
+  const unmountPost = posted.find((p) => p.url === '/api/task_todos_action' && p.body.action === 'unmount_checklist_doc');
+  assert.ok(unmountPost);
+  assert.equal(unmountPost.body.docId, 'tdoc-abc');
+
+  // Switch to Refined D Gantt view + time submode + clickable source tag + Inspector toggle (open & completed Reopen)
   pane.querySelector('[data-action="todos-set-view"][data-view="gantt"]').click();
   assert.equal(harness.api.todoViewMode, 'gantt');
   assert.ok(pane.querySelector('.pt-gantt-surface'));
+  assert.equal(pane.querySelector('.pt-gantt-src-tag[data-action="todos-open-dossier"]').tagName, 'BUTTON');
   pane.querySelector('[data-action="todos-set-gantt-mode"][data-gantt-mode="time"]').click();
   assert.equal(harness.api.todoGanttMode, 'time');
-  const firstBar = pane.querySelector('.pt-gantt-bar');
-  assert.ok(firstBar);
-  firstBar.click();
+  const openBar = pane.querySelector('.pt-gantt-row[data-item-key="tsk-078::h1#0"] .pt-gantt-bar');
+  assert.ok(openBar);
+  openBar.click();
   assert.equal(Boolean(pane.querySelector('.pt-gantt-inspector').classList.contains('is-empty')), false);
+  // P1-3: Click Inspector button (<button data-action="todos-toggle">) -> fires toggle_todo checked: true
+  const postedLenBeforeInsp = posted.length;
+  pane.querySelector('.pt-gantt-inspector [data-action="todos-toggle"]').click();
+  await new Promise((r) => setTimeout(r, 25));
+  const inspOpenToggle = posted.slice(postedLenBeforeInsp).find((p) => p.body?.action === 'toggle_todo');
+  assert.ok(inspOpenToggle);
+  assert.equal(inspOpenToggle.body.checked, true);
 
-  // Decision diamond / pill jump switches to Threads & expands decision card cleanly
+  // P1-3: Completed item Inspector shows todoMarkOpenBtn ('Reopen') instead of Show Completed & toggles checked: false
+  pane.querySelector('[data-action="todos-toggle-done"]').click();
+  const doneBar = pane.querySelector('.pt-gantt-row[data-item-key="tsk-078::h0#0"] .pt-gantt-bar');
+  assert.ok(doneBar);
+  doneBar.click();
+  const reopenBtn = pane.querySelector('.pt-gantt-inspector [data-action="todos-toggle"]');
+  assert.equal(reopenBtn.textContent.trim(), 'Reopen');
+  const postedLenBeforeReopen = posted.length;
+  reopenBtn.click();
+  await new Promise((r) => setTimeout(r, 25));
+  const inspReopenToggle = posted.slice(postedLenBeforeReopen).find((p) => p.body?.action === 'toggle_todo');
+  assert.ok(inspReopenToggle);
+  assert.equal(inspReopenToggle.body.checked, false);
+  pane.querySelector('[data-action="todos-toggle-done"]').click();
+
+  // P2-5 + decision jump: collapse decisions panel + empty cachedDecisions (fallback to lastSnap.decisions) -> click expands & adds .dec-highlight
+  harness.api.decisionsPanelCollapsed = true;
+  harness.getEl('decisions-panel').classList.add('collapsed');
+  harness.api.lastSnap = snapStub;
+  harness.api.cachedDecisions = [];
   const decBtn = pane.querySelector('[data-action="todos-jump-decision"]');
   assert.ok(decBtn);
   decBtn.click();
   assert.equal(harness.api.currentTab, 'threads');
   assert.equal(harness.getEl('decisions-panel').classList.contains('collapsed'), false);
+  const jumpedDecCard = harness.getEl('decisions-panel').querySelector('.decision-card[data-decision-id="dec-001"]');
+  assert.ok(jumpedDecCard);
+  assert.equal(jumpedDecCard.classList.contains('dec-highlight'), true);
 
-  // Prefilled dispatch drawer
+  // P1-7: Prefilled dispatch drawer clears cleanly on tab switch/close and workspace switch + non-task clears f-task
   harness.api.openDispatchDrawerForTodo({
     taskKey: 'tsk-078',
     taskLocalId: 'tsk-078',
@@ -1590,34 +1933,118 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   assert.ok(harness.getEl('dispatch-drawer').classList.contains('open'));
   assert.ok(harness.getEl('f-title').value.includes('[tsk-078] Run focus shoot v2'));
   assert.ok(harness.getEl('f-prompt').value.includes('Phase 2 / Shooting'));
+  assert.equal(harness.api.dispatchPrefilledFromTodo, true);
+  harness.api.switchBoardTab('library');
+  assert.equal(harness.getEl('dispatch-drawer').classList.contains('open'), false);
+  assert.equal(harness.getEl('f-title').value, '');
+  assert.equal(harness.getEl('f-prompt').value, '');
+  assert.equal(harness.getEl('f-task').value, '');
+  assert.equal(harness.api.dispatchPrefilledFromTodo, false);
 
-  // View D Roadmap Upgrade: Next Step focus card + Hide Completed toggle + auto-hide when all done
+  harness.api.openDispatchDrawerForTodo({
+    taskKey: '',
+    taskLocalId: 'prep.md',
+    taskTitle: 'External Checklist',
+    todoText: 'Pack tripod',
+    sourcePath: '/repo-todo-wb/prep_todo_checklist.md',
+  });
+  assert.equal(harness.getEl('f-task').value, '');
+  harness.api.workspace = '/repo-todo-wb';
+  harness.api.resetScopeOnWorkspaceChange('/repo-other-wb');
+  assert.equal(harness.getEl('f-title').value, '');
+  assert.equal(harness.getEl('f-prompt').value, '');
+  assert.equal(harness.api.dispatchPrefilledFromTodo, false);
+
+  // P1-4: Same-board conversation switch (workspace='', scopeEpoch++) unlocks taskTodosLoading in finally; 500 error triggers 10s backoff
+  harness.api.workspace = '';
+  harness.api.switchBoardTab('todos');
+  await new Promise((r) => setTimeout(r, 15));
+  fetchState.holdNextTodos = true;
+  const inflightLoad = harness.api.loadTaskTodos({ force: true });
+  assert.equal(harness.api.taskTodosLoading, true);
+  await new Promise((r) => setTimeout(r, 15));
+  harness.api.resetScopeOnConversationChange('conv-other-same-board');
+  while (fetchState.heldTodosResolvers.length > 0) {
+    fetchState.heldTodosResolvers.shift()();
+  }
+  await inflightLoad;
+  assert.equal(harness.api.taskTodosLoading, false, 'finally unlocks taskTodosLoading even after epoch increment');
+
+  fetchState.failTodos500 = true;
+  await harness.api.loadTaskTodos({ force: true });
+  assert.ok(harness.api.taskTodosError);
+  const getsAfterErr = fetchState.todosGetCount;
+  await harness.api.refreshBoard(false);
+  assert.equal(fetchState.todosGetCount, getsAfterErr, 'refreshBoard respects 10s failure backoff');
+  fetchState.failTodos500 = false;
+  pane.querySelector('[data-action="todos-retry"]').click();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(fetchState.todosGetCount > getsAfterErr, true, 'Manual Retry bypasses failure backoff');
+
+  // P1-6: View D Roadmap Upgrade + Hide Completed + #66 reorder/drag/edit cleanup
+  fetchState.viewDTask = snapStub.tasks[0];
+  fetchState.viewDDossier = {
+    exists: true,
+    contentSha256: 'c'.repeat(64),
+    content: '## Roadmap & Todos\n- [x] Done 0\n- [ ] Open 1\n- [x] Done 2\n- [ ] Open 3\n',
+    todos: [
+      { todoIndex: 0, lineIndex: 1, lineHash: 'a0', checked: true, text: 'Done 0' },
+      { todoIndex: 1, lineIndex: 2, lineHash: 'a1', checked: false, text: 'Open 1' },
+      { todoIndex: 2, lineIndex: 3, lineHash: 'a2', checked: true, text: 'Done 2' },
+      { todoIndex: 3, lineIndex: 4, lineHash: 'a3', checked: false, text: 'Open 3' },
+    ],
+    roadmapSummary: { total: 4, done: 2, nextTodo: 'Open 1' },
+  };
   harness.api.openDossierTaskKey = 'tsk-078';
   harness.api.dossierData = {
-    task: snapStub.tasks[0],
-    dossier: {
-      exists: true,
-      contentSha256: 'c'.repeat(64),
-      content: '## Roadmap & Todos\n- [x] Done A\n- [ ] Focus B\n',
-      todos: [
-        { todoIndex: 0, lineIndex: 1, lineHash: 'a0', checked: true, text: 'Done A' },
-        { todoIndex: 1, lineIndex: 2, lineHash: 'a1', checked: false, text: 'Focus B' },
-      ],
-      roadmapSummary: { total: 2, done: 1, nextTodo: 'Focus B' },
-    },
+    task: fetchState.viewDTask,
+    dossier: fetchState.viewDDossier,
   };
   harness.api.bindTaskDossierEvents(harness.docObj);
   harness.api.renderTaskDossierOverviewPane();
   const ovPane = harness.getEl('dossier-pane-overview');
   assert.ok(ovPane.querySelector('.pt-dossier-next-card'), 'View D renders Focused Next Step card');
-  assert.ok(ovPane.querySelector('.pt-dossier-next-text').textContent.includes('Focus B'));
-  assert.equal(ovPane.querySelectorAll('.pt-dossier-todo-item').length, 2);
+  assert.ok(ovPane.querySelector('.pt-dossier-next-text').textContent.includes('Open 1'));
+  assert.equal(ovPane.querySelectorAll('.pt-dossier-todo-item').length, 4);
+
+  // Editing hidden completed item cancels cleanly when enabling Hide Completed
+  harness.api.dossierTodoEditIndex = 0;
   ovPane.querySelector('[data-action="dossier-todo-toggle-hide-done"]').click();
-  assert.equal(ovPane.querySelectorAll('.pt-dossier-todo-item').length, 1, 'Hide Completed filters out done items');
+  assert.equal(harness.api.dossierTodoEditIndex, -1, 'Enabling Hide Completed cancels editing on hidden done item');
+  const visibleRows = ovPane.querySelectorAll('.pt-dossier-todo-item');
+  assert.equal(visibleRows.length, 2, 'Hide Completed filters out done0 and done2');
+  assert.equal(visibleRows[0].querySelector('[data-action="dossier-todo-move-up"]').disabled, true, 'First visible row cannot move up into hidden item');
+  assert.equal(visibleRows[0].querySelector('[data-action="dossier-todo-move-down"]').disabled, false);
+
+  // Move-down on Open 1 jumps across hidden Done 2 directly to Open 3 (toTodoIndex === 3)
+  const lenBeforeReorder = posted.length;
+  visibleRows[0].querySelector('[data-action="dossier-todo-move-down"]').click();
+  await new Promise((r) => setTimeout(r, 25));
+  const moveDownPost = posted.slice(lenBeforeReorder).find((p) => p.body?.action === 'reorder_todo');
+  assert.ok(moveDownPost);
+  assert.equal(moveDownPost.body.fromTodoIndex, 1);
+  assert.equal(moveDownPost.body.toTodoIndex, 3);
+
+  // Pointer drag on visible rows maps DOM via data-todo-index (never itemEls[arrayIdx])
+  const visDom = ovPane.querySelectorAll('.pt-dossier-todo-item');
+  visDom[0]._rect = { top: 100, bottom: 130, height: 30, left: 0, right: 200, width: 200 };
+  visDom[1]._rect = { top: 140, bottom: 170, height: 30, left: 0, right: 200, width: 200 };
+  const dragHandle0 = visDom[0].querySelector('[data-action="dossier-todo-drag"]');
+  const lenBeforeDrag = posted.length;
+  dragHandle0.dispatchEvent({ type: 'pointerdown', button: 0, pointerId: 7, clientX: 10, clientY: 115, bubbles: true });
+  harness.docObj.dispatchEvent({ type: 'pointermove', pointerId: 7, clientX: 10, clientY: 165 });
+  harness.docObj.dispatchEvent({ type: 'pointerup', pointerId: 7, clientX: 10, clientY: 165 });
+  await new Promise((r) => setTimeout(r, 25));
+  const dragPost = posted.slice(lenBeforeDrag).find((p) => p.body?.action === 'reorder_todo');
+  assert.ok(dragPost, 'Pointer drag with Hide Completed dispatches reorder_todo');
+  assert.equal(dragPost.body.fromTodoIndex, 1);
+  assert.equal(dragPost.body.toTodoIndex, 3);
 
   // When all todos are done, Focus Next card disappears automatically
-  harness.api.dossierData.dossier.todos[1].checked = true;
-  harness.api.dossierData.dossier.roadmapSummary = { total: 2, done: 2, nextTodo: '' };
+  harness.api.dossierData.dossier.todos.forEach((td) => {
+    td.checked = true;
+  });
+  harness.api.dossierData.dossier.roadmapSummary = { total: 4, done: 4, nextTodo: '' };
   harness.api.renderTaskDossierOverviewPane();
   assert.equal(ovPane.querySelector('.pt-dossier-next-card'), null);
 

@@ -2618,6 +2618,7 @@
       todoSourceDocsGroup: 'Mounted Checklists',
       todoToggleDoneShow: 'Show Completed',
       todoToggleDoneHide: 'Hide Completed',
+      todoMarkOpenBtn: 'Reopen',
       todoMountDocBtn: 'Mount Checklist',
       todoUnmountDocBtn: 'Unmount',
       todoUnmountDocTip: 'Detach external checklist reference without deleting the file on disk',
@@ -5163,6 +5164,7 @@
       todoSourceDocsGroup: '外部挂载清单',
       todoToggleDoneShow: '显示已完成',
       todoToggleDoneHide: '隐藏已完成',
+      todoMarkOpenBtn: '标为未完成',
       todoMountDocBtn: '挂载清单',
       todoUnmountDocBtn: '解绑',
       todoUnmountDocTip: '仅解除工作台挂载引用，绝不删除磁盘原文件',
@@ -7703,6 +7705,7 @@
       todoSourceDocsGroup: '外部掛載清單',
       todoToggleDoneShow: '顯示已完成',
       todoToggleDoneHide: '隱藏已完成',
+      todoMarkOpenBtn: '標為未完成',
       todoMountDocBtn: '掛載清單',
       todoUnmountDocBtn: '解綁',
       todoUnmountDocTip: '僅解除工作台掛載引用，絕不刪除磁碟原檔案',
@@ -10873,6 +10876,9 @@
     if (typeof resetTodoWorkbenchState === 'function') {
       resetTodoWorkbenchState();
     }
+    if (typeof clearTodoPrefilledDispatchDraft === 'function') {
+      clearTodoPrefilledDispatchDraft();
+    }
     if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
       lastArchivedTasksSecRenderKey = '';
     }
@@ -11010,6 +11016,12 @@
         }
         if (typeof resetTasksUiState === 'function') {
           resetTasksUiState();
+        }
+        if (typeof resetTodoWorkbenchState === 'function') {
+          resetTodoWorkbenchState();
+        }
+        if (typeof clearTodoPrefilledDispatchDraft === 'function') {
+          clearTodoPrefilledDispatchDraft();
         }
         const shouldRenderBootingReset = Boolean(typeof lastSnap === 'undefined' || !lastSnap);
         if (shouldRenderBootingReset) {
@@ -23781,6 +23793,7 @@
     if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
     if (typeof resetDossierBgDiffState === 'function') resetDossierBgDiffState();
     dossierTodoImeComposing = false;
+    if (typeof dossierTodoHideDone !== 'undefined') dossierTodoHideDone = false;
   }
 
   function syncDossierTodoUiWithTodos(todosList) {
@@ -23826,6 +23839,52 @@
         dossierTodoAdvanceOpenIndex = matchedAdv.todoIndex;
       }
     }
+  }
+
+  function computeVisibleDossierTodoIndicesSet(todosList, hierarchy, hideDoneActive) {
+    const visibleSet = new Set();
+    if (!Array.isArray(todosList) || todosList.length === 0) return visibleSet;
+    if (!hideDoneActive) {
+      for (let i = 0; i < todosList.length; i += 1) visibleSet.add(i);
+      return visibleSet;
+    }
+    const hItems = Array.isArray(hierarchy?.items) ? hierarchy.items : [];
+    for (let i = 0; i < todosList.length; i += 1) {
+      const td = todosList[i];
+      if (!td) continue;
+      if (!td.checked) {
+        visibleSet.add(i);
+        continue;
+      }
+      const hItem = hItems[i];
+      const subEnd = hItem ? Number(hItem.subtreeEndArrayIdx) || i + 1 : i + 1;
+      let hasOpenDescendant = false;
+      for (let j = i + 1; j < subEnd && j < todosList.length; j += 1) {
+        if (todosList[j] && !todosList[j].checked) {
+          hasOpenDescendant = true;
+          break;
+        }
+      }
+      if (hasOpenDescendant) visibleSet.add(i);
+    }
+    return visibleSet;
+  }
+
+  function resolveVisibleDossierSiblingNav(todosList, hierarchy, visibleSet, arrayIdx) {
+    const hItems = Array.isArray(hierarchy?.items) ? hierarchy.items : [];
+    const hItem = arrayIdx >= 0 ? hItems[arrayIdx] || null : null;
+    const rawGroup =
+      hItem && hierarchy?.groups?.get
+        ? hierarchy.groups.get(hItem.siblingGroupId) || []
+        : todosList.map((_, idx) => idx);
+    const visibleSibs = rawGroup.filter((idx) => visibleSet.has(idx));
+    const visPos = visibleSibs.indexOf(arrayIdx);
+    return {
+      visibleSibs,
+      visPos,
+      prevVisibleArrayIdx: visPos > 0 ? visibleSibs[visPos - 1] : -1,
+      nextVisibleArrayIdx: visPos >= 0 && visPos < visibleSibs.length - 1 ? visibleSibs[visPos + 1] : -1,
+    };
   }
 
   function renderTaskDossierInteractiveTodosHtml(
@@ -23896,29 +23955,7 @@
           <button type="button" class="row-act act-primary pt-dossier-todo-add-btn" data-action="dossier-todo-open-add"${busyAttr}>${esc(t.dossierTodoAddBtn)}</button>
         </div>`;
 
-    const visibleIndicesSet = new Set();
-    if (!hideDone) {
-      for (let i = 0; i < todosList.length; i += 1) visibleIndicesSet.add(i);
-    } else {
-      for (let i = 0; i < todosList.length; i += 1) {
-        const td = todosList[i];
-        if (!td) continue;
-        if (!td.checked) {
-          visibleIndicesSet.add(i);
-          continue;
-        }
-        const hItemCheck = hierarchy.items[i];
-        const subEnd = hItemCheck ? Number(hItemCheck.subtreeEndArrayIdx) || i + 1 : i + 1;
-        let hasOpenDescendant = false;
-        for (let j = i + 1; j < subEnd && j < todosList.length; j += 1) {
-          if (todosList[j] && !todosList[j].checked) {
-            hasOpenDescendant = true;
-            break;
-          }
-        }
-        if (hasOpenDescendant) visibleIndicesSet.add(i);
-      }
-    }
+    const visibleIndicesSet = computeVisibleDossierTodoIndicesSet(todosList, hierarchy, hideDone);
 
     const rowsHtml = todosList.length
       ? `<div class="pt-dossier-todo-list">${todosList
@@ -23944,6 +23981,12 @@
               prevSiblingArrayIdx: arrayIdx > 0 ? arrayIdx - 1 : -1,
               nextSiblingArrayIdx: arrayIdx < todosList.length - 1 ? arrayIdx + 1 : -1,
             };
+            const visSibMeta = resolveVisibleDossierSiblingNav(
+              todosList,
+              hierarchy,
+              visibleIndicesSet,
+              arrayIdx,
+            );
             const rawDepth = Number(hItem.depth);
             const todoDepth = Number.isInteger(rawDepth) && rawDepth >= 0 ? rawDepth : 0;
             const todoIndentLevel = Math.min(3, todoDepth);
@@ -23957,12 +24000,12 @@
             ]
               .filter(Boolean)
               .join(' ');
-            const hasSiblings = hItem.groupSize >= 2;
+            const hasSiblings = visSibMeta.visibleSibs.length >= 2;
             const dragDisabledAttr = busyAttr || isAnyTodoEditing || !hasSiblings ? ' disabled' : '';
             const moveUpDisabledAttr =
-              busyAttr || isAnyTodoEditing || hItem.prevSiblingArrayIdx < 0 ? ' disabled' : '';
+              busyAttr || isAnyTodoEditing || visSibMeta.prevVisibleArrayIdx < 0 ? ' disabled' : '';
             const moveDownDisabledAttr =
-              busyAttr || isAnyTodoEditing || hItem.nextSiblingArrayIdx < 0 ? ' disabled' : '';
+              busyAttr || isAnyTodoEditing || visSibMeta.nextVisibleArrayIdx < 0 ? ' disabled' : '';
             const reorderControlsHtml = canReorderTodos
               ? `
                 <div class="pt-dossier-todo-reorder">
@@ -27135,11 +27178,28 @@
           document.querySelector?.('#dossier-overview-todos .pt-dossier-todo-list');
         if (!listEl) return;
         const itemEls = [...(listEl.querySelectorAll?.('.pt-dossier-todo-item') || [])];
+        const todosList = Array.isArray(dossierData?.dossier?.todos)
+          ? dossierData.dossier.todos
+          : [];
+        const totalTodosCount = todosList.length > 0 ? todosList.length : itemEls.length;
+        const arrayIdxByTodoIdx = new Map();
+        for (let i = 0; i < todosList.length; i += 1) {
+          if (todosList[i]) arrayIdxByTodoIdx.set(Number(todosList[i].todoIndex), i);
+        }
+        const domElByArrayIdx = new Map();
+        itemEls.forEach((el, domIdx) => {
+          const tIdx = Number(el?.dataset?.todoIndex);
+          const mappedIdx =
+            Number.isInteger(tIdx) && arrayIdxByTodoIdx.has(tIdx) ? arrayIdxByTodoIdx.get(tIdx) : domIdx;
+          if (Number.isInteger(mappedIdx) && mappedIdx >= 0) {
+            domElByArrayIdx.set(mappedIdx, el);
+          }
+        });
         const sibIndices = Array.isArray(dragState.sibIndices) ? dragState.sibIndices : [];
         const subtreeEndByArrayIdx = Array.isArray(dragState.subtreeEndByArrayIdx)
           ? dragState.subtreeEndByArrayIdx
           : [];
-        if (itemEls.length < 2 || sibIndices.length < 2) return;
+        if (domElByArrayIdx.size < 2 || sibIndices.length < 2) return;
 
         const m = sibIndices.length;
         let insertPos = m;
@@ -27147,13 +27207,14 @@
           const startArrIdx = sibIndices[r];
           const rawEnd = subtreeEndByArrayIdx[startArrIdx];
           const endArrIdx = Math.min(
-            itemEls.length,
+            totalTodosCount,
             Math.max(startArrIdx + 1, Number.isInteger(rawEnd) ? rawEnd : startArrIdx + 1),
           );
           let top = Infinity;
           let bottom = -Infinity;
           for (let k = startArrIdx; k < endArrIdx; k += 1) {
-            const rect = itemEls[k]?.getBoundingClientRect?.();
+            const el = domElByArrayIdx.get(k);
+            const rect = el?.getBoundingClientRect?.();
             if (!rect || !Number.isFinite(rect.top) || !Number.isFinite(rect.height)) continue;
             const rectBottom = Number.isFinite(rect.bottom) ? rect.bottom : rect.top + rect.height;
             if (rect.top < top) top = rect.top;
@@ -27169,18 +27230,20 @@
 
         const targetPos = insertPos > dragState.fromPos ? insertPos - 1 : insertPos;
         const targetArrayIdx = sibIndices[targetPos];
-        const targetEl = itemEls[targetArrayIdx];
+        const targetEl = domElByArrayIdx.get(targetArrayIdx);
         const parsedTargetTodoIdx = Number(targetEl?.dataset?.todoIndex);
         const targetTodoIdx = Number.isInteger(parsedTargetTodoIdx)
           ? parsedTargetTodoIdx
-          : targetArrayIdx;
+          : Number.isInteger(Number(todosList[targetArrayIdx]?.todoIndex))
+            ? Number(todosList[targetArrayIdx].todoIndex)
+            : targetArrayIdx;
         dragState.insertPos = insertPos;
         dragState.targetArrayIdx = targetArrayIdx;
         dragState.targetIndex = targetTodoIdx;
 
         const fromArrIdx = dragState.fromArrayIdx;
         const fromSubEnd = Math.min(
-          itemEls.length,
+          totalTodosCount,
           Math.max(
             fromArrIdx + 1,
             Number.isInteger(subtreeEndByArrayIdx[fromArrIdx])
@@ -27190,27 +27253,32 @@
         );
         const hasMove = targetPos !== dragState.fromPos;
         const beforeItemIdx = hasMove && insertPos < m ? sibIndices[insertPos] : -1;
-        const lastSibStart = sibIndices[m - 1];
-        const afterItemIdx =
-          hasMove && insertPos === m
-            ? Math.min(
-                itemEls.length,
-                Math.max(
-                  lastSibStart + 1,
-                  Number.isInteger(subtreeEndByArrayIdx[lastSibStart])
-                    ? subtreeEndByArrayIdx[lastSibStart]
-                    : lastSibStart + 1,
-                ),
-              ) - 1
-            : -1;
+        let afterItemIdx = -1;
+        if (hasMove && insertPos === m) {
+          const lastSibStart = sibIndices[m - 1];
+          const lastSubEnd = Math.min(
+            totalTodosCount,
+            Math.max(
+              lastSibStart + 1,
+              Number.isInteger(subtreeEndByArrayIdx[lastSibStart])
+                ? subtreeEndByArrayIdx[lastSibStart]
+                : lastSibStart + 1,
+            ),
+          );
+          for (let k = lastSubEnd - 1; k >= lastSibStart; k -= 1) {
+            if (domElByArrayIdx.has(k)) {
+              afterItemIdx = k;
+              break;
+            }
+          }
+        }
 
         listEl.classList?.add?.('is-todo-dragging');
-        for (let i = 0; i < itemEls.length; i += 1) {
-          const el = itemEls[i];
+        for (const [arrIdx, el] of domElByArrayIdx.entries()) {
           if (!el || !el.classList) continue;
-          el.classList.toggle('is-dragging', i >= fromArrIdx && i < fromSubEnd);
-          el.classList.toggle('is-drop-before', i === beforeItemIdx);
-          el.classList.toggle('is-drop-after', i === afterItemIdx);
+          el.classList.toggle('is-dragging', arrIdx >= fromArrIdx && arrIdx < fromSubEnd);
+          el.classList.toggle('is-drop-before', arrIdx === beforeItemIdx);
+          el.classList.toggle('is-drop-after', arrIdx === afterItemIdx);
         }
       };
 
@@ -27244,14 +27312,26 @@
           typeof buildDossierTodoHierarchy === 'function'
             ? buildDossierTodoHierarchy(todosList)
             : { items: [] };
+        const hideDoneActive = Boolean(
+          typeof dossierTodoHideDone !== 'undefined' &&
+            dossierTodoHideDone &&
+            todosList.some((td) => td && td.checked),
+        );
+        const visibleIndicesSet = computeVisibleDossierTodoIndicesSet(
+          todosList,
+          hierarchy,
+          hideDoneActive,
+        );
         const fromMeta = hierarchy.items[fromArrayIdx] || {
           posInGroup: fromArrayIdx,
           siblingGroupId: 0,
         };
-        const sibIndices =
+        const rawSibIndices =
           hierarchy.groups?.get?.(fromMeta.siblingGroupId) ||
           todosList.map((_, idx) => idx);
-        if (sibIndices.length < 2) return;
+        const sibIndices = rawSibIndices.filter((idx) => visibleIndicesSet.has(idx));
+        const fromPos = sibIndices.indexOf(fromArrayIdx);
+        if (fromPos < 0 || sibIndices.length < 2) return;
         const subtreeEndByArrayIdx = hierarchy.items.length
           ? hierarchy.items.map((it) => it.subtreeEndArrayIdx)
           : todosList.map((_, idx) => idx + 1);
@@ -27271,7 +27351,7 @@
           pointerId,
           fromIndex: fromIdx,
           fromArrayIdx,
-          fromPos: fromMeta.posInGroup,
+          fromPos,
           siblingGroupId: fromMeta.siblingGroupId,
           sibIndices,
           subtreeEndByArrayIdx,
@@ -27281,7 +27361,7 @@
           startX,
           startY,
           started: false,
-          insertPos: fromMeta.posInGroup,
+          insertPos: fromPos,
           targetArrayIdx: fromArrayIdx,
           targetIndex: fromIdx,
           dragStartSha256: String(dossierData?.dossier?.contentSha256 || ''),
@@ -27553,12 +27633,23 @@
               const arrIdx = todosList.findIndex(
                 (td) => td && Number(td.todoIndex) === Number(todo.todoIndex),
               );
-              const hItem = arrIdx >= 0 ? hierarchy.items[arrIdx] : null;
-              const nextSibArrIdx = hItem
-                ? e.key === 'ArrowUp'
-                  ? hItem.prevSiblingArrayIdx
-                  : hItem.nextSiblingArrayIdx
-                : Number(todo.todoIndex) + (e.key === 'ArrowUp' ? -1 : 1);
+              const hideDoneActive = Boolean(
+                typeof dossierTodoHideDone !== 'undefined' &&
+                  dossierTodoHideDone &&
+                  todosList.some((td) => td && td.checked),
+              );
+              const visibleSet = computeVisibleDossierTodoIndicesSet(
+                todosList,
+                hierarchy,
+                hideDoneActive,
+              );
+              const nav = resolveVisibleDossierSiblingNav(todosList, hierarchy, visibleSet, arrIdx);
+              const nextSibArrIdx =
+                arrIdx >= 0
+                  ? e.key === 'ArrowUp'
+                    ? nav.prevVisibleArrayIdx
+                    : nav.nextVisibleArrayIdx
+                  : -1;
               if (nextSibArrIdx < 0 || !todosList[nextSibArrIdx]) return;
               await submitDossierTodoReorder(todo, Number(todosList[nextSibArrIdx].todoIndex), {
                 triggerBtn: dragHandleEl,
@@ -27789,12 +27880,23 @@
           const arrIdx = todosList.findIndex(
             (td) => td && Number(td.todoIndex) === Number(todo.todoIndex),
           );
-          const hItem = arrIdx >= 0 ? hierarchy.items[arrIdx] : null;
-          const nextSibArrIdx = hItem
-            ? action === 'dossier-todo-move-up'
-              ? hItem.prevSiblingArrayIdx
-              : hItem.nextSiblingArrayIdx
-            : Number(todo.todoIndex) + (action === 'dossier-todo-move-up' ? -1 : 1);
+          const hideDoneActive = Boolean(
+            typeof dossierTodoHideDone !== 'undefined' &&
+              dossierTodoHideDone &&
+              todosList.some((td) => td && td.checked),
+          );
+          const visibleSet = computeVisibleDossierTodoIndicesSet(
+            todosList,
+            hierarchy,
+            hideDoneActive,
+          );
+          const nav = resolveVisibleDossierSiblingNav(todosList, hierarchy, visibleSet, arrIdx);
+          const nextSibArrIdx =
+            arrIdx >= 0
+              ? action === 'dossier-todo-move-up'
+                ? nav.prevVisibleArrayIdx
+                : nav.nextVisibleArrayIdx
+              : -1;
           if (nextSibArrIdx < 0 || !todosList[nextSibArrIdx]) return;
           const wasFocused =
             typeof document !== 'undefined' && document.activeElement === actionEl;
@@ -27927,6 +28029,26 @@
         if (action === 'dossier-todo-toggle-hide-done') {
           if (typeof dossierTodoHideDone !== 'undefined') {
             dossierTodoHideDone = !dossierTodoHideDone;
+            if (dossierTodoHideDone && dossierTodoEditIndex >= 0) {
+              const todosList = Array.isArray(dossierData?.dossier?.todos)
+                ? dossierData.dossier.todos
+                : [];
+              const hierarchy =
+                typeof buildDossierTodoHierarchy === 'function'
+                  ? buildDossierTodoHierarchy(todosList)
+                  : { items: [] };
+              const editArrIdx = todosList.findIndex(
+                (td) => td && Number(td.todoIndex) === dossierTodoEditIndex,
+              );
+              const visibleSet = computeVisibleDossierTodoIndicesSet(todosList, hierarchy, true);
+              if (editArrIdx >= 0 && !visibleSet.has(editArrIdx)) {
+                dossierTodoEditIndex = -1;
+                dossierTodoEditHash = '';
+                dossierTodoEditKey = '';
+                dossierTodoEditDraft = '';
+                dossierTodoImeComposing = false;
+              }
+            }
           }
           renderTaskDossierOverviewPane();
           return;
@@ -45849,6 +45971,13 @@
             : 0;
       const libraryBadgeCount = wtThreads.length + topicCount;
       const otherRunning = working.filter((x) => x.threadId !== openThreadId).length;
+      const todoHeaderSupported = Boolean(
+        typeof supportsTaskTodosWorkbench === 'function' && supportsTaskTodosWorkbench(),
+      );
+      const todoNavCount =
+        todoHeaderSupported && typeof computeTodoNavBadgeCount === 'function'
+          ? computeTodoNavBadgeCount(snap)
+          : 0;
       const nextHeaderKey = JSON.stringify([
         curLocale,
         snapScopeKey,
@@ -45862,6 +45991,8 @@
         idle.length,
         active.length,
         libraryBadgeCount,
+        todoHeaderSupported,
+        todoNavCount,
         archivedCount,
         sortMode,
         otherRunning,
@@ -65207,6 +65338,9 @@
           if (typeof resetTodoWorkbenchState === 'function') {
             resetTodoWorkbenchState();
           }
+          if (typeof clearTodoPrefilledDispatchDraft === 'function') {
+            clearTodoPrefilledDispatchDraft();
+          }
         } else if (convChanged) {
           clearToast({ target: 'board', onlyTone: 'err' });
         }
@@ -65525,19 +65659,32 @@
         typeof loadTaskTodos === 'function'
       ) {
         const snapDigestNow = String(data?.tasksDigest || '');
-        const scopeMismatch =
-          typeof taskTodosScopeKey !== 'undefined' &&
-          nextScopeKey &&
-          taskTodosScopeKey !== nextScopeKey;
+        const hasTodosLoaded = typeof taskTodosLoaded !== 'undefined' && taskTodosLoaded;
+        const scopeMismatch = Boolean(
+          hasTodosLoaded &&
+            typeof taskTodosScopeKey !== 'undefined' &&
+            nextScopeKey &&
+            taskTodosScopeKey !== nextScopeKey,
+        );
         const digestChanged =
           snapDigestNow &&
           typeof taskTodosLastTasksDigest !== 'undefined' &&
           taskTodosLastTasksDigest !== snapDigestNow;
+        const errScope = typeof taskTodosErrorScopeKey !== 'undefined' ? String(taskTodosErrorScopeKey || '') : '';
+        const errBackoffActive = Boolean(
+          typeof taskTodosError !== 'undefined' &&
+            taskTodosError &&
+            typeof taskTodosErrorAt !== 'undefined' &&
+            taskTodosErrorAt > 0 &&
+            (!nextScopeKey || !errScope || errScope === nextScopeKey) &&
+            Date.now() - taskTodosErrorAt < 10_000,
+        );
         if (
           scopeChanged ||
           scopeMismatch ||
-          digestChanged ||
-          (!taskTodosLoaded && !(typeof taskTodosLoading !== 'undefined' && taskTodosLoading))
+          (!errBackoffActive &&
+            (digestChanged ||
+              (!hasTodosLoaded && !(typeof taskTodosLoading !== 'undefined' && taskTodosLoading))))
         ) {
           loadTaskTodos({ force: true, silent: true });
         }
@@ -65818,6 +65965,9 @@
       }
       document.getElementById('f-title').focus();
     } else {
+      if (typeof clearTodoPrefilledDispatchDraft === 'function') {
+        clearTodoPrefilledDispatchDraft();
+      }
       if (typeof invalidateDispatchClaudeSshPreview === 'function') {
         invalidateDispatchClaudeSshPreview({ render: false });
       } else {
@@ -65831,12 +65981,17 @@
   let taskTodosLoading = false;
   let taskTodosLoaded = false;
   let taskTodosError = '';
+  let taskTodosErrorAt = 0;
+  let taskTodosErrorScopeKey = '';
   let taskTodosScopeKey = '';
   let taskTodosLastTasksDigest = '';
   let taskTodosData = null;
   let taskTodosAbortController = null;
   let taskTodosReqSeq = 0;
+  let taskTodosActionSeq = 0;
   let taskTodosActionBusy = false;
+  let taskTodosDeferredSilentRender = false;
+  let dispatchPrefilledFromTodo = false;
   let todoLaneFilter = 'all'; // 'all' | 'next' | 'running' | 'backlog'
   let todoSearchQuery = '';
   let todoSourceFilter = 'all'; // 'all' | sourceId
@@ -65848,6 +66003,43 @@
   const todoExpandedNotesSet = new Set(); // itemKey -> expanded
   const todoCollapsedGanttSources = new Set(); // sourceId -> collapsed
   const todoDocAddDraftBySource = new Map(); // sourceId -> draft text
+
+  function getFocusedTodoWorkbenchInputKind() {
+    if (typeof document === 'undefined') return '';
+    const act = document.activeElement;
+    if (!act || act.nodeType !== 1) return '';
+    if (act.id === 'pt-todos-search') return 'search';
+    if (act.id === 'pt-todos-batch-note') return 'batch';
+    if (act.dataset?.docAddInput || act.classList?.contains?.('pt-todos-doc-add-input')) {
+      return 'docAdd';
+    }
+    return '';
+  }
+
+  function clearTodoPrefilledDispatchDraft({ force = false } = {}) {
+    if (!force && !dispatchPrefilledFromTodo) return false;
+    dispatchPrefilledFromTodo = false;
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const elTitle = document.getElementById('f-title');
+      const elPrompt = document.getElementById('f-prompt');
+      const elTaskSel = document.getElementById('f-task');
+      if (elTitle) elTitle.value = '';
+      if (elPrompt) elPrompt.value = '';
+      if (elTaskSel) elTaskSel.value = '';
+    }
+    if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+      invalidateDispatchClaudeSshPreview({ render: false });
+    }
+    return true;
+  }
+
+  function setMountChecklistModalInputsDisabled(disabled) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const inPath = document.getElementById('pt-modal-mount-path-input');
+    const inTitle = document.getElementById('pt-modal-mount-title-input');
+    if (inPath) inPath.disabled = Boolean(disabled);
+    if (inTitle) inTitle.disabled = Boolean(disabled);
+  }
 
   function abortTaskTodosRequest() {
     if (typeof taskTodosAbortController !== 'undefined' && taskTodosAbortController) {
@@ -65863,13 +66055,17 @@
   function resetTodoWorkbenchState() {
     abortTaskTodosRequest();
     taskTodosReqSeq += 1;
+    taskTodosActionSeq += 1;
     taskTodosLoading = false;
     taskTodosLoaded = false;
     taskTodosError = '';
+    taskTodosErrorAt = 0;
+    taskTodosErrorScopeKey = '';
     taskTodosScopeKey = '';
     taskTodosLastTasksDigest = '';
     taskTodosData = null;
     taskTodosActionBusy = false;
+    taskTodosDeferredSilentRender = false;
     todoLaneFilter = 'all';
     todoSearchQuery = '';
     todoSourceFilter = 'all';
@@ -66071,11 +66267,18 @@
     abortTaskTodosRequest();
     const reqSeq = ++taskTodosReqSeq;
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const scopeHint = String(
+      (typeof lastSnap !== 'undefined' && lastSnap?.scopeKey) ||
+        (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
+        '',
+    ).trim();
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     taskTodosAbortController = controller;
     taskTodosLoading = true;
     if (!silent) {
       taskTodosError = '';
+      taskTodosErrorAt = 0;
+      taskTodosErrorScopeKey = '';
       if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
         renderTodosWorkbenchPane({ bodyOnly: false });
       }
@@ -66106,6 +66309,8 @@
         taskTodosData = data;
         taskTodosLoaded = true;
         taskTodosError = '';
+        taskTodosErrorAt = 0;
+        taskTodosErrorScopeKey = '';
         taskTodosScopeKey = String(
           data.scopeKey || (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') || '',
         ).trim();
@@ -66115,7 +66320,16 @@
         pruneTodoWorkbenchSelection(data);
         syncTodoWorkbenchTabUi();
         if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
-          renderTodosWorkbenchPane({ bodyOnly: false });
+          const focusKind = silent ? getFocusedTodoWorkbenchInputKind() : '';
+          if (silent && (todoImeComposing || focusKind === 'docAdd' || focusKind === 'batch')) {
+            taskTodosDeferredSilentRender = true;
+          } else if (silent && focusKind === 'search') {
+            taskTodosDeferredSilentRender = false;
+            renderTodosWorkbenchPane({ bodyOnly: true });
+          } else {
+            taskTodosDeferredSilentRender = false;
+            renderTodosWorkbenchPane({ bodyOnly: false });
+          }
         }
         return data;
       }
@@ -66129,6 +66343,10 @@
         markStaleBackendMismatch(err.code || 'route_not_found');
       }
       taskTodosError = err?.message || (typeof L === 'function' ? L().todoLoadErrTitle : 'Failed');
+      taskTodosErrorAt = Date.now();
+      taskTodosErrorScopeKey = String(
+        (typeof lastSnap !== 'undefined' && lastSnap?.scopeKey) || taskTodosScopeKey || scopeHint || '',
+      );
       taskTodosLoading = false;
       if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
         renderTodosWorkbenchPane({ bodyOnly: false });
@@ -66138,7 +66356,7 @@
       if (taskTodosAbortController === controller) {
         taskTodosAbortController = null;
       }
-      if (reqSeq === taskTodosReqSeq && reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+      if (reqSeq === taskTodosReqSeq) {
         taskTodosLoading = false;
       }
     }
@@ -66166,7 +66384,7 @@
       toggleBtn?.setAttribute?.('aria-expanded', 'true');
     }
     const decList =
-      typeof cachedDecisions !== 'undefined' && Array.isArray(cachedDecisions)
+      typeof cachedDecisions !== 'undefined' && Array.isArray(cachedDecisions) && cachedDecisions.length > 0
         ? cachedDecisions
         : typeof lastSnap !== 'undefined' && Array.isArray(lastSnap?.decisions)
           ? lastSnap.decisions
@@ -66295,9 +66513,14 @@
         : null;
     if (elTitle) elTitle.value = finalTitle;
     if (elPrompt) elPrompt.value = promptLines.join('\n');
-    if (cleanTaskKey && elTaskSel && [...(elTaskSel.options || [])].some((o) => o.value === cleanTaskKey)) {
-      elTaskSel.value = cleanTaskKey;
+    if (elTaskSel) {
+      if (cleanTaskKey && [...(elTaskSel.options || [])].some((o) => o.value === cleanTaskKey)) {
+        elTaskSel.value = cleanTaskKey;
+      } else {
+        elTaskSel.value = '';
+      }
     }
+    dispatchPrefilledFromTodo = true;
     if (typeof invalidateDispatchClaudeSshPreview === 'function') {
       invalidateDispatchClaudeSshPreview();
     }
@@ -66365,7 +66588,12 @@
     return true;
   }
 
-  async function submitMountChecklistDocModal(ctx) {
+  async function submitMountChecklistDocModal(ctx, callerReqEpoch = null) {
+    const reqEpoch = Number.isInteger(callerReqEpoch)
+      ? callerReqEpoch
+      : typeof scopeEpoch !== 'undefined'
+        ? scopeEpoch
+        : 0;
     const t = L();
     const inPath = document.getElementById('pt-modal-mount-path-input');
     const inTitle = document.getElementById('pt-modal-mount-title-input');
@@ -66374,34 +66602,46 @@
     if (!filePath) {
       throw new Error(t.todoMountErrEmpty || 'Enter a valid .md checklist path.');
     }
-    await syncHostConversationScope();
-    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
-    const res = await postApi(
-      '/api/task_todos_action',
-      '',
-      buildScopePayload(
-        {
-          action: 'mount_checklist_doc',
-          filePath,
-          ...(label ? { label } : {}),
-        },
-        { stripUnmatchedHostConv: true },
-      ),
-      { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
-    );
-    if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+    setMountChecklistModalInputsDisabled(true);
+    try {
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        if (activeModalCtx === ctx) closePtModal(true);
+        return null;
+      }
+      const res = await postApi(
+        '/api/task_todos_action',
+        '',
+        buildScopePayload(
+          {
+            action: 'mount_checklist_doc',
+            filePath,
+            ...(label ? { label } : {}),
+          },
+          { stripUnmatchedHostConv: true },
+        ),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        if (activeModalCtx === ctx) closePtModal(true);
+        return null;
+      }
+      if (!res?.ok || res.action !== 'mount_checklist_doc') {
+        throw new Error(res?.error || t.todoActionErrToast || 'Mount failed');
+      }
       if (activeModalCtx === ctx) closePtModal(true);
-      return null;
+      await loadTaskTodos({ force: true, silent: true });
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+      flashToast(t.todoMountSuccessToast, 'ok', 2800);
+      return res;
+    } catch (err) {
+      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+        markStaleBackendMismatch(err.code || 'route_not_found');
+      }
+      setMountChecklistModalInputsDisabled(false);
+      throw err;
     }
-    if (!res?.ok) {
-      throw new Error(res?.error || t.todoActionErrToast || 'Mount failed');
-    }
-    if (activeModalCtx === ctx) closePtModal(true);
-    await loadTaskTodos({ force: true, silent: true });
-    if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
-    if (typeof refreshBoard === 'function') refreshBoard(true);
-    flashToast(t.todoMountSuccessToast, 'ok', 2800);
-    return res;
   }
 
   function findTodoWorkbenchSourceAndItem(sourceId, itemKey) {
@@ -66419,24 +66659,42 @@
     if (!src || !td) return null;
     const t = L();
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const actionSeq = ++taskTodosActionSeq;
     const prevChecked = Boolean(td.checked);
+    const prevDoneCount = Math.max(0, Number(src.doneCount) || 0);
+    const prevOpenCount = Math.max(0, Number(src.openCount) || 0);
+    const prevSelectedEntry = todoSelectedMap.get(itemKey) || null;
     const nextChecked = !prevChecked;
+    const rollbackOptimistic = () => {
+      td.checked = prevChecked;
+      src.doneCount = prevDoneCount;
+      src.openCount = prevOpenCount;
+      if (prevSelectedEntry && !prevChecked) {
+        todoSelectedMap.set(itemKey, prevSelectedEntry);
+      } else {
+        todoSelectedMap.delete(itemKey);
+      }
+    };
     td.checked = nextChecked;
     if (nextChecked && todoSelectedMap.has(itemKey)) {
       todoSelectedMap.delete(itemKey);
     }
     if (nextChecked) {
-      src.doneCount = Math.min(Number(src.totalCount) || 0, (Number(src.doneCount) || 0) + 1);
+      src.doneCount = Math.min(Number(src.totalCount) || 0, prevDoneCount + 1);
     } else {
-      src.doneCount = Math.max(0, (Number(src.doneCount) || 0) - 1);
+      src.doneCount = Math.max(0, prevDoneCount - 1);
     }
     src.openCount = Math.max(0, (Number(src.totalCount) || 0) - (Number(src.doneCount) || 0));
     taskTodosActionBusy = true;
     renderTodosWorkbenchPane({ bodyOnly: false });
     try {
       await syncHostConversationScope();
-      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        rollbackOptimistic();
+        return null;
+      }
       let res;
+      const expectedAction = src.kind === 'task' ? 'toggle_todo' : 'toggle_doc_todo';
       if (src.kind === 'task') {
         res = await postApi(
           '/api/task_dossier_action',
@@ -66450,7 +66708,7 @@
               lineHash: String(td.lineHash || ''),
               checked: nextChecked,
               expectedBaseSha256: String(src.contentSha256 || ''),
-              ...(td.inTodosSection === false ? { includeAllSections: true } : {}),
+              includeAllSections: true,
             },
             { stripUnmatchedHostConv: true },
           ),
@@ -66476,14 +66734,28 @@
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
       }
-      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        rollbackOptimistic();
+        return null;
+      }
       if (!res?.ok) {
-        if (res?.errorCode === 'dossier_conflict' || res?.status === 409) {
-          await loadTaskTodos({ force: true, silent: true });
-          flashToast(t.todoConflictToast, 'warn', 3600);
+        rollbackOptimistic();
+        const resStatus = Number(res?.statusCode || res?.status || 0);
+        const resErrCode = String(res?.errorCode || '').trim();
+        if (resStatus === 409 || resErrCode === 'dossier_conflict') {
+          if (resErrCode === 'dossier_conflict' || res?.dossier || res?.source) {
+            await loadTaskTodos({ force: true, silent: true });
+            flashToast(t.todoConflictToast, 'warn', 3600);
+          } else {
+            flashToast(res?.error || t.todoConflictToast, 'warn', 3600);
+          }
           return null;
         }
         throw new Error(res?.error || t.todoActionErrToast);
+      }
+      if (res.action !== expectedAction) {
+        rollbackOptimistic();
+        throw new Error(t.todoActionErrToast || 'Action mismatch');
       }
       if (
         src.kind === 'task' &&
@@ -66505,24 +66777,36 @@
       );
       return res;
     } catch (err) {
-      td.checked = prevChecked;
-      const errCode = String(err?.errorCode || err?.data?.errorCode || '').trim();
-      if (err?.status === 409 || errCode === 'dossier_conflict') {
-        await loadTaskTodos({ force: true, silent: true });
-        flashToast(t.todoConflictToast, 'warn', 3600);
+      rollbackOptimistic();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
         return null;
       }
-      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
-        flashToast(err?.message || t.todoActionErrToast, 'err', 3600);
-        renderTodosWorkbenchPane({ bodyOnly: false });
+      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+        markStaleBackendMismatch(err.code || 'route_not_found');
       }
+      const errStatus = Number(err?.status || err?.data?.statusCode || 0);
+      const errCode = String(err?.errorCode || err?.data?.errorCode || '').trim();
+      if (errStatus === 409 || errCode === 'dossier_conflict') {
+        if (errCode === 'dossier_conflict') {
+          await loadTaskTodos({ force: true, silent: true });
+          flashToast(t.todoConflictToast, 'warn', 3600);
+        } else {
+          flashToast(err?.message || t.todoConflictToast, 'warn', 3600);
+          renderTodosWorkbenchPane({ bodyOnly: false });
+        }
+        return null;
+      }
+      flashToast(err?.message || t.todoActionErrToast, 'err', 3600);
+      renderTodosWorkbenchPane({ bodyOnly: false });
       return null;
     } finally {
-      taskTodosActionBusy = false;
-      if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
-        renderTodosWorkbenchPane({ bodyOnly: false });
+      if (actionSeq === taskTodosActionSeq) {
+        taskTodosActionBusy = false;
+        if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+          renderTodosWorkbenchPane({ bodyOnly: false });
+        }
+        triggerEl?.focus?.();
       }
-      triggerEl?.focus?.();
     }
   }
 
@@ -66535,6 +66819,7 @@
     if (!rawText) return null;
     const t = L();
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const actionSeq = ++taskTodosActionSeq;
     taskTodosActionBusy = true;
     renderTodosWorkbenchPane({ bodyOnly: true });
     try {
@@ -66557,12 +66842,21 @@
       );
       if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
       if (!res?.ok) {
-        if (res?.errorCode === 'dossier_conflict' || res?.status === 409) {
-          await loadTaskTodos({ force: true, silent: true });
-          flashToast(t.todoConflictToast, 'warn', 3600);
+        const resStatus = Number(res?.statusCode || res?.status || 0);
+        const resErrCode = String(res?.errorCode || '').trim();
+        if (resStatus === 409 || resErrCode === 'dossier_conflict') {
+          if (resErrCode === 'dossier_conflict' || res?.source) {
+            await loadTaskTodos({ force: true, silent: true });
+            flashToast(t.todoConflictToast, 'warn', 3600);
+          } else {
+            flashToast(res?.error || t.todoConflictToast, 'warn', 3600);
+          }
           return null;
         }
         throw new Error(res?.error || t.todoActionErrToast);
+      }
+      if (res.action !== 'add_doc_todo') {
+        throw new Error(t.todoActionErrToast || 'Action mismatch');
       }
       todoDocAddDraftBySource.delete(sourceId);
       await loadTaskTodos({ force: true, silent: true });
@@ -66571,30 +66865,46 @@
       flashToast(t.todoDocAddedToast, 'ok', 2600);
       return res;
     } catch (err) {
-      if (err?.status === 409 || err?.data?.errorCode === 'dossier_conflict') {
-        await loadTaskTodos({ force: true, silent: true });
-        flashToast(t.todoConflictToast, 'warn', 3600);
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+        markStaleBackendMismatch(err.code || 'route_not_found');
+      }
+      const errStatus = Number(err?.status || err?.data?.statusCode || 0);
+      const errCode = String(err?.errorCode || err?.data?.errorCode || '').trim();
+      if (errStatus === 409 || errCode === 'dossier_conflict') {
+        if (errCode === 'dossier_conflict') {
+          await loadTaskTodos({ force: true, silent: true });
+          flashToast(t.todoConflictToast, 'warn', 3600);
+        } else {
+          flashToast(err?.message || t.todoConflictToast, 'warn', 3600);
+          renderTodosWorkbenchPane({ bodyOnly: true });
+        }
         return null;
       }
       flashToast(err?.message || t.todoActionErrToast, 'err', 3600);
       renderTodosWorkbenchPane({ bodyOnly: true });
       return null;
     } finally {
-      taskTodosActionBusy = false;
-      if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
-        renderTodosWorkbenchPane({ bodyOnly: false });
+      if (actionSeq === taskTodosActionSeq) {
+        taskTodosActionBusy = false;
+        if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+          renderTodosWorkbenchPane({ bodyOnly: false });
+        }
+        triggerEl?.focus?.();
       }
-      triggerEl?.focus?.();
     }
   }
 
-  async function unmountChecklistDocFromWorkbench(sourceId) {
+  async function unmountChecklistDocFromWorkbench(sourceId, triggerEl = null) {
     if (taskTodosActionBusy) return null;
     const sources = Array.isArray(taskTodosData?.sources) ? taskTodosData.sources : [];
     const src = sources.find((s) => s && s.sourceId === sourceId && s.kind === 'checklist_doc') || null;
     if (!src) return null;
     const t = L();
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const actionSeq = ++taskTodosActionSeq;
     taskTodosActionBusy = true;
     renderTodosWorkbenchPane({ bodyOnly: false });
     try {
@@ -66614,7 +66924,9 @@
         { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
       );
       if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
-      if (!res?.ok) throw new Error(res?.error || t.todoActionErrToast);
+      if (!res?.ok || res.action !== 'unmount_checklist_doc') {
+        throw new Error(res?.error || t.todoActionErrToast);
+      }
       if (todoSourceFilter === sourceId) todoSourceFilter = 'all';
       todoDocAddDraftBySource.delete(sourceId);
       await loadTaskTodos({ force: true, silent: true });
@@ -66623,21 +66935,31 @@
       flashToast(t.todoUnmountSuccessToast, 'ok', 2800);
       return res;
     } catch (err) {
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+        markStaleBackendMismatch(err.code || 'route_not_found');
+      }
       flashToast(err?.message || t.todoActionErrToast, 'err', 3600);
       renderTodosWorkbenchPane({ bodyOnly: false });
       return null;
     } finally {
-      taskTodosActionBusy = false;
-      if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
-        renderTodosWorkbenchPane({ bodyOnly: false });
+      if (actionSeq === taskTodosActionSeq) {
+        taskTodosActionBusy = false;
+        if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+          renderTodosWorkbenchPane({ bodyOnly: false });
+        }
+        triggerEl?.focus?.();
       }
     }
   }
 
-  async function advanceTodoWorkbenchItems(items, rawNote = '', { clearSelection = false } = {}) {
+  async function advanceTodoWorkbenchItems(items, rawNote = '', { clearSelection = false, triggerEl = null } = {}) {
     if (taskTodosActionBusy || !Array.isArray(items) || items.length === 0) return null;
     const t = L();
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const actionSeq = ++taskTodosActionSeq;
     const cleanNote = String(rawNote || '').trim().slice(0, 1200);
     taskTodosActionBusy = true;
     renderTodosWorkbenchPane({ bodyOnly: false });
@@ -66666,12 +66988,21 @@
       );
       if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
       if (!res?.ok) {
-        if (res?.errorCode === 'dossier_conflict' || res?.status === 409) {
-          await loadTaskTodos({ force: true, silent: true });
-          flashToast(t.todoConflictToast, 'warn', 3600);
+        const resStatus = Number(res?.statusCode || res?.status || 0);
+        const resErrCode = String(res?.errorCode || '').trim();
+        if (resStatus === 409 || resErrCode === 'dossier_conflict') {
+          if (resErrCode === 'dossier_conflict' || res?.source) {
+            await loadTaskTodos({ force: true, silent: true });
+            flashToast(t.todoConflictToast, 'warn', 3600);
+          } else {
+            flashToast(res?.error || t.todoConflictToast, 'warn', 3600);
+          }
           return null;
         }
         throw new Error(res?.error || t.todoActionErrToast);
+      }
+      if (res.action !== 'advance_multi_todos') {
+        throw new Error(t.todoActionErrToast || 'Action mismatch');
       }
       if (clearSelection) {
         todoSelectedMap.clear();
@@ -66690,18 +67021,34 @@
       );
       return res;
     } catch (err) {
-      if (err?.status === 409 || err?.data?.errorCode === 'dossier_conflict') {
-        await loadTaskTodos({ force: true, silent: true });
-        flashToast(t.todoConflictToast, 'warn', 3600);
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+        markStaleBackendMismatch(err.code || 'route_not_found');
+      }
+      const errStatus = Number(err?.status || err?.data?.statusCode || 0);
+      const errCode = String(err?.errorCode || err?.data?.errorCode || '').trim();
+      if (errStatus === 409 || errCode === 'dossier_conflict') {
+        if (errCode === 'dossier_conflict') {
+          await loadTaskTodos({ force: true, silent: true });
+          flashToast(t.todoConflictToast, 'warn', 3600);
+        } else {
+          flashToast(err?.message || t.todoConflictToast, 'warn', 3600);
+          renderTodosWorkbenchPane({ bodyOnly: false });
+        }
         return null;
       }
       flashToast(err?.message || t.todoActionErrToast, 'err', 3600);
       renderTodosWorkbenchPane({ bodyOnly: false });
       return null;
     } finally {
-      taskTodosActionBusy = false;
-      if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
-        renderTodosWorkbenchPane({ bodyOnly: false });
+      if (actionSeq === taskTodosActionSeq) {
+        taskTodosActionBusy = false;
+        if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+          renderTodosWorkbenchPane({ bodyOnly: false });
+        }
+        triggerEl?.focus?.();
       }
     }
   }
@@ -66846,7 +67193,7 @@
               </div>
               <div class="pt-todos-doc-card-acts">
                 ${doc.filePath ? `<button type="button" class="row-act" data-action="todos-open-doc" data-file-path="${esc(doc.filePath)}">${esc(t.todoOpenDocBtn)}</button>` : ''}
-                ${doc.mountKind === 'manual' ? `<button type="button" class="row-act act-danger" data-action="todos-unmount-doc" data-source-id="${esc(doc.sourceId)}" title="${esc(t.todoUnmountDocTip)}"${busyAttr}>${esc(t.todoUnmountDocBtn)}</button>` : ''}
+                ${doc.mountKind === 'mounted' ? `<button type="button" class="row-act act-danger" data-action="todos-unmount-doc" data-source-id="${esc(doc.sourceId)}" title="${esc(t.todoUnmountDocTip)}"${busyAttr}>${esc(t.todoUnmountDocBtn)}</button>` : ''}
               </div>
             </div>
             ${errText ? `<div class="pt-todos-doc-err">${esc(errText)}</div>` : ''}
@@ -66918,6 +67265,12 @@
               src.kind === 'task'
                 ? `${srcBadge} ${src.title || ''}`.trim()
                 : src.title || src.localId || '';
+            const srcPillHtml =
+              src.kind === 'task' && src.taskKey
+                ? `<button type="button" class="pt-todo-src-pill is-clickable" data-action="todos-open-dossier" data-task-key="${esc(src.taskKey)}" title="${esc(srcTitleShort)}">${esc(srcTitleShort)}</button>`
+                : src.filePath
+                  ? `<button type="button" class="pt-todo-src-pill is-doc is-clickable" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}" title="${esc(srcTitleShort)}">${esc(srcTitleShort)}</button>`
+                  : `<span class="pt-todo-src-pill${src.kind === 'checklist_doc' ? ' is-doc' : ''}" title="${esc(srcTitleShort)}">${esc(srcTitleShort)}</span>`;
             const decPillsHtml = renderTodoDecisionPillsHtml(src, t, { diamond: false });
             const notesToggleHtml =
               notesList.length > 0
@@ -66950,7 +67303,7 @@
                     <div class="pt-todo-text${isDone ? ' is-done' : ''}">${renderInlineMd(String(td.text || ''))}</div>
                   </div>
                   <div class="pt-todo-meta">
-                    <span class="pt-todo-src-pill${src.kind === 'checklist_doc' ? ' is-doc' : ''}" title="${esc(srcTitleShort)}">${esc(srcTitleShort)}</span>
+                    ${srcPillHtml}
                     ${secBread ? `<span class="pt-todo-sec-pill" title="${esc(secBread)}">${esc(secBread)}</span>` : ''}
                     ${notesToggleHtml}
                   </div>
@@ -67134,13 +67487,20 @@
         const summaryBarLeft = gMode === 'time' ? 6 : 6;
         const summaryBarWidth = Math.max(12, Math.min(88, Math.round(14 + pct * 0.68)));
 
+        const srcTagHtml =
+          src.kind === 'task' && src.taskKey
+            ? `<button type="button" class="pt-gantt-src-tag is-clickable" data-action="todos-open-dossier" data-task-key="${esc(src.taskKey)}" title="${esc(src.title || srcBadge)}">${esc(srcBadge)}</button>`
+            : src.filePath
+              ? `<button type="button" class="pt-gantt-src-tag is-doc is-clickable" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}" title="${esc(src.filePath)}">${esc(srcBadge)}</button>`
+              : `<span class="pt-gantt-src-tag${src.kind === 'checklist_doc' ? ' is-doc' : ''}">${esc(srcBadge)}</span>`;
+
         const srcRowHtml = `
           <div class="pt-gantt-row is-source${isCollapsed ? ' is-collapsed' : ''}" data-source-id="${esc(src.sourceId)}">
             <div class="pt-gantt-left-cell">
               <button type="button" class="pt-gantt-collapse-btn" data-action="todos-gantt-collapse" data-source-id="${esc(src.sourceId)}" aria-expanded="${isCollapsed ? 'false' : 'true'}">${chevSvg}</button>
-              <span class="pt-gantt-src-tag${src.kind === 'checklist_doc' ? ' is-doc' : ''}">${esc(srcBadge)}</span>
+              ${srcTagHtml}
               <span class="pt-gantt-src-title" title="${esc(src.title)}">${esc(src.title)}</span>
-              <span class="pt-gantt-src-cnt tabular">${doneCnt}/${src.totalCount || items.length}</span>
+              <span class="pt-gantt-src-cnt tabular">${doneCnt}/${Number(src.totalCount) || items.length}</span>
             </div>
             <div class="pt-gantt-track-cell">
               <div class="pt-gantt-grid-cols" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
@@ -67218,11 +67578,17 @@
           : src.filePath
             ? `<button type="button" class="row-act" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}">${esc(t.todoOpenDocBtn)}</button>`
             : '';
+      const inspSrcPillHtml =
+        src.kind === 'task' && src.taskKey
+          ? `<button type="button" class="pt-todo-src-pill is-clickable" data-action="todos-open-dossier" data-task-key="${esc(src.taskKey)}">${esc(srcBadge)} ${esc(src.title || '')}</button>`
+          : src.filePath
+            ? `<button type="button" class="pt-todo-src-pill is-doc is-clickable" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}">${esc(srcBadge)} ${esc(src.title || '')}</button>`
+            : `<span class="pt-todo-src-pill${src.kind === 'checklist_doc' ? ' is-doc' : ''}">${esc(srcBadge)} ${esc(src.title || '')}</span>`;
       inspectorHtml = `
         <div class="pt-gantt-inspector" data-item-key="${esc(itemKey)}">
           <div class="pt-gantt-insp-top">
             <span class="pt-gantt-insp-status is-${esc(isDone ? 'done' : lane)}">${esc(laneText)}</span>
-            <span class="pt-todo-src-pill${src.kind === 'checklist_doc' ? ' is-doc' : ''}">${esc(srcBadge)} ${esc(src.title || '')}</span>
+            ${inspSrcPillHtml}
             ${secBread ? `<span class="pt-todo-sec-pill">${esc(secBread)}</span>` : ''}
             ${renderTodoPriorityPillHtml(td.priorityTag)}
             ${renderTodoDecisionPillsHtml(src, t, { diamond: false })}
@@ -67234,7 +67600,7 @@
               : ''
           }
           <div class="pt-gantt-insp-acts">
-            <button type="button" class="row-act act-ok" data-action="todos-toggle" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(isDone ? t.todoToggleDoneShow : t.dossierFocusMarkDoneBtn)}</button>
+            <button type="button" class="row-act act-ok" data-action="todos-toggle" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(isDone ? t.todoMarkOpenBtn || 'Reopen' : t.dossierFocusMarkDoneBtn)}</button>
             ${!isDone ? `<button type="button" class="row-act act-primary" data-action="todos-advance-one" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(t.todoAdvanceBtn)}</button>` : ''}
             ${!isDone ? `<button type="button" class="row-act" data-action="todos-dispatch-one" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(t.todoDispatchBtn)}</button>` : ''}
             ${openBtn}
@@ -67319,6 +67685,19 @@
     if (bodyOnly && existingBody && existingBatch) {
       existingBody.innerHTML = bodyHtml;
       existingBatch.innerHTML = batchHtml;
+      const laneCountsMap = {
+        all: filtered.laneCounts.open,
+        next: filtered.laneCounts.next,
+        running: filtered.laneCounts.running,
+        backlog: filtered.laneCounts.backlog,
+      };
+      pane.querySelectorAll?.('.pt-todos-lane-pill[data-lane]')?.forEach?.((pill) => {
+        const lk = String(pill.dataset?.lane || '');
+        const cntEl = pill.querySelector?.('.tabular');
+        if (cntEl && Object.prototype.hasOwnProperty.call(laneCountsMap, lk)) {
+          cntEl.textContent = String(laneCountsMap[lk]);
+        }
+      });
       return;
     }
 
@@ -67411,8 +67790,21 @@
       if (e.target?.id === 'pt-todos-search') {
         todoImeComposing = false;
         todoSearchQuery = String(e.target.value || '');
+        taskTodosDeferredSilentRender = false;
         renderTodosWorkbenchPane({ bodyOnly: true });
       }
+    });
+    pane.addEventListener('focusout', () => {
+      if (!taskTodosDeferredSilentRender || todoImeComposing) return;
+      Promise.resolve().then(() => {
+        if (!taskTodosDeferredSilentRender || todoImeComposing || getFocusedTodoWorkbenchInputKind()) {
+          return;
+        }
+        taskTodosDeferredSilentRender = false;
+        if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+          renderTodosWorkbenchPane({ bodyOnly: false });
+        }
+      });
     });
 
     pane.addEventListener('input', (e) => {
@@ -67476,7 +67868,15 @@
         e.target?.closest?.('[data-action]') || (e.target?.dataset?.action ? e.target : null);
       if (!actionEl) return;
       const action = String(actionEl.dataset?.action || '');
-      if (!action || action === 'todos-toggle') return;
+      if (!action || (action === 'todos-toggle' && actionEl.tagName === 'INPUT')) return;
+      if (action === 'todos-toggle') {
+        const srcId = String(actionEl.dataset?.sourceId || '').trim();
+        const itemKey = String(actionEl.dataset?.itemKey || '').trim();
+        if (srcId && itemKey) {
+          toggleTodoWorkbenchItem(srcId, itemKey, actionEl);
+        }
+        return;
+      }
       if (action === 'todos-retry') {
         loadTaskTodos({ force: true, silent: false });
         return;
@@ -67513,7 +67913,7 @@
       }
       if (action === 'todos-unmount-doc') {
         const srcId = String(actionEl.dataset?.sourceId || '').trim();
-        if (srcId) unmountChecklistDocFromWorkbench(srcId);
+        if (srcId) unmountChecklistDocFromWorkbench(srcId, actionEl);
         return;
       }
       if (action === 'todos-doc-add') {
@@ -67560,6 +67960,7 @@
         if (todoSelectedMap.size > 0) {
           advanceTodoWorkbenchItems([...todoSelectedMap.values()], todoBatchAdvanceNote, {
             clearSelection: true,
+            triggerEl: actionEl,
           });
         }
         return;
@@ -67580,7 +67981,7 @@
               },
             ],
             '',
-            { clearSelection: false },
+            { clearSelection: false, triggerEl: actionEl },
           );
         }
         return;
@@ -67692,8 +68093,15 @@
       }
     }
     if (currentTab !== 'threads' && elDrawer && elDrawer.classList?.contains?.('open')) {
-      elDrawer.classList.remove('open');
-      if (elNewBtn) elNewBtn.classList.remove('active');
+      if (typeof setDrawerOpen === 'function') {
+        setDrawerOpen(false);
+      } else {
+        elDrawer.classList.remove('open');
+        if (elNewBtn) elNewBtn.classList.remove('active');
+        if (typeof clearTodoPrefilledDispatchDraft === 'function') {
+          clearTodoPrefilledDispatchDraft();
+        }
+      }
     }
     if (currentTab !== 'archived') {
       if (typeof closeArchivedLabelPopover === 'function') {
@@ -69192,7 +69600,7 @@
         return;
       }
       if (ctx.mode === 'mount_checklist_doc' && typeof submitMountChecklistDocModal === 'function') {
-        await submitMountChecklistDocModal(ctx);
+        await submitMountChecklistDocModal(ctx, reqEpoch);
         return;
       }
       if (ctx.mode === 'dossier_bg_apply') {
@@ -69478,6 +69886,14 @@
           flashToast(err?.message || L().dossierActionFailed, 'err', 4200);
         }
       }
+      if (ctx.mode === 'mount_checklist_doc' && modalStillActive) {
+        if (typeof setMountChecklistModalInputsDisabled === 'function') {
+          setMountChecklistModalInputsDisabled(false);
+        }
+        if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+          markStaleBackendMismatch(err.code || 'route_not_found');
+        }
+      }
       if (ctx.mode === 'dossier_todo_delete') {
         const errPayload = err?.data && typeof err.data === 'object' ? err.data : null;
         const errCode = String(err?.errorCode || errPayload?.errorCode || '').trim();
@@ -69497,6 +69913,14 @@
             markStaleBackendMismatch(err.code || 'route_not_found');
           }
           flashToast(err?.message || L().dossierActionFailed, 'err', 4200);
+        }
+      }
+      if (ctx.mode === 'mount_checklist_doc' && modalStillActive) {
+        if (typeof setMountChecklistModalInputsDisabled === 'function') {
+          setMountChecklistModalInputsDisabled(false);
+        }
+        if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+          markStaleBackendMismatch(err.code || 'route_not_found');
         }
       }
       if (!modalStillActive) return;
@@ -70070,6 +70494,9 @@
         if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
         if (typeof elFTask !== 'undefined' && elFTask) {
           elFTask.value = '';
+        }
+        if (typeof dispatchPrefilledFromTodo !== 'undefined') {
+          dispatchPrefilledFromTodo = false;
         }
         if (typeof claudePermLockedByMirrorWrite !== 'undefined') claudePermLockedByMirrorWrite = false;
         if (typeof claudePermBeforeMirrorLock !== 'undefined') claudePermBeforeMirrorLock = '';

@@ -408,7 +408,7 @@ test('Issue #39 Stage 2 static contracts: API rev 38, 48 capabilities, POST-only
     assert.equal(txt.includes('rev 25'), false, `${readmeName} must not have leftover rev 25`);
     assert.equal(txt.includes('rev 27'), false, `${readmeName} must not have leftover rev 27`);
     assert.equal(txt.includes('rev 29'), false, `${readmeName} must not have leftover rev 29`);
-    assert.ok(txt.includes('rev 41'), `${readmeName} must document rev 40`);
+    assert.ok(txt.includes('rev 41'), `${readmeName} must document rev 41`);
   }
 });
 
