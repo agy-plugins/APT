@@ -60,12 +60,14 @@ import {
   executeMirrorPullbackAction,
   executeTaskAction,
   executeTaskDossierAction,
+  executeTaskTodosAction,
   finalizeAuthorizedCoordinatorScope,
   getEffectiveSettings,
   getExternalCodexSessionDetailAsync,
   getExternalSessionDetailAsync,
   getMirrorPullbackDetail,
   getTaskDossierForScope,
+  getTaskTodosForScope,
   getThreadContextDetailForScope,
   getThreadMessages,
   hasActiveSyncThreadsInFlight,
@@ -126,7 +128,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 40;
+const SERVER_API_REVISION = 41;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -178,6 +180,7 @@ const SERVER_CAPABILITIES = [
   'coordinator_task_labels',
   'model_fallback_settings',
   'ui_prefs_persistence',
+  'task_todos_workbench',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');
@@ -3096,6 +3099,7 @@ async function handleTaskDossierAction(data = {}) {
       ...(data.note !== undefined ? { note: data.note } : {}),
       ...(data.message !== undefined ? { message: data.message } : {}),
       ...(data.reason !== undefined ? { reason: data.reason } : {}),
+      ...(data.includeAllSections !== undefined ? { includeAllSections: data.includeAllSections } : {}),
     });
     return {
       ...res,
@@ -3131,6 +3135,113 @@ async function handleTaskDossierAction(data = {}) {
   }
 }
 app.api('/api/task_dossier_action', handleTaskDossierAction, 'POST');
+
+async function handleTaskTodos(data = {}) {
+  try {
+    const res = await getTaskTodosForScope({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      sources: [],
+      counts: { total: 0, done: 0, open: 0, next: 0, running: 0, backlog: 0 },
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/task_todos', handleTaskTodos, 'GET');
+
+async function handleTaskTodosAction(data = {}) {
+  const normAction = String(data?.action || '').trim().toLowerCase();
+  try {
+    let items = data.items;
+    if (typeof items === 'string') {
+      const trimmed = items.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          items = JSON.parse(trimmed);
+        } catch {
+          // Let executeTaskTodosAction reject malformed JSON cleanly
+        }
+      }
+    }
+    const rawFilePath =
+      data.filePath !== undefined
+        ? data.filePath
+        : data.path !== undefined
+          ? data.path
+          : data.target;
+    const res = await executeTaskTodosAction({
+      action: data.action || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      ...(data.docId !== undefined ? { docId: data.docId } : {}),
+      ...(data.sourceId !== undefined ? { sourceId: data.sourceId } : {}),
+      ...(rawFilePath !== undefined ? { filePath: rawFilePath } : {}),
+      ...(data.label !== undefined ? { label: data.label } : {}),
+      ...(data.selector !== undefined ? { selector: data.selector } : {}),
+      ...(data.lineHash !== undefined ? { lineHash: data.lineHash } : {}),
+      ...(data.todoIndex !== undefined ? { todoIndex: data.todoIndex } : {}),
+      ...(data.lineIndex !== undefined ? { lineIndex: data.lineIndex } : {}),
+      ...(data.checked !== undefined ? { checked: data.checked } : {}),
+      ...(data.text !== undefined ? { text: data.text } : {}),
+      ...(data.sectionGroup !== undefined ? { sectionGroup: data.sectionGroup } : {}),
+      ...(data.sectionHeading !== undefined ? { sectionHeading: data.sectionHeading } : {}),
+      ...(data.sectionOrder !== undefined ? { sectionOrder: data.sectionOrder } : {}),
+      ...(data.position !== undefined ? { position: data.position } : {}),
+      ...(data.expectedBaseSha256 !== undefined
+        ? { expectedBaseSha256: data.expectedBaseSha256 }
+        : {}),
+      ...(data.expectedCurrentSha256 !== undefined
+        ? { expectedCurrentSha256: data.expectedCurrentSha256 }
+        : {}),
+      ...(items !== undefined ? { items } : {}),
+      ...(data.note !== undefined ? { note: data.note } : {}),
+      ...(data.message !== undefined ? { message: data.message } : {}),
+    });
+    return {
+      ...res,
+      action: res?.action || normAction,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      ...(normAction ? { action: normAction } : {}),
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      ...(err?.deduplicated !== undefined ? { deduplicated: Boolean(err.deduplicated) } : {}),
+      ...(err?.currentSha256 !== undefined ? { currentSha256: err.currentSha256 } : {}),
+      ...(err?.expectedCurrentSha256 !== undefined
+        ? { expectedCurrentSha256: err.expectedCurrentSha256 }
+        : {}),
+      ...(err?.sourceId !== undefined ? { sourceId: err.sourceId } : {}),
+      ...(err?.source !== undefined ? { source: err.source } : {}),
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/task_todos_action', handleTaskTodosAction, 'POST');
 
 async function handleWatchdogStatus(data = {}) {
   try {
