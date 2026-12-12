@@ -102,6 +102,7 @@ async function importFreshModules(env) {
 
 function startTrackedMockLs(t) {
   const calls = [];
+  let delayMs = 0;
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (d) => {
@@ -116,16 +117,37 @@ function startTrackedMockLs(t) {
       }
       const rpcName = String(req.url || '').split('/').filter(Boolean).pop() || '';
       calls.push({ url: req.url, rpcName, body });
-      res.setHeader('Content-Type', 'application/json');
-      if (rpcName === 'ListConversations') {
-        res.end(JSON.stringify({ conversations: [] }));
-        return;
+      const respond = () => {
+        if (res.writableEnded) return;
+        res.setHeader('Content-Type', 'application/json');
+        if (rpcName === 'ListConversations') {
+          res.end(JSON.stringify({ conversations: [] }));
+          return;
+        }
+        if (rpcName === 'GetConversation') {
+          const cid = String(body.conversationId || body.id || 'conv-mock');
+          res.end(
+            JSON.stringify({
+              conversation: {
+                id: cid,
+                state: { runState: 'RUN_STATE_RUNNING', updateTime: new Date().toISOString() },
+              },
+            }),
+          );
+          return;
+        }
+        if (rpcName === 'GetConversationMetadata') {
+          res.end(JSON.stringify({ conversationMetadata: { metadata: {} } }));
+          return;
+        }
+        res.end(JSON.stringify({ ok: true }));
+      };
+      if (delayMs > 0) {
+        const tm = setTimeout(respond, delayMs);
+        tm.unref?.();
+      } else {
+        respond();
       }
-      if (rpcName === 'GetConversationMetadata') {
-        res.end(JSON.stringify({ conversationMetadata: { metadata: {} } }));
-        return;
-      }
-      res.end(JSON.stringify({ ok: true }));
     });
   });
   return new Promise((resolvePromise) => {
@@ -135,6 +157,9 @@ function startTrackedMockLs(t) {
       resolvePromise({
         address: `127.0.0.1:${addr.port}`,
         calls,
+        setDelayMs: (ms) => {
+          delayMs = Math.max(0, Number(ms) || 0);
+        },
         clearCalls: () => {
           calls.length = 0;
         },
@@ -292,6 +317,7 @@ server.listen(0, '127.0.0.1', () => {
       APT_STATE_DIR: env.stateDir,
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+      ANTIGRAVITY_LS_ADDRESS: lsAddress,
       APT_LS_ADDRESS: lsAddress,
       PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
       PT_DISABLE_AUTO_WATCHDOG: '1',
@@ -932,10 +958,12 @@ function createFullTodoWorkbenchHarness({
       inspectServerInfo,
       stripMarkdownForDispatchTitle,
       stripTodoPriorityDisplayTokens,
+      renderInlineMd,
       formatTodoSectionBreadcrumb,
       isDefaultDossierTodosHeading,
       computeTodoNavBadgeCount,
       computeGanttItemPosition,
+      syncGanttHorizontalScrollFocus,
       get taskTodosLoaded() { return taskTodosLoaded; },
       set taskTodosLoaded(v) { taskTodosLoaded = v; },
     };
@@ -1006,6 +1034,17 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   assert.equal(/\.pt-todo-row-acts\s*\{\s*opacity:\s*1;/.test(mq520Slice.slice(0, mq520Slice.indexOf('@media (max-width: 480px)'))), false);
   assert.match(mq520Slice, /\.pt-dossier-edit-main-btn\s+\.pt-btn-label\s*\{\s*display:\s*none;\s*\}/);
   assert.match(mq520Slice, /\.pt-gantt-step-lbl\s*\{[\s\S]*?-webkit-line-clamp:\s*2;/);
+  // R2 + R3 Style 1 & narrow View D fixes
+  assert.match(cssSrc, /\.pt-dossier-next-card\s*\{[\s\S]*?border:\s*0;[\s\S]*?box-shadow:\s*none;/);
+  assert.match(cssSrc, /\.pt-dossier-todo-acts\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?right:\s*6px;/);
+  assert.match(cssSrc, /\.pt-dossier-todo-text\s*\{[\s\S]*?flex:\s*1\s+1\s+0;/);
+  assert.match(mq520Slice, /\.pt-dossier-todo-reorder\s*\{[\s\S]*?width:\s*0;/);
+  assert.match(mq520Slice, /\.pt-dossier-todo-select-pill\s*\{[\s\S]*?width:\s*0;/);
+  assert.match(mq520Slice, /\.pt-dossier-hdr\s+\.hdr-title\s*\{[\s\S]*?min-width:\s*140px;/);
+  const decDiamondRuleMatch = cssSrc.match(/\.pt-gantt-dec-diamond\s*\{[\s\S]*?\}/);
+  assert.ok(decDiamondRuleMatch);
+  assert.equal(decDiamondRuleMatch[0].includes('--pt-warn-soft'), false, '.pt-gantt-dec-diamond must use opaque surface mix');
+  assert.match(decDiamondRuleMatch[0], /z-index:\s*2;/);
 
   const i18nMatch = appSrc.match(/const I18N = \{[\s\S]*?\n  \};/);
   assert.ok(i18nMatch);
@@ -1020,6 +1059,12 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   assert.equal(i18nCtx.I18N.en.todoGanttTimeNowLabel, 'Now');
   assert.equal(i18nCtx.I18N['zh-CN'].todoGanttTimeNowLabel, '此刻');
   assert.equal(i18nCtx.I18N['zh-TW'].todoGanttTimeNowLabel, '此刻');
+  assert.equal(i18nCtx.I18N.en.todoGanttTimeNearLabel, 'Near Term');
+  assert.equal(i18nCtx.I18N['zh-CN'].todoGanttTimeNearLabel, '近期推进');
+  assert.equal(i18nCtx.I18N['zh-TW'].todoGanttTimeNearLabel, '近期推進');
+  assert.equal(i18nCtx.I18N.en.todoGanttTimeLaterLabel, 'Follow-up');
+  assert.equal(i18nCtx.I18N['zh-CN'].todoGanttTimeLaterLabel, '后续排期');
+  assert.equal(i18nCtx.I18N['zh-TW'].todoGanttTimeLaterLabel, '後續排期');
   assert.equal(i18nCtx.I18N.en.todoGanttPhaseCols.length, 6);
   assert.equal(i18nCtx.I18N['zh-CN'].todoGanttPhaseCols.length, 6);
   assert.equal(i18nCtx.I18N['zh-TW'].todoGanttPhaseCols.length, 6);
@@ -1903,6 +1948,29 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
     harness.api.stripTodoPriorityDisplayTokens('全量实拍 （最优先）', '最优先'),
     '全量实拍',
   );
+  // R2 P1-2: Structural bold-preserving & backtick/suffix stripping without corrupting surrounding ** pairs
+  const boldNestedUrgent = harness.api.stripTodoPriorityDisplayTokens(
+    '**【最优先】川西四姑娘山 & 双桥沟（对应 S27-S29 全片高潮）**：',
+    '最优先',
+  );
+  assert.equal(boldNestedUrgent, '**川西四姑娘山 & 双桥沟（对应 S27-S29 全片高潮）**：');
+  const boldNestedUrgentHtml = harness.api.renderInlineMd(boldNestedUrgent);
+  assert.equal(boldNestedUrgentHtml.includes('**'), false, 'No orphaned ** in bold nested priority strip');
+  assert.equal(boldNestedUrgentHtml.includes('<strong>川西四姑娘山'), true);
+  assert.equal(boldNestedUrgentHtml.includes('最优先'), false);
+
+  const boldNestedP0 = harness.api.stripTodoPriorityDisplayTokens(
+    '**P0 必买｜开通 Suno Pro 1 个月（约 ¥72 / $10）：立刻下载无损 WAV**。',
+    'P0',
+  );
+  assert.equal(boldNestedP0, '**必买｜开通 Suno Pro 1 个月（约 ¥72 / $10）：立刻下载无损 WAV**。');
+  const boldNestedP0Html = harness.api.renderInlineMd(boldNestedP0);
+  assert.equal(boldNestedP0Html.includes('**'), false, 'No orphaned ** when P0 opens a bold sentence');
+  assert.equal(boldNestedP0Html.includes('<strong>必买｜开通'), true);
+
+  assert.equal(harness.api.stripTodoPriorityDisplayTokens('确认用 `P0` 完成实拍', 'P0'), '确认用 完成实拍');
+  assert.equal(harness.api.stripTodoPriorityDisplayTokens('机位 A 至 E 五组定机位照片补拍 P0', 'P0'), '机位 A 至 E 五组定机位照片补拍');
+  assert.equal(harness.api.stripTodoPriorityDisplayTokens('川西四姑娘山阴天 + 晴天参考图 最优先', '最优先'), '川西四姑娘山阴天 + 晴天参考图');
 
   // Protect View D #dossier-nav-tabs from switchBoardTab
   const dossierOverviewTab = harness.docObj.querySelector('#dossier-nav-tabs .nav-tab[data-dossier-view="overview"]');
@@ -2015,10 +2083,21 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   assert.equal(harness.api.todoGanttMode, 'time');
   const timeCols = [...pane.querySelectorAll('.pt-gantt-header .pt-gantt-grid-cols span')].map((s) => s.textContent);
   assert.equal(timeCols.includes('Now'), false, 'Time mode does not render duplicate Now column tick under badge');
+  assert.equal(timeCols.some((c) => c.includes('%')), false, 'Time mode avoids raw +20%..+80% ticks');
+  assert.equal(timeCols[4], 'Near Term');
+  assert.equal(timeCols[5], 'Follow-up');
   assert.equal(pane.querySelector('.pt-gantt-now-badge').textContent, 'Now');
-  assert.equal(pane.querySelector('.pt-gantt-now-badge').getAttribute('style').includes('left:86%'), true);
+  assert.equal(pane.querySelector('.pt-gantt-now-badge').getAttribute('style').includes('left:68%'), true);
   const timeDocSummaryStyle = pane.querySelector('.pt-gantt-row[data-source-id="tdoc-abc"] .pt-gantt-summary-bar').getAttribute('style');
-  assert.equal(timeDocSummaryStyle.includes('left:86%'), true, 'Time summary bar spans real child step bounds');
+  assert.equal(timeDocSummaryStyle.includes('left:68%'), true, 'Time summary bar spans real child step bounds');
+  // Narrow Gantt auto-scroll helper centers baseline in visible track window
+  const mockScrollEl = pane.querySelector('.pt-gantt-scroll');
+  mockScrollEl.scrollWidth = 560;
+  mockScrollEl.clientWidth = 336;
+  mockScrollEl.scrollLeft = 0;
+  pane.querySelector('.pt-gantt-header .pt-gantt-left-cell').offsetWidth = 138;
+  assert.equal(harness.api.syncGanttHorizontalScrollFocus(pane), true);
+  assert.equal(mockScrollEl.scrollLeft > 0, true, 'Narrow viewport Gantt auto-scrolls baseline into visible viewport');
   const openBar = pane.querySelector('.pt-gantt-row[data-item-key="tsk-078::h1#0"] .pt-gantt-bar');
   assert.ok(openBar);
   openBar.click();
@@ -2175,11 +2254,19 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   };
   harness.api.lastSnap = {
     ...snapStub,
+    threads: [
+      {
+        threadId: 'th-real-uuid-461',
+        localId: 'thr-461',
+        taskId: 'tsk-078',
+        runState: 'RUN_STATE_RUNNING',
+      },
+    ],
     decisions: [
       {
-        id: 'dec-001',
-        taskKey: 'tsk-078',
-        title: 'Confirm location',
+        id: 'dec-249',
+        threadId: 'th-real-uuid-461',
+        title: 'Confirm location props',
         options: [{ id: 'ok', label: 'Yes', action: 'send_coordinator' }],
       },
     ],
@@ -2198,9 +2285,10 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   assert.equal(fetchState.viewDDossier.todos[1].text, '[P0] Open 1 thr-002');
   const rmNextSup = ovPane.querySelector('.pt-dossier-roadmap-next');
   assert.ok(rmNextSup && rmNextSup.classList.contains('is-superseded') && rmNextSup.hidden, 'Legacy next line hidden when Focus card shown');
-  assert.ok(ovPane.querySelector('.pt-dossier-next-card .pt-dossier-next-thr[data-thread-id="thr-002"]'), 'Focus card shows linked thread pill');
-  const focusDecBtn = ovPane.querySelector('.pt-dossier-next-card [data-action="todos-jump-decision"][data-decision-id="dec-001"]');
-  assert.ok(focusDecBtn, 'Focus card shows pending decision jump pill');
+  assert.ok(ovPane.querySelector('.pt-dossier-next-card .pt-dossier-next-thr[data-thread-id="thr-002"]'), 'Focus card shows todo linked thread pill');
+  assert.ok(ovPane.querySelector('.pt-dossier-next-card .pt-dossier-next-thr[data-thread-id="thr-461"]'), 'Focus card shows RUN_STATE_RUNNING thread pill');
+  const focusDecBtn = ovPane.querySelector('.pt-dossier-next-card [data-action="todos-jump-decision"][data-decision-id="dec-249"]');
+  assert.ok(focusDecBtn, 'Focus card shows decision mapped via threadId (no explicit dec.taskId required)');
   focusDecBtn.click();
   assert.equal(harness.api.openDossierTaskKey, '', 'Jumping to decision from View D closes dossier view');
   assert.equal(harness.api.currentTab, 'threads');
@@ -2340,4 +2428,123 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
     true,
     'Project B selection remains intact',
   );
+});
+
+test('Backend R3 parity: live -> degraded -> live digest/progress match, /api/tasks list/detail match, computeTasksDigest ignores rm.updatedAt, and degraded /api/state keeps todoOpenCount (#94)', async (t) => {
+  const env = createTempEnv(t, 'apt-todos-r3-parity-');
+  const { storeMod, tasksMod, dbMod, restore } = await importFreshModules(env);
+  t.after(restore);
+
+  const ls = await startTrackedMockLs(t);
+  await storeMod.initCoordinator({ workspacePath: env.repoDir, coordinatorId: 'coord-r3-1' });
+  const created = await storeMod.executeTaskAction({
+    workspacePath: env.repoDir,
+    action: 'create',
+    title: 'R3 Live Degraded Parity Task',
+  });
+  const nowIso = new Date().toISOString();
+  const db = dbMod.openStoreDb(env.stateDir);
+  dbMod.upsertThreadInDb(db, {
+    threadId: 'pt-r3-thr-001',
+    localId: 'thr-001',
+    projectSeq: 1,
+    workspaceKey: created.task.workspaceKey,
+    workspacePath: env.repoDir,
+    repoRoot: env.repoDir,
+    conversationId: 'conv-r3-worker-001',
+    coordinatorId: 'coord-r3-1',
+    engine: 'antigravity',
+    title: 'R3 active worker thread',
+    runState: 'RUN_STATE_RUNNING',
+    bucket: 'working',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  const dossierPath = join(env.repoDir, '.agents', 'tasks', `${created.task.localId}.md`);
+  mkdirSync(dirname(dossierPath), { recursive: true });
+  writeFileSync(
+    dossierPath,
+    `# ${created.task.localId}\n\n## Roadmap & Todos\n- [x] Done A\n- [x] Done B\n- [ ] Open C\n- [ ] Open D\n`,
+    'utf8',
+  );
+  const extDoc = join(env.repoDir, 'r3_checklist.md');
+  writeFileSync(extDoc, '# R3 Checklist\n- [ ] Doc Open 1\n- [ ] Doc Open 2\n', 'utf8');
+
+  // 1. computeTasksDigest ignores rm.updatedAt differences
+  const baseSum = {
+    taskKey: created.task.taskKey,
+    localId: created.task.localId,
+    title: created.task.title,
+    status: 'active',
+    roadmapSummary: { done: 2, total: 4, nextTodo: 'Open C', updatedAt: '2026-12-01T00:00:00.000Z' },
+  };
+  const altTimeSum = {
+    ...baseSum,
+    roadmapSummary: { done: 2, total: 4, nextTodo: 'Open C', updatedAt: '2026-12-12T12:34:56.000Z' },
+  };
+  assert.equal(
+    tasksMod.computeTasksDigest([baseSum], 0),
+    tasksMod.computeTasksDigest([altTimeSum], 0),
+    'computeTasksDigest must not flip on rm.updatedAt changes alone',
+  );
+
+  // 2. Live -> Degraded -> Live parity + /api/tasks list & single detail parity
+  const sidecar = await startSidecarHttpServer(t, env, ls.address, {
+    extraEnv: { APT_STATE_SYNC_BUDGET_MS: '40' },
+  });
+  const mountHttp = await sidecar.request('/api/task_todos_action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspacePath: env.repoDir, action: 'mount_checklist_doc', filePath: 'r3_checklist.md' }),
+  });
+  assert.equal(mountHttp.status, 200);
+  const liveState1 = await sidecar.request(`/api/state?workspace=${encodeURIComponent(env.repoDir)}`);
+  assert.equal(liveState1.status, 200);
+  assert.equal(liveState1.json.degraded, undefined);
+  assert.equal(liveState1.json.tasks[0].roadmapSummary.done, 2);
+  assert.equal(liveState1.json.tasks[0].roadmapSummary.total, 4);
+  assert.equal(liveState1.json.todoOpenCount, 4);
+  assert.equal(liveState1.json.todoDocOpenCount, 2);
+
+  const listAll = await sidecar.request(`/api/tasks?workspacePath=${encodeURIComponent(env.repoDir)}`);
+  assert.equal(listAll.status, 200);
+  assert.equal(listAll.json.tasks[0].roadmapSummary.done, 2);
+  assert.equal(listAll.json.tasks[0].roadmapSummary.total, 4);
+  assert.equal(listAll.json.tasksDigest, liveState1.json.tasksDigest);
+
+  const detailOne = await sidecar.request(
+    `/api/tasks?workspacePath=${encodeURIComponent(env.repoDir)}&taskId=${encodeURIComponent(created.task.taskKey)}`,
+  );
+  assert.equal(detailOne.status, 200);
+  assert.equal(detailOne.json.task.roadmapSummary.done, 2);
+  assert.equal(detailOne.json.task.roadmapSummary.total, 4);
+  assert.equal(detailOne.json.tasksDigest, liveState1.json.tasksDigest);
+
+  // Also test same-process syncThreads -> buildCachedStateSnapshot -> syncThreads digest equality
+  const liveProc1 = await storeMod.syncThreads({ workspacePath: env.repoDir });
+  const degradedProc = storeMod.buildCachedStateSnapshot({ workspacePath: env.repoDir, compact: true });
+  const liveProc2 = await storeMod.syncThreads({ workspacePath: env.repoDir });
+  assert.equal(liveProc1.tasks[0].roadmapSummary.done, 2);
+  assert.equal(degradedProc.tasks[0].roadmapSummary.done, 2, 'buildCachedStateSnapshot reads liveTaskRoadmapCache without disk I/O');
+  assert.equal(degradedProc.tasksDigest, liveProc1.tasksDigest);
+  assert.equal(liveProc2.tasksDigest, liveProc1.tasksDigest);
+
+  // 3. Force HTTP /api/state degraded fallback via slow LS timeout -> retains cached todoOpenCount & todoDocOpenCount
+  ls.setDelayMs(250);
+  const degradedHttp = await sidecar.request(`/api/state?workspace=${encodeURIComponent(env.repoDir)}`);
+  ls.setDelayMs(0);
+  assert.equal(degradedHttp.status, 200);
+  assert.equal(degradedHttp.json.degraded, true);
+  assert.equal(degradedHttp.json.todoOpenCount, 4, 'Degraded /api/state retains cached todoOpenCount');
+  assert.equal(degradedHttp.json.todoDocOpenCount, 2, 'Degraded /api/state retains cached todoDocOpenCount');
+
+  const liveState2 = await sidecar.request(`/api/state?workspace=${encodeURIComponent(env.repoDir)}`);
+  assert.equal(liveState2.status, 200);
+  assert.equal(liveState2.json.tasksDigest, liveState1.json.tasksDigest);
+
+  // Resetting perf caches clears liveTaskRoadmapCache cleanly
+  storeMod.resetStorePerfCaches();
+  const coldAfterReset = storeMod.buildCachedStateSnapshot({ workspacePath: env.repoDir, compact: true });
+  assert.equal(coldAfterReset.tasks[0].roadmapSummary, null, 'resetStorePerfCaches clears liveTaskRoadmapCache');
 });

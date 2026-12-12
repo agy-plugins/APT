@@ -2638,6 +2638,8 @@
       todoCollapseNotes: 'Collapse Notes',
       todoGanttNowLabel: 'Focus Line',
       todoGanttTimeNowLabel: 'Now',
+      todoGanttTimeNearLabel: 'Near Term',
+      todoGanttTimeLaterLabel: 'Follow-up',
       todoGanttPhaseCols: ['Done', 'Prep', 'Running', 'Focus Now', 'Backlog', 'Verify'],
       todoGanttLegendDone: 'Done',
       todoGanttLegendRunning: 'Running',
@@ -5192,6 +5194,8 @@
       todoCollapseNotes: '收起说明',
       todoGanttNowLabel: '推进基准线',
       todoGanttTimeNowLabel: '此刻',
+      todoGanttTimeNearLabel: '近期推进',
+      todoGanttTimeLaterLabel: '后续排期',
       todoGanttPhaseCols: ['已完成', '前置收尾', '进行中', '下一步焦点', '依赖排期', '验收交付'],
       todoGanttLegendDone: '已完成',
       todoGanttLegendRunning: '进行中',
@@ -7741,6 +7745,8 @@
       todoCollapseNotes: '收起說明',
       todoGanttNowLabel: '推進基準線',
       todoGanttTimeNowLabel: '此刻',
+      todoGanttTimeNearLabel: '近期推進',
+      todoGanttTimeLaterLabel: '後續排期',
       todoGanttPhaseCols: ['已完成', '前置收尾', '進行中', '下一步焦點', '依賴排期', '驗收交付'],
       todoGanttLegendDone: '已完成',
       todoGanttLegendRunning: '進行中',
@@ -22797,6 +22803,11 @@
     const t = L();
     const lblBack = document.getElementById('lbl-dossier-back');
     if (lblBack) lblBack.textContent = t.dossierBackBtn;
+    const btnBack = document.getElementById('btn-dossier-back');
+    if (btnBack) {
+      btnBack.title = t.dossierBackBtn;
+      btnBack.setAttribute?.('aria-label', t.dossierBackBtn);
+    }
     const btnRefresh = document.getElementById('btn-dossier-refresh');
     if (btnRefresh) {
       btnRefresh.title = t.dossierRefreshTip;
@@ -24827,15 +24838,34 @@
         }
         const snapThreadsList =
           typeof lastSnap !== 'undefined' && Array.isArray(lastSnap?.threads) ? lastSnap.threads : [];
+        const taskThreadIdSet = new Set();
+        const taskLocalIdSet = new Set();
+        const tkLocalLow = String(tk?.localId || '').trim().toLowerCase();
         for (const th of snapThreadsList) {
           if (!th) continue;
+          const thTaskLocalLow = String(th.taskLocalId || '').trim().toLowerCase();
           const matchesTask =
             th.taskId === openDossierTaskKey ||
-            th.taskKey === openDossierTaskKey;
+            th.taskKey === openDossierTaskKey ||
+            (tkLocalLow && thTaskLocalLow === tkLocalLow);
           if (!matchesTask) continue;
-          if (th.runState === 'running' || th.runState === 'waiting') {
-            const tid = String(th.localId || th.threadId || '').trim();
-            if (tid) linkedThreadSet.add(tid);
+          const thIdLow = String(th.threadId || '').trim().toLowerCase();
+          const locId = String(th.localId || th.threadId || '').trim();
+          const locLow = locId.toLowerCase();
+          if (thIdLow) taskThreadIdSet.add(thIdLow);
+          if (locLow) taskLocalIdSet.add(locLow);
+          if (th.archived) continue;
+          const thRun = String(th.runState || '');
+          const isWorkingOrWaiting =
+            thRun === 'RUN_STATE_RUNNING' ||
+            thRun === 'RUN_STATE_WAITING_FOR_USER' ||
+            Boolean(th.hasPendingBgTask) ||
+            th.bucket === 'working' ||
+            th.bucket === 'waiting' ||
+            thRun === 'running' ||
+            thRun === 'waiting';
+          if (isWorkingOrWaiting && locId) {
+            linkedThreadSet.add(locId);
           }
         }
         const linkedThreadPillsHtml = [...linkedThreadSet]
@@ -24845,16 +24875,39 @@
               `<button type="button" class="pt-dossier-next-thr" data-action="dossier-tl-preview" data-thread-id="${esc(tid)}">${esc(tid)}</button>`,
           )
           .join('');
-        const openDecs =
-          typeof lastSnap !== 'undefined' && Array.isArray(lastSnap?.decisions)
-            ? lastSnap.decisions.filter(
-                (dec) =>
-                  dec &&
-                  dec.status !== 'resolved' &&
-                  dec.status !== 'dismissed' &&
-                  (dec.taskKey === openDossierTaskKey || dec.taskId === openDossierTaskKey),
-              )
-            : [];
+        const rawDecisionsList =
+          typeof cachedDecisions !== 'undefined' &&
+          Array.isArray(cachedDecisions) &&
+          cachedDecisions.length > 0
+            ? cachedDecisions
+            : typeof lastSnap !== 'undefined' && Array.isArray(lastSnap?.decisions)
+              ? lastSnap.decisions
+              : [];
+        const openDecs = rawDecisionsList.filter((dec) => {
+          if (!dec || dec.source === 'auto') return false;
+          if (dec.status === 'resolved' || dec.status === 'dismissed') return false;
+          const decTaskKey = String(dec.taskKey || '').trim();
+          const decTaskId = String(dec.taskId || '').trim();
+          const decTaskIdLow = decTaskId.toLowerCase();
+          if (
+            decTaskKey === openDossierTaskKey ||
+            decTaskId === openDossierTaskKey ||
+            (tkLocalLow && decTaskIdLow === tkLocalLow)
+          ) {
+            return true;
+          }
+          const decThreadLow = String(dec.threadId || '').trim().toLowerCase();
+          if (decThreadLow && (taskThreadIdSet.has(decThreadLow) || taskLocalIdSet.has(decThreadLow))) {
+            return true;
+          }
+          if (tkLocalLow && /^tsk-\d+$/i.test(tkLocalLow)) {
+            const textHint = `${dec.title || ''} ${dec.summary || ''}`.toLowerCase();
+            if (new RegExp(`\\b${tkLocalLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(textHint)) {
+              return true;
+            }
+          }
+          return false;
+        });
         const focusDecPillsHtml = openDecs
           .slice(0, 2)
           .map((dec) => {
@@ -46122,10 +46175,16 @@
         const panelTitleEl = document.getElementById('panel-title');
         panelTitleEl.textContent = headerMeta.panelTitle;
         panelTitleEl.title = headerMeta.panelTooltip;
-        document.getElementById('badge-waiting').textContent =
-          waiting.length > 0 ? String(waiting.length) : '';
-        document.getElementById('cnt-threads').textContent =
-          active.length > 0 ? String(active.length) : '';
+        const badgeWaitingEl = document.getElementById('badge-waiting');
+        if (badgeWaitingEl) {
+          badgeWaitingEl.textContent = waiting.length > 0 ? String(waiting.length) : '';
+          badgeWaitingEl.title = waiting.length > 0 ? `${waiting.length}` : '';
+        }
+        const cntThreadsEl = document.getElementById('cnt-threads');
+        if (cntThreadsEl) {
+          cntThreadsEl.textContent = active.length > 0 ? String(active.length) : '';
+          cntThreadsEl.title = active.length > 0 ? `${active.length}` : '';
+        }
         if (typeof syncTodoWorkbenchTabUi === 'function') {
           syncTodoWorkbenchTabUi(snap);
         }
@@ -66113,6 +66172,7 @@
   let todoImeComposing = false;
   let todoBatchAdvanceNote = '';
   let todoSelectedGanttItemKey = '';
+  let todoGanttAutoScrollPending = true;
   const todoSelectedMap = new Map(); // itemKey -> item descriptor
   const todoExpandedNotesSet = new Set(); // itemKey -> expanded
   const todoCollapsedGanttSources = new Set(); // sourceId -> collapsed
@@ -66191,6 +66251,7 @@
     todoImeComposing = false;
     todoBatchAdvanceNote = '';
     todoSelectedGanttItemKey = '';
+    todoGanttAutoScrollPending = true;
     todoSelectedMap.clear();
     todoExpandedNotesSet.clear();
     todoCollapsedGanttSources.clear();
@@ -66215,6 +66276,7 @@
       return false;
     }
     if (typeof todoViewMode !== 'undefined') todoViewMode = normalized;
+    if (normalized === 'gantt') todoGanttAutoScrollPending = true;
     if (!fromServerSync && persist) {
       if (typeof clearUiPrefTransientOverride === 'function') {
         clearUiPrefTransientOverride('todoViewMode');
@@ -66244,6 +66306,7 @@
       return false;
     }
     if (typeof todoGanttMode !== 'undefined') todoGanttMode = normalized;
+    todoGanttAutoScrollPending = true;
     if (!fromServerSync && persist) {
       if (typeof clearUiPrefTransientOverride === 'function') {
         clearUiPrefTransientOverride('todoGanttMode');
@@ -67259,21 +67322,61 @@
     if (!orig || !tag) return orig;
     let tokPat = '';
     const upper = tag.toUpperCase();
-    if (upper === 'P0') tokPat = 'P0';
-    else if (upper === 'P1') tokPat = 'P1';
-    else if (tag === '最优先' || tag === '最優先') tokPat = '(?:最优先|最優先)';
-    else if (tag === '选拍' || tag === '選拍') tokPat = '(?:选拍|選拍)';
-    else return orig;
+    if (upper === 'P0' || tag === '最优先' || tag === '最優先') {
+      tokPat = '(?:P0|最优先|最優先)';
+    } else if (upper === 'P1') {
+      tokPat = 'P1';
+    } else if (tag === '选拍' || tag === '選拍') {
+      tokPat = '(?:选拍|選拍)';
+    } else {
+      return orig;
+    }
     let out = orig;
+    // 1. Standalone backticked/bracketed-backticked priority token e.g. `P0`, (`P0`)
     out = out.replace(
-      new RegExp(`(?:\\*\\*|__)?(?:[\\[【(（])\\s*${tokPat}\\s*(?:[\\]】)）])(?:\\*\\*|__)?\\s*`, 'giu'),
+      new RegExp(`(?:[\\[【(（]\\s*)?\`\\s*${tokPat}\\s*\`(?:\\s*[\\]】)）])?(?:\\s*[:：\\-—|｜/]\\s*)?`, 'giu'),
       ' ',
     );
+    // 2. Self-contained bold wrapper containing ONLY priority token e.g. **P0**, **[P0]**, **【最优先】**
     out = out.replace(
-      new RegExp(`^\\s*(?:\\*\\*|__)?${tokPat}(?:\\*\\*|__)?(?:\\s*[:：\\-—|/]\\s*|\\s+)`, 'iu'),
+      new RegExp(`(\\*\\*|__)\\s*(?:[\\[【(（]\\s*)?${tokPat}(?:\\s*[\\]】)）])?\\s*\\1(?:\\s*[:：\\-—|｜/]\\s*)?`, 'giu'),
+      ' ',
+    );
+    // 3. Priority token nested at start of an enclosing bold span e.g. **【最优先】川西...**, **P0 必买｜...** (preserve outer ** / __!)
+    out = out.replace(
+      new RegExp(
+        `(\\*\\*|__)(?:\\s*[\\[【(（]\\s*${tokPat}\\s*[\\]】)）]|\\s*${tokPat}(?=[\\s:：\\-—|｜/]))(?:\\s*[:：\\-—|｜/]\\s*|\\s+)?`,
+        'giu',
+      ),
+      '$1',
+    );
+    // 4. Priority token nested at end of an enclosing bold span e.g. **... P0** (preserve closing ** / __!)
+    out = out.replace(
+      new RegExp(`(?:\\s+|\\s*[:：\\-—|｜/]\\s*)(?:[\\[【(（]\\s*${tokPat}\\s*[\\]】)）]|${tokPat})\\s*(\\*\\*|__)([\\s。.,，;；]*)$`, 'giu'),
+      '$1$2',
+    );
+    // 5. Standalone bracketed priority token anywhere e.g. [P0], 【最优先】, (P0)
+    out = out.replace(
+      new RegExp(`(?:[\\[【(（])\\s*${tokPat}\\s*(?:[\\]】)）])\\s*`, 'giu'),
+      ' ',
+    );
+    // 6. Unbracketed leading priority token at start of line
+    out = out.replace(
+      new RegExp(`^\\s*${tokPat}(?=[\\s:：\\-—|｜/])(?:\\s*[:：\\-—|｜/]\\s*|\\s+)`, 'iu'),
       '',
     );
-    out = out.replace(/\s{2,}/g, ' ').replace(/^\s*[:：\-—|]+\s*/, '').trim();
+    // 7. Unbracketed trailing priority token at end of line
+    out = out.replace(
+      new RegExp(`(?:\\s+|\\s*[:：\\-—|｜/]\\s*)${tokPat}(?=\\s*[。.,，;；]?$)`, 'giu'),
+      '',
+    );
+    // 8. Collapse any emptied bold wrapper and extra whitespace
+    out = out
+      .replace(/\*\*\s*\*\*(?:\s*[:：\-—|｜/]\s*)?/g, '')
+      .replace(/__\s*__(?:\s*[:：\-—|｜/]\s*)?/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/^\s*[:：\-—|｜/]+\s*/, '')
+      .trim();
     return out || orig;
   }
 
@@ -67571,16 +67674,25 @@
       }
       if (!matchedTh && item.lane === 'running' && activeThreads.length > 0) {
         matchedTh =
-          activeThreads.find((th) => th && (th.runState === 'running' || th.runState === 'waiting')) ||
-          activeThreads[0];
+          activeThreads.find(
+            (th) =>
+              th &&
+              (th.runState === 'RUN_STATE_RUNNING' ||
+                th.runState === 'RUN_STATE_WAITING_FOR_USER' ||
+                Boolean(th.hasPendingBgTask) ||
+                th.bucket === 'working' ||
+                th.bucket === 'waiting' ||
+                th.runState === 'running' ||
+                th.runState === 'waiting'),
+          ) || activeThreads[0];
       }
       if (matchedTh) {
         const sMs = Date.parse(matchedTh.createdAt || src.createdAt || '') || bounds.minMs;
         const eMs =
           Date.parse(matchedTh.updatedAt || '') ||
           (matchedTh.durationMs ? sMs + Number(matchedTh.durationMs) : bounds.nowMs);
-        const leftPct = Math.max(2, Math.min(72, ((sMs - bounds.minMs) / bounds.span) * 82));
-        const rightPct = Math.max(leftPct + 12, Math.min(86, ((eMs - bounds.minMs) / bounds.span) * 84 + 2));
+        const leftPct = Math.max(2, Math.min(54, ((sMs - bounds.minMs) / bounds.span) * 64));
+        const rightPct = Math.max(leftPct + 12, Math.min(68, ((eMs - bounds.minMs) / bounds.span) * 66 + 2));
         return {
           leftPct: Number(leftPct.toFixed(1)),
           widthPct: Number(Math.max(11, rightPct - leftPct).toFixed(1)),
@@ -67589,16 +67701,20 @@
       }
       if (item.td.checked) {
         const frac = totalInSrc > 1 ? idxInSrc / totalInSrc : 0.2;
-        const leftPct = Math.round(4 + frac * 58);
-        return { leftPct, widthPct: 14, durationText: '' };
+        const leftPct = Math.round(4 + frac * 44);
+        return { leftPct, widthPct: 16, durationText: '' };
       }
       if (item.lane === 'running') {
-        return { leftPct: 70, widthPct: 16, durationText: '' };
+        return { leftPct: 50, widthPct: 18, durationText: '' };
       }
       if (item.lane === 'next') {
-        return { leftPct: 86, widthPct: 12, durationText: '' };
+        const nOffset = nextOrdinal <= 0 ? 0 : Math.min(10, Math.round(nextOrdinal * 3.5));
+        const leftPct = 68 + nOffset;
+        return { leftPct, widthPct: Math.min(20, 98 - leftPct), durationText: '' };
       }
-      return { leftPct: 88, widthPct: 10, durationText: '' };
+      const bStart = 76 + (((Number(item.td.sectionOrder) || idxInSrc) % 3) * 3);
+      const bLeft = Math.min(82, bStart);
+      return { leftPct: bLeft, widthPct: Math.min(18, 98 - bLeft), durationText: '' };
     }
     // Phase mode: 6 equal columns (0..100%), focus baseline at exact column divider 50%
     if (item.td.checked) {
@@ -67638,7 +67754,7 @@
     const gMode = typeof todoGanttMode !== 'undefined' && todoGanttMode === 'time' ? 'time' : 'phase';
     const allSources = groups.map((g) => g.src);
     const bounds = computeGanttTimelineBounds(allSources);
-    const nowLinePct = gMode === 'time' ? 86 : 50;
+    const nowLinePct = gMode === 'time' ? 68 : 50;
     const nowBadgeLabel =
       gMode === 'time'
         ? t.todoGanttTimeNowLabel || 'Now'
@@ -67648,11 +67764,11 @@
       gMode === 'time'
         ? [
             new Date(bounds.minMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            '+20%',
-            '+40%',
-            '+60%',
-            '+80%',
-            '',
+            `+${formatTodoDurationShort(Math.round(bounds.span * 0.25)) || '1m'}`,
+            `+${formatTodoDurationShort(Math.round(bounds.span * 0.5)) || '1m'}`,
+            `+${formatTodoDurationShort(Math.round(bounds.span * 0.75)) || '1m'}`,
+            t.todoGanttTimeNearLabel || 'Near Term',
+            t.todoGanttTimeLaterLabel || 'Follow-up',
           ]
         : Array.isArray(t.todoGanttPhaseCols) && t.todoGanttPhaseCols.length === 6
           ? t.todoGanttPhaseCols
@@ -67696,9 +67812,9 @@
         if (stepEntries.length > 0 && gMode === 'time') {
           const minL = Math.min(...stepEntries.map((s) => s.pos.leftPct));
           const maxR = Math.max(...stepEntries.map((s) => s.pos.leftPct + s.pos.widthPct));
-          summaryBarLeft = Number(Math.max(2, Math.min(86, minL)).toFixed(1));
+          summaryBarLeft = Number(Math.max(2, Math.min(82, minL)).toFixed(1));
           summaryBarWidth = Number(
-            Math.max(10, Math.min(98 - summaryBarLeft, maxR - summaryBarLeft)).toFixed(1),
+            Math.max(12, Math.min(98 - summaryBarLeft, maxR - summaryBarLeft)).toFixed(1),
           );
         } else if (stepEntries.length > 0) {
           const minL = Math.min(...stepEntries.map((s) => s.pos.leftPct));
@@ -67755,10 +67871,11 @@
             const cleanTxt = stripMarkdownForDispatchTitle(
               stripTodoPriorityDisplayTokens(item.td.text || '', item.td.priorityTag),
             );
-            const subSecLabel =
+            const subSecLabelRaw =
               src.kind === 'checklist_doc'
                 ? String(item.td.sectionHeading || item.td.sectionGroup || '').trim()
                 : '';
+            const subSecLabel = subSecLabelRaw ? stripMarkdownForDispatchTitle(subSecLabelRaw) : '';
             let subSecRowHtml = '';
             if (src.kind === 'checklist_doc' && subSecLabel && subSecLabel !== prevSubSecLabel) {
               prevSubSecLabel = subSecLabel;
@@ -67896,6 +68013,28 @@
         </div>
       </div>
     `;
+  }
+
+  function syncGanttHorizontalScrollFocus(pane) {
+    if (!pane || typeof todoViewMode === 'undefined' || todoViewMode !== 'gantt') return false;
+    const scrollEl = pane.querySelector?.('.pt-gantt-scroll');
+    if (!scrollEl) return false;
+    const sw = Number(scrollEl.scrollWidth) || 0;
+    const cw = Number(scrollEl.clientWidth) || 0;
+    if (sw <= cw + 2) return false;
+    const leftCellEl = scrollEl.querySelector?.('.pt-gantt-header .pt-gantt-left-cell');
+    const leftCellW = Number(leftCellEl?.offsetWidth) || 144;
+    const trackWidth = Math.max(1, sw - leftCellW);
+    const visibleTrackW = Math.max(1, cw - leftCellW);
+    const nowPct =
+      typeof todoGanttMode !== 'undefined' && todoGanttMode === 'time' ? 68 : 50;
+    const nowInTrackX = (nowPct / 100) * trackWidth;
+    const targetLeft = Math.max(
+      0,
+      Math.min(sw - cw, Math.round(nowInTrackX - visibleTrackW * 0.58)),
+    );
+    scrollEl.scrollLeft = targetLeft;
+    return true;
   }
 
   function renderTodosWorkbenchPane({ bodyOnly = false } = {}) {
@@ -68036,6 +68175,20 @@
       <div id="pt-todos-body">${bodyHtml}</div>
       <div id="pt-todos-batch-float-wrap">${batchHtml}</div>
     `;
+    if (vMode === 'gantt' && todoGanttAutoScrollPending) {
+      const didScrollSync = syncGanttHorizontalScrollFocus(pane);
+      if (didScrollSync) {
+        todoGanttAutoScrollPending = false;
+      } else if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          if (todoGanttAutoScrollPending && todoViewMode === 'gantt') {
+            if (syncGanttHorizontalScrollFocus(pane)) {
+              todoGanttAutoScrollPending = false;
+            }
+          }
+        });
+      }
+    }
   }
 
   function bindTodosWorkbenchEvents(pane) {
@@ -68395,6 +68548,9 @@
     }
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     if (currentTab === 'todos') {
+      if (prevTab !== 'todos' && typeof todoGanttAutoScrollPending !== 'undefined') {
+        todoGanttAutoScrollPending = true;
+      }
       if (typeof renderTodosWorkbenchPane === 'function') {
         renderTodosWorkbenchPane();
       }

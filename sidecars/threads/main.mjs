@@ -518,6 +518,36 @@ function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
   };
 }
 
+const SCOPE_TODO_SUMMARY_CACHE_MAX = 64;
+const scopeTodoSummaryCache = new Map();
+
+function cacheScopeTodoSummary(scopeKey, summary) {
+  const cleanKey = String(scopeKey || '').trim().toLowerCase();
+  if (!cleanKey || !summary || typeof summary !== 'object') return;
+  if (scopeTodoSummaryCache.has(cleanKey)) {
+    scopeTodoSummaryCache.delete(cleanKey);
+  } else {
+    while (scopeTodoSummaryCache.size >= SCOPE_TODO_SUMMARY_CACHE_MAX) {
+      const oldest = scopeTodoSummaryCache.keys().next().value;
+      if (oldest === undefined) break;
+      scopeTodoSummaryCache.delete(oldest);
+    }
+  }
+  scopeTodoSummaryCache.set(cleanKey, {
+    todoOpenCount: Math.max(0, Number(summary.todoOpenCount) || 0),
+    todoDocOpenCount: Math.max(0, Number(summary.todoDocOpenCount) || 0),
+  });
+}
+
+function getCachedScopeTodoSummary(scopeKey) {
+  const cleanKey = String(scopeKey || '').trim().toLowerCase();
+  if (!cleanKey || !scopeTodoSummaryCache.has(cleanKey)) return null;
+  const hit = scopeTodoSummaryCache.get(cleanKey);
+  scopeTodoSummaryCache.delete(cleanKey);
+  scopeTodoSummaryCache.set(cleanKey, hit);
+  return { ...hit };
+}
+
 function buildDegradedStateResponse({
   workspacePath,
   conversationId,
@@ -540,6 +570,10 @@ function buildDegradedStateResponse({
     allWorkspaces,
     degradedReason,
   });
+  const cachedTodoSummary =
+    !archivedOnly && fallbackSnap && !fallbackSnap.error && fallbackSnap.scopeKey
+      ? getCachedScopeTodoSummary(fallbackSnap.scopeKey)
+      : null;
   const migrationNotice = getMigrationNoticeState({
     appDataDir: getAppDataDir(),
     scopeKey: fallbackSnap?.scopeKey || '',
@@ -549,6 +583,7 @@ function buildDegradedStateResponse({
   const uiPrefsMeta = resolveUiPrefsMetaState();
   return {
     ...ensureStateTasksFields(fallbackSnap, { archivedOnly }),
+    ...(cachedTodoSummary || {}),
     locale: localeState.locale,
     uiLanguage: localeState.uiLanguage,
     detectedLocale: localeState.detectedLocale,
@@ -700,8 +735,12 @@ app.api(
               scopeKey: snap.scopeKey,
               baseDir: snap.workspacePath || workspacePath || '',
               tasks: snap.tasks || [],
+              tasksDigest: snap.tasksDigest || '',
             });
-            if (ts && typeof ts === 'object') todoSummaryFields = ts;
+            if (ts && typeof ts === 'object') {
+              todoSummaryFields = ts;
+              cacheScopeTodoSummary(snap.scopeKey, ts);
+            }
           } catch {
             // Ignore optional fast todo summary failure
           }
