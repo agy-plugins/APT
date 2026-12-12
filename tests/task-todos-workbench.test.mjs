@@ -1006,6 +1006,8 @@ function createFullTodoWorkbenchHarness({
       set taskTodosLoaded(v) { taskTodosLoaded = v; },
       get activeModalCtx() { return activeModalCtx; },
       get todoSlashMenuOpen() { return todoSlashMenuOpen; },
+      get todoSlashMenuKbNav() { return todoSlashMenuKbNav; },
+      get todoSlashActiveIndex() { return todoSlashActiveIndex; },
       get todoSlashFilteredItems() { return todoSlashFilteredItems; },
       get slashCatalogState() { return slashCatalogState; },
       openTodoAdvanceConfirmModal,
@@ -1088,6 +1090,15 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   assert.match(mq520Slice, /\.pt-dossier-todo-select-pill\s*\{[\s\S]*?width:\s*0;/);
   assert.match(mq520Slice, /\.pt-dossier-hdr\s*\{[\s\S]*?flex-wrap:\s*nowrap;/);
   assert.match(mq520Slice, /\.pt-dossier-hdr\s+\.hdr-title\s*\{[\s\S]*?min-width:\s*0;/);
+  assert.match(
+    mq520Slice,
+    /\.pt-todos-batch-main\s*\{[\s\S]*?flex-wrap:\s*wrap;[\s\S]*?\}/,
+    '@media (max-width: 520px) must wrap .pt-todos-batch-main cleanly',
+  );
+  assert.match(
+    mq520Slice,
+    /\.pt-todos-batch-input\s*\{[\s\S]*?flex:\s*1\s+1\s+140px;[\s\S]*?\}/,
+  );
   assert.match(cssSrc, /\.pt-ctask-arch-filter-wrap\s*\{[\s\S]*?flex:\s*1\s+1\s+120px;[\s\S]*?min-width:\s*0;/);
   const decDiamondRuleMatch = cssSrc.match(/\.pt-gantt-dec-diamond\s*\{[\s\S]*?\}/);
   assert.ok(decDiamondRuleMatch);
@@ -3109,7 +3120,26 @@ test('Frontend unified advance confirmation modal & slash autocomplete across Li
   noteInput.dispatchEvent({ type: 'input', bubbles: true });
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(harness.api.todoSlashMenuOpen, true);
+  assert.equal(harness.api.todoSlashMenuKbNav, true);
+  assert.equal(slashMenu.classList.contains('is-kb-nav'), true);
   assert.equal(slashMenu.hidden, false);
+
+  // P1 hover fix: mousemove (coords) & mouseover clear kb-nav without ReferenceError and track data-slash-idx
+  const menuOpts = slashMenu.querySelectorAll('.pt-todo-slash-opt');
+  assert.equal(menuOpts.length >= 3, true);
+  menuOpts[1].dispatchEvent({ type: 'mousemove', bubbles: true });
+  assert.equal(harness.api.todoSlashMenuKbNav, true, 'Coord-less mousemove keeps kb-nav safely');
+  menuOpts[1].dispatchEvent({ type: 'mousemove', clientX: 40, clientY: 60, bubbles: true });
+  menuOpts[1].dispatchEvent({ type: 'mousemove', clientX: 52, clientY: 74, bubbles: true });
+  assert.equal(harness.api.todoSlashMenuKbNav, false, 'Pointer move exits kb-nav mode');
+  assert.equal(slashMenu.classList.contains('is-kb-nav'), false);
+  assert.equal(harness.api.todoSlashActiveIndex, 1);
+  assert.equal(slashMenu.querySelectorAll('.pt-todo-slash-opt')[1].classList.contains('active'), true);
+
+  slashMenu.querySelectorAll('.pt-todo-slash-opt')[2].dispatchEvent({ type: 'mouseover', bubbles: true });
+  assert.equal(harness.api.todoSlashActiveIndex, 2);
+  assert.equal(slashMenu.querySelectorAll('.pt-todo-slash-opt')[2].classList.contains('active'), true);
+
   harness.docObj.dispatchEvent({ type: 'keydown', key: 'Escape' });
   assert.equal(harness.api.todoSlashMenuOpen, false, 'First Escape closes slash menu only');
   assert.equal(slashMenu.hidden, true);

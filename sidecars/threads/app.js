@@ -67853,19 +67853,19 @@
       if (!todoSlashMenuOpen) return;
       const hasCoords = Number.isFinite(e?.clientX) && Number.isFinite(e?.clientY);
       if (!hasCoords) {
-        if (todoSlashKbNav) return;
+        if (todoSlashMenuKbNav) return;
       } else {
         const prev = todoSlashPointerPos;
         if (prev === null) {
           todoSlashPointerPos = { x: e.clientX, y: e.clientY };
-          if (todoSlashKbNav && Date.now() < todoSlashSuppressNullMoveUntil) return;
+          if (todoSlashMenuKbNav && Date.now() < todoSlashSuppressNullMoveUntil) return;
         } else {
           const moved = e.clientX !== prev.x || e.clientY !== prev.y;
           todoSlashPointerPos = { x: e.clientX, y: e.clientY };
-          if (todoSlashKbNav && !moved) return;
+          if (todoSlashMenuKbNav && !moved) return;
         }
       }
-      if (todoSlashKbNav) setTodoSlashMenuKbNav(false);
+      if (todoSlashMenuKbNav) setTodoSlashMenuKbNav(false);
       const opt = e.target?.closest?.('.pt-todo-slash-opt');
       if (!opt) return;
       const idx = Number(opt.dataset?.slashIdx);
@@ -67880,7 +67880,7 @@
       }
     });
     menuEl.addEventListener('mouseover', (e) => {
-      if (!todoSlashMenuOpen || todoSlashKbNav) return;
+      if (!todoSlashMenuOpen || todoSlashMenuKbNav) return;
       const opt = e.target?.closest?.('.pt-todo-slash-opt');
       if (!opt) return;
       const idx = Number(opt.dataset?.slashIdx);

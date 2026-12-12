@@ -25036,8 +25036,11 @@ button.pt-gantt-src-tag.is-clickable:hover {
     padding-left: 0;
     justify-content: flex-start;
   }
-  .pt-todos-batch-float {
+  .pt-todos-batch-main {
     flex-wrap: wrap;
+  }
+  .pt-todos-batch-input {
+    flex: 1 1 140px;
   }
   .pt-gantt-left-cell {
     width: 156px;
