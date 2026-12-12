@@ -1257,13 +1257,13 @@ test('Static contracts: rev 38, 48 capabilities (task_dossier_review_approval), 
   const storeSrc = readFileSync(join(WORKTREE_ROOT, 'lib', 'store.mjs'), 'utf8');
   const selfSrc = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*40\s*;/);
-  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*40\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*41\s*;/);
+  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*41\s*;/);
 
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const caps = [...capsMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  assert.equal(caps.length, 50, `Expected 50 SERVER_CAPABILITIES items, got ${caps.length}`);
+  assert.equal(caps.length, 51, `Expected 51 SERVER_CAPABILITIES items, got ${caps.length}`);
   assert.ok(caps.includes('task_dossier_review_approval'));
 
   for (const id of [
@@ -2256,7 +2256,7 @@ test('Sidecar HTTP E2E: /api/state dossierPendingReview, /api/task_dossier pendi
   // GET /api/state exposes dossierPendingReview without embedding candidateContent
   const stRes = await sidecar.request(`/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-ca`);
   assert.equal(stRes.status, 200);
-  assert.equal(stRes.json.serverInfo.apiRevision, 40);
+  assert.equal(stRes.json.serverInfo.apiRevision, 41);
   assert.equal(stRes.json.serverInfo.capabilities.includes('task_dossier_review_approval'), true);
   assert.equal(stRes.json.tasks[0].dossierPendingReview.status, 'pending_review');
   assert.equal('candidateContent' in stRes.json.tasks[0].dossierPendingReview, false);

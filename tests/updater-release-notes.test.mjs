@@ -1057,8 +1057,8 @@ test('Static hygiene: zero U+00B7, strict LF on .mjs, SERVER_API_REVISION = 32, 
   const indexHtml = readFileSync(new URL('../sidecars/threads/index.html', import.meta.url), 'utf8');
   const themeCss = readFileSync(new URL('../sidecars/threads/theme.css', import.meta.url), 'utf8');
 
-  assert.match(mainMjs, /const SERVER_API_REVISION = 40;/);
-  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 40;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 41;/);
+  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 41;/);
   assert.equal(/\bexecFileSync\b/.test(mainMjs), false);
   assert.match(themeCss, /\.o2-time\s*\{[^}]*color:\s*var\(--pt-dim\);/);
   assert.match(themeCss, /\.update-release-notes-body/);

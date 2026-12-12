@@ -600,12 +600,12 @@ test('Static hygiene & collapsible design system invariants: zero Unicode triang
   const mainMjs = readLf(MAIN_MJS_PATH);
 
   // 1. Backend & frontend aligned: rev 38 & 48 capabilities
-  assert.match(mainMjs, /const SERVER_API_REVISION = 40;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 40;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 41;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 41;/);
   const capsMatch = mainMjs.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES array must exist');
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 50, `SERVER_CAPABILITIES must have 50 items, got ${capItems.length}`);
+  assert.equal(capItems.length, 51, `SERVER_CAPABILITIES must have 51 items, got ${capItems.length}`);
 
   // 2. Zero U+00B7, zero native dialogs, zero Unicode triangles in index.html / app.js / theme.css
   for (const [name, src] of [

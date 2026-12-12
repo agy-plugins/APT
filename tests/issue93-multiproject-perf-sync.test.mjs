@@ -1357,7 +1357,7 @@ test('[P1-1] probeCoordinatorLiveState tiered TTL + exponential backoff & getPro
   );
 });
 
-test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks pre-boot focus races, staggers aux requests, preserves scope epochs, dedups metadata/updates, and keeps CSS/I18N/rev40 contracts', async (t) => {
+test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks pre-boot focus races, staggers aux requests, preserves scope epochs, dedups metadata/updates, and keeps CSS/I18N/rev41 contracts', async (t) => {
   const appSrc = readFileSync(APP_JS_PATH, 'utf8');
   const cssSrc = readFileSync(THEME_CSS_PATH, 'utf8');
   const mainSrc = readFileSync(MAIN_MJS_PATH, 'utf8');
@@ -1366,10 +1366,10 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
   new vm.Script(appSrc, { filename: 'app.js' });
   assert.match(pluginJson.version, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
   const revMatch = mainSrc.match(/const\s+SERVER_API_REVISION\s*=\s*(\d+)\s*;/);
-  assert.equal(Number(revMatch?.[1]), 40);
+  assert.equal(Number(revMatch?.[1]), 41);
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   const capsList = new Function(`return [${capsMatch[1]}];`)();
-  assert.equal(capsList.length, 50);
+  assert.equal(capsList.length, 51);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 41);
 
   const cssNoComments = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');

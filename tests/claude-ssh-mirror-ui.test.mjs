@@ -395,11 +395,11 @@ test('Issue #75, #80 & #84 static contracts: API rev 38, 48 capabilities, claude
   const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
   const selfJs = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*40\s*;/);
+  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*41\s*;/);
   const capsMatch = mainJs.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 50, `Expected 50 capabilities, got ${caps.length}`);
+  assert.equal(caps.length, 51, `Expected 51 capabilities, got ${caps.length}`);
   assert.ok(caps.includes("'claude_ssh_remote_mirror'"), 'SERVER_CAPABILITIES must include claude_ssh_remote_mirror');
   assert.ok(caps.includes("'claude_ssh_mirror_filters'"), 'SERVER_CAPABILITIES must include claude_ssh_mirror_filters');
   assert.ok(
@@ -411,7 +411,7 @@ test('Issue #75, #80 & #84 static contracts: API rev 38, 48 capabilities, claude
     'SERVER_CAPABILITIES must include claude_ssh_remote_mirror_write',
   );
   assert.doesNotMatch(mainJs, /\bexecFileSync\b/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*40\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*41\s*;/);
   assert.match(appJs, /function\s+supportsClaudeSshRemoteMirror\s*\(/);
   assert.match(appJs, /function\s+supportsClaudeSshMirrorFilters\s*\(/);
   assert.match(appJs, /function\s+supportsClaudeSshMirrorContentScanToggle\s*\(/);
@@ -640,8 +640,8 @@ test('Issue #75, #80 & #84 static contracts: API rev 38, 48 capabilities, claude
     const lines = txt.split(/\r?\n/);
     const detailsIdx = lines.findIndex((l) => l.includes('<details>'));
     assert.ok(detailsIdx >= 0 && detailsIdx <= 70, `${readmeName} <details> idx ${detailsIdx} > 70`);
-    assert.ok(txt.includes('rev 40'), `${readmeName} missing rev 40`);
-    assert.ok(txt.includes('50'), `${readmeName} missing 50 capabilities`);
+    assert.ok(txt.includes('rev 41'), `${readmeName} missing rev 40`);
+    assert.ok(txt.includes('51'), `${readmeName} missing 50 capabilities`);
     assert.ok(txt.includes('claude_ssh_remote_mirror'), `${readmeName} missing claude_ssh_remote_mirror`);
     assert.ok(txt.includes('claude_ssh_mirror_filters'), `${readmeName} missing claude_ssh_mirror_filters`);
     assert.ok(
@@ -1455,7 +1455,7 @@ process.exit(0);
   // 1. HTML boot meta & rev 38 headers
   const rootRes = await sidecar.request('/');
   assert.equal(rootRes.status, 200);
-  assert.equal(rootRes.headers.get('x-pt-api-revision'), '40');
+  assert.equal(rootRes.headers.get('x-pt-api-revision'), '41');
   assert.equal(readSshInvocationCount(), 0);
 
   // 2. Save remote_mirror configuration with 0 SSH spawns
@@ -1484,7 +1484,7 @@ process.exit(0);
     },
   });
   assert.equal(saveRes.json.ok, true);
-  assert.equal(saveRes.json.serverInfo.apiRevision, 40);
+  assert.equal(saveRes.json.serverInfo.apiRevision, 41);
   assert.equal(saveRes.json.serverInfo.capabilities.includes('claude_ssh_remote_mirror'), true);
   assert.equal(saveRes.json.serverInfo.capabilities.includes('claude_ssh_mirror_filters'), true);
   assert.equal(saveRes.json.serverInfo.capabilities.includes('claude_ssh_mirror_content_scan_toggle'), true);
@@ -3949,7 +3949,7 @@ test('Issue #80 Phase 2 Frontend UI VM & Sidecar E2E: Layer A/B filter forms, pr
   });
 
   const bootRes = await sidecar.request('/');
-  assert.equal(bootRes.headers.get('x-pt-api-revision'), '40');
+  assert.equal(bootRes.headers.get('x-pt-api-revision'), '41');
   const saveOk = await sidecar.request('/api/settings_save', {
     method: 'POST',
     body: {
@@ -3965,7 +3965,7 @@ test('Issue #80 Phase 2 Frontend UI VM & Sidecar E2E: Layer A/B filter forms, pr
     },
   });
   assert.equal(saveOk.json.ok, true);
-  assert.equal(saveOk.json.serverInfo.apiRevision, 40);
+  assert.equal(saveOk.json.serverInfo.apiRevision, 41);
   assert.equal(saveOk.json.serverInfo.capabilities.includes('claude_ssh_mirror_filters'), true);
   assert.equal(saveOk.json.serverInfo.capabilities.includes('claude_ssh_mirror_content_scan_toggle'), true);
 

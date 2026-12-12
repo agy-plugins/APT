@@ -1229,8 +1229,8 @@ test('Goal Companion static hygiene: HTML mount, rev 38 aligned, 19 CSS infinite
   assert.match(renderBoardSlice, /typeof renderGoalCompanion === ['"]function['"]/);
 
   // 3. No backend protocol/revision changes
-  assert.match(mainMjs, /const SERVER_API_REVISION = 40;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 40;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 41;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 41;/);
 
   // 4. CSS: strictly 19 infinite blocks (15 existing + 4 gated companion micro-motions), pure transform/opacity keyframes,
   //    light-mode specificity fixes, :root.pt-anim-paused / :root.pt-all-idle / reduced-motion, <=360px & <=320px

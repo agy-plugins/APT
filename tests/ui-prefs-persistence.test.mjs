@@ -1091,13 +1091,14 @@ test('tsk-076 static hygiene: rev 40, 50 capabilities (ui_prefs_persistence), 41
   }
   assert.equal(/\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/.test(appSrc), false);
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 40;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 40;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 41;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 41;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 50);
-  assert.equal(capItems[capItems.length - 1], "'ui_prefs_persistence'");
+  assert.equal(capItems.length, 51);
+  assert.ok(capItems.includes("'ui_prefs_persistence'"));
+  assert.equal(capItems[capItems.length - 1], "'task_todos_workbench'");
 
   const i18nMatch = appSrc.match(/const I18N = \{[\s\S]*?\n  \};/);
   assert.ok(i18nMatch);
@@ -1123,9 +1124,10 @@ test('tsk-076 static hygiene: rev 40, 50 capabilities (ui_prefs_persistence), 41
     const txt = buf.toString('utf8').replace(/\r\n/g, '\n');
     assert.equal(txt.includes('\r'), false, `${name} stray CR`);
     assert.equal(txt.includes('\u00b7'), false, `${name} U+00B7`);
-    assert.ok(txt.includes('rev 40'), `${name} missing rev 40`);
-    assert.ok(txt.includes('50'), `${name} missing 50 capabilities`);
+    assert.ok(txt.includes('rev 41'), `${name} missing rev 41`);
+    assert.ok(txt.includes('51'), `${name} missing 51 capabilities`);
     assert.ok(txt.includes('ui_prefs_persistence'), `${name} missing ui_prefs_persistence`);
+    assert.ok(txt.includes('task_todos_workbench'), `${name} missing task_todos_workbench`);
     assert.equal(txt.includes('rev 39'), false, `${name} stale rev 39`);
   }
 });
@@ -1153,6 +1155,8 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
     tasksCollapsed: true,
     archivedThreadsCollapsed: false,
     settingsActiveTab: 'models',
+    todoViewMode: 'list',
+    todoGanttMode: 'phase',
   });
 
   await mod.saveSettingsWithFastResponse({
@@ -1182,7 +1186,7 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
   assert.equal(mod.resolveUiPrefsMetaState().uiPrefsPersisted, true);
   assert.deepEqual(JSON.parse(readFileSync(settingsPath, 'utf8')).uiPrefs, {});
 
-  // 2. Persist all 9 custom values safely
+  // 2. Persist all 11 custom values safely
   const customAll9 = {
     companionSkin: 'pixel',
     motionPreference: 'soft',
@@ -1193,6 +1197,8 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
     tasksCollapsed: false,
     archivedThreadsCollapsed: true,
     settingsActiveTab: 'general',
+    todoViewMode: 'gantt',
+    todoGanttMode: 'time',
   };
   const saveAllRes = mod.saveUiPrefsFast({ scope: 'global', uiPrefs: customAll9 });
   assert.equal(saveAllRes.ok, true);
@@ -1216,6 +1222,8 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
     { tasksCollapsed: 0 },
     { archivedThreadsCollapsed: 'false' },
     { settingsActiveTab: 'debug' },
+    { todoViewMode: 'kanban' },
+    { todoGanttMode: 'quarter' },
   ];
   for (const badPatch of invalidPayloads) {
     const fastBad = mod.saveUiPrefsFast({ scope: 'global', uiPrefs: badPatch });
@@ -1384,6 +1392,8 @@ test('tsk-076 Sidecar HTTP E2E: GET 405 guard, fast-path POST skipping LS/probes
     tasksCollapsed: false,
     archivedThreadsCollapsed: true,
     settingsActiveTab: 'automation',
+    todoViewMode: 'gantt',
+    todoGanttMode: 'time',
   };
   const saveRes = await sidecar.request('/api/settings_save', {
     method: 'POST',
@@ -1393,14 +1403,14 @@ test('tsk-076 Sidecar HTTP E2E: GET 405 guard, fast-path POST skipping LS/probes
   assert.equal(saveRes.status, 200);
   assert.equal(saveRes.json.ok, true);
   assert.deepEqual(saveRes.json.uiPrefs, customAll9);
-  assert.equal(saveRes.json.serverInfo.apiRevision, 40);
-  assert.equal(saveRes.json.serverInfo.capabilities.length, 50);
+  assert.equal(saveRes.json.serverInfo.apiRevision, 41);
+  assert.equal(saveRes.json.serverInfo.capabilities.length, 51);
   assert.equal(ls.calls.length, 0, 'Pure uiPrefs fast-path must make ZERO LS RPC calls');
 
   // 4. GET / SSR injects <html data-status-tint data-layout-width data-motion> & pt-client-boot meta
   const pageRes = await sidecar.request('/');
   assert.equal(pageRes.status, 200);
-  assert.equal(pageRes.headers.get('x-pt-api-revision'), '40');
+  assert.equal(pageRes.headers.get('x-pt-api-revision'), '41');
   assert.match(pageRes.text, /<html\b[^>]*data-status-tint="on"/);
   assert.match(pageRes.text, /<html\b[^>]*data-layout-width="fixed"/);
   assert.match(pageRes.text, /<html\b[^>]*data-motion="off"/);
@@ -1443,8 +1453,8 @@ test('tsk-076 Sidecar HTTP E2E: GET 405 guard, fast-path POST skipping LS/probes
 test('tsk-076 frontend VM: coalesced queue, uiPrefsSaveSeq race guard, selective error rollback, temp vs active separation & legacy fallback', async () => {
   const baseHtml = readLf(HTML_PATH);
   const bootPayload = {
-    startedVersion: '3.1.0-rc.1',
-    apiRevision: 40,
+    startedVersion: '3.1.0-rc.2',
+    apiRevision: 41,
     locale: 'en',
     uiLanguage: 'auto',
     detectedLocale: 'en',
@@ -1486,8 +1496,8 @@ test('tsk-076 frontend VM: coalesced queue, uiPrefsSaveSeq race guard, selective
               threads: [],
               uiPrefs: bootPayload.uiPrefs,
               serverInfo: {
-                startedVersion: '3.1.0-rc.1',
-                apiRevision: 40,
+                startedVersion: '3.1.0-rc.2',
+                apiRevision: 41,
                 capabilities: bootPayload.capabilities,
               },
             });
@@ -1509,8 +1519,8 @@ test('tsk-076 frontend VM: coalesced queue, uiPrefsSaveSeq race guard, selective
                 ok: true,
                 uiPrefs: replyUiPrefs || { ...bootPayload.uiPrefs, ...(body.uiPrefs || {}) },
                 serverInfo: {
-                  startedVersion: '3.1.0-rc.1',
-                  apiRevision: 40,
+                  startedVersion: '3.1.0-rc.2',
+                  apiRevision: 41,
                   capabilities: bootPayload.capabilities,
                 },
               });
@@ -1520,8 +1530,8 @@ test('tsk-076 frontend VM: coalesced queue, uiPrefsSaveSeq race guard, selective
           ok: true,
           uiPrefs: { ...bootPayload.uiPrefs, ...(body.uiPrefs || {}) },
           serverInfo: {
-            startedVersion: '3.1.0-rc.1',
-            apiRevision: 40,
+            startedVersion: '3.1.0-rc.2',
+            apiRevision: 41,
             capabilities: bootPayload.capabilities,
           },
         };
@@ -1865,8 +1875,8 @@ test('tsk-076 P2-3 & P2-4 regressions: jump-threads non-persistence, timeout unl
   const hydratedHtml = baseHtml.replace(
     '</head>',
     `  <meta name="pt-client-boot" content="${JSON.stringify({
-      startedVersion: '3.1.0-rc.1',
-      apiRevision: 40,
+      startedVersion: '3.1.0-rc.2',
+      apiRevision: 41,
       uiPrefsPersisted: true,
       uiPrefs: { companionSkin: 'pixel', layoutWidthMode: 'fill' },
       capabilities: caps,
@@ -1890,7 +1900,7 @@ test('tsk-076 P2-3 & P2-4 regressions: jump-threads non-persistence, timeout unl
           ok: true,
           uiPrefs: { ...timeoutApp.api.confirmedUiPrefs, ...(body.uiPrefs || {}) },
           uiPrefsPersisted: true,
-          serverInfo: { startedVersion: '3.1.0-rc.1', apiRevision: 40, capabilities: caps },
+          serverInfo: { startedVersion: '3.1.0-rc.2', apiRevision: 41, capabilities: caps },
         };
       }
       return { ok: true };

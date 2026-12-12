@@ -1717,7 +1717,7 @@ test('Frontend VM & real slice: conflict Diff toggle, +N/-M stats, Diff/Preview 
     workspaceUris: ['/repo-cd'],
     onFetch: async ({ url, body }) => {
       const serverInfo = {
-        apiRevision: 40,
+        apiRevision: 41,
         capabilities: [
           'compact_state_payload',
           'coordinator_tasks',

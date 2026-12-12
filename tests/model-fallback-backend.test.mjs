@@ -1323,7 +1323,7 @@ test('Phase 2 Antigravity transcript error via syncThreads & Sidecar HTTP GET 40
 
   // 2. Sidecar HTTP contract: GET /api/settings_save AND /api/settings_save_get with fallbacks -> 405, POST -> 200
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
-  assert.match(mainSrc, /SERVER_API_REVISION\s*=\s*40\s*;/);
+  assert.match(mainSrc, /SERVER_API_REVISION\s*=\s*41\s*;/);
   assert.match(mainSrc, /'model_fallback_settings'/);
   assert.match(mainSrc, /findForbiddenGetSettingsField[\s\S]*fallbacks/);
 

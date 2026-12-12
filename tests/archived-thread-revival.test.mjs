@@ -531,12 +531,12 @@ test('Issue #86 static contracts & hygiene: API rev 38, 48 capabilities (thread_
   const txSrc = readFileSync(join(REPO_ROOT, 'lib/transcript.mjs'), 'utf8');
   const selfSrc = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*40\s*;/);
-  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*40\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*41\s*;/);
+  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*41\s*;/);
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES must exist in sidecars/threads/main.mjs');
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 50, `Expected 50 SERVER_CAPABILITIES, got ${caps.length}`);
+  assert.equal(caps.length, 51, `Expected 51 SERVER_CAPABILITIES, got ${caps.length}`);
   assert.ok(caps.includes("'thread_unarchive'"), 'SERVER_CAPABILITIES must include thread_unarchive');
 
   // Drift files & DB schema & Directive invariants preserved
@@ -614,8 +614,8 @@ test('Issue #86 static contracts & hygiene: API rev 38, 48 capabilities (thread_
     const txt = raw.toString('utf8');
     assert.equal(txt.includes('\u00B7'), false, `${name} must not contain U+00B7`);
     assert.equal(txt.includes('rev 36'), false, `${name} must not have leftover rev 36`);
-    assert.ok(txt.includes('rev 40'), `${name} missing rev 40`);
-    assert.ok(txt.includes('50'), `${name} missing 50 capabilities`);
+    assert.ok(txt.includes('rev 41'), `${name} missing rev 40`);
+    assert.ok(txt.includes('51'), `${name} missing 50 capabilities`);
     assert.ok(txt.includes('thread_unarchive'), `${name} missing thread_unarchive`);
     assert.ok(txt.includes('#86'), `${name} missing #86`);
     const detailsIdx = txt.split(/\r?\n/).findIndex((l) => l.includes('<details')) + 1;
@@ -1381,7 +1381,7 @@ test('Phase 2 Sidecar POST-only /api/thread_unarchive: strict POST (GET 405, _ge
   // Boot meta & headers verify rev 39 / 50 capabilities
   const page = await sidecar.request('/');
   assert.equal(page.status, 200);
-  assert.equal(page.headers.get('x-pt-api-revision'), '40');
+  assert.equal(page.headers.get('x-pt-api-revision'), '41');
 
   // Strict POST-only: GET returns 405, _get returns 404
   const getMethodRes = await sidecar.request('/api/thread_unarchive');
@@ -1428,7 +1428,7 @@ test('Phase 2 Sidecar POST-only /api/thread_unarchive: strict POST (GET 405, _ge
   assert.equal(restoreOk.json.archived, false);
   assert.equal(restoreOk.json.unarchived, true);
   assert.equal(restoreOk.json.lsSynced, false, 'Manual unarchive must report lsSynced=false when LS fails');
-  assert.equal(restoreOk.json.serverInfo.apiRevision, 40);
+  assert.equal(restoreOk.json.serverInfo.apiRevision, 41);
   assert.equal(restoreOk.json.serverInfo.capabilities.includes('thread_unarchive'), true);
   assert.ok(ls.updateCalls.some((c) => c.conversationId === thrConv && c.annotations?.archived === false));
 

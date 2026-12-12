@@ -715,11 +715,11 @@ test('Issue #82 Phase 2 static & security contracts: rev 38, 48 capabilities, PO
 
   // API rev 38 & 48 capabilities including claude_ssh_remote_mirror_write
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'main.mjs must never use execFileSync');
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*40\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*41\s*;/);
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES must exist');
   const caps = [...capsMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  assert.equal(caps.length, 50, `Expected 50 SERVER_CAPABILITIES, got ${caps.length}`);
+  assert.equal(caps.length, 51, `Expected 51 SERVER_CAPABILITIES, got ${caps.length}`);
   assert.equal(caps.includes('claude_ssh_remote_mirror_write'), true);
 
   // Pullback HTTP route contracts: GET detail + strict POST-only action + payload sanitization
@@ -747,7 +747,7 @@ test('Issue #82 Phase 2 static & security contracts: rev 38, 48 capabilities, PO
   );
 
   // Frontend contracts: rev 38, capability helper, zero native dialogs, HTML mounts, strict POST action
-  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*40\s*;/);
+  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*41\s*;/);
   assert.match(appSrc, /function\s+supportsClaudeSshRemoteMirrorWrite\s*\(/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
   assert.match(appSrc, /postApi\(\s*['"]\/api\/mirror_pullback_action['"]\s*,\s*['"]['"][\s\S]*?allowGetFallback:\s*false/);
@@ -848,11 +848,11 @@ test('Issue #82 Phase 2 Sidecar HTTP E2E: rev 38 / 48 caps, mirrorWriteMode GET 
   // 1. Rev 38 & 48 capabilities
   const rootRes = await sidecar.request('/');
   assert.equal(rootRes.status, 200);
-  assert.equal(rootRes.headers.get('x-pt-api-revision'), '40');
+  assert.equal(rootRes.headers.get('x-pt-api-revision'), '41');
   const stateRes = await sidecar.request(`/api/state?workspace=${encodeURIComponent(repoDir)}`);
   assert.equal(stateRes.status, 200);
-  assert.equal(stateRes.json.serverInfo.apiRevision, 40);
-  assert.equal(stateRes.json.serverInfo.capabilities.length, 50);
+  assert.equal(stateRes.json.serverInfo.apiRevision, 41);
+  assert.equal(stateRes.json.serverInfo.capabilities.length, 51);
   assert.equal(stateRes.json.serverInfo.capabilities.includes('claude_ssh_remote_mirror_write'), true);
   assert.equal(
     stateRes.json.threads?.[0]?.mirrorPullback?.status,

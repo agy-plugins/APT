@@ -852,7 +852,7 @@ test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 38, 19
   assert.equal(/window\.open\s*\(/.test(appJs), false, 'app.js must not call window.open');
 
   // Preserve EXPECTED_SERVER_API_REVISION = 32
-  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 40;/);
+  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 41;/);
 
   // Preserve btn-sync-coord 320-char static window & usageHtml/o2-th-actions adjacency
   assert.match(

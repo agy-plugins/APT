@@ -895,7 +895,7 @@ test('Static HTML, first-frame #pt-client-boot script, Appearance DOM & backend 
   );
 
   assert.equal(/data-layout-mode|apt\.layoutMode/i.test(html + appJs), false, 'Must never reintroduce layoutMode');
-  assert.match(mainMjs, /const SERVER_API_REVISION = 40;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 41;/);
   assert.ok(mainMjs.includes("'ui_prefs_persistence'"), 'rev 40 must expose ui_prefs_persistence capability');
 });
 
