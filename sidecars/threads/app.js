@@ -65991,6 +65991,7 @@
   let taskTodosActionSeq = 0;
   let taskTodosActionBusy = false;
   let taskTodosDeferredSilentRender = false;
+  let taskTodosFocusoutTimer = null;
   let dispatchPrefilledFromTodo = false;
   let todoLaneFilter = 'all'; // 'all' | 'next' | 'running' | 'backlog'
   let todoSearchQuery = '';
@@ -66066,6 +66067,10 @@
     taskTodosData = null;
     taskTodosActionBusy = false;
     taskTodosDeferredSilentRender = false;
+    if (taskTodosFocusoutTimer) {
+      clearTimeout(taskTodosFocusoutTimer);
+      taskTodosFocusoutTimer = null;
+    }
     todoLaneFilter = 'all';
     todoSearchQuery = '';
     todoSourceFilter = 'all';
@@ -66603,45 +66608,37 @@
       throw new Error(t.todoMountErrEmpty || 'Enter a valid .md checklist path.');
     }
     setMountChecklistModalInputsDisabled(true);
-    try {
-      await syncHostConversationScope();
-      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
-        if (activeModalCtx === ctx) closePtModal(true);
-        return null;
-      }
-      const res = await postApi(
-        '/api/task_todos_action',
-        '',
-        buildScopePayload(
-          {
-            action: 'mount_checklist_doc',
-            filePath,
-            ...(label ? { label } : {}),
-          },
-          { stripUnmatchedHostConv: true },
-        ),
-        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
-      );
-      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
-        if (activeModalCtx === ctx) closePtModal(true);
-        return null;
-      }
-      if (!res?.ok || res.action !== 'mount_checklist_doc') {
-        throw new Error(res?.error || t.todoActionErrToast || 'Mount failed');
-      }
+    await syncHostConversationScope();
+    if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
       if (activeModalCtx === ctx) closePtModal(true);
-      await loadTaskTodos({ force: true, silent: true });
-      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
-      if (typeof refreshBoard === 'function') refreshBoard(true);
-      flashToast(t.todoMountSuccessToast, 'ok', 2800);
-      return res;
-    } catch (err) {
-      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
-        markStaleBackendMismatch(err.code || 'route_not_found');
-      }
-      setMountChecklistModalInputsDisabled(false);
-      throw err;
+      return null;
     }
+    const res = await postApi(
+      '/api/task_todos_action',
+      '',
+      buildScopePayload(
+        {
+          action: 'mount_checklist_doc',
+          filePath,
+          ...(label ? { label } : {}),
+        },
+        { stripUnmatchedHostConv: true },
+      ),
+      { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+    );
+    if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+      if (activeModalCtx === ctx) closePtModal(true);
+      return null;
+    }
+    if (!res?.ok || res.action !== 'mount_checklist_doc') {
+      throw new Error(res?.error || t.todoActionErrToast || 'Mount failed');
+    }
+    if (activeModalCtx === ctx) closePtModal(true);
+    await loadTaskTodos({ force: true, silent: true });
+    if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+    if (typeof refreshBoard === 'function') refreshBoard(true);
+    flashToast(t.todoMountSuccessToast, 'ok', 2800);
+    return res;
   }
 
   function findTodoWorkbenchSourceAndItem(sourceId, itemKey) {
@@ -66669,10 +66666,15 @@
       td.checked = prevChecked;
       src.doneCount = prevDoneCount;
       src.openCount = prevOpenCount;
-      if (prevSelectedEntry && !prevChecked) {
-        todoSelectedMap.set(itemKey, prevSelectedEntry);
-      } else {
-        todoSelectedMap.delete(itemKey);
+      if (
+        actionSeq === taskTodosActionSeq &&
+        reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)
+      ) {
+        if (prevSelectedEntry && !prevChecked) {
+          todoSelectedMap.set(itemKey, prevSelectedEntry);
+        } else {
+          todoSelectedMap.delete(itemKey);
+        }
       }
     };
     td.checked = nextChecked;
@@ -67769,6 +67771,11 @@
       </div>
     `;
 
+    taskTodosDeferredSilentRender = false;
+    if (taskTodosFocusoutTimer) {
+      clearTimeout(taskTodosFocusoutTimer);
+      taskTodosFocusoutTimer = null;
+    }
     pane.innerHTML = `
       ${toolbarHtml}
       <div id="pt-todos-body">${bodyHtml}</div>
@@ -67794,17 +67801,37 @@
         renderTodosWorkbenchPane({ bodyOnly: true });
       }
     });
+    pane.addEventListener('focusin', () => {
+      if (taskTodosFocusoutTimer) {
+        clearTimeout(taskTodosFocusoutTimer);
+        taskTodosFocusoutTimer = null;
+      }
+    });
     pane.addEventListener('focusout', () => {
+      if (taskTodosFocusoutTimer) {
+        clearTimeout(taskTodosFocusoutTimer);
+        taskTodosFocusoutTimer = null;
+      }
       if (!taskTodosDeferredSilentRender || todoImeComposing) return;
-      Promise.resolve().then(() => {
-        if (!taskTodosDeferredSilentRender || todoImeComposing || getFocusedTodoWorkbenchInputKind()) {
+      const blurEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      const tmr = setTimeout(() => {
+        if (taskTodosFocusoutTimer === tmr) taskTodosFocusoutTimer = null;
+        if (blurEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+        if (
+          !taskTodosDeferredSilentRender ||
+          todoImeComposing ||
+          taskTodosActionBusy ||
+          getFocusedTodoWorkbenchInputKind()
+        ) {
           return;
         }
         taskTodosDeferredSilentRender = false;
         if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
           renderTodosWorkbenchPane({ bodyOnly: false });
         }
-      });
+      }, 180);
+      if (tmr && typeof tmr.unref === 'function') tmr.unref();
+      taskTodosFocusoutTimer = tmr;
     });
 
     pane.addEventListener('input', (e) => {
@@ -69884,14 +69911,6 @@
             markStaleBackendMismatch(err.code || 'route_not_found');
           }
           flashToast(err?.message || L().dossierActionFailed, 'err', 4200);
-        }
-      }
-      if (ctx.mode === 'mount_checklist_doc' && modalStillActive) {
-        if (typeof setMountChecklistModalInputsDisabled === 'function') {
-          setMountChecklistModalInputsDisabled(false);
-        }
-        if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
-          markStaleBackendMismatch(err.code || 'route_not_found');
         }
       }
       if (ctx.mode === 'dossier_todo_delete') {

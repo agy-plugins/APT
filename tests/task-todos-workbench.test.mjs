@@ -893,6 +893,7 @@ function createFullTodoWorkbenchHarness({
       get taskTodosLoading() { return taskTodosLoading; },
       get taskTodosError() { return taskTodosError; },
       get taskTodosErrorAt() { return taskTodosErrorAt; },
+      get taskTodosDeferredSilentRender() { return taskTodosDeferredSilentRender; },
       get scopeEpoch() { return scopeEpoch; },
       get todoSelectedMap() { return todoSelectedMap; },
       get todoSelectedGanttItemKey() { return todoSelectedGanttItemKey; },
@@ -1632,6 +1633,10 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
     todosGetCount: 0,
     holdNextTodos: false,
     heldTodosResolvers: [],
+    holdNextDossierAction: false,
+    heldDossierActionResolvers: [],
+    stateThreads: [],
+    stateCoordinator: null,
     viewDDossier: null,
     viewDTask: null,
   };
@@ -1671,6 +1676,37 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
       if (url.startsWith('/api/task_dossier_action')) {
         const body = JSON.parse(init.body || '{}');
         posted.push({ url, method: init.method, body });
+        if (fetchState.holdNextDossierAction) {
+          fetchState.holdNextDossierAction = false;
+          return new Promise((resolveFn) => {
+            fetchState.heldDossierActionResolvers.push(() => {
+              if (fetchState.forceDossierConflict409 && body.action === 'toggle_todo') {
+                resolveFn({
+                  status: 409,
+                  body: {
+                    ok: false,
+                    action: 'toggle_todo',
+                    statusCode: 409,
+                    errorCode: 'dossier_conflict',
+                    error: 'Conflict on disk',
+                    serverInfo: { apiRevision: 41, capabilities: fullCaps },
+                  },
+                });
+                return;
+              }
+              resolveFn({
+                status: 200,
+                body: {
+                  ok: true,
+                  action: body.action || 'toggle_todo',
+                  ...(fetchState.viewDTask ? { task: fetchState.viewDTask } : {}),
+                  ...(fetchState.viewDDossier ? { dossier: fetchState.viewDDossier } : {}),
+                  serverInfo: { apiRevision: 41, capabilities: fullCaps },
+                },
+              });
+            });
+          });
+        }
         if (fetchState.forceDossierConflict409 && body.action === 'toggle_todo') {
           return {
             status: 409,
@@ -1722,7 +1758,8 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
               roadmapSummary: { total: 3, done: 1, nextTodo: 'Run focus shoot' },
             },
           ],
-          threads: [],
+          ...(fetchState.stateCoordinator ? { coordinator: fetchState.stateCoordinator } : {}),
+          threads: Array.isArray(fetchState.stateThreads) ? fetchState.stateThreads : [],
           decisions: [
             {
               id: 'dec-001',
@@ -1863,8 +1900,9 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   assert.ok(inSectionChk);
   inSectionChk.click();
   await new Promise((r) => setTimeout(r, 25));
-  const toggleTaskPost = posted.find((p) => p.url === '/api/task_dossier_action' && p.body.action === 'toggle_todo');
+  const toggleTaskPost = posted.findLast((p) => p.url === '/api/task_dossier_action' && p.body.action === 'toggle_todo');
   assert.ok(toggleTaskPost);
+  assert.equal(toggleTaskPost.body.todoIndex, 2);
   assert.equal(toggleTaskPost.body.includeAllSections, true);
 
   // P1-2: Clicking mounted doc Unmount button calls POST /api/task_todos_action unmount_checklist_doc
@@ -1941,6 +1979,16 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   assert.equal(harness.getEl('f-task').value, '');
   assert.equal(harness.api.dispatchPrefilledFromTodo, false);
 
+  const elTaskPre = harness.getEl('f-task');
+  if (!elTaskPre.querySelector('option[value="tsk-078"]')) {
+    const optEl = harness.docObj.createElement('option');
+    optEl.setAttribute('value', 'tsk-078');
+    optEl.value = 'tsk-078';
+    optEl.textContent = 'tsk-078';
+    elTaskPre.appendChild(optEl);
+  }
+  elTaskPre.value = 'tsk-078';
+  assert.equal(elTaskPre.value, 'tsk-078');
   harness.api.openDispatchDrawerForTodo({
     taskKey: '',
     taskLocalId: 'prep.md',
@@ -1955,22 +2003,46 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   assert.equal(harness.getEl('f-prompt').value, '');
   assert.equal(harness.api.dispatchPrefilledFromTodo, false);
 
-  // P1-4: Same-board conversation switch (workspace='', scopeEpoch++) unlocks taskTodosLoading in finally; 500 error triggers 10s backoff
+  // P1-4: Same-board conversation switch (workspace='', belongsToCurrentBoard===true, scopeEpoch++) preserves loading until settle, then unlocks in finally
   harness.api.workspace = '';
+  fetchState.stateCoordinator = { conversationId: 'conv-main' };
+  fetchState.stateThreads = [{ threadId: 'th-1', conversationId: 'conv-other-same-board' }];
+  harness.api.lastSnap = {
+    ...snapStub,
+    scopeKey: 'conv:conv-main',
+    coordinator: fetchState.stateCoordinator,
+    threads: fetchState.stateThreads,
+  };
   harness.api.switchBoardTab('todos');
   await new Promise((r) => setTimeout(r, 15));
+  harness.api.lastSnap = {
+    ...snapStub,
+    scopeKey: 'conv:conv-main',
+    coordinator: fetchState.stateCoordinator,
+    threads: fetchState.stateThreads,
+  };
   fetchState.holdNextTodos = true;
   const inflightLoad = harness.api.loadTaskTodos({ force: true });
   assert.equal(harness.api.taskTodosLoading, true);
   await new Promise((r) => setTimeout(r, 15));
+  const epochBeforeSameBoard = harness.api.scopeEpoch;
   harness.api.resetScopeOnConversationChange('conv-other-same-board');
+  assert.equal(harness.api.scopeEpoch, epochBeforeSameBoard + 1);
+  assert.equal(harness.api.taskTodosLoading, true, 'same-board switch does not reset taskTodosLoading prematurely');
   while (fetchState.heldTodosResolvers.length > 0) {
     fetchState.heldTodosResolvers.shift()();
   }
   await inflightLoad;
   assert.equal(harness.api.taskTodosLoading, false, 'finally unlocks taskTodosLoading even after epoch increment');
+  fetchState.stateCoordinator = null;
+  fetchState.stateThreads = [];
 
+  harness.api.switchBoardTab('threads');
+  harness.api.workspace = '/repo-backoff-prev';
+  harness.api.resetScopeOnWorkspaceChange('/repo-todo-wb');
+  await harness.api.refreshBoard(true);
   fetchState.failTodos500 = true;
+  harness.api.switchBoardTab('todos');
   await harness.api.loadTaskTodos({ force: true });
   assert.ok(harness.api.taskTodosError);
   const getsAfterErr = fetchState.todosGetCount;
@@ -2051,5 +2123,84 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   // Mount checklist modal uses #pt-modal without native dialogs
   harness.api.openMountChecklistDocModal();
   assert.equal(harness.getEl('pt-modal-mount-doc-box').hidden, false);
+  harness.getEl('pt-modal-close').click();
   assert.equal(harness.nativeDialogs.length, 0);
+
+  // R2 [P2-2]: focusout deferred silent render does not swallow first button click inside #todos-pane, and flushes after 180ms when blurred outside
+  samplePayload.sources[0].todos[1].checked = false;
+  samplePayload.sources[0].doneCount = 1;
+  samplePayload.sources[0].openCount = 2;
+  harness.api.workspace = '/repo-todo-wb';
+  harness.api.resetScopeOnWorkspaceChange('/repo-todo-focusout');
+  harness.api.switchBoardTab('todos');
+  harness.api.setTodoViewMode('list', { persist: false });
+  await harness.api.loadTaskTodos({ force: true });
+  pane.querySelector('.pt-todo-row[data-item-key="tsk-078::h1#0"] [data-action="todos-select"]').click();
+  const noteInput = harness.getEl('pt-todos-batch-note');
+  assert.ok(noteInput);
+  noteInput.focus();
+  await harness.api.loadTaskTodos({ force: true, silent: true });
+  assert.equal(harness.api.taskTodosDeferredSilentRender, true, 'silent refresh defers while batch note input has focus');
+  const advBtnBeforeBlur = pane.querySelector('[data-action="todos-batch-advance"]');
+  assert.ok(advBtnBeforeBlur);
+  noteInput.blur();
+  noteInput.dispatchEvent({ type: 'focusout', relatedTarget: advBtnBeforeBlur, bubbles: true });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(
+    pane.querySelector('[data-action="todos-batch-advance"]'),
+    advBtnBeforeBlur,
+    'focusout must not replace action button in a microtask before click fires',
+  );
+  const postedLenBeforeBlurClick = posted.length;
+  advBtnBeforeBlur.click();
+  await new Promise((r) => setTimeout(r, 25));
+  const batchAfterFocusout = posted
+    .slice(postedLenBeforeBlurClick)
+    .find((p) => p.url === '/api/task_todos_action' && p.body?.action === 'advance_multi_todos');
+  assert.ok(batchAfterFocusout, 'First click on [data-action="todos-batch-advance"] fires after focusout');
+
+  // Blurred outside pane with no click: deferred silent render flushes after ~180ms
+  pane.querySelector('.pt-todo-row[data-item-key="tsk-078::h1#0"] [data-action="todos-select"]').click();
+  const noteInput2 = harness.getEl('pt-todos-batch-note');
+  assert.ok(noteInput2);
+  noteInput2.focus();
+  await harness.api.loadTaskTodos({ force: true, silent: true });
+  assert.equal(harness.api.taskTodosDeferredSilentRender, true);
+  noteInput2.blur();
+  noteInput2.dispatchEvent({ type: 'focusout', relatedTarget: null, bubbles: true });
+  await new Promise((r) => setTimeout(r, 220));
+  assert.equal(harness.api.taskTodosDeferredSilentRender, false, 'Deferred silent render flushes cleanly after delay');
+
+  // R2 [P1-1]: Cross-project switch during failing toggle must not restore Project A selection into Project B todoSelectedMap
+  harness.api.workspace = '/repo-proj-a';
+  harness.api.resetScopeOnWorkspaceChange('/repo-proj-a2');
+  harness.api.switchBoardTab('todos');
+  await harness.api.loadTaskTodos({ force: true });
+  pane.querySelector('.pt-todo-row[data-item-key="tsk-078::h1#0"] [data-action="todos-select"]').click();
+  assert.equal(harness.api.todoSelectedMap.has('tsk-078::h1#0'), true);
+  fetchState.holdNextDossierAction = true;
+  fetchState.forceDossierConflict409 = true;
+  const inflightToggleBtn = pane.querySelector('.pt-todo-row[data-item-key="tsk-078::h1#0"] [data-action="todos-toggle"]');
+  inflightToggleBtn.click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(harness.api.todoSelectedMap.has('tsk-078::h1#0'), false);
+  // Switch from Project A to Project B while Project A toggle is still in flight
+  harness.api.resetScopeOnWorkspaceChange('/repo-proj-b');
+  harness.api.todoSelectedMap.set('proj-b::h0#0', { sourceId: 'proj-b', text: 'Project B task' });
+  while (fetchState.heldDossierActionResolvers.length > 0) {
+    fetchState.heldDossierActionResolvers.shift()();
+  }
+  await new Promise((r) => setTimeout(r, 30));
+  fetchState.forceDossierConflict409 = false;
+  assert.equal(
+    harness.api.todoSelectedMap.has('tsk-078::h1#0'),
+    false,
+    'Project A failed toggle rollback must not pollute Project B todoSelectedMap',
+  );
+  assert.equal(
+    harness.api.todoSelectedMap.has('proj-b::h0#0'),
+    true,
+    'Project B selection remains intact',
+  );
 });
