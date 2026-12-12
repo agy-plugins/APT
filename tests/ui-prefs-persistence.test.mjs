@@ -993,6 +993,8 @@ function createFullHtmlAppHarness({
       get tasksCardCollapsed() { return tasksCardCollapsed; },
       get archivedThreadsCollapsed() { return archivedThreadsCollapsed; },
       get activeSettingsTab() { return activeSettingsTab; },
+      get detailArchivedSortOrder() { return detailArchivedSortOrder; },
+      get archivedSortOrder() { return archivedSortOrder; },
       get settingsDirtyByUser() { return settingsDirtyByUser; },
       get settingsScreenOpen() { return settingsScreenOpen; },
       get lastToastMsg() {
@@ -1020,6 +1022,8 @@ function createFullHtmlAppHarness({
       setBoardGroupMode,
       setArchivedThreadsCollapsed,
       setActiveSettingsTab,
+      setDetailArchivedSortOrder,
+      setArchivedSortOrder,
       resetGoalCompanionAppearanceDefaults,
       queueUiPrefsPersist,
       flushUiPrefsQueue: () => uiPrefsFlushPromise || Promise.resolve(null),
@@ -1157,6 +1161,8 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
     settingsActiveTab: 'models',
     todoViewMode: 'list',
     todoGanttMode: 'phase',
+    detailArchivedSortOrder: 'desc',
+    archivedSortOrder: 'desc',
   });
 
   await mod.saveSettingsWithFastResponse({
@@ -1186,7 +1192,7 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
   assert.equal(mod.resolveUiPrefsMetaState().uiPrefsPersisted, true);
   assert.deepEqual(JSON.parse(readFileSync(settingsPath, 'utf8')).uiPrefs, {});
 
-  // 2. Persist all 11 custom values safely
+  // 2. Persist all 13 custom values safely
   const customAll9 = {
     companionSkin: 'pixel',
     motionPreference: 'soft',
@@ -1199,6 +1205,8 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
     settingsActiveTab: 'general',
     todoViewMode: 'gantt',
     todoGanttMode: 'time',
+    detailArchivedSortOrder: 'asc',
+    archivedSortOrder: 'asc',
   };
   const saveAllRes = mod.saveUiPrefsFast({ scope: 'global', uiPrefs: customAll9 });
   assert.equal(saveAllRes.ok, true);
@@ -1224,6 +1232,8 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
     { settingsActiveTab: 'debug' },
     { todoViewMode: 'kanban' },
     { todoGanttMode: 'quarter' },
+    { detailArchivedSortOrder: 'chronological' },
+    { archivedSortOrder: 'newest' },
   ];
   for (const badPatch of invalidPayloads) {
     const fastBad = mod.saveUiPrefsFast({ scope: 'global', uiPrefs: badPatch });
@@ -1394,6 +1404,8 @@ test('tsk-076 Sidecar HTTP E2E: GET 405 guard, fast-path POST skipping LS/probes
     settingsActiveTab: 'automation',
     todoViewMode: 'gantt',
     todoGanttMode: 'time',
+    detailArchivedSortOrder: 'asc',
+    archivedSortOrder: 'asc',
   };
   const saveRes = await sidecar.request('/api/settings_save', {
     method: 'POST',
@@ -1438,8 +1450,12 @@ test('tsk-076 Sidecar HTTP E2E: GET 405 guard, fast-path POST skipping LS/probes
   assert.equal(restartedApp.api.tasksCardCollapsed, false);
   assert.equal(restartedApp.api.archivedThreadsCollapsed, true);
   assert.equal(restartedApp.api.activeSettingsTab, 'automation');
+  assert.equal(restartedApp.api.detailArchivedSortOrder, 'asc');
+  assert.equal(restartedApp.api.archivedSortOrder, 'asc');
   assert.equal(restartedApp.storageMap.get('apt.companionSkin'), 'bot');
   assert.equal(restartedApp.storageMap.get('apt.settingsActiveTab'), 'automation');
+  assert.equal(restartedApp.storageMap.get('apt.detailArchivedSortOrder'), 'asc');
+  assert.equal(restartedApp.storageMap.get('apt.archivedSortOrder'), 'asc');
 
   // 6. GET /api/state & GET /api/settings both mirror uiPrefs accurately
   const stateRes = await sidecar.request('/api/state?compact=1');
@@ -1646,6 +1662,35 @@ test('tsk-076 frontend VM: coalesced queue, uiPrefsSaveSeq race guard, selective
     archivedThreadsCollapsed: false,
     settingsActiveTab: 'automation',
   });
+
+  // Sort order uiPrefs persist via settings_save, resist poll snap-back when transient, and roll back on HTTP error
+  app.api.setDetailArchivedSortOrder('asc');
+  app.api.setArchivedSortOrder('asc');
+  await app.api.flushUiPrefsQueue();
+  assert.deepEqual(saveRequests.at(-1).body.uiPrefs, {
+    detailArchivedSortOrder: 'asc',
+    archivedSortOrder: 'asc',
+  });
+  assert.equal(app.storageMap.get('apt.detailArchivedSortOrder'), 'asc');
+  assert.equal(app.storageMap.get('apt.archivedSortOrder'), 'asc');
+
+  const savesBeforeTempSort = saveRequests.length;
+  app.api.setArchivedSortOrder('desc', { persist: false });
+  app.api.applyServerUiPrefsHint({
+    uiPrefs: { ...app.api.confirmedUiPrefs, archivedSortOrder: 'asc' },
+  });
+  assert.equal(app.api.archivedSortOrder, 'desc', 'Transient sort override resists poll snap-back');
+  assert.equal(app.storageMap.get('apt.archivedSortOrder'), 'asc');
+  assert.equal(saveRequests.length, savesBeforeTempSort);
+
+  app.api.setArchivedSortOrder('asc', { persist: true });
+  await app.api.flushUiPrefsQueue();
+  nextSaveStatus = 500;
+  app.api.setDetailArchivedSortOrder('desc');
+  await app.api.flushUiPrefsQueue();
+  assert.equal(app.api.detailArchivedSortOrder, 'asc', 'Failed sort persist rolls back to confirmed asc');
+  assert.equal(app.storageMap.get('apt.detailArchivedSortOrder'), 'asc');
+  nextSaveStatus = 200;
 
   // Serial coalesced in-flight queue: clicking while save is in flight coalesces rapid clicks into Batch 2 (max 1 in-flight)
   resolveDeferredSave = 'DEFER';

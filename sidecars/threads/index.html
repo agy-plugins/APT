@@ -99,6 +99,12 @@
         if (prefs.todoGanttMode === 'phase' || prefs.todoGanttMode === 'time') {
           writeLs('apt.todoGanttMode', prefs.todoGanttMode);
         }
+        if (prefs.detailArchivedSortOrder === 'desc' || prefs.detailArchivedSortOrder === 'asc') {
+          writeLs('apt.detailArchivedSortOrder', prefs.detailArchivedSortOrder);
+        }
+        if (prefs.archivedSortOrder === 'desc' || prefs.archivedSortOrder === 'asc') {
+          writeLs('apt.archivedSortOrder', prefs.archivedSortOrder);
+        }
         if (typeof prefs.threadsSectionCollapsed === 'boolean') {
           writeLs('apt.threadsSectionCollapsed', prefs.threadsSectionCollapsed ? '1' : '0');
         }

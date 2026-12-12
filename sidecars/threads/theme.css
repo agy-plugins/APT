@@ -16231,6 +16231,42 @@ button.pt-ctask-cnt.is-review:focus-visible {
   border-top: 1px dashed var(--pt-line);
 }
 
+.pt-ctask-arch-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pt-arch-sort-mini {
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--pt-line);
+  border-radius: var(--pt-r-pill);
+  background: var(--pt-surface-2);
+  color: var(--pt-sub);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s var(--pt-ease), color 0.14s var(--pt-ease), border-color 0.14s var(--pt-ease);
+}
+
+.pt-arch-sort-mini:hover:not(:disabled) {
+  background: var(--pt-hover);
+  color: var(--pt-fg);
+  border-color: var(--pt-line-strong);
+}
+
+.pt-arch-sort-mini:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--pt-accent) 70%, transparent);
+  outline-offset: 1px;
+}
+
 .pt-ctask-arch-toggle {
   display: inline-flex;
   align-items: center;
@@ -16938,12 +16974,13 @@ button.pt-ctask-cnt.is-review:focus-visible {
 }
 .pt-dossier-hdr .chat-hdr-left {
   flex: 1 1 auto;
-  min-width: 96px;
+  min-width: 0;
+  overflow: hidden;
 }
 .pt-dossier-hdr .hdr-title {
   display: block;
   flex: 1 1 auto;
-  min-width: 72px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -20401,11 +20438,13 @@ button.row-act.pt-dossier-bg-diff-toggle:active {
     font-size: 10.5px;
   }
   .pt-ctask-arch-filter-wrap {
-    width: 100%;
-    justify-content: space-between;
+    flex: 1 1 120px;
+    min-width: 0;
+    justify-content: flex-end;
   }
   .pt-ctask-arch-filter-select {
     flex: 1 1 auto;
+    min-width: 84px;
     max-width: none;
   }
   .pt-modal-foot {
@@ -24921,15 +24960,24 @@ button.pt-gantt-src-tag.is-clickable:hover {
 }
 @media (max-width: 480px) {
   .pt-dossier-hdr {
+    height: 44px;
     padding: 0 10px;
     gap: 6px;
+    flex-wrap: nowrap;
   }
   .pt-dossier-hdr .chat-hdr-left {
-    min-width: 140px;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
     gap: 5px;
   }
   .pt-dossier-hdr .hdr-title {
-    min-width: 140px;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-right: 6px;
   }
   .pt-dossier-hdr #lbl-dossier-back {
     display: none;
@@ -24980,12 +25028,36 @@ button.pt-gantt-src-tag.is-clickable:hover {
   }
 }
 @media (max-width: 360px) {
+  .pt-dossier-hdr {
+    padding: 0 8px;
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
   .pt-dossier-hdr .chat-hdr-left {
+    flex: 1 1 auto;
     min-width: 0;
-    flex: 1 1 180px;
+    overflow: hidden;
+    gap: 4px;
   }
   .pt-dossier-hdr .hdr-title {
-    min-width: 96px;
+    min-width: 0;
+    font-size: 12.5px;
+    margin-right: 6px;
+  }
+  .pt-dossier-hdr .pt-ctask-status {
+    padding: 0.5px 4px;
+    font-size: 9.5px;
+  }
+  .pt-dossier-hdr .hdr-tid {
+    font-size: 10px;
+    padding: 0;
+  }
+  .pt-dossier-hdr-right {
+    gap: 3px;
+  }
+  .pt-dossier-hdr-right .row-act:not(.pt-dossier-edit-main-btn) {
+    padding: 0 6px;
+    font-size: 10.5px;
   }
   .pt-todos-seg-btn,
   .pt-todos-subseg-btn {

@@ -9433,6 +9433,8 @@
     settingsActiveTab: 'models',
     todoViewMode: 'list',
     todoGanttMode: 'phase',
+    detailArchivedSortOrder: 'desc',
+    archivedSortOrder: 'desc',
   });
   const UI_PREFS_KEYS = Object.freeze(Object.keys(UI_PREFS_DEFAULTS));
   const confirmedUiPrefs = { ...UI_PREFS_DEFAULTS };
@@ -9523,6 +9525,11 @@
       const clean = raw.trim().toLowerCase();
       return clean === 'phase' || clean === 'time' ? { ok: true, value: clean } : { ok: false };
     }
+    if (key === 'detailArchivedSortOrder' || key === 'archivedSortOrder') {
+      if (typeof raw !== 'string') return { ok: false };
+      const clean = raw.trim().toLowerCase();
+      return clean === 'desc' || clean === 'asc' ? { ok: true, value: clean } : { ok: false };
+    }
     return { ok: false };
   }
 
@@ -9544,6 +9551,8 @@
             'settingsActiveTab',
             'todoViewMode',
             'todoGanttMode',
+            'detailArchivedSortOrder',
+            'archivedSortOrder',
           ];
     for (const k of keys) {
       if (!Object.prototype.hasOwnProperty.call(raw, k)) continue;
@@ -9588,6 +9597,12 @@
     }
     if (key === 'todoGanttMode') {
       return typeof todoGanttMode !== 'undefined' ? todoGanttMode : 'phase';
+    }
+    if (key === 'detailArchivedSortOrder') {
+      return typeof detailArchivedSortOrder !== 'undefined' ? detailArchivedSortOrder : 'desc';
+    }
+    if (key === 'archivedSortOrder') {
+      return typeof archivedSortOrder !== 'undefined' ? archivedSortOrder : 'desc';
     }
     return undefined;
   }
@@ -9635,6 +9650,26 @@
     }
     if (key === 'todoGanttMode') {
       return typeof writeTodoGanttModePref === 'function' ? writeTodoGanttModePref(value) : false;
+    }
+    if (key === 'detailArchivedSortOrder') {
+      return typeof writeArchivedSortOrderPref === 'function'
+        ? writeArchivedSortOrderPref(
+            typeof DETAIL_ARCHIVED_SORT_STORAGE_KEY !== 'undefined'
+              ? DETAIL_ARCHIVED_SORT_STORAGE_KEY
+              : 'apt.detailArchivedSortOrder',
+            value,
+          )
+        : false;
+    }
+    if (key === 'archivedSortOrder') {
+      return typeof writeArchivedSortOrderPref === 'function'
+        ? writeArchivedSortOrderPref(
+            typeof ARCHIVED_SORT_STORAGE_KEY !== 'undefined'
+              ? ARCHIVED_SORT_STORAGE_KEY
+              : 'apt.archivedSortOrder',
+            value,
+          )
+        : false;
     }
     return false;
   }
@@ -9823,6 +9858,34 @@
         setTodoGanttMode(value, { persist: false, fromServerSync: true });
       } else if (typeof todoGanttMode !== 'undefined') {
         todoGanttMode = value;
+      }
+      return true;
+    }
+    if (key === 'detailArchivedSortOrder') {
+      if (fromBoot) {
+        if (typeof detailArchivedSortOrder !== 'undefined') detailArchivedSortOrder = value;
+      } else if (typeof setDetailArchivedSortOrder === 'function') {
+        setDetailArchivedSortOrder(value, {
+          persist: false,
+          fromServerSync: true,
+          skipRender: skipBoardRender,
+        });
+      } else if (typeof detailArchivedSortOrder !== 'undefined') {
+        detailArchivedSortOrder = value;
+      }
+      return true;
+    }
+    if (key === 'archivedSortOrder') {
+      if (fromBoot) {
+        if (typeof archivedSortOrder !== 'undefined') archivedSortOrder = value;
+      } else if (typeof setArchivedSortOrder === 'function') {
+        setArchivedSortOrder(value, {
+          persist: false,
+          fromServerSync: true,
+          skipRender: skipBoardRender,
+        });
+      } else if (typeof archivedSortOrder !== 'undefined') {
+        archivedSortOrder = value;
       }
       return true;
     }
@@ -17478,12 +17541,26 @@
             : `<div class="pt-ctask-arch-state">${esc(t.coordTaskArchEmpty)}</div>`;
         }
       }
+      const curArchSort =
+        typeof detailArchivedSortOrder !== 'undefined' && detailArchivedSortOrder === 'asc'
+          ? 'asc'
+          : 'desc';
+      const curArchSortLbl =
+        curArchSort === 'asc' ? t.archSortAscLabel || 'Oldest' : t.archSortDescLabel || 'Newest';
+      const nextArchSortTip =
+        curArchSort === 'asc' ? t.archSortDescTip || '' : t.archSortAscTip || '';
+      const archSortMiniHtml =
+        isArchExpanded && archivedCnt > 1
+          ? `<button type="button" class="pt-arch-sort-mini" data-action="coord-task-arch-sort-toggle" data-task-key="${esc(taskKey)}" data-sort="${curArchSort}" title="${esc(nextArchSortTip)}" aria-label="${esc(t.archSortAria ? `${t.archSortAria}: ${curArchSortLbl}` : curArchSortLbl)}">${esc(curArchSortLbl)}</button>`
+          : '';
       archSubHtml = `
         <div class="pt-ctask-arch-sub${isArchExpanded ? '' : ' collapsed'}" data-task-key="${esc(taskKey)}">
-          <button type="button" class="pt-ctask-arch-toggle" data-action="coord-task-arch-toggle" data-task-key="${esc(taskKey)}" aria-expanded="${isArchExpanded ? 'true' : 'false'}">
-            <span class="pt-ctask-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
-            <span>${esc(t.coordTaskArchToggleLabel(archivedCnt))}</span>
-          </button>
+          <div class="pt-ctask-arch-hdr">
+            <button type="button" class="pt-ctask-arch-toggle" data-action="coord-task-arch-toggle" data-task-key="${esc(taskKey)}" aria-expanded="${isArchExpanded ? 'true' : 'false'}">
+              <span class="pt-ctask-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
+              <span>${esc(t.coordTaskArchToggleLabel(archivedCnt))}</span>
+            </button>${archSortMiniHtml}
+          </div>
           <div class="pt-ctask-arch-list"${isArchExpanded ? '' : ' hidden'}>
             ${archBodyHtml}
           </div>
@@ -18303,25 +18380,49 @@
     if (Boolean(clearBtn.hidden) !== nextHidden) clearBtn.hidden = nextHidden;
   }
 
-  function setDetailArchivedSortOrder(nextOrder) {
+  function setDetailArchivedSortOrder(nextOrder, opts = {}) {
     const normalized = String(nextOrder || '').trim().toLowerCase() === 'asc' ? 'asc' : 'desc';
+    const persist = !opts || opts.persist !== false;
+    const fromServerSync = Boolean(opts && opts.fromServerSync);
+    const skipRender = Boolean(opts && opts.skipRender);
     const cur = typeof detailArchivedSortOrder !== 'undefined' ? detailArchivedSortOrder : 'desc';
     if (cur === normalized) return false;
     if (typeof detailArchivedSortOrder !== 'undefined') detailArchivedSortOrder = normalized;
-    if (typeof writeArchivedSortOrderPref === 'function') {
-      writeArchivedSortOrderPref(
-        typeof DETAIL_ARCHIVED_SORT_STORAGE_KEY !== 'undefined'
-          ? DETAIL_ARCHIVED_SORT_STORAGE_KEY
-          : 'apt.detailArchivedSortOrder',
-        normalized,
-      );
+    if (!fromServerSync && persist) {
+      if (typeof clearUiPrefTransientOverride === 'function') {
+        clearUiPrefTransientOverride('detailArchivedSortOrder');
+      }
+      if (typeof writeArchivedSortOrderPref === 'function') {
+        writeArchivedSortOrderPref(
+          typeof DETAIL_ARCHIVED_SORT_STORAGE_KEY !== 'undefined'
+            ? DETAIL_ARCHIVED_SORT_STORAGE_KEY
+            : 'apt.detailArchivedSortOrder',
+          normalized,
+        );
+      }
+      if (typeof queueUiPrefsPersist === 'function') {
+        queueUiPrefsPersist({ detailArchivedSortOrder: normalized });
+      }
+    } else if (!fromServerSync && !persist) {
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('detailArchivedSortOrder');
+      }
     }
-    const pageSize =
-      typeof COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE === 'number' ? COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE : 20;
-    if (typeof detailArchivedVisibleLimit !== 'undefined') {
-      detailArchivedVisibleLimit = pageSize;
+    if (!fromServerSync) {
+      const pageSize =
+        typeof COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE === 'number'
+          ? COORD_TASK_DETAIL_ARCHIVED_PAGE_SIZE
+          : 20;
+      if (typeof detailArchivedVisibleLimit !== 'undefined') {
+        detailArchivedVisibleLimit = pageSize;
+      }
     }
-    rerenderThreadsWorkspace();
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    if (!skipRender && typeof rerenderThreadsWorkspace === 'function') {
+      rerenderThreadsWorkspace();
+    } else if (typeof currentTab !== 'undefined' && currentTab !== 'threads' && typeof threadsCardsDirty !== 'undefined') {
+      threadsCardsDirty = true;
+    }
     return true;
   }
 
@@ -19339,7 +19440,7 @@
     const s = String(raw || '').trim();
     if (!s) return 0;
     const ms = Date.parse(s);
-    return Number.isFinite(ms) ? ms : 0;
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
   }
 
   function resolveArchivedThreadSortSeq(th) {
@@ -19357,18 +19458,23 @@
       const archMs = parseArchivedThreadSortTsMs(th.archivedAt);
       const updMs = parseArchivedThreadSortTsMs(th.updatedAt);
       const creMs = parseArchivedThreadSortTsMs(th.createdAt);
+      const effMs = archMs || updMs || creMs;
       return {
         item,
         idx,
-        effMs: archMs || updMs || creMs,
+        hasTs: effMs > 0,
+        effMs,
         updMs: updMs || creMs,
         creMs,
         seq: resolveArchivedThreadSortSeq(th),
       };
     });
     keyed.sort((a, b) => {
+      if (a.hasTs !== b.hasTs) return a.hasTs ? -1 : 1;
       if (a.effMs !== b.effMs) return dir * (a.effMs - b.effMs);
+      if ((a.updMs > 0) !== (b.updMs > 0)) return a.updMs > 0 ? -1 : 1;
       if (a.updMs !== b.updMs) return dir * (a.updMs - b.updMs);
+      if ((a.creMs > 0) !== (b.creMs > 0)) return a.creMs > 0 ? -1 : 1;
       if (a.creMs !== b.creMs) return dir * (a.creMs - b.creMs);
       if (a.seq !== b.seq) return dir * (a.seq - b.seq);
       if (defaultDir === 'asc_input') {
@@ -38086,6 +38192,18 @@
           }
           return;
         }
+        if (action === 'coord-task-arch-sort-toggle') {
+          e.stopPropagation?.();
+          const curOrder =
+            typeof detailArchivedSortOrder !== 'undefined' && detailArchivedSortOrder === 'asc'
+              ? 'asc'
+              : 'desc';
+          const nextOrder = curOrder === 'asc' ? 'desc' : 'asc';
+          if (typeof setDetailArchivedSortOrder === 'function') {
+            setDetailArchivedSortOrder(nextOrder);
+          }
+          return;
+        }
         if (action === 'coord-task-arch-retry') {
           e.stopPropagation?.();
           const tkKey = String(actionEl.dataset?.taskKey || '').trim();
@@ -43774,9 +43892,13 @@
     return true;
   }
 
-  function setArchivedSortOrder(nextOrder) {
+  function setArchivedSortOrder(nextOrder, opts = {}) {
     const normalized = String(nextOrder || '').trim().toLowerCase() === 'asc' ? 'asc' : 'desc';
+    const persist = !opts || opts.persist !== false;
+    const fromServerSync = Boolean(opts && opts.fromServerSync);
+    const skipRender = Boolean(opts && opts.skipRender);
     if (
+      !fromServerSync &&
       typeof archivedThreadsCollapsed !== 'undefined' &&
       archivedThreadsCollapsed &&
       typeof setArchivedThreadsCollapsed === 'function'
@@ -43787,24 +43909,42 @@
       typeof archivedSortOrder !== 'undefined' && archivedSortOrder === 'asc' ? 'asc' : 'desc';
     if (prevOrder === normalized) return false;
     if (typeof archivedSortOrder !== 'undefined') archivedSortOrder = normalized;
-    if (typeof writeArchivedSortOrderPref === 'function') {
-      writeArchivedSortOrderPref(
-        typeof ARCHIVED_SORT_STORAGE_KEY !== 'undefined'
-          ? ARCHIVED_SORT_STORAGE_KEY
-          : 'apt.archivedSortOrder',
-        normalized,
-      );
+    if (!fromServerSync && persist) {
+      if (typeof clearUiPrefTransientOverride === 'function') {
+        clearUiPrefTransientOverride('archivedSortOrder');
+      }
+      if (typeof writeArchivedSortOrderPref === 'function') {
+        writeArchivedSortOrderPref(
+          typeof ARCHIVED_SORT_STORAGE_KEY !== 'undefined'
+            ? ARCHIVED_SORT_STORAGE_KEY
+            : 'apt.archivedSortOrder',
+          normalized,
+        );
+      }
+      if (typeof queueUiPrefsPersist === 'function') {
+        queueUiPrefsPersist({ archivedSortOrder: normalized });
+      }
+    } else if (!fromServerSync && !persist) {
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('archivedSortOrder');
+      }
     }
     if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
     if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
     if (typeof lastArchivedTasksSecRenderKey !== 'undefined') lastArchivedTasksSecRenderKey = '';
     const resetPageSize =
       typeof ARCHIVED_PAGE_SIZE === 'number' && ARCHIVED_PAGE_SIZE > 0 ? ARCHIVED_PAGE_SIZE : 20;
-    if (typeof archivedVisibleLimit !== 'undefined') archivedVisibleLimit = resetPageSize;
+    if (!fromServerSync && typeof archivedVisibleLimit !== 'undefined') {
+      archivedVisibleLimit = resetPageSize;
+    }
     if (typeof renderArchivedPane === 'function') {
-      renderArchivedPane._visLimit = resetPageSize;
+      if (!fromServerSync) renderArchivedPane._visLimit = resetPageSize;
       renderArchivedPane._renderKey = '';
     }
+    if (typeof syncArchivedSortBar === 'function') {
+      syncArchivedSortBar(normalized);
+    }
+    if (skipRender) return true;
     const archived =
       typeof getVisibleArchivedThreads === 'function' ? getVisibleArchivedThreads(lastSnap) : [];
     if (typeof renderArchivedPane === 'function') {
@@ -44174,8 +44314,8 @@
     const activeSortOrder =
       typeof archivedSortOrder !== 'undefined' && archivedSortOrder === 'asc' ? 'asc' : 'desc';
     const filtered =
-      activeSortOrder === 'asc' && typeof sortArchivedThreadsByOrder === 'function'
-        ? sortArchivedThreadsByOrder(rawFiltered, 'asc', { defaultDir: 'desc_input' })
+      typeof sortArchivedThreadsByOrder === 'function'
+        ? sortArchivedThreadsByOrder(rawFiltered, activeSortOrder, { defaultDir: 'desc_input' })
         : rawFiltered;
     const hasExplicitArchivedCount =
       snap &&
@@ -44492,8 +44632,8 @@
     const activeSortOrder =
       typeof archivedSortOrder !== 'undefined' && archivedSortOrder === 'asc' ? 'asc' : 'desc';
     const filtered =
-      activeSortOrder === 'asc' && typeof sortArchivedThreadsByOrder === 'function'
-        ? sortArchivedThreadsByOrder(rawFiltered, 'asc', { defaultDir: 'desc_input' })
+      typeof sortArchivedThreadsByOrder === 'function'
+        ? sortArchivedThreadsByOrder(rawFiltered, activeSortOrder, { defaultDir: 'desc_input' })
         : rawFiltered;
     const pageSize =
       typeof ARCHIVED_PAGE_SIZE === 'number' && ARCHIVED_PAGE_SIZE > 0

@@ -1608,7 +1608,7 @@ test('Phase 2 (#76 review regressions): observer rebuild, async load sync, activ
       archived: true,
       bucket: 'archived',
       taskId: j === 24 ? 'tsk-act' : j === 25 ? 'tsk-018' : `tsk-${String(((j - 1) % 17) + 1).padStart(3, '0')}`,
-      updatedAt: `2026-12-01T01:${String(j).padStart(2, '0')}:00Z`,
+      updatedAt: `2026-12-01T01:${String(26 - j).padStart(2, '0')}:00Z`,
     });
   }
   archivedThreads.push({

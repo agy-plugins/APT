@@ -2471,12 +2471,21 @@ test('7. View B archived linked threads & Archived tab support desc (default) / 
     assert.equal(storageStore.get('apt.detailArchivedSortOrder'), 'asc');
     assert.deepEqual(readDetailIds(), ['thr-883', 'thr-885', 'thr-894']);
 
-    // Narrow inline accordion .pt-ctask-arch-sub mirrors detailArchivedSortOrder
+    // Narrow inline accordion .pt-ctask-arch-sub mirrors detailArchivedSortOrder & compact mini sort button toggles it
     triggerResize(420);
     doc.querySelector('.pt-ctask-arch-toggle[data-task-key="tsk-sort"]').click();
     await new Promise((r) => setTimeout(r, 20));
     const readNarrowArchIds = () =>
       doc.querySelectorAll('.pt-ctask-card[data-task-key="tsk-sort"] .pt-ctask-arch-list .qrow').map((r) => r.getAttribute('data-tid'));
+    assert.deepEqual(readNarrowArchIds(), ['thr-883', 'thr-885', 'thr-894']);
+    const miniSortBtn = doc.querySelector('.pt-ctask-card[data-task-key="tsk-sort"] .pt-arch-sort-mini');
+    assert.ok(miniSortBtn);
+    assert.equal(miniSortBtn.textContent, '顺序');
+    miniSortBtn.click();
+    assert.equal(hooks.getState().detailArchivedSortOrder, 'desc');
+    assert.deepEqual(readNarrowArchIds(), ['thr-894', 'thr-885', 'thr-883']);
+    doc.querySelector('.pt-ctask-card[data-task-key="tsk-sort"] .pt-arch-sort-mini').click();
+    assert.equal(hooks.getState().detailArchivedSortOrder, 'asc');
     assert.deepEqual(readNarrowArchIds(), ['thr-883', 'thr-885', 'thr-894']);
 
     // Back to wide View B and test ArrowLeft back to desc
@@ -2549,5 +2558,95 @@ test('7. View B archived linked threads & Archived tab support desc (default) / 
     assert.deepEqual(bootedDetailIds, ['thr-883', 'thr-885', 'thr-894']);
   } finally {
     bootedAsc.cleanup();
+  }
+});
+
+test('8. Archived tab desc/asc symmetry with inverted createdAt/archivedAt, timestamp-less sinking, and asc pagination', async () => {
+  const mkCustomArch = ({ id, seq, createdAt, updatedAt, archivedAt }) => ({
+    threadId: id,
+    localId: id,
+    projectSeq: seq,
+    taskId: '',
+    title: `Arch ${id}`,
+    branch: `thread/${id}`,
+    archived: true,
+    bucket: 'archived',
+    status: 'COMPLETED',
+    ...(createdAt !== undefined ? { createdAt } : {}),
+    ...(updatedAt !== undefined ? { updatedAt } : {}),
+    ...(archivedAt !== undefined ? { archivedAt } : {}),
+  });
+
+  // Case A: Inverted createdAt vs archivedAt (oldest created was archived most recently; backend input in createdAt DESC order)
+  const invertedArch = [
+    mkCustomArch({ id: 'thr-new-cre', seq: 20, createdAt: '2026-12-12T10:00:00Z', archivedAt: '2026-12-10T10:00:00Z' }),
+    mkCustomArch({ id: 'thr-mid', seq: 15, createdAt: '2026-12-11T10:00:00Z', archivedAt: '2026-12-11T10:00:00Z' }),
+    mkCustomArch({ id: 'thr-old-cre', seq: 5, createdAt: '2026-12-01T10:00:00Z', archivedAt: '2026-12-12T10:00:00Z' }),
+    mkCustomArch({ id: 'thr-bad-ts', seq: 99, createdAt: 'not-a-date', updatedAt: '', archivedAt: null }),
+    mkCustomArch({ id: 'thr-no-ts', seq: 88 }),
+  ];
+
+  // Case B: 25 timestamped threads in scrambled order to verify asc pagination (> 20) without duplicates/displacement
+  const paged25 = [];
+  for (let i = 1; i <= 25; i += 1) {
+    const id = `thr-p${String(i).padStart(2, '0')}`;
+    const day = String(i).padStart(2, '0');
+    paged25.push(
+      mkCustomArch({
+        id,
+        seq: i,
+        createdAt: `2026-11-${day}T00:00:00Z`,
+        archivedAt: `2026-12-${day}T00:00:00Z`,
+      }),
+    );
+  }
+  const scrambledPaged25 = [...paged25].reverse();
+
+  let activeArchivedList = invertedArch;
+  const curSnap = makeSnap({ tasks: [], threads: [], archivedThreads: [] });
+  curSnap.archivedCount = activeArchivedList.length;
+  curSnap.archivedDigest = 'sym-a1';
+  curSnap.locale = 'zh-CN';
+
+  const env = await bootResponsiveVm({
+    getSnap: () => ({ ...curSnap, archivedThreads: activeArchivedList, archivedCount: activeArchivedList.length }),
+    initialWidth: 820,
+    initialLocale: 'zh-CN',
+  });
+  try {
+    const { doc, hooks } = env;
+    hooks.switchBoardTab('archived');
+    await new Promise((r) => setTimeout(r, 30));
+    const readIds = () => doc.querySelectorAll('#archived-list .qrow').map((r) => r.getAttribute('data-tid'));
+
+    // Desc sorts by archivedAt DESC while timestamp-less/invalid sink to bottom (no NaN)
+    assert.deepEqual(readIds(), ['thr-old-cre', 'thr-mid', 'thr-new-cre', 'thr-bad-ts', 'thr-no-ts']);
+
+    // Asc strictly reverses timestamped order while timestamp-less/invalid STILL sink to bottom
+    doc.getElementById('btn-arch-sort-asc').click();
+    assert.deepEqual(readIds(), ['thr-new-cre', 'thr-mid', 'thr-old-cre', 'thr-no-ts', 'thr-bad-ts']);
+
+    // Switch to 25 threads in Asc mode and click load-more -> strict thr-p01..thr-p25 with zero duplicates
+    activeArchivedList = scrambledPaged25;
+    curSnap.archivedDigest = 'sym-p25';
+    await hooks.refreshBoard(true);
+    await new Promise((r) => setTimeout(r, 40));
+    const page1Ids = readIds();
+    assert.equal(page1Ids.length, 20);
+    assert.equal(page1Ids[0], 'thr-p01');
+    assert.equal(page1Ids[19], 'thr-p20');
+
+    const loadMoreBtn = doc.querySelector('#archived-list button[data-action="arch-load-more"]');
+    assert.ok(loadMoreBtn);
+    loadMoreBtn.click();
+    const allIds = readIds();
+    assert.equal(allIds.length, 25);
+    assert.equal(new Set(allIds).size, 25);
+    assert.deepEqual(
+      allIds,
+      Array.from({ length: 25 }, (_, idx) => `thr-p${String(idx + 1).padStart(2, '0')}`),
+    );
+  } finally {
+    env.cleanup();
   }
 });

@@ -1064,7 +1064,8 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   assert.match(cssSrc, /\.pt-gantt-scroll\s*\{[\s\S]*?overflow:\s*auto;/);
   assert.match(cssSrc, /\.pt-todo-chk\s*\{[\s\S]*?appearance:\s*none;[\s\S]*?border-radius:\s*999px;/);
   assert.match(cssSrc, /\.pt-todo-sel-pill\s*\{[\s\S]*?border-radius:\s*4px;/);
-  assert.match(cssSrc, /\.pt-dossier-hdr\s+\.hdr-title\s*\{[\s\S]*?display:\s*block;[\s\S]*?min-width:\s*72px;[\s\S]*?overflow:\s*hidden;[\s\S]*?text-overflow:\s*ellipsis;[\s\S]*?white-space:\s*nowrap;[\s\S]*?margin-right:\s*6px;/);
+  assert.match(cssSrc, /\.pt-dossier-hdr\s+\.chat-hdr-left\s*\{[\s\S]*?min-width:\s*0;[\s\S]*?overflow:\s*hidden;/);
+  assert.match(cssSrc, /\.pt-dossier-hdr\s+\.hdr-title\s*\{[\s\S]*?display:\s*block;[\s\S]*?min-width:\s*0;[\s\S]*?overflow:\s*hidden;[\s\S]*?text-overflow:\s*ellipsis;[\s\S]*?white-space:\s*nowrap;[\s\S]*?margin-right:\s*6px;/);
   assert.match(cssSrc, /\.pt-dossier-todo-text\.is-done\s+\.pt-todo-prio-pill\s*\{[\s\S]*?text-decoration:\s*none;/);
   assert.match(cssSrc, /\.pt-dossier-roadmap-next\.is-superseded,\s*\.pt-dossier-roadmap-next\[hidden\]\s*\{[\s\S]*?display:\s*none;/);
   assert.match(cssSrc, /:root\[data-status-tint="off"\]\s+\.pt-todo-dec-pill,\s*:root\[data-status-tint="off"\]\s+\.pt-gantt-dec-diamond\s*\{[\s\S]*?--pt-warn/);
@@ -1079,7 +1080,9 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   assert.match(cssSrc, /\.pt-dossier-todo-text\s*\{[\s\S]*?flex:\s*1\s+1\s+0;/);
   assert.match(mq520Slice, /\.pt-dossier-todo-reorder\s*\{[\s\S]*?width:\s*0;/);
   assert.match(mq520Slice, /\.pt-dossier-todo-select-pill\s*\{[\s\S]*?width:\s*0;/);
-  assert.match(mq520Slice, /\.pt-dossier-hdr\s+\.hdr-title\s*\{[\s\S]*?min-width:\s*140px;/);
+  assert.match(mq520Slice, /\.pt-dossier-hdr\s*\{[\s\S]*?flex-wrap:\s*nowrap;/);
+  assert.match(mq520Slice, /\.pt-dossier-hdr\s+\.hdr-title\s*\{[\s\S]*?min-width:\s*0;/);
+  assert.match(cssSrc, /\.pt-ctask-arch-filter-wrap\s*\{[\s\S]*?flex:\s*1\s+1\s+120px;[\s\S]*?min-width:\s*0;/);
   const decDiamondRuleMatch = cssSrc.match(/\.pt-gantt-dec-diamond\s*\{[\s\S]*?\}/);
   assert.ok(decDiamondRuleMatch);
   assert.equal(decDiamondRuleMatch[0].includes('--pt-warn-soft'), false, '.pt-gantt-dec-diamond must use opaque surface mix');
