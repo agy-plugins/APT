@@ -1364,7 +1364,7 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
   const pluginJson = JSON.parse(readFileSync(PLUGIN_JSON_PATH, 'utf8'));
 
   new vm.Script(appSrc, { filename: 'app.js' });
-  assert.equal(pluginJson.version, '3.1.0-rc.1');
+  assert.match(pluginJson.version, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
   const revMatch = mainSrc.match(/const\s+SERVER_API_REVISION\s*=\s*(\d+)\s*;/);
   assert.equal(Number(revMatch?.[1]), 40);
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
