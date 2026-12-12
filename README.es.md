@@ -27,25 +27,25 @@ Demostración narrada de 52 segundos: el Coordinator divide y asigna tareas, los
 
 https://github.com/user-attachments/assets/fd7a6a78-ef67-4e7a-821c-0dea3c6d7dee
 
-## 7 Capacidades Clave en 3.x
+## Capacidades Clave
 
-| Capacidad | Descripción |
+| Módulo | Mecanismo central |
 | --- | --- |
-| 🧭 **Coordinator y orquestación de tareas (base)** | Vincula el chat principal como Coordinator permanente mediante `/coord` para descomponer tareas y orquestar subagentes de forma asíncrona. Los hilos de código se ejecutan en Git Worktrees aislados, mientras investigación y revisión operan en solo lectura; al finalizar informan para aprobar el merge. |
-| 🧠 **Base de conocimiento y extracción de reglas** | Extrae automáticamente convenciones, restricciones de arquitectura y lecciones aprendidas en una memoria compartida en dos niveles (índice breve siempre cargado y documentos temáticos bajo demanda). Los nuevos hilos heredan estas reglas para reducir alucinaciones y desvíos. |
-| 📥 **Cola de decisiones pendientes** | Centraliza bloqueos, aprobaciones de merge y confirmaciones de archivado en la parte superior del panel con 1 a 3 acciones rápidas e instrucciones personalizadas, reduciendo cambios de contexto. |
-| 📁 **Gestión de expedientes de tareas** | Mantiene un expediente estructurado por tarea (`tsk-NNN`) con hilos vinculados, cronología de ejecución y documentos adjuntos, con actualizaciones IA en segundo plano y revisión Diff línea a línea ante conflictos o modo de aprobación. |
-| ✅ **Panel de pendientes y progreso (Todos)** | Agrupa los elementos pendientes entre tareas en el espacio Todos con vistas Lista y Gantt (fases / cronología real), sincronizadas sin pérdida en ambos sentidos con los expedientes y listas `.md` externas. |
-| ✨ **Interfaz adaptable y ergonomía** | Diseño responsivo entre vistas anchas y barras laterales estrechas, con citas de texto seleccionado, adjuntos de imagen, búsqueda y ordenación bidireccional en Archivo, interfaz multilingüe y preferencias de vista persistentes. |
-| 🤖 **Multimotor y modelos de terceros** | Orquesta Antigravity, Codex CLI y Claude Code (local o remoto vía SSH) desde una interfaz unificada, con enrutamiento predeterminado por modo y respaldo automático cuando un modelo no está disponible. |
+| 🧭 **Coordinator y orquestación de hilos** | Fija un Coordinator permanente mediante `/coord` para lanzar tres tipos de hilos de forma asíncrona: edición en Git Worktree aislado, diagnóstico en solo lectura y revisión de código; los resultados regresan para aprobar el merge. |
+| 🧠 **Base de conocimiento y sincronización de reglas** | Mantiene una memoria compartida de dos niveles (índice permanente y archivos temáticos bajo demanda), extrayendo e inyectando reglas del proyecto en cada hilo para acotar el contexto y reducir alucinaciones. |
+| 📥 **Tablero de decisiones** | Centraliza bloqueos, aprobaciones de merge y solicitudes de archivado que requieren intervención humana, con acciones rápidas y respuesta personalizada por elemento. |
+| 📁 **Gestión de expedientes de tareas** | Mantiene automáticamente por tarea (`tsk-NNN`) los hilos vinculados, la cronología de ejecución y los documentos de referencia, con actualización incremental en segundo plano y revisión Diff línea a línea ante conflictos o modo aprobación. |
+| ✅ **Panel de pendientes y progreso (Todos)** | Agrupa los elementos pendientes entre tareas en vistas Lista y Gantt (fases / cronología real), sincronizadas sin pérdida en ambos sentidos con los expedientes y listas `.md` externas. |
+| ✨ **Barra lateral e interacción** | Se adapta entre vistas anchas divididas y barras laterales estrechas; admite citas por selección, adjuntos de imagen, búsqueda y ordenación bidireccional del archivo, cambio de idioma y preferencias persistentes en local. |
+| 🤖 **Multimotor y modelos de terceros** | Integra Antigravity, Codex CLI y Claude Code (local y remoto vía SSH), con enrutamiento predeterminado por tipo de hilo y respaldo automático ante indisponibilidad. |
 
-## Flujo de Trabajo Principal
+## Arquitectura y Flujo de Trabajo
 
 <p align="center">
-  <img src="./assets/workflow-es-light.svg#gh-light-mode-only" width="100%" alt="Flujo de Trabajo Principal de APT (Antigravity Project Threads)" />
-  <img src="./assets/workflow-es-dark.svg#gh-dark-mode-only" width="100%" alt="Flujo de Trabajo Principal de APT (Antigravity Project Threads)" />
+  <img src="./assets/workflow-es-light.svg#gh-light-mode-only" width="100%" alt="Arquitectura y Flujo de Trabajo de APT (Antigravity Project Threads)" />
+  <img src="./assets/workflow-es-dark.svg#gh-dark-mode-only" width="100%" alt="Arquitectura y Flujo de Trabajo de APT (Antigravity Project Threads)" />
 </p>
-<p align="center"><sub>Las personas se enfocan en las decisiones clave; el Coordinator orquesta de forma asíncrona hilos de código, investigación en solo lectura y revisión, mostrando los resultados en el panel.</sub></p>
+<p align="center"><sub>El Coordinator descompone tareas, sincroniza la base de conocimiento y orquesta tres vías paralelas; los resultados y decisiones pendientes vuelven al panel para revisión.</sub></p>
 
 ## Inicio Rápido
 

@@ -27,25 +27,25 @@ Démo commentée de 52 secondes : le Coordinator découpe et répartit les tâch
 
 https://github.com/user-attachments/assets/56eb5b33-3a30-4787-b021-05840e671e81
 
-## 7 Capacités Clés de la 3.x
+## Capacités Clés
 
-| Capacité | Description |
+| Module | Mécanisme central |
 | --- | --- |
-| 🧭 **Coordinator et orchestration des tâches (cœur)** | Liez la discussion principale comme Coordinator persistant via `/coord` pour décomposer les tâches et orchestrer les sous-agents de façon asynchrone. Les threads de code tournent dans des Git Worktrees isolés, tandis que la recherche et la revue restent en lecture seule ; les threads rendent compte une fois terminés avant la validation de fusion. |
-| 🧠 **Base de connaissances et extraction de règles** | Extrait automatiquement conventions, contraintes d'architecture et retours d'expérience dans une mémoire partagée à deux niveaux (index concis toujours chargé et documents thématiques à la demande). Les nouveaux threads héritent de ces règles pour limiter les approximations et dérives. |
-| 📥 **File des décisions en attente** | Centralise blocages, validations de fusion et archivages en haut du tableau avec 1 à 3 actions rapides et des instructions complémentaires libres, réduisant les changements de contexte et le coût décisionnel. |
-| 📁 **Gestion des dossiers de tâches** | Maintient un dossier structuré par tâche (`tsk-NNN`) suivant threads liés, chronologie d'exécution et documents associés, avec mises à jour IA en arrière-plan et revue par Diff ligne par ligne en cas de conflit ou de mode validation. |
-| ✅ **Suivi des tâches et de l'avancement (Todos)** | Agrège les points à traiter dans l'espace Todos avec vues Liste et Gantt (phases / chronologie réelle), synchronisées sans perte dans les deux sens avec les dossiers de tâches et des listes `.md` externes. |
-| ✨ **Interface adaptative et ergonomie** | Mise en page réactive entre vues larges et barres latérales étroites, avec citations de texte sélectionné, pièces jointes image, recherche et tri bidirectionnel des archives, interface multilingue et préférences d'affichage persistées. |
-| 🤖 **Multi-moteurs et modèles tiers** | Orchestre Antigravity, Codex CLI et Claude Code (en local ou à distance via SSH) depuis une interface unifiée, avec routage par défaut par mode et bascule automatique vers un modèle de secours en cas d'indisponibilité. |
+| 🧭 **Coordinator et orchestration des threads** | Associe un Coordinator persistant via `/coord` pour lancer trois types de threads en asynchrone : édition sur Git Worktree isolé, investigation en lecture seule et revue de code ; les threads rendent compte une fois terminés avant la validation de fusion. |
+| 🧠 **Base de connaissances et synchronisation des règles** | Maintient une mémoire partagée à deux niveaux (index permanent et fiches thématiques à la demande), extrayant et injectant automatiquement les règles projet dans les threads pour cadrer les réponses et limiter les hallucinations. |
+| 📥 **Tableau des décisions** | Centralise blocages, approbations de fusion et demandes d'archivage nécessitant une action humaine, avec boutons rapides et réponse libre par élément. |
+| 📁 **Gestion des dossiers de tâches** | Maintient automatiquement par tâche (`tsk-NNN`) les threads liés, la chronologie d'exécution et les documents associés, avec mises à jour incrémentales en arrière-plan et revue Diff ligne par ligne en cas de conflit ou de mode validation. |
+| ✅ **Suivi des tâches et avancement (Todos)** | Agrège les éléments à faire entre tâches en vues Liste et Gantt (phases / chronologie réelle), synchronisées sans perte dans les deux sens avec les dossiers et listes `.md` externes. |
+| ✨ **Barre latérale et ergonomie** | S'adapte entre affichage large en double volet et barre latérale étroite ; prend en charge citations par sélection, pièces jointes image, recherche et tri bidirectionnel des archives, multilinguisme et préférences persistées localement. |
+| 🤖 **Multi-moteurs et modèles tiers** | Intègre Antigravity, Codex CLI et Claude Code (local et distant via SSH), avec routage par défaut selon le type de thread et bascule automatique en cas d'indisponibilité. |
 
-## Flux de Travail Principal
+## Architecture et Flux de Travail
 
 <p align="center">
-  <img src="./assets/workflow-fr-light.svg#gh-light-mode-only" width="100%" alt="Flux de Travail Principal de APT (Antigravity Project Threads)" />
-  <img src="./assets/workflow-fr-dark.svg#gh-dark-mode-only" width="100%" alt="Flux de Travail Principal de APT (Antigravity Project Threads)" />
+  <img src="./assets/workflow-fr-light.svg#gh-light-mode-only" width="100%" alt="Architecture et Flux de Travail de APT (Antigravity Project Threads)" />
+  <img src="./assets/workflow-fr-dark.svg#gh-dark-mode-only" width="100%" alt="Architecture et Flux de Travail de APT (Antigravity Project Threads)" />
 </p>
-<p align="center"><sub>L'humain se concentre sur les décisions clés ; le Coordinator orchestre de façon asynchrone les threads de code, de recherche en lecture seule et de revue avec restitution sur le tableau.</sub></p>
+<p align="center"><sub>Le Coordinator décompose le travail, synchronise la base de connaissances et orchestre trois pistes parallèles ; résultats et décisions en attente remontent sur le tableau.</sub></p>
 
 ## Démarrage Rapide
 

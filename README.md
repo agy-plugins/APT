@@ -27,25 +27,25 @@
 
 https://github.com/user-attachments/assets/cb8a6e1f-eb79-4ec9-bb1b-42531a631f74
 
-## 7 Core Capabilities in 3.x
+## Core Capabilities
 
-| Capability | Description |
+| Module | Core Mechanism |
 | --- | --- |
-| 🧭 **Coordinator & Task Orchestration (Core)** | Bind the primary chat as a persistent Coordinator via `/coord` to decompose tasks and dispatch sub-agents asynchronously. Code-editing threads run in isolated Git Worktrees, while research and review threads run read-only; completed threads report back for human-approved merges. |
-| 🧠 **Knowledge Base & Rule Extraction** | Automatically extract project conventions, architectural constraints, and lessons learned into two-tier shared memory (a concise always-loaded index plus on-demand topic docs). New worker threads inherit these rules to reduce hallucination and drift. |
-| 📥 **Pending Decisions Queue** | Centralize blocking approvals, branch merges, and archiving actions at the top of the board with 1–3 quick actions and custom follow-up instructions, reducing context switching and decision overhead. |
-| 📁 **Task Dossier Management** | Maintain a structured dossier per task (`tsk-NNN`) tracking linked threads, execution timelines, and attached documents, with background AI updates and line-by-line diff review on conflicts or approval mode. |
-| ✅ **Todos & Progress Tracking** | Aggregate cross-task todo items in the Todos workbench with List and Gantt (Phase / Actual Timeline) views, synchronized losslessly in both directions with task dossiers and external `.md` checklists. |
-| ✨ **Adaptive UI & Ergonomics** | Responsive layout across wide master-detail views and narrow sidebars, featuring inline text quotes, image attachments, archive search and bidirectional sorting, multi-language UI, and persisted view preferences. |
-| 🤖 **Multi-Engine & Third-Party Models** | Orchestrate Antigravity, Codex CLI, and Claude Code (local or remote over SSH) from one interface, with per-mode default engine/model routing and automatic fallback when a model is unavailable. |
+| 🧭 **Coordinator & Thread Orchestration** | Pin a persistent Coordinator via `/coord` to dispatch three worker tracks asynchronously: isolated Git Worktree edits, read-only investigation, and code review; results return for human-approved merges. |
+| 🧠 **Knowledge Base & Rule Sync** | Maintains a two-tier shared memory (always-loaded index and on-demand topic files), automatically extracting and injecting project rules into worker threads to bound context and reduce hallucination. |
+| 📥 **Decision Board** | Centralizes blockers, merge approvals, and archive requests requiring human input, with quick actions and custom reply support for each item. |
+| 📁 **Task Dossier Management** | Automatically maintains per-task (`tsk-NNN`) linked threads, execution timelines, and attached docs, supporting background incremental updates and line-by-line diff review on conflicts or approval mode. |
+| ✅ **Todos & Progress Tracking** | Aggregates cross-task todo items in List and Gantt (Phase / Actual Timeline) views, synchronized losslessly in both directions with task dossiers and external `.md` checklists. |
+| ✨ **Desktop Sidebar & Interaction** | Adapts between wide split layouts and narrow sidebars, supporting inline text quotes, image attachments, archive search and bidirectional sorting, multi-language UI, and locally persisted preferences. |
+| 🤖 **Multi-Engine & Third-Party Models** | Integrates Antigravity, Codex CLI, and Claude Code (local and remote over SSH), with per-thread-type default engine/model routing and automatic fallback on unavailability. |
 
-## Core Workflow
+## Architecture & Core Workflow
 
 <p align="center">
-  <img src="./assets/workflow-en-light.svg#gh-light-mode-only" width="100%" alt="APT (Antigravity Project Threads) Core Workflow" />
-  <img src="./assets/workflow-en-dark.svg#gh-dark-mode-only" width="100%" alt="APT (Antigravity Project Threads) Core Workflow" />
+  <img src="./assets/workflow-en-light.svg#gh-light-mode-only" width="100%" alt="APT (Antigravity Project Threads) Architecture & Core Workflow" />
+  <img src="./assets/workflow-en-dark.svg#gh-dark-mode-only" width="100%" alt="APT (Antigravity Project Threads) Architecture & Core Workflow" />
 </p>
-<p align="center"><sub>Humans focus on key decisions; the Coordinator asynchronously orchestrates code, read-only research, and review threads with results surfaced on the board.</sub></p>
+<p align="center"><sub>The Coordinator decomposes tasks, syncs knowledge rules, and orchestrates three parallel worker tracks; results and pending decisions surface on the board for review.</sub></p>
 
 ## Quick Start
 
