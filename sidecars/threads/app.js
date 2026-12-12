@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 40;
+  const EXPECTED_SERVER_API_REVISION = 41;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -2601,6 +2601,80 @@
         timeline_sync:
           'The dossier updated via automatic timeline sync. Latest state was reloaded while preserving your draft.',
       },
+      tabTodos: 'Todos',
+      todoWorkbenchTitle: 'Todo Workbench',
+      todoViewListLabel: 'Execution List',
+      todoViewGanttLabel: 'Gantt Roadmap',
+      todoGanttPhaseLabel: 'Phase Gantt',
+      todoGanttTimeLabel: 'Real-Time Timeline',
+      todoLaneAllOpen: 'All Open',
+      todoLaneNext: 'Next Steps',
+      todoLaneRunning: 'In Progress',
+      todoLaneBacklog: 'Scheduled Backlog',
+      todoLaneDone: 'Completed',
+      todoSearchPh: 'Search todos, tasks, docs, or thr-NNN...',
+      todoSourceFilterAll: 'All Sources',
+      todoSourceTasksGroup: 'Project Tasks',
+      todoSourceDocsGroup: 'Mounted Checklists',
+      todoToggleDoneShow: 'Show Completed',
+      todoToggleDoneHide: 'Hide Completed',
+      todoMountDocBtn: 'Mount Checklist',
+      todoUnmountDocBtn: 'Unmount',
+      todoUnmountDocTip: 'Detach external checklist reference without deleting the file on disk',
+      todoAddToDocPh: 'Append a new todo item to this checklist...',
+      todoAddToDocBtn: 'Add Todo',
+      todoAdvanceBtn: 'Advance',
+      todoDispatchBtn: 'Dispatch',
+      todoOpenDossierBtn: 'Dossier',
+      todoOpenDocBtn: 'Open Doc',
+      todoDecisionPillLabel: (id) => `Decision ${id}`,
+      todoDecisionJumpTip: (id) => `Switch to Threads and jump to Pending Decision ${id}`,
+      todoSelectedCount: (n) => `Selected ${n}`,
+      todoBatchAdvanceNotePh: 'Optional Coordinator instruction...',
+      todoBatchAdvanceConfirm: 'Send to Coordinator',
+      todoClearSelBtn: 'Clear',
+      todoExpandNotes: (n) => `Notes (${n})`,
+      todoCollapseNotes: 'Collapse Notes',
+      todoGanttNowLabel: 'Focus Line',
+      todoGanttColSource: 'Task / Checklist',
+      todoGanttInspectorEmpty: 'Click any bar on the Gantt track to inspect context and launch actions.',
+      todoGanttDurationLabel: (text) => `Elapsed ${text}`,
+      todoGanttTrackEmpty: 'No timeline steps match current filters.',
+      todoEmptyTitle: 'No Todo items yet',
+      todoEmptyDesc: 'Add roadmap checklists to active tasks or mount a local Markdown checklist file.',
+      todoFilterEmptyDesc: 'No Todo items match current search or lane filters.',
+      todoResetFiltersBtn: 'Reset Filters',
+      todoLoadingLabel: 'Loading Todo Workbench...',
+      todoLoadErrTitle: 'Failed to load Todo Workbench',
+      todoMountModalTitle: 'Mount Markdown Checklist',
+      todoMountModalPathLabel: 'Markdown file path (.md)',
+      todoMountModalPathPh: 'e.g. docs/checklist.md or brain/<uuid>/prep_todo_checklist.md',
+      todoMountModalPathHint:
+        'Allowed: workspace .md files or local Antigravity brain .md checklists (symlinks rejected).',
+      todoMountModalTitleLabel: 'Display title (optional)',
+      todoMountModalTitlePh: 'Leave blank to read Markdown H1 heading',
+      todoMountModalConfirm: 'Mount Checklist',
+      todoMountErrEmpty: 'Enter a valid .md checklist path.',
+      todoMountSuccessToast: 'Checklist mounted',
+      todoUnmountSuccessToast: 'Checklist unmounted (disk file preserved)',
+      todoDocAddedToast: 'Todo appended to checklist',
+      todoMultiAdvanceToast: (n) => `Sent ${n} selected Todo item(s) to Coordinator`,
+      todoConflictToast: 'Checklist changed on disk; reloaded latest state.',
+      todoActionErrToast: 'Todo action failed',
+      todoUnsupportedBanner:
+        'Current Sidecar backend does not support Todo Workbench yet. Reload Sidecar to enable it.',
+      todoDocKindBadge: 'Checklist Doc',
+      todoSourceProgress: (done, total) => `${done}/${total} done`,
+      todoDocLoadErr: (err) => (err ? `Read failed: ${err}` : 'File unavailable'),
+      dossierFocusNextTitle: 'Focused Next Step',
+      dossierFocusMarkDoneBtn: 'Mark Done',
+      dossierDispatchStepBtn: 'Dispatch',
+      dossierTodosShowDoneBtn: (n) => `Show Completed (${n})`,
+      dossierTodosHideDoneBtn: (n) => `Hide Completed (${n})`,
+      todoDispatchTitlePrefix: 'Step',
+      todoDispatchPromptHeader: 'Please execute the following Todo step:',
+      todoDispatchPromptSourceLabel: 'Source',
+      todoDispatchPromptSectionLabel: 'Section',
       settingsTabs: {
         models: 'Models',
         engines: 'Engines',
@@ -5072,6 +5146,79 @@
         timeline_sync:
           '任务档案因自动时间线同步而更新，已为您刷新最新内容并保留当前草稿。',
       },
+      tabTodos: '待办',
+      todoWorkbenchTitle: '待办工作台',
+      todoViewListLabel: '执行清单',
+      todoViewGanttLabel: '甘特路线图',
+      todoGanttPhaseLabel: '阶段甘特',
+      todoGanttTimeLabel: '实测时间轴',
+      todoLaneAllOpen: '全部未完成',
+      todoLaneNext: '下一步待推进',
+      todoLaneRunning: '进行中',
+      todoLaneBacklog: '后续排期',
+      todoLaneDone: '已完成',
+      todoSearchPh: '搜索待办、任务、文档或 thr-NNN...',
+      todoSourceFilterAll: '全部来源',
+      todoSourceTasksGroup: '项目任务',
+      todoSourceDocsGroup: '外部挂载清单',
+      todoToggleDoneShow: '显示已完成',
+      todoToggleDoneHide: '隐藏已完成',
+      todoMountDocBtn: '挂载清单',
+      todoUnmountDocBtn: '解绑',
+      todoUnmountDocTip: '仅解除工作台挂载引用，绝不删除磁盘原文件',
+      todoAddToDocPh: '向该外部清单追加一条待办...',
+      todoAddToDocBtn: '添加',
+      todoAdvanceBtn: '推进总控',
+      todoDispatchBtn: '派发线程',
+      todoOpenDossierBtn: '档案',
+      todoOpenDocBtn: '打开文档',
+      todoDecisionPillLabel: (id) => `待决策 ${id}`,
+      todoDecisionJumpTip: (id) => `切回线程页并定位到待决策 ${id}`,
+      todoSelectedCount: (n) => `已选 ${n} 项`,
+      todoBatchAdvanceNotePh: '补充推进指令（可选）...',
+      todoBatchAdvanceConfirm: '批量推进总控',
+      todoClearSelBtn: '清空',
+      todoExpandNotes: (n) => `子说明 (${n})`,
+      todoCollapseNotes: '收起说明',
+      todoGanttNowLabel: '推进基准线',
+      todoGanttColSource: '任务 / 清单',
+      todoGanttInspectorEmpty: '点击甘特图任意步骤条，在此查看上下文并一键推进或派发。',
+      todoGanttDurationLabel: (text) => `耗时 ${text}`,
+      todoGanttTrackEmpty: '当前筛选条件下暂无时间轴步骤。',
+      todoEmptyTitle: '暂无待办条目',
+      todoEmptyDesc: '为活跃任务添加路线图清单，或挂载本地 Markdown 清单文档即可集中推进。',
+      todoFilterEmptyDesc: '当前筛选或搜索条件下没有匹配的待办条目。',
+      todoResetFiltersBtn: '重置筛选',
+      todoLoadingLabel: '正在聚合待办工作台...',
+      todoLoadErrTitle: '加载待办工作台失败',
+      todoMountModalTitle: '挂载外部 Markdown 清单',
+      todoMountModalPathLabel: 'Markdown 清单路径（.md）',
+      todoMountModalPathPh: '例如 docs/checklist.md 或 brain/<uuid>/prep_todo_checklist.md',
+      todoMountModalPathHint:
+        '仅允许当前绑定工作区或本机 Antigravity brain 目录内的真实 .md 文件（拒绝符号链接与路径穿越）。',
+      todoMountModalTitleLabel: '显示标题（可选）',
+      todoMountModalTitlePh: '留空则自动读取文档一级标题',
+      todoMountModalConfirm: '确认挂载',
+      todoMountErrEmpty: '请输入有效的 .md 清单文件路径。',
+      todoMountSuccessToast: '外部清单已挂载',
+      todoUnmountSuccessToast: '已解绑外部清单（磁盘原文件已保留）',
+      todoDocAddedToast: '已向外部清单追加待办',
+      todoMultiAdvanceToast: (n) => `已将 ${n} 项选中待办推进至总控`,
+      todoConflictToast: '磁盘文档已更新，已为您刷新最新清单状态。',
+      todoActionErrToast: '待办操作失败',
+      todoUnsupportedBanner: '当前 Sidecar 后端版本较旧，暂不支持待办工作台接口，请先重载 Sidecar。',
+      todoDocKindBadge: '清单文档',
+      todoSourceProgress: (done, total) => `${done}/${total} 完成`,
+      todoDocLoadErr: (err) => (err ? `读取失败: ${err}` : '文档暂不可用'),
+      dossierFocusNextTitle: '当前聚焦下一步',
+      dossierFocusMarkDoneBtn: '标记完成',
+      dossierDispatchStepBtn: '派发线程',
+      dossierTodosShowDoneBtn: (n) => `显示已完成 (${n})`,
+      dossierTodosHideDoneBtn: (n) => `隐藏已完成 (${n})`,
+      todoDispatchTitlePrefix: '执行',
+      todoDispatchPromptHeader: '请执行以下待办事项：',
+      todoDispatchPromptSourceLabel: '所属来源',
+      todoDispatchPromptSectionLabel: '所属章节',
       settingsTabs: {
         models: '模型',
         engines: '外部引擎',
@@ -7539,6 +7686,79 @@
         timeline_sync:
           '任務檔案因自動時間線同步而更新，已為您重新整理最新內容並保留目前草稿。',
       },
+      tabTodos: '待辦',
+      todoWorkbenchTitle: '待辦工作台',
+      todoViewListLabel: '執行清單',
+      todoViewGanttLabel: '甘特路線圖',
+      todoGanttPhaseLabel: '階段甘特',
+      todoGanttTimeLabel: '實測時間軸',
+      todoLaneAllOpen: '全部未完成',
+      todoLaneNext: '下一步待推進',
+      todoLaneRunning: '進行中',
+      todoLaneBacklog: '後續排期',
+      todoLaneDone: '已完成',
+      todoSearchPh: '搜尋待辦、任務、文件或 thr-NNN...',
+      todoSourceFilterAll: '全部來源',
+      todoSourceTasksGroup: '專案任務',
+      todoSourceDocsGroup: '外部掛載清單',
+      todoToggleDoneShow: '顯示已完成',
+      todoToggleDoneHide: '隱藏已完成',
+      todoMountDocBtn: '掛載清單',
+      todoUnmountDocBtn: '解綁',
+      todoUnmountDocTip: '僅解除工作台掛載引用，絕不刪除磁碟原檔案',
+      todoAddToDocPh: '向該外部清單追加一筆待辦...',
+      todoAddToDocBtn: '新增',
+      todoAdvanceBtn: '推進總控',
+      todoDispatchBtn: '派發執行緒',
+      todoOpenDossierBtn: '檔案',
+      todoOpenDocBtn: '開啟文件',
+      todoDecisionPillLabel: (id) => `待決策 ${id}`,
+      todoDecisionJumpTip: (id) => `切回執行緒頁並定位至待決策 ${id}`,
+      todoSelectedCount: (n) => `已選 ${n} 項`,
+      todoBatchAdvanceNotePh: '補充推進指令（可選）...',
+      todoBatchAdvanceConfirm: '批次推進總控',
+      todoClearSelBtn: '清空',
+      todoExpandNotes: (n) => `子說明 (${n})`,
+      todoCollapseNotes: '收起說明',
+      todoGanttNowLabel: '推進基準線',
+      todoGanttColSource: '任務 / 清單',
+      todoGanttInspectorEmpty: '點擊甘特圖任意步驟條，在此檢視上下文並一鍵推進或派發。',
+      todoGanttDurationLabel: (text) => `耗時 ${text}`,
+      todoGanttTrackEmpty: '目前篩選條件下暫無時間軸步驟。',
+      todoEmptyTitle: '暫無待辦條目',
+      todoEmptyDesc: '為活躍任務新增路線圖清單，或掛載本機 Markdown 清單文件即可集中推進。',
+      todoFilterEmptyDesc: '目前篩選或搜尋條件下沒有符合的待辦條目。',
+      todoResetFiltersBtn: '重設篩選',
+      todoLoadingLabel: '正在彙整待辦工作台...',
+      todoLoadErrTitle: '載入待辦工作台失敗',
+      todoMountModalTitle: '掛載外部 Markdown 清單',
+      todoMountModalPathLabel: 'Markdown 清單路徑（.md）',
+      todoMountModalPathPh: '例如 docs/checklist.md 或 brain/<uuid>/prep_todo_checklist.md',
+      todoMountModalPathHint:
+        '僅允許目前綁定工作區或本機 Antigravity brain 目錄內的真實 .md 檔案（拒絕符號連結與路徑穿越）。',
+      todoMountModalTitleLabel: '顯示標題（可選）',
+      todoMountModalTitlePh: '留空則自動讀取文件一級標題',
+      todoMountModalConfirm: '確認掛載',
+      todoMountErrEmpty: '請輸入有效的 .md 清單檔案路徑。',
+      todoMountSuccessToast: '外部清單已掛載',
+      todoUnmountSuccessToast: '已解綁外部清單（磁碟原檔案已保留）',
+      todoDocAddedToast: '已向外部清單追加待辦',
+      todoMultiAdvanceToast: (n) => `已將 ${n} 項選中待辦推進至總控`,
+      todoConflictToast: '磁碟文件已更新，已為您重新整理最新清單狀態。',
+      todoActionErrToast: '待辦操作失敗',
+      todoUnsupportedBanner: '目前 Sidecar 後端版本較舊，暫不支援待辦工作台介面，請先重載 Sidecar。',
+      todoDocKindBadge: '清單文件',
+      todoSourceProgress: (done, total) => `${done}/${total} 完成`,
+      todoDocLoadErr: (err) => (err ? `讀取失敗: ${err}` : '文件暫不可用'),
+      dossierFocusNextTitle: '目前聚焦下一步',
+      dossierFocusMarkDoneBtn: '標記完成',
+      dossierDispatchStepBtn: '派發執行緒',
+      dossierTodosShowDoneBtn: (n) => `顯示已完成 (${n})`,
+      dossierTodosHideDoneBtn: (n) => `隱藏已完成 (${n})`,
+      todoDispatchTitlePrefix: '執行',
+      todoDispatchPromptHeader: '請執行以下待辦事項：',
+      todoDispatchPromptSourceLabel: '所屬來源',
+      todoDispatchPromptSectionLabel: '所屬章節',
       settingsTabs: {
         models: '模型',
         engines: '外部引擎',
@@ -7633,6 +7853,13 @@
       '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
     clipboard:
       '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>',
+    list: '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
+    gantt:
+      '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="6" x2="14" y2="6"/><line x1="8" y1="12" x2="20" y2="12"/><line x1="5" y1="18" x2="16" y2="18"/></svg>',
+    linkDoc:
+      '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+    arrowRight:
+      '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>',
     close: '<svg class="ico ico-xs" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   };
 
@@ -7757,6 +7984,50 @@
     }
   }
   let boardGroupMode = readBoardGroupModePref(); // 'grouped' | 'flat'
+  const TODO_VIEW_MODE_STORAGE_KEY = 'apt.todoViewMode';
+  function readTodoViewModePref() {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return 'list';
+      const raw = String(storage.getItem(TODO_VIEW_MODE_STORAGE_KEY) || '').trim();
+      return raw === 'gantt' ? 'gantt' : 'list';
+    } catch {
+      return 'list';
+    }
+  }
+  function writeTodoViewModePref(mode) {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      storage.setItem(TODO_VIEW_MODE_STORAGE_KEY, mode === 'gantt' ? 'gantt' : 'list');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  let todoViewMode = readTodoViewModePref(); // 'list' | 'gantt'
+  const TODO_GANTT_MODE_STORAGE_KEY = 'apt.todoGanttMode';
+  function readTodoGanttModePref() {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return 'phase';
+      const raw = String(storage.getItem(TODO_GANTT_MODE_STORAGE_KEY) || '').trim();
+      return raw === 'time' ? 'time' : 'phase';
+    } catch {
+      return 'phase';
+    }
+  }
+  function writeTodoGanttModePref(mode) {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      storage.setItem(TODO_GANTT_MODE_STORAGE_KEY, mode === 'time' ? 'time' : 'phase');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  let todoGanttMode = readTodoGanttModePref(); // 'phase' | 'time'
   const collapsedTaskIds = new Set();
   const expandedArchivedTaskThreadIds = new Set();
   const expandedTaskLabelKeys = new Set();
@@ -7858,6 +8129,7 @@
   const dossierTodoSelectedKeys = new Set();
   let dossierTodoBulkDraft = '';
   let dossierTodoConflictNotice = '';
+  let dossierTodoHideDone = false;
   let dossierTodoConflictSource = '';
   let dossierReviewConflictNotice = '';
   let dossierReviewConflictSource = '';
@@ -9085,6 +9357,8 @@
     tasksCollapsed: true,
     archivedThreadsCollapsed: false,
     settingsActiveTab: 'models',
+    todoViewMode: 'list',
+    todoGanttMode: 'phase',
   });
   const UI_PREFS_KEYS = Object.freeze(Object.keys(UI_PREFS_DEFAULTS));
   const confirmedUiPrefs = { ...UI_PREFS_DEFAULTS };
@@ -9165,6 +9439,16 @@
           : ['models', 'engines', 'automation', 'general'];
       return allowed.includes(clean) ? { ok: true, value: clean } : { ok: false };
     }
+    if (key === 'todoViewMode') {
+      if (typeof raw !== 'string') return { ok: false };
+      const clean = raw.trim().toLowerCase();
+      return clean === 'list' || clean === 'gantt' ? { ok: true, value: clean } : { ok: false };
+    }
+    if (key === 'todoGanttMode') {
+      if (typeof raw !== 'string') return { ok: false };
+      const clean = raw.trim().toLowerCase();
+      return clean === 'phase' || clean === 'time' ? { ok: true, value: clean } : { ok: false };
+    }
     return { ok: false };
   }
 
@@ -9184,6 +9468,8 @@
             'tasksCollapsed',
             'archivedThreadsCollapsed',
             'settingsActiveTab',
+            'todoViewMode',
+            'todoGanttMode',
           ];
     for (const k of keys) {
       if (!Object.prototype.hasOwnProperty.call(raw, k)) continue;
@@ -9222,6 +9508,12 @@
     }
     if (key === 'settingsActiveTab') {
       return typeof activeSettingsTab !== 'undefined' ? activeSettingsTab : 'models';
+    }
+    if (key === 'todoViewMode') {
+      return typeof todoViewMode !== 'undefined' ? todoViewMode : 'list';
+    }
+    if (key === 'todoGanttMode') {
+      return typeof todoGanttMode !== 'undefined' ? todoGanttMode : 'phase';
     }
     return undefined;
   }
@@ -9263,6 +9555,12 @@
     }
     if (key === 'settingsActiveTab') {
       return typeof writeSavedSettingsTab === 'function' ? writeSavedSettingsTab(value) : false;
+    }
+    if (key === 'todoViewMode') {
+      return typeof writeTodoViewModePref === 'function' ? writeTodoViewModePref(value) : false;
+    }
+    if (key === 'todoGanttMode') {
+      return typeof writeTodoGanttModePref === 'function' ? writeTodoGanttModePref(value) : false;
     }
     return false;
   }
@@ -9425,6 +9723,26 @@
         setActiveSettingsTab(value, { persist: false, fromServerSync: true, focus: false });
       } else if (typeof activeSettingsTab !== 'undefined') {
         activeSettingsTab = value;
+      }
+      return true;
+    }
+    if (key === 'todoViewMode') {
+      if (fromBoot) {
+        if (typeof todoViewMode !== 'undefined') todoViewMode = value;
+      } else if (typeof setTodoViewMode === 'function') {
+        setTodoViewMode(value, { persist: false, fromServerSync: true });
+      } else if (typeof todoViewMode !== 'undefined') {
+        todoViewMode = value;
+      }
+      return true;
+    }
+    if (key === 'todoGanttMode') {
+      if (fromBoot) {
+        if (typeof todoGanttMode !== 'undefined') todoGanttMode = value;
+      } else if (typeof setTodoGanttMode === 'function') {
+        setTodoGanttMode(value, { persist: false, fromServerSync: true });
+      } else if (typeof todoGanttMode !== 'undefined') {
+        todoGanttMode = value;
       }
       return true;
     }
@@ -10552,6 +10870,9 @@
     if (typeof resetDossierTodoUiState === 'function') {
       resetDossierTodoUiState();
     }
+    if (typeof resetTodoWorkbenchState === 'function') {
+      resetTodoWorkbenchState();
+    }
     if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
       lastArchivedTasksSecRenderKey = '';
     }
@@ -11159,6 +11480,8 @@
     const t = L();
 
     document.getElementById('lbl-tab-threads').textContent = t.tabThreads;
+    const lblTabTodos = document.getElementById('lbl-tab-todos');
+    if (lblTabTodos) lblTabTodos.textContent = t.tabTodos;
     document.getElementById('lbl-tab-library').textContent = t.tabLibrary;
     document.getElementById('lbl-tab-archived').textContent = t.tabArchived;
     if (typeof syncArchivedFilterBar === 'function') {
@@ -11574,6 +11897,21 @@
       typeof syncWorktreeModalLocale === 'function'
     ) {
       syncWorktreeModalLocale();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'mount_checklist_doc' &&
+      !activeModalCtx.busy &&
+      typeof syncMountChecklistDocModalLocale === 'function'
+    ) {
+      syncMountChecklistDocModalLocale();
+    }
+    if (
+      typeof currentTab !== 'undefined' &&
+      currentTab === 'todos' &&
+      typeof renderTodosWorkbenchPane === 'function'
+    ) {
+      renderTodosWorkbenchPane();
     }
 
     if (changed) {
@@ -12240,6 +12578,13 @@
         : t.coordThreadAssignConfirm;
       return;
     }
+    if (activeModalCtx.mode === 'mount_checklist_doc') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.todoMountModalConfirm;
+      return;
+    }
     if (activeModalCtx.mode === 'dossier_bg_apply') {
       elModalConfirm.className = 'btn-danger';
       elModalConfirm.textContent = activeModalCtx.busy
@@ -12500,6 +12845,18 @@
     if (taskArchInfo) {
       taskArchInfo.hidden = true;
       taskArchInfo.textContent = '';
+    }
+    const mountDocBox = getModalNode(undefined, 'pt-modal-mount-doc-box');
+    if (mountDocBox) mountDocBox.hidden = true;
+    const mountPathIn = getModalNode(undefined, 'pt-modal-mount-path-input');
+    if (mountPathIn) {
+      mountPathIn.value = '';
+      mountPathIn.disabled = false;
+    }
+    const mountTitleIn = getModalNode(undefined, 'pt-modal-mount-title-input');
+    if (mountTitleIn) {
+      mountTitleIn.value = '';
+      mountTitleIn.disabled = false;
     }
     const modalAltBtn = getModalNode(
       typeof elModalAlt !== 'undefined' ? elModalAlt : undefined,
@@ -15555,6 +15912,7 @@
     if (typeof taskBusyKeys !== 'undefined') taskBusyKeys.clear();
     if (typeof resetThreadUnarchiveUiState === 'function') resetThreadUnarchiveUiState();
     if (typeof resetDossierTodoUiState === 'function') resetDossierTodoUiState();
+    if (typeof resetTodoWorkbenchState === 'function') resetTodoWorkbenchState();
     if (typeof collapsedTaskIds !== 'undefined') collapsedTaskIds.clear();
     if (typeof expandedArchivedTaskThreadIds !== 'undefined') {
       expandedArchivedTaskThreadIds.clear();
@@ -23514,6 +23872,12 @@
       todosList.length === 0 && split.hasTodos && split.todosMarkdown
         ? `<div class="pt-dossier-todos-static pt-dossier-md msg-assistant">${renderMarkdown(split.todosMarkdown)}</div>`
         : '';
+    const doneCount = todosList.filter((td) => td && td.checked).length;
+    const hideDone = Boolean(typeof dossierTodoHideDone !== 'undefined' && dossierTodoHideDone && doneCount > 0);
+    const hideDoneToggleBtnHtml =
+      doneCount > 0
+        ? `<button type="button" class="row-act pt-dossier-todo-hide-btn${hideDone ? ' is-active' : ''}" data-action="dossier-todo-toggle-hide-done" aria-pressed="${hideDone ? 'true' : 'false'}"${busyAttr}>${esc(hideDone ? (typeof t.dossierTodosShowDoneBtn === 'function' ? t.dossierTodosShowDoneBtn(doneCount) : `Show (${doneCount})`) : typeof t.dossierTodosHideDoneBtn === 'function' ? t.dossierTodosHideDoneBtn(doneCount) : `Hide (${doneCount})`)}</button>`
+        : '';
     const toolbarHtml = dossierTodoAddOpen
       ? `
         <div class="pt-dossier-todo-toolbar is-adding">
@@ -23528,12 +23892,38 @@
       : `
         <div class="pt-dossier-todo-toolbar">
           ${todosList.length === 0 && !split.hasTodos ? `<span class="pt-dossier-todo-empty-hint">${esc(t.dossierTodoEmptyHint)}</span>` : ''}
+          ${hideDoneToggleBtnHtml}
           <button type="button" class="row-act act-primary pt-dossier-todo-add-btn" data-action="dossier-todo-open-add"${busyAttr}>${esc(t.dossierTodoAddBtn)}</button>
         </div>`;
+
+    const visibleIndicesSet = new Set();
+    if (!hideDone) {
+      for (let i = 0; i < todosList.length; i += 1) visibleIndicesSet.add(i);
+    } else {
+      for (let i = 0; i < todosList.length; i += 1) {
+        const td = todosList[i];
+        if (!td) continue;
+        if (!td.checked) {
+          visibleIndicesSet.add(i);
+          continue;
+        }
+        const hItemCheck = hierarchy.items[i];
+        const subEnd = hItemCheck ? Number(hItemCheck.subtreeEndArrayIdx) || i + 1 : i + 1;
+        let hasOpenDescendant = false;
+        for (let j = i + 1; j < subEnd && j < todosList.length; j += 1) {
+          if (todosList[j] && !todosList[j].checked) {
+            hasOpenDescendant = true;
+            break;
+          }
+        }
+        if (hasOpenDescendant) visibleIndicesSet.add(i);
+      }
+    }
 
     const rowsHtml = todosList.length
       ? `<div class="pt-dossier-todo-list">${todosList
           .map((todo, arrayIdx) => {
+            if (!visibleIndicesSet.has(arrayIdx)) return '';
             const todoIdx = Number(todo.todoIndex);
             const lineIdx = Number(todo.lineIndex);
             const lineHash = String(todo.lineHash || '');
@@ -23602,6 +23992,7 @@
               : `
                 <div class="pt-dossier-todo-acts">
                   ${todoAdvCap && !isDone ? `<button type="button" class="row-act act-primary pt-dossier-todo-act-adv${isAdvOpen ? ' is-active' : ''}" data-action="dossier-todo-open-advance" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoAdvanceBtn)}</button>` : ''}
+                  ${!isDone ? `<button type="button" class="row-act pt-dossier-todo-dispatch" data-action="dossier-todo-dispatch" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierDispatchStepBtn || t.todoDispatchBtn || 'Dispatch')}</button>` : ''}
                   <button type="button" class="row-act pt-dossier-todo-edit" data-action="dossier-todo-start-edit" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoEditBtn)}</button>
                   <button type="button" class="row-act act-danger pt-dossier-todo-del" data-action="dossier-todo-delete" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoDeleteBtn)}</button>
                 </div>`;
@@ -24263,6 +24654,7 @@
       todoAdvCap,
       todoReorderCap,
       todosSig,
+      Boolean(typeof dossierTodoHideDone !== 'undefined' && dossierTodoHideDone),
       Boolean(dossierTodoAddOpen),
       Number(dossierTodoEditIndex),
       String(dossierTodoEditHash || ''),
@@ -24308,6 +24700,10 @@
       );
     }
     if (useInteractiveTodos || rmTotal > 0 || split.hasTodos) {
+      const nextPendingTodo = useInteractiveTodos
+        ? todosList.find((td) => td && !td.checked) || null
+        : null;
+      const showInteractiveFocusCard = Boolean(useInteractiveTodos && nextPendingTodo);
       const rmNext = rmTotal > 0 ? String(roadmap?.nextTodo || '').trim() : '';
       let rmNextHtml = '';
       if (rmNext) {
@@ -24322,6 +24718,32 @@
           rmNextHtml = `<div class="pt-dossier-roadmap-next">${esc(t.coordTaskRoadmapNextTip(rmNext))}</div>`;
         }
       }
+      let focusNextCardHtml = '';
+      if (showInteractiveFocusCard && nextPendingTodo) {
+        const nextIdx = Number(nextPendingTodo.todoIndex);
+        const nextLineIdx = Number(nextPendingTodo.lineIndex);
+        const nextLineHash = String(nextPendingTodo.lineHash || '');
+        const nextText = String(nextPendingTodo.text || '');
+        const nextPrio = String(nextPendingTodo.priorityTag || '').trim();
+        const nextSec = String(
+          nextPendingTodo.sectionHeading || nextPendingTodo.sectionGroup || '',
+        ).trim();
+        const busyAttrFocus = dossierActionBusy ? ' disabled' : '';
+        focusNextCardHtml = `
+          <div class="pt-dossier-next-card" data-next-todo-index="${nextIdx}">
+            <div class="pt-dossier-next-top">
+              <span class="pt-dossier-next-badge">${esc(t.dossierFocusNextTitle || 'Focused Next Step')}</span>
+              ${nextSec ? `<span class="pt-dossier-next-sec" title="${esc(nextSec)}">${esc(nextSec)}</span>` : ''}
+              ${nextPrio ? `<span class="pt-todo-prio-pill">${esc(nextPrio)}</span>` : ''}
+            </div>
+            <div class="pt-dossier-next-text">${renderInlineMd(nextText)}</div>
+            <div class="pt-dossier-next-acts">
+              <button type="button" class="row-act act-ok" data-action="dossier-next-complete" data-todo-index="${nextIdx}" data-line-index="${nextLineIdx}" data-line-hash="${esc(nextLineHash)}"${busyAttrFocus}>${esc(t.dossierFocusMarkDoneBtn || 'Mark Done')}</button>
+              ${todoAdvCap ? `<button type="button" class="row-act act-primary" data-action="dossier-next-advance" data-todo-index="${nextIdx}" data-line-index="${nextLineIdx}" data-line-hash="${esc(nextLineHash)}"${busyAttrFocus}>${esc(t.todoAdvanceBtn || 'Advance')}</button>` : ''}
+              <button type="button" class="row-act" data-action="dossier-todo-dispatch" data-todo-index="${nextIdx}" data-line-index="${nextLineIdx}" data-line-hash="${esc(nextLineHash)}"${busyAttrFocus}>${esc(t.dossierDispatchStepBtn || 'Dispatch')}</button>
+            </div>
+          </div>`;
+      }
       const roadmapTopHtml =
         rmTotal > 0
           ? `
@@ -24330,8 +24752,9 @@
             <span class="pt-ctask-cnt is-roadmap${rmDone >= rmTotal ? ' is-done' : ''} tabular">${esc(t.coordTaskRoadmapBadge(rmDone, rmTotal))}</span>
           </div>
           <div class="pt-dossier-progress-bar"><div class="pt-dossier-progress-fill${rmDone >= rmTotal ? ' is-done' : ''}" style="width:${rmPct}%"></div></div>
-          ${rmNextHtml}`
-          : `<div class="pt-dossier-roadmap-top"><span class="pt-dossier-meta-lbl">${esc(split.headingText || t.dossierRoadmapProgressLabel)}</span></div>`;
+          ${rmNextHtml}
+          ${focusNextCardHtml}`
+          : `<div class="pt-dossier-roadmap-top"><span class="pt-dossier-meta-lbl">${esc(split.headingText || t.dossierRoadmapProgressLabel)}</span></div>${focusNextCardHtml}`;
       const todosPinnedHtml = useInteractiveTodos
         ? renderTaskDossierInteractiveTodosHtml(d, split, t, {
             todoAdvCap,
@@ -27501,6 +27924,81 @@
           await submitDossierTodoBulkAdvance(actionEl);
           return;
         }
+        if (action === 'dossier-todo-toggle-hide-done') {
+          if (typeof dossierTodoHideDone !== 'undefined') {
+            dossierTodoHideDone = !dossierTodoHideDone;
+          }
+          renderTaskDossierOverviewPane();
+          return;
+        }
+        if (action === 'dossier-next-complete') {
+          if (dossierActionBusy) return;
+          const todo = findActiveDossierTodo(
+            actionEl.dataset?.todoIndex,
+            actionEl.dataset?.lineIndex,
+          );
+          if (!todo || todo.checked) return;
+          const expectedBaseSha256 = String(dossierData?.dossier?.contentSha256 || '');
+          await runTaskDossierAction(
+            'toggle_todo',
+            {
+              todoIndex: Number(todo.todoIndex),
+              lineIndex: Number(todo.lineIndex),
+              lineHash: String(todo.lineHash || ''),
+              checked: true,
+              expectedBaseSha256,
+            },
+            actionEl,
+          );
+          return;
+        }
+        if (action === 'dossier-next-advance') {
+          if (dossierActionBusy) return;
+          const todo = findActiveDossierTodo(
+            actionEl.dataset?.todoIndex,
+            actionEl.dataset?.lineIndex,
+          );
+          if (!todo || todo.checked) return;
+          const expectedBaseSha256 = String(dossierData?.dossier?.contentSha256 || '');
+          await runTaskDossierAction(
+            'advance_todos',
+            {
+              todoIndices: [Number(todo.todoIndex)],
+              todoItems: [
+                {
+                  todoIndex: Number(todo.todoIndex),
+                  lineHash: String(todo.lineHash || ''),
+                },
+              ],
+              expectedBaseSha256,
+              note: '',
+              __advanceMode: 'single',
+            },
+            actionEl,
+          );
+          return;
+        }
+        if (action === 'dossier-todo-dispatch') {
+          const todo = findActiveDossierTodo(
+            actionEl.dataset?.todoIndex,
+            actionEl.dataset?.lineIndex,
+          );
+          if (!todo) return;
+          const tk = typeof getActiveDossierTaskObject === 'function' ? getActiveDossierTaskObject() : null;
+          const brief = typeof getActiveDossierBriefInfo === 'function' ? getActiveDossierBriefInfo() : {};
+          if (typeof openDispatchDrawerForTodo === 'function') {
+            openDispatchDrawerForTodo({
+              taskKey: openDossierTaskKey,
+              taskLocalId: tk ? getTaskLocalDisplayId(tk) : openDossierTaskKey,
+              taskTitle: String(tk?.title || ''),
+              todoText: String(todo.text || ''),
+              sectionHeading: String(todo.sectionHeading || todo.sectionGroup || ''),
+              sourcePath: String(brief?.briefPath || ''),
+              closeDossierFirst: true,
+            });
+          }
+          return;
+        }
         if (action === 'dossier-tl-preview') {
           const tid = String(actionEl.dataset?.threadId || '').trim();
           if (!tid || typeof openThreadDrawer !== 'function') return;
@@ -29231,6 +29729,13 @@
     );
   }
 
+  function supportsTaskTodosWorkbench() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('task_todos_workbench')
+    );
+  }
+
   function supportsThreadContextDetail() {
     return (
       typeof serverCapabilities !== 'undefined' &&
@@ -29377,6 +29882,8 @@
     const prevDossierReviewCap =
       typeof supportsTaskDossierReviewApproval === 'function' &&
       supportsTaskDossierReviewApproval();
+    const prevTodoWorkbenchCap =
+      typeof supportsTaskTodosWorkbench === 'function' && supportsTaskTodosWorkbench();
     const prevAttachCap =
       typeof supportsThreadAttachments === 'function' && supportsThreadAttachments();
     const prevMergeReqCap =
@@ -29922,6 +30429,23 @@
         typeof renderDossierAutoRefreshSettingsCard === 'function'
       ) {
         renderDossierAutoRefreshSettingsCard(false);
+      }
+    }
+    const nextTodoWorkbenchCap =
+      typeof supportsTaskTodosWorkbench === 'function' && supportsTaskTodosWorkbench();
+    if (typeof syncTodoWorkbenchTabUi === 'function') {
+      syncTodoWorkbenchTabUi();
+    }
+    if (nextTodoWorkbenchCap !== prevTodoWorkbenchCap) {
+      if (!nextTodoWorkbenchCap && typeof currentTab !== 'undefined' && currentTab === 'todos') {
+        if (typeof switchBoardTab === 'function') switchBoardTab('threads');
+      } else if (
+        nextTodoWorkbenchCap &&
+        typeof currentTab !== 'undefined' &&
+        currentTab === 'todos' &&
+        typeof loadTaskTodos === 'function'
+      ) {
+        loadTaskTodos({ force: true });
       }
     }
     const nextUiLangCap =
@@ -45358,6 +45882,9 @@
           waiting.length > 0 ? String(waiting.length) : '';
         document.getElementById('cnt-threads').textContent =
           active.length > 0 ? String(active.length) : '';
+        if (typeof syncTodoWorkbenchTabUi === 'function') {
+          syncTodoWorkbenchTabUi(snap);
+        }
         document.getElementById('cnt-library').textContent =
           libraryBadgeCount > 0 ? String(libraryBadgeCount) : '';
         document.getElementById('cnt-archived').textContent =
@@ -64677,6 +65204,9 @@
           if (typeof resetExternalCodexState === 'function') {
             resetExternalCodexState({ closePreview: true });
           }
+          if (typeof resetTodoWorkbenchState === 'function') {
+            resetTodoWorkbenchState();
+          }
         } else if (convChanged) {
           clearToast({ target: 'board', onlyTone: 'err' });
         }
@@ -64987,6 +65517,31 @@
       ) {
         loadAllTasksForArchivedScope({ force: false });
       }
+      if (
+        typeof currentTab !== 'undefined' &&
+        currentTab === 'todos' &&
+        typeof supportsTaskTodosWorkbench === 'function' &&
+        supportsTaskTodosWorkbench() &&
+        typeof loadTaskTodos === 'function'
+      ) {
+        const snapDigestNow = String(data?.tasksDigest || '');
+        const scopeMismatch =
+          typeof taskTodosScopeKey !== 'undefined' &&
+          nextScopeKey &&
+          taskTodosScopeKey !== nextScopeKey;
+        const digestChanged =
+          snapDigestNow &&
+          typeof taskTodosLastTasksDigest !== 'undefined' &&
+          taskTodosLastTasksDigest !== snapDigestNow;
+        if (
+          scopeChanged ||
+          scopeMismatch ||
+          digestChanged ||
+          (!taskTodosLoaded && !(typeof taskTodosLoading !== 'undefined' && taskTodosLoading))
+        ) {
+          loadTaskTodos({ force: true, silent: true });
+        }
+      }
     } catch (err) {
       if (reqEpoch !== scopeEpoch) return;
       finalizePreSnapBoardError(err?.message || '');
@@ -65272,6 +65827,1827 @@
     }
   }
 
+  // ---------- Aggregated Todo Workbench (Refined A List | Refined D Gantt) (#94) ----------
+  let taskTodosLoading = false;
+  let taskTodosLoaded = false;
+  let taskTodosError = '';
+  let taskTodosScopeKey = '';
+  let taskTodosLastTasksDigest = '';
+  let taskTodosData = null;
+  let taskTodosAbortController = null;
+  let taskTodosReqSeq = 0;
+  let taskTodosActionBusy = false;
+  let todoLaneFilter = 'all'; // 'all' | 'next' | 'running' | 'backlog'
+  let todoSearchQuery = '';
+  let todoSourceFilter = 'all'; // 'all' | sourceId
+  let todoShowDone = false;
+  let todoImeComposing = false;
+  let todoBatchAdvanceNote = '';
+  let todoSelectedGanttItemKey = '';
+  const todoSelectedMap = new Map(); // itemKey -> item descriptor
+  const todoExpandedNotesSet = new Set(); // itemKey -> expanded
+  const todoCollapsedGanttSources = new Set(); // sourceId -> collapsed
+  const todoDocAddDraftBySource = new Map(); // sourceId -> draft text
+
+  function abortTaskTodosRequest() {
+    if (typeof taskTodosAbortController !== 'undefined' && taskTodosAbortController) {
+      try {
+        taskTodosAbortController.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      taskTodosAbortController = null;
+    }
+  }
+
+  function resetTodoWorkbenchState() {
+    abortTaskTodosRequest();
+    taskTodosReqSeq += 1;
+    taskTodosLoading = false;
+    taskTodosLoaded = false;
+    taskTodosError = '';
+    taskTodosScopeKey = '';
+    taskTodosLastTasksDigest = '';
+    taskTodosData = null;
+    taskTodosActionBusy = false;
+    todoLaneFilter = 'all';
+    todoSearchQuery = '';
+    todoSourceFilter = 'all';
+    todoShowDone = false;
+    todoImeComposing = false;
+    todoBatchAdvanceNote = '';
+    todoSelectedGanttItemKey = '';
+    todoSelectedMap.clear();
+    todoExpandedNotesSet.clear();
+    todoCollapsedGanttSources.clear();
+    todoDocAddDraftBySource.clear();
+    if (typeof syncTodoWorkbenchTabUi === 'function') {
+      syncTodoWorkbenchTabUi(null);
+    }
+    const pane =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('todos-pane')
+        : null;
+    if (pane && typeof currentTab !== 'undefined' && currentTab === 'todos') {
+      renderTodosWorkbenchPane();
+    }
+  }
+
+  function setTodoViewMode(nextMode, opts = {}) {
+    const normalized = String(nextMode || '').trim().toLowerCase() === 'gantt' ? 'gantt' : 'list';
+    const persist = !opts || opts.persist !== false;
+    const fromServerSync = Boolean(opts && opts.fromServerSync);
+    if (typeof todoViewMode !== 'undefined' && todoViewMode === normalized) {
+      return false;
+    }
+    if (typeof todoViewMode !== 'undefined') todoViewMode = normalized;
+    if (!fromServerSync && persist) {
+      if (typeof clearUiPrefTransientOverride === 'function') {
+        clearUiPrefTransientOverride('todoViewMode');
+      }
+      if (typeof writeTodoViewModePref === 'function') {
+        writeTodoViewModePref(normalized);
+      }
+      if (typeof queueUiPrefsPersist === 'function') {
+        queueUiPrefsPersist({ todoViewMode: normalized });
+      }
+    } else if (!fromServerSync && !persist) {
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('todoViewMode');
+      }
+    }
+    if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+      renderTodosWorkbenchPane({ bodyOnly: false });
+    }
+    return true;
+  }
+
+  function setTodoGanttMode(nextMode, opts = {}) {
+    const normalized = String(nextMode || '').trim().toLowerCase() === 'time' ? 'time' : 'phase';
+    const persist = !opts || opts.persist !== false;
+    const fromServerSync = Boolean(opts && opts.fromServerSync);
+    if (typeof todoGanttMode !== 'undefined' && todoGanttMode === normalized) {
+      return false;
+    }
+    if (typeof todoGanttMode !== 'undefined') todoGanttMode = normalized;
+    if (!fromServerSync && persist) {
+      if (typeof clearUiPrefTransientOverride === 'function') {
+        clearUiPrefTransientOverride('todoGanttMode');
+      }
+      if (typeof writeTodoGanttModePref === 'function') {
+        writeTodoGanttModePref(normalized);
+      }
+      if (typeof queueUiPrefsPersist === 'function') {
+        queueUiPrefsPersist({ todoGanttMode: normalized });
+      }
+    } else if (!fromServerSync && !persist) {
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('todoGanttMode');
+      }
+    }
+    if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+      renderTodosWorkbenchPane({ bodyOnly: false });
+    }
+    return true;
+  }
+
+  function computeTodoNavBadgeCount(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    if (typeof supportsTaskTodosWorkbench === 'function' && !supportsTaskTodosWorkbench()) {
+      return 0;
+    }
+    const curScope = String(
+      snap?.scopeKey || (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') || '',
+    ).trim();
+    const sources =
+      taskTodosLoaded &&
+      taskTodosData &&
+      Array.isArray(taskTodosData.sources) &&
+      (!curScope || !taskTodosScopeKey || taskTodosScopeKey === curScope)
+        ? taskTodosData.sources
+        : null;
+    const tasks = Array.isArray(snap?.tasks) ? snap.tasks : [];
+    let taskOpen = 0;
+    if (tasks.length > 0) {
+      for (const tk of tasks) {
+        if (!tk || tk.archived || tk.status === 'completed') continue;
+        const rm = tk.roadmapSummary;
+        if (!rm || typeof rm !== 'object') continue;
+        const tot = Math.max(0, Number(rm.total) || 0);
+        const done = Math.max(0, Math.min(tot, Number(rm.done) || 0));
+        taskOpen += Math.max(0, tot - done);
+      }
+      if (sources) {
+        let docOpen = 0;
+        for (const s of sources) {
+          if (s && s.kind === 'checklist_doc') {
+            docOpen += Math.max(0, Number(s.openCount) || 0);
+          }
+        }
+        return taskOpen + docOpen;
+      }
+      return taskOpen;
+    }
+    if (sources) {
+      return Math.max(0, Number(taskTodosData?.counts?.open) || 0);
+    }
+    return 0;
+  }
+
+  function syncTodoWorkbenchTabUi(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const tabEl = document.getElementById('tab-todos');
+    const cntEl = document.getElementById('cnt-todos');
+    const lblEl = document.getElementById('lbl-tab-todos');
+    const supported =
+      typeof supportsTaskTodosWorkbench === 'function' && supportsTaskTodosWorkbench();
+    if (lblEl && typeof L === 'function') {
+      lblEl.textContent = L().tabTodos || 'Todos';
+    }
+    if (tabEl) {
+      tabEl.hidden = !supported;
+    }
+    if (cntEl) {
+      const openCnt = supported ? computeTodoNavBadgeCount(snap) : 0;
+      cntEl.textContent = openCnt > 0 ? String(openCnt) : '';
+    }
+  }
+
+  function buildTodoWorkbenchItemKey(sourceId, todo) {
+    const src = String(sourceId || '').trim();
+    const sel = String(todo?.selector || todo?.lineHash || '').trim();
+    const idx = Number.isInteger(Number(todo?.todoIndex)) ? Number(todo.todoIndex) : -1;
+    const lineIdx = Number.isInteger(Number(todo?.lineIndex)) ? Number(todo.lineIndex) : -1;
+    return `${src}::${sel || `idx-${idx}-line-${lineIdx}`}`;
+  }
+
+  function pruneTodoWorkbenchSelection(data) {
+    const validOpenMap = new Map();
+    const allItemKeys = new Set();
+    const sources = Array.isArray(data?.sources) ? data.sources : [];
+    for (const src of sources) {
+      if (!src || !src.sourceId) continue;
+      const todos = Array.isArray(src.todos) ? src.todos : [];
+      for (const td of todos) {
+        if (!td) continue;
+        const k = buildTodoWorkbenchItemKey(src.sourceId, td);
+        allItemKeys.add(k);
+        if (!td.checked) {
+          validOpenMap.set(k, { src, td });
+        }
+      }
+    }
+    for (const key of [...todoSelectedMap.keys()]) {
+      const match = validOpenMap.get(key);
+      if (!match) {
+        todoSelectedMap.delete(key);
+      } else {
+        todoSelectedMap.set(key, {
+          key,
+          kind: match.src.kind,
+          sourceId: match.src.sourceId,
+          taskKey: match.src.taskKey || '',
+          docId: match.src.docId || '',
+          filePath: match.src.filePath || '',
+          taskLocalId: match.src.localId || '',
+          sourceTitle: match.src.title || '',
+          selector: match.td.selector || match.td.lineHash || '',
+          todoIndex: Number(match.td.todoIndex),
+          lineIndex: Number(match.td.lineIndex),
+          expectedBaseSha256: String(match.src.contentSha256 || ''),
+          text: String(match.td.text || ''),
+        });
+      }
+    }
+    if (todoSelectedGanttItemKey && !allItemKeys.has(todoSelectedGanttItemKey)) {
+      todoSelectedGanttItemKey = '';
+    }
+  }
+
+  async function loadTaskTodos({ force = false, silent = false } = {}) {
+    if (typeof supportsTaskTodosWorkbench !== 'function' || !supportsTaskTodosWorkbench()) {
+      return null;
+    }
+    if (taskTodosLoading && !force) return null;
+    abortTaskTodosRequest();
+    const reqSeq = ++taskTodosReqSeq;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    taskTodosAbortController = controller;
+    taskTodosLoading = true;
+    if (!silent) {
+      taskTodosError = '';
+      if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+        renderTodosWorkbenchPane({ bodyOnly: false });
+      }
+    }
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
+    try {
+      await syncHostConversationScope();
+      if (reqSeq !== taskTodosReqSeq || reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      const qs = new URLSearchParams(buildScopePayload());
+      const { data } = await fetchJsonWithTimeout(
+        `/api/task_todos?${qs}`,
+        { method: 'GET' },
+        { timeoutMs: API_READ_TIMEOUT_MS, signal: controller?.signal || null },
+      );
+      if (reqSeq !== taskTodosReqSeq || reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      if (typeof applyServerLocaleHint === 'function') {
+        applyServerLocaleHint(data, uiLangToken);
+      }
+      if (typeof inspectServerInfo === 'function') {
+        inspectServerInfo(data);
+      }
+      if (data && data.ok) {
+        taskTodosData = data;
+        taskTodosLoaded = true;
+        taskTodosError = '';
+        taskTodosScopeKey = String(
+          data.scopeKey || (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') || '',
+        ).trim();
+        taskTodosLastTasksDigest = String(
+          (typeof lastSnap !== 'undefined' ? lastSnap?.tasksDigest : '') || '',
+        );
+        pruneTodoWorkbenchSelection(data);
+        syncTodoWorkbenchTabUi();
+        if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+          renderTodosWorkbenchPane({ bodyOnly: false });
+        }
+        return data;
+      }
+      throw new Error(data?.error || (typeof L === 'function' ? L().todoLoadErrTitle : 'Failed to load'));
+    } catch (err) {
+      if (err?.name === 'AbortError') return null;
+      if (reqSeq !== taskTodosReqSeq || reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+        markStaleBackendMismatch(err.code || 'route_not_found');
+      }
+      taskTodosError = err?.message || (typeof L === 'function' ? L().todoLoadErrTitle : 'Failed');
+      taskTodosLoading = false;
+      if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+        renderTodosWorkbenchPane({ bodyOnly: false });
+      }
+      return null;
+    } finally {
+      if (taskTodosAbortController === controller) {
+        taskTodosAbortController = null;
+      }
+      if (reqSeq === taskTodosReqSeq && reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        taskTodosLoading = false;
+      }
+    }
+  }
+
+  function jumpToPendingDecision(decId) {
+    const targetId = String(decId || '').trim();
+    if (!targetId) return false;
+    if (typeof currentTab !== 'undefined' && currentTab !== 'threads' && typeof switchBoardTab === 'function') {
+      switchBoardTab('threads');
+    }
+    const panel =
+      document.getElementById('decisions-panel') ||
+      document.getElementById('decisions-section');
+    if (typeof decisionsPanelCollapsed !== 'undefined' && decisionsPanelCollapsed) {
+      decisionsPanelCollapsed = false;
+    }
+    if (typeof lastDecisionsRenderKey !== 'undefined') {
+      lastDecisionsRenderKey = '';
+    }
+    if (panel) {
+      panel.hidden = false;
+      panel.classList?.remove?.('collapsed');
+      const toggleBtn = panel.querySelector?.('button[data-action="toggle-decisions"]');
+      toggleBtn?.setAttribute?.('aria-expanded', 'true');
+    }
+    const decList =
+      typeof cachedDecisions !== 'undefined' && Array.isArray(cachedDecisions)
+        ? cachedDecisions
+        : typeof lastSnap !== 'undefined' && Array.isArray(lastSnap?.decisions)
+          ? lastSnap.decisions
+          : [];
+    if (decList.length > 0 && typeof renderDecisionsPanel === 'function') {
+      renderDecisionsPanel(decList, { force: true, focusDecisionId: targetId });
+    }
+    let cardNode = null;
+    const allCards = panel?.querySelectorAll?.('.decision-card[data-decision-id]') || [];
+    const targetLower = targetId.toLowerCase();
+    for (const c of allCards) {
+      const cId = String(c?.dataset?.decisionId || c?.getAttribute?.('data-decision-id') || '').trim();
+      if (cId && (cId === targetId || cId.toLowerCase() === targetLower)) {
+        cardNode = c;
+        break;
+      }
+    }
+    const scrollTarget = cardNode || panel;
+    if (scrollTarget) {
+      if (typeof scrollElementSmoothly === 'function') {
+        scrollElementSmoothly(scrollTarget, 'center');
+      } else if (typeof scrollTarget.scrollIntoView === 'function') {
+        scrollTarget.scrollIntoView();
+      }
+    }
+    if (cardNode) {
+      if (jumpToPendingDecision._timer) {
+        clearTimeout(jumpToPendingDecision._timer);
+        jumpToPendingDecision._timer = null;
+      }
+      if (
+        jumpToPendingDecision._node &&
+        jumpToPendingDecision._node !== cardNode
+      ) {
+        jumpToPendingDecision._node.classList?.remove?.('dec-highlight');
+      }
+      cardNode.classList?.remove?.('dec-highlight');
+      void cardNode.offsetWidth;
+      cardNode.classList?.add?.('dec-highlight');
+      jumpToPendingDecision._node = cardNode;
+      const tmr = setTimeout(() => {
+        cardNode.classList?.remove?.('dec-highlight');
+        if (jumpToPendingDecision._node === cardNode) {
+          jumpToPendingDecision._node = null;
+        }
+        jumpToPendingDecision._timer = null;
+      }, 1900);
+      if (tmr && typeof tmr.unref === 'function') tmr.unref();
+      jumpToPendingDecision._timer = tmr;
+    }
+    return Boolean(scrollTarget);
+  }
+
+  function stripMarkdownForDispatchTitle(raw) {
+    let s = String(raw || '').trim();
+    s = s.replace(/\[([^\]]+)\]\((?:[^)]+)\)/g, '$1');
+    s = s.replace(/`([^`]+)`/g, '$1');
+    s = s.replace(/[*_~]+/g, '');
+    s = s.replace(/\s+/g, ' ').trim();
+    return s;
+  }
+
+  function openDispatchDrawerForTodo({
+    taskKey = '',
+    taskLocalId = '',
+    taskTitle = '',
+    todoText = '',
+    sectionHeading = '',
+    sourcePath = '',
+    closeDossierFirst = false,
+  } = {}) {
+    const cleanTaskKey = String(taskKey || '').trim();
+    const cleanLocalId = String(taskLocalId || '').trim();
+    const cleanTaskTitle = String(taskTitle || '').trim();
+    const cleanTodo = String(todoText || '').trim();
+    const cleanSec = String(sectionHeading || '').trim();
+    const cleanPath = String(sourcePath || '').trim();
+    if (
+      closeDossierFirst &&
+      typeof openDossierTaskKey !== 'undefined' &&
+      openDossierTaskKey &&
+      typeof closeTaskDossierDrawer === 'function'
+    ) {
+      closeTaskDossierDrawer({ refresh: false });
+    }
+    if (typeof setDrawerOpen === 'function') {
+      setDrawerOpen(true, { presetTaskId: cleanTaskKey });
+    }
+    const t = typeof L === 'function' ? L() : {};
+    const stepText = stripMarkdownForDispatchTitle(cleanTodo);
+    const titlePrefix = cleanLocalId ? `[${cleanLocalId}] ` : '';
+    const maxTitleLen = 88;
+    const rawTitle = `${titlePrefix}${stepText || t.todoDispatchTitlePrefix || 'Step'}`;
+    const finalTitle =
+      rawTitle.length > maxTitleLen ? `${rawTitle.slice(0, maxTitleLen - 3)}...` : rawTitle;
+    const srcParts = [];
+    if (cleanLocalId && cleanTaskTitle) {
+      srcParts.push(`${cleanLocalId}: ${cleanTaskTitle}`);
+    } else if (cleanTaskTitle || cleanLocalId) {
+      srcParts.push(cleanTaskTitle || cleanLocalId);
+    }
+    if (cleanPath) srcParts.push(cleanPath);
+    const promptLines = [
+      t.todoDispatchPromptHeader || 'Please execute the following Todo step:',
+      `- ${cleanTodo}`,
+    ];
+    if (srcParts.length > 0) {
+      promptLines.push(
+        `${t.todoDispatchPromptSourceLabel || 'Source'}: ${srcParts.join(' | ')}`,
+      );
+    }
+    if (cleanSec) {
+      promptLines.push(`${t.todoDispatchPromptSectionLabel || 'Section'}: ${cleanSec}`);
+    }
+    const elTitle =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('f-title')
+        : null;
+    const elPrompt =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('f-prompt')
+        : null;
+    const elTaskSel =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('f-task')
+        : null;
+    if (elTitle) elTitle.value = finalTitle;
+    if (elPrompt) elPrompt.value = promptLines.join('\n');
+    if (cleanTaskKey && elTaskSel && [...(elTaskSel.options || [])].some((o) => o.value === cleanTaskKey)) {
+      elTaskSel.value = cleanTaskKey;
+    }
+    if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+      invalidateDispatchClaudeSshPreview();
+    }
+    elPrompt?.focus?.();
+    return true;
+  }
+
+  function syncMountChecklistDocModalLocale() {
+    if (!activeModalCtx || activeModalCtx.mode !== 'mount_checklist_doc') return;
+    const t = L();
+    if (elModalTitle) elModalTitle.textContent = t.todoMountModalTitle;
+    if (elModalClose) elModalClose.title = t.closeTip;
+    if (elModalCancel) elModalCancel.textContent = t.fCancel;
+    if (elModalThread) elModalThread.textContent = t.todoWorkbenchTitle;
+    const lblPath = document.getElementById('lbl-pt-modal-mount-path');
+    const inPath = document.getElementById('pt-modal-mount-path-input');
+    const hintPath = document.getElementById('pt-modal-mount-path-hint');
+    const lblTitle = document.getElementById('lbl-pt-modal-mount-title');
+    const inTitle = document.getElementById('pt-modal-mount-title-input');
+    if (lblPath) lblPath.textContent = t.todoMountModalPathLabel;
+    if (inPath) inPath.placeholder = t.todoMountModalPathPh;
+    if (hintPath) hintPath.textContent = t.todoMountModalPathHint;
+    if (lblTitle) lblTitle.textContent = t.todoMountModalTitleLabel;
+    if (inTitle) inTitle.placeholder = t.todoMountModalTitlePh;
+    if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+  }
+
+  function openMountChecklistDocModal(triggerBtn = null) {
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    activeModalCtx = {
+      mode: 'mount_checklist_doc',
+      triggerBtn,
+      busy: false,
+    };
+    const mountBox = document.getElementById('pt-modal-mount-doc-box');
+    const inPath = document.getElementById('pt-modal-mount-path-input');
+    const inTitle = document.getElementById('pt-modal-mount-title-input');
+    if (mountBox) mountBox.hidden = false;
+    if (inPath) {
+      inPath.value = '';
+      inPath.disabled = false;
+    }
+    if (inTitle) {
+      inTitle.value = '';
+      inTitle.disabled = false;
+    }
+    if (elModalWtInfo) elModalWtInfo.innerHTML = '';
+    if (elModalWarn) {
+      elModalWarn.hidden = true;
+      elModalWarn.textContent = '';
+    }
+    if (elModalRemoveRow) elModalRemoveRow.hidden = true;
+    if (elModalBranchRow) elModalBranchRow.hidden = true;
+    if (elModalForceRow) elModalForceRow.hidden = true;
+    if (elModalErr) {
+      elModalErr.hidden = true;
+      elModalErr.textContent = '';
+    }
+    if (elModalConfirm) elModalConfirm.disabled = false;
+    if (elModalCancel) elModalCancel.disabled = false;
+    if (elModalClose) elModalClose.disabled = false;
+    syncMountChecklistDocModalLocale();
+    if (elModalBackdrop) elModalBackdrop.hidden = false;
+    inPath?.focus?.();
+    return true;
+  }
+
+  async function submitMountChecklistDocModal(ctx) {
+    const t = L();
+    const inPath = document.getElementById('pt-modal-mount-path-input');
+    const inTitle = document.getElementById('pt-modal-mount-title-input');
+    const filePath = String(inPath?.value || '').trim();
+    const label = String(inTitle?.value || '').trim();
+    if (!filePath) {
+      throw new Error(t.todoMountErrEmpty || 'Enter a valid .md checklist path.');
+    }
+    await syncHostConversationScope();
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const res = await postApi(
+      '/api/task_todos_action',
+      '',
+      buildScopePayload(
+        {
+          action: 'mount_checklist_doc',
+          filePath,
+          ...(label ? { label } : {}),
+        },
+        { stripUnmatchedHostConv: true },
+      ),
+      { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+    );
+    if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+      if (activeModalCtx === ctx) closePtModal(true);
+      return null;
+    }
+    if (!res?.ok) {
+      throw new Error(res?.error || t.todoActionErrToast || 'Mount failed');
+    }
+    if (activeModalCtx === ctx) closePtModal(true);
+    await loadTaskTodos({ force: true, silent: true });
+    if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+    if (typeof refreshBoard === 'function') refreshBoard(true);
+    flashToast(t.todoMountSuccessToast, 'ok', 2800);
+    return res;
+  }
+
+  function findTodoWorkbenchSourceAndItem(sourceId, itemKey) {
+    const sources = Array.isArray(taskTodosData?.sources) ? taskTodosData.sources : [];
+    const src = sources.find((s) => s && s.sourceId === sourceId) || null;
+    if (!src) return { src: null, td: null };
+    const todos = Array.isArray(src.todos) ? src.todos : [];
+    const td = todos.find((x) => x && buildTodoWorkbenchItemKey(src.sourceId, x) === itemKey) || null;
+    return { src, td };
+  }
+
+  async function toggleTodoWorkbenchItem(sourceId, itemKey, triggerEl = null) {
+    if (taskTodosActionBusy) return null;
+    const { src, td } = findTodoWorkbenchSourceAndItem(sourceId, itemKey);
+    if (!src || !td) return null;
+    const t = L();
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const prevChecked = Boolean(td.checked);
+    const nextChecked = !prevChecked;
+    td.checked = nextChecked;
+    if (nextChecked && todoSelectedMap.has(itemKey)) {
+      todoSelectedMap.delete(itemKey);
+    }
+    if (nextChecked) {
+      src.doneCount = Math.min(Number(src.totalCount) || 0, (Number(src.doneCount) || 0) + 1);
+    } else {
+      src.doneCount = Math.max(0, (Number(src.doneCount) || 0) - 1);
+    }
+    src.openCount = Math.max(0, (Number(src.totalCount) || 0) - (Number(src.doneCount) || 0));
+    taskTodosActionBusy = true;
+    renderTodosWorkbenchPane({ bodyOnly: false });
+    try {
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
+      let res;
+      if (src.kind === 'task') {
+        res = await postApi(
+          '/api/task_dossier_action',
+          '',
+          buildScopePayload(
+            {
+              action: 'toggle_todo',
+              taskId: src.taskKey,
+              todoIndex: Number(td.todoIndex),
+              lineIndex: Number(td.lineIndex),
+              lineHash: String(td.lineHash || ''),
+              checked: nextChecked,
+              expectedBaseSha256: String(src.contentSha256 || ''),
+              ...(td.inTodosSection === false ? { includeAllSections: true } : {}),
+            },
+            { stripUnmatchedHostConv: true },
+          ),
+          { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+        );
+      } else {
+        res = await postApi(
+          '/api/task_todos_action',
+          '',
+          buildScopePayload(
+            {
+              action: 'toggle_doc_todo',
+              docId: src.docId || '',
+              filePath: src.filePath || '',
+              selector: String(td.selector || td.lineHash || ''),
+              todoIndex: Number(td.todoIndex),
+              lineIndex: Number(td.lineIndex),
+              checked: nextChecked,
+              expectedBaseSha256: String(src.contentSha256 || ''),
+            },
+            { stripUnmatchedHostConv: true },
+          ),
+          { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+        );
+      }
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
+      if (!res?.ok) {
+        if (res?.errorCode === 'dossier_conflict' || res?.status === 409) {
+          await loadTaskTodos({ force: true, silent: true });
+          flashToast(t.todoConflictToast, 'warn', 3600);
+          return null;
+        }
+        throw new Error(res?.error || t.todoActionErrToast);
+      }
+      if (
+        src.kind === 'task' &&
+        typeof openDossierTaskKey !== 'undefined' &&
+        openDossierTaskKey === src.taskKey &&
+        typeof loadTaskDossier === 'function'
+      ) {
+        loadTaskDossier(src.taskKey, { silent: true });
+      }
+      await loadTaskTodos({ force: true, silent: true });
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+      flashToast(
+        typeof t.dossierTodoToggledToast === 'function'
+          ? t.dossierTodoToggledToast(nextChecked)
+          : t.todoMountSuccessToast,
+        'ok',
+        2400,
+      );
+      return res;
+    } catch (err) {
+      td.checked = prevChecked;
+      const errCode = String(err?.errorCode || err?.data?.errorCode || '').trim();
+      if (err?.status === 409 || errCode === 'dossier_conflict') {
+        await loadTaskTodos({ force: true, silent: true });
+        flashToast(t.todoConflictToast, 'warn', 3600);
+        return null;
+      }
+      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        flashToast(err?.message || t.todoActionErrToast, 'err', 3600);
+        renderTodosWorkbenchPane({ bodyOnly: false });
+      }
+      return null;
+    } finally {
+      taskTodosActionBusy = false;
+      if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+        renderTodosWorkbenchPane({ bodyOnly: false });
+      }
+      triggerEl?.focus?.();
+    }
+  }
+
+  async function submitTodoDocAdd(sourceId, triggerEl = null) {
+    if (taskTodosActionBusy) return null;
+    const sources = Array.isArray(taskTodosData?.sources) ? taskTodosData.sources : [];
+    const src = sources.find((s) => s && s.sourceId === sourceId && s.kind === 'checklist_doc') || null;
+    if (!src) return null;
+    const rawText = String(todoDocAddDraftBySource.get(sourceId) || '').trim();
+    if (!rawText) return null;
+    const t = L();
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    taskTodosActionBusy = true;
+    renderTodosWorkbenchPane({ bodyOnly: true });
+    try {
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
+      const res = await postApi(
+        '/api/task_todos_action',
+        '',
+        buildScopePayload(
+          {
+            action: 'add_doc_todo',
+            docId: src.docId || '',
+            filePath: src.filePath || '',
+            text: rawText,
+            expectedBaseSha256: String(src.contentSha256 || ''),
+          },
+          { stripUnmatchedHostConv: true },
+        ),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
+      if (!res?.ok) {
+        if (res?.errorCode === 'dossier_conflict' || res?.status === 409) {
+          await loadTaskTodos({ force: true, silent: true });
+          flashToast(t.todoConflictToast, 'warn', 3600);
+          return null;
+        }
+        throw new Error(res?.error || t.todoActionErrToast);
+      }
+      todoDocAddDraftBySource.delete(sourceId);
+      await loadTaskTodos({ force: true, silent: true });
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+      flashToast(t.todoDocAddedToast, 'ok', 2600);
+      return res;
+    } catch (err) {
+      if (err?.status === 409 || err?.data?.errorCode === 'dossier_conflict') {
+        await loadTaskTodos({ force: true, silent: true });
+        flashToast(t.todoConflictToast, 'warn', 3600);
+        return null;
+      }
+      flashToast(err?.message || t.todoActionErrToast, 'err', 3600);
+      renderTodosWorkbenchPane({ bodyOnly: true });
+      return null;
+    } finally {
+      taskTodosActionBusy = false;
+      if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+        renderTodosWorkbenchPane({ bodyOnly: false });
+      }
+      triggerEl?.focus?.();
+    }
+  }
+
+  async function unmountChecklistDocFromWorkbench(sourceId) {
+    if (taskTodosActionBusy) return null;
+    const sources = Array.isArray(taskTodosData?.sources) ? taskTodosData.sources : [];
+    const src = sources.find((s) => s && s.sourceId === sourceId && s.kind === 'checklist_doc') || null;
+    if (!src) return null;
+    const t = L();
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    taskTodosActionBusy = true;
+    renderTodosWorkbenchPane({ bodyOnly: false });
+    try {
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
+      const res = await postApi(
+        '/api/task_todos_action',
+        '',
+        buildScopePayload(
+          {
+            action: 'unmount_checklist_doc',
+            docId: src.docId || '',
+            filePath: src.filePath || '',
+          },
+          { stripUnmatchedHostConv: true },
+        ),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
+      if (!res?.ok) throw new Error(res?.error || t.todoActionErrToast);
+      if (todoSourceFilter === sourceId) todoSourceFilter = 'all';
+      todoDocAddDraftBySource.delete(sourceId);
+      await loadTaskTodos({ force: true, silent: true });
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+      flashToast(t.todoUnmountSuccessToast, 'ok', 2800);
+      return res;
+    } catch (err) {
+      flashToast(err?.message || t.todoActionErrToast, 'err', 3600);
+      renderTodosWorkbenchPane({ bodyOnly: false });
+      return null;
+    } finally {
+      taskTodosActionBusy = false;
+      if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+        renderTodosWorkbenchPane({ bodyOnly: false });
+      }
+    }
+  }
+
+  async function advanceTodoWorkbenchItems(items, rawNote = '', { clearSelection = false } = {}) {
+    if (taskTodosActionBusy || !Array.isArray(items) || items.length === 0) return null;
+    const t = L();
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const cleanNote = String(rawNote || '').trim().slice(0, 1200);
+    taskTodosActionBusy = true;
+    renderTodosWorkbenchPane({ bodyOnly: false });
+    try {
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
+      const payloadItems = items.map((it) => ({
+        sourceId: String(it.sourceId || it.taskKey || it.docId || ''),
+        selector: String(it.selector || it.lineHash || ''),
+        ...(Number.isInteger(Number(it.todoIndex)) ? { todoIndex: Number(it.todoIndex) } : {}),
+        ...(Number.isInteger(Number(it.lineIndex)) ? { lineIndex: Number(it.lineIndex) } : {}),
+        ...(it.expectedBaseSha256 ? { expectedBaseSha256: String(it.expectedBaseSha256) } : {}),
+      }));
+      const res = await postApi(
+        '/api/task_todos_action',
+        '',
+        buildScopePayload(
+          {
+            action: 'advance_multi_todos',
+            items: payloadItems,
+            ...(cleanNote ? { note: cleanNote } : {}),
+          },
+          { stripUnmatchedHostConv: true },
+        ),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return null;
+      if (!res?.ok) {
+        if (res?.errorCode === 'dossier_conflict' || res?.status === 409) {
+          await loadTaskTodos({ force: true, silent: true });
+          flashToast(t.todoConflictToast, 'warn', 3600);
+          return null;
+        }
+        throw new Error(res?.error || t.todoActionErrToast);
+      }
+      if (clearSelection) {
+        todoSelectedMap.clear();
+        todoBatchAdvanceNote = '';
+      }
+      await loadTaskTodos({ force: true, silent: true });
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+      const sentCnt = Number(res.sentCount) || items.length;
+      flashToast(
+        typeof t.todoMultiAdvanceToast === 'function'
+          ? t.todoMultiAdvanceToast(sentCnt)
+          : `Sent ${sentCnt} item(s)`,
+        'ok',
+        3200,
+      );
+      return res;
+    } catch (err) {
+      if (err?.status === 409 || err?.data?.errorCode === 'dossier_conflict') {
+        await loadTaskTodos({ force: true, silent: true });
+        flashToast(t.todoConflictToast, 'warn', 3600);
+        return null;
+      }
+      flashToast(err?.message || t.todoActionErrToast, 'err', 3600);
+      renderTodosWorkbenchPane({ bodyOnly: false });
+      return null;
+    } finally {
+      taskTodosActionBusy = false;
+      if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+        renderTodosWorkbenchPane({ bodyOnly: false });
+      }
+    }
+  }
+
+  function collectFilteredTodoItems(data) {
+    const sources = Array.isArray(data?.sources) ? data.sources : [];
+    const q = String(todoSearchQuery || '').trim().toLowerCase();
+    const srcFilter = String(todoSourceFilter || 'all');
+    const laneFilter = String(todoLaneFilter || 'all');
+    const laneCounts = { open: 0, next: 0, running: 0, backlog: 0, done: 0 };
+    const matched = [];
+
+    for (const src of sources) {
+      if (!src || !src.sourceId) continue;
+      if (srcFilter !== 'all' && src.sourceId !== srcFilter) continue;
+      const todos = Array.isArray(src.todos) ? src.todos : [];
+      for (const td of todos) {
+        if (!td) continue;
+        const lane = String(td.lane || (td.checked ? 'done' : 'next'));
+        if (q) {
+          const hay = [
+            td.text,
+            td.sectionGroup,
+            td.sectionHeading,
+            td.priorityTag,
+            ...(Array.isArray(td.noteLines) ? td.noteLines : []),
+            ...(Array.isArray(td.linkedThreadIds) ? td.linkedThreadIds : []),
+            src.title,
+            src.localId,
+            src.filePath,
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) continue;
+        }
+        if (td.checked || lane === 'done') {
+          laneCounts.done += 1;
+        } else {
+          laneCounts.open += 1;
+          if (lane === 'running') laneCounts.running += 1;
+          else if (lane === 'backlog') laneCounts.backlog += 1;
+          else laneCounts.next += 1;
+        }
+        if (td.checked) {
+          if (!todoShowDone || laneFilter !== 'all') continue;
+        } else if (laneFilter !== 'all' && lane !== laneFilter) {
+          continue;
+        }
+        matched.push({ src, td, lane, itemKey: buildTodoWorkbenchItemKey(src.sourceId, td) });
+      }
+    }
+    return { matched, laneCounts, totalSources: sources.length };
+  }
+
+  function formatTodoSectionBreadcrumb(td) {
+    const g = String(td?.sectionGroup || '').trim();
+    const h = String(td?.sectionHeading || '').trim();
+    if (g && h && g !== h) return `${g} / ${h}`;
+    return h || g || '';
+  }
+
+  function formatTodoDurationShort(ms) {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    const sec = Math.floor(n / 1000);
+    if (sec < 60) return `${sec}s`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min}m`;
+    const hr = Math.floor(min / 60);
+    const remMin = min % 60;
+    return remMin > 0 ? `${hr}h ${remMin}m` : `${hr}h`;
+  }
+
+  function renderTodoPriorityPillHtml(priorityTag) {
+    const tag = String(priorityTag || '').trim();
+    if (!tag) return '';
+    const upper = tag.toUpperCase();
+    const cls =
+      upper === 'P0' || tag === '最优先'
+        ? 'is-p0'
+        : upper === 'P1'
+          ? 'is-p1'
+          : 'is-opt';
+    return `<span class="pt-todo-prio-pill ${cls}">${esc(tag)}</span>`;
+  }
+
+  function renderTodoDecisionPillsHtml(src, t, { diamond = false } = {}) {
+    const decIds = Array.isArray(src?.pendingDecisionIds) ? src.pendingDecisionIds : [];
+    if (!decIds.length) return '';
+    return decIds
+      .slice(0, 2)
+      .map((decId) => {
+        const cleanId = String(decId || '').trim();
+        if (!cleanId) return '';
+        const tip =
+          typeof t.todoDecisionJumpTip === 'function'
+            ? t.todoDecisionJumpTip(cleanId)
+            : cleanId;
+        if (diamond) {
+          return `<button type="button" class="pt-gantt-dec-diamond" data-action="todos-jump-decision" data-decision-id="${esc(cleanId)}" title="${esc(tip)}" aria-label="${esc(tip)}"><svg class="ico pt-gantt-dec-svg" width="9" height="9" viewBox="0 0 12 12" aria-hidden="true"><polygon points="6,1 11,6 6,11 1,6" fill="currentColor"/></svg> ${esc(cleanId)}</button>`;
+        }
+        const lbl =
+          typeof t.todoDecisionPillLabel === 'function'
+            ? t.todoDecisionPillLabel(cleanId)
+            : cleanId;
+        return `<button type="button" class="pt-todo-dec-pill" data-action="todos-jump-decision" data-decision-id="${esc(cleanId)}" title="${esc(tip)}">${esc(lbl)} ↗</button>`;
+      })
+      .filter(Boolean)
+      .join('');
+  }
+
+  function renderTodosMountedDocsStripHtml(data, t, busyAttr) {
+    const sources = Array.isArray(data?.sources) ? data.sources : [];
+    const docs = sources.filter(
+      (s) =>
+        s &&
+        s.kind === 'checklist_doc' &&
+        (todoSourceFilter === 'all' || todoSourceFilter === s.sourceId),
+    );
+    if (!docs.length) return '';
+    return `<div class="pt-todos-docs-strip">${docs
+      .map((doc) => {
+        const draft = todoDocAddDraftBySource.get(doc.sourceId) || '';
+        const progText =
+          typeof t.todoSourceProgress === 'function'
+            ? t.todoSourceProgress(Number(doc.doneCount) || 0, Number(doc.totalCount) || 0)
+            : `${doc.doneCount || 0}/${doc.totalCount || 0}`;
+        const errText =
+          !doc.exists || doc.error
+            ? typeof t.todoDocLoadErr === 'function'
+              ? t.todoDocLoadErr(doc.error)
+              : doc.error || 'Unavailable'
+            : '';
+        return `
+          <div class="pt-todos-doc-card" data-source-id="${esc(doc.sourceId)}">
+            <div class="pt-todos-doc-card-head">
+              <div class="pt-todos-doc-card-title-wrap">
+                <span class="pt-todos-doc-badge">${esc(t.todoDocKindBadge)}</span>
+                <span class="pt-todos-doc-title" title="${esc(doc.filePath || doc.title)}">${esc(doc.title)}</span>
+                <span class="pt-todos-doc-prog tabular">${esc(progText)}</span>
+              </div>
+              <div class="pt-todos-doc-card-acts">
+                ${doc.filePath ? `<button type="button" class="row-act" data-action="todos-open-doc" data-file-path="${esc(doc.filePath)}">${esc(t.todoOpenDocBtn)}</button>` : ''}
+                ${doc.mountKind === 'manual' ? `<button type="button" class="row-act act-danger" data-action="todos-unmount-doc" data-source-id="${esc(doc.sourceId)}" title="${esc(t.todoUnmountDocTip)}"${busyAttr}>${esc(t.todoUnmountDocBtn)}</button>` : ''}
+              </div>
+            </div>
+            ${errText ? `<div class="pt-todos-doc-err">${esc(errText)}</div>` : ''}
+            ${
+              doc.exists && !doc.error
+                ? `<div class="pt-todos-doc-add-row">
+                    <input type="text" class="pt-todos-doc-add-input" data-doc-add-input="${esc(doc.sourceId)}" value="${esc(draft)}" maxlength="500" autocomplete="off" placeholder="${esc(t.todoAddToDocPh)}" aria-label="${esc(t.todoAddToDocPh)}"${busyAttr} />
+                    <button type="button" class="btn-secondary btn-xs" data-action="todos-doc-add" data-source-id="${esc(doc.sourceId)}"${busyAttr}>${esc(t.todoAddToDocBtn)}</button>
+                  </div>`
+                : ''
+            }
+          </div>
+        `;
+      })
+      .join('')}</div>`;
+  }
+
+  function renderTodosListViewHtml(data, filtered, t, busyAttr) {
+    const laneOrder = todoShowDone && todoLaneFilter === 'all'
+      ? ['next', 'running', 'backlog', 'done']
+      : ['next', 'running', 'backlog'];
+    const laneLabels = {
+      next: t.todoLaneNext,
+      running: t.todoLaneRunning,
+      backlog: t.todoLaneBacklog,
+      done: t.todoLaneDone,
+    };
+    const byLane = new Map(laneOrder.map((l) => [l, []]));
+    for (const entry of filtered.matched) {
+      const targetLane = entry.td.checked ? 'done' : byLane.has(entry.lane) ? entry.lane : 'next';
+      if (byLane.has(targetLane)) byLane.get(targetLane).push(entry);
+    }
+
+    const docsStripHtml = renderTodosMountedDocsStripHtml(data, t, busyAttr);
+    const nonEmptyLanes = laneOrder.filter((l) => (byLane.get(l) || []).length > 0);
+    if (!nonEmptyLanes.length) {
+      const hasAnyItems = (Number(data?.counts?.total) || 0) > 0;
+      const isFiltered =
+        todoLaneFilter !== 'all' || Boolean(String(todoSearchQuery || '').trim()) || todoSourceFilter !== 'all';
+      return `
+        ${docsStripHtml}
+        <div class="pt-todos-empty">
+          <div class="pt-todos-empty-title">${esc(t.todoEmptyTitle)}</div>
+          <div class="pt-todos-empty-desc">${esc(hasAnyItems && isFiltered ? t.todoFilterEmptyDesc : t.todoEmptyDesc)}</div>
+          ${
+            hasAnyItems && isFiltered
+              ? `<button type="button" class="btn-secondary btn-xs" data-action="todos-reset-filters">${esc(t.todoResetFiltersBtn)}</button>`
+              : `<button type="button" class="btn-secondary btn-xs" data-action="todos-mount-doc">${esc(t.todoMountDocBtn)}</button>`
+          }
+        </div>
+      `;
+    }
+
+    const lanesHtml = nonEmptyLanes
+      .map((laneKey) => {
+        const entries = byLane.get(laneKey) || [];
+        const rowsHtml = entries
+          .map(({ src, td, itemKey }) => {
+            const isDone = Boolean(td.checked);
+            const isSel = !isDone && todoSelectedMap.has(itemKey);
+            const notesList = Array.isArray(td.noteLines) ? td.noteLines : [];
+            const notesExpanded = notesList.length > 0 && todoExpandedNotesSet.has(itemKey);
+            const secBread = formatTodoSectionBreadcrumb(td);
+            const srcBadge =
+              src.kind === 'task'
+                ? src.localId || src.taskKey
+                : t.todoDocKindBadge;
+            const srcTitleShort =
+              src.kind === 'task'
+                ? `${srcBadge} ${src.title || ''}`.trim()
+                : src.title || src.localId || '';
+            const decPillsHtml = renderTodoDecisionPillsHtml(src, t, { diamond: false });
+            const notesToggleHtml =
+              notesList.length > 0
+                ? `<button type="button" class="pt-todo-notes-btn${notesExpanded ? ' is-open' : ''}" data-action="todos-toggle-notes" data-item-key="${esc(itemKey)}">${esc(notesExpanded ? t.todoCollapseNotes : typeof t.todoExpandNotes === 'function' ? t.todoExpandNotes(notesList.length) : `Notes (${notesList.length})`)}</button>`
+                : '';
+            const notesBodyHtml = notesExpanded
+              ? `<div class="pt-todo-notes">${notesList
+                  .map((nl) => `<div class="pt-todo-note-line">${renderInlineMd(nl)}</div>`)
+                  .join('')}</div>`
+                : '';
+            const openSourceBtn =
+              src.kind === 'task' && src.taskKey
+                ? `<button type="button" class="row-act" data-action="todos-open-dossier" data-task-key="${esc(src.taskKey)}">${esc(t.todoOpenDossierBtn)}</button>`
+                : src.filePath
+                  ? `<button type="button" class="row-act" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}">${esc(t.todoOpenDocBtn)}</button>`
+                  : '';
+            return `
+              <div class="pt-todo-row${isDone ? ' is-done' : ''}${isSel ? ' is-selected' : ''}" data-item-key="${esc(itemKey)}" data-source-id="${esc(src.sourceId)}">
+                <div class="pt-todo-left-ctrls">
+                  ${
+                    !isDone
+                      ? `<button type="button" role="checkbox" aria-checked="${isSel ? 'true' : 'false'}" class="pt-todo-sel-pill${isSel ? ' is-selected' : ''}" data-action="todos-select" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}" title="${esc(t.todoSelectedCount(todoSelectedMap.size || 1))}"${busyAttr}><span aria-hidden="true">${isSel ? '✓' : ''}</span></button>`
+                      : '<span class="pt-todo-sel-spacer" aria-hidden="true"></span>'
+                  }
+                  <input type="checkbox" class="pt-todo-chk" data-action="todos-toggle" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${isDone ? ' checked' : ''}${busyAttr} aria-label="${esc(td.text || '')}" />
+                </div>
+                <div class="pt-todo-main">
+                  <div class="pt-todo-headline">
+                    ${renderTodoPriorityPillHtml(td.priorityTag)}
+                    <div class="pt-todo-text${isDone ? ' is-done' : ''}">${renderInlineMd(String(td.text || ''))}</div>
+                  </div>
+                  <div class="pt-todo-meta">
+                    <span class="pt-todo-src-pill${src.kind === 'checklist_doc' ? ' is-doc' : ''}" title="${esc(srcTitleShort)}">${esc(srcTitleShort)}</span>
+                    ${secBread ? `<span class="pt-todo-sec-pill" title="${esc(secBread)}">${esc(secBread)}</span>` : ''}
+                    ${notesToggleHtml}
+                  </div>
+                  ${notesBodyHtml}
+                </div>
+                <div class="pt-todo-right">
+                  ${decPillsHtml}
+                  <div class="pt-todo-row-acts">
+                    ${!isDone ? `<button type="button" class="row-act act-primary" data-action="todos-advance-one" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(t.todoAdvanceBtn)}</button>` : ''}
+                    ${!isDone ? `<button type="button" class="row-act" data-action="todos-dispatch-one" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(t.todoDispatchBtn)}</button>` : ''}
+                    ${openSourceBtn}
+                  </div>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+        return `
+          <section class="pt-todos-lane" data-lane="${esc(laneKey)}">
+            <div class="pt-todos-lane-hdr">
+              <span class="pt-todos-lane-dot is-${esc(laneKey)}" aria-hidden="true"></span>
+              <span class="pt-todos-lane-title">${esc(laneLabels[laneKey] || laneKey)}</span>
+              <span class="pt-todos-lane-cnt tabular">${entries.length}</span>
+            </div>
+            <div class="pt-todos-lane-rows">${rowsHtml}</div>
+          </section>
+        `;
+      })
+      .join('');
+
+    return `
+      ${docsStripHtml}
+      <div class="pt-todos-list-surface">${lanesHtml}</div>
+    `;
+  }
+
+  function computeGanttTimelineBounds(sources) {
+    let minMs = Infinity;
+    let maxMs = -Infinity;
+    const parseMs = (iso) => {
+      if (!iso) return 0;
+      const ms = Date.parse(iso);
+      return Number.isFinite(ms) ? ms : 0;
+    };
+    const nowMs = Date.now();
+    for (const src of sources) {
+      const cMs = parseMs(src?.createdAt);
+      const uMs = parseMs(src?.updatedAt);
+      if (cMs > 0 && cMs < minMs) minMs = cMs;
+      if (uMs > 0 && uMs > maxMs) maxMs = uMs;
+      const ths = Array.isArray(src?.activeThreads) ? src.activeThreads : [];
+      for (const th of ths) {
+        const tc = parseMs(th?.createdAt);
+        const tu = parseMs(th?.updatedAt);
+        if (tc > 0 && tc < minMs) minMs = tc;
+        if (tu > 0 && tu > maxMs) maxMs = tu;
+      }
+    }
+    if (!Number.isFinite(minMs)) minMs = nowMs - 3600_000;
+    if (!Number.isFinite(maxMs) || maxMs < minMs) maxMs = nowMs;
+    if (nowMs > maxMs) maxMs = nowMs;
+    const span = Math.max(60_000, maxMs - minMs);
+    return { minMs, maxMs, span, nowMs };
+  }
+
+  function computeGanttItemPosition(item, idxInSrc, totalInSrc, src, mode, bounds) {
+    if (mode === 'time') {
+      const linkedIds = Array.isArray(item.td?.linkedThreadIds) ? item.td.linkedThreadIds : [];
+      const activeThreads = Array.isArray(src?.activeThreads) ? src.activeThreads : [];
+      let matchedTh = null;
+      for (const tid of linkedIds) {
+        const low = String(tid || '').toLowerCase();
+        matchedTh = activeThreads.find(
+          (th) =>
+            String(th?.localId || '').toLowerCase() === low ||
+            String(th?.threadId || '').toLowerCase() === low,
+        );
+        if (matchedTh) break;
+      }
+      if (!matchedTh && item.lane === 'running' && activeThreads.length > 0) {
+        matchedTh =
+          activeThreads.find((th) => th && (th.runState === 'running' || th.runState === 'waiting')) ||
+          activeThreads[0];
+      }
+      if (matchedTh) {
+        const sMs = Date.parse(matchedTh.createdAt || src.createdAt || '') || bounds.minMs;
+        const eMs =
+          Date.parse(matchedTh.updatedAt || '') ||
+          (matchedTh.durationMs ? sMs + Number(matchedTh.durationMs) : bounds.nowMs);
+        const leftPct = Math.max(2, Math.min(82, ((sMs - bounds.minMs) / bounds.span) * 84));
+        const rightPct = Math.max(leftPct + 12, Math.min(92, ((eMs - bounds.minMs) / bounds.span) * 86 + 6));
+        return {
+          leftPct: Number(leftPct.toFixed(1)),
+          widthPct: Number(Math.max(11, rightPct - leftPct).toFixed(1)),
+          durationText: formatTodoDurationShort(matchedTh.durationMs || eMs - sMs),
+        };
+      }
+      if (item.td.checked) {
+        const frac = totalInSrc > 1 ? idxInSrc / totalInSrc : 0.2;
+        const leftPct = Math.round(6 + frac * 62);
+        return { leftPct, widthPct: 16, durationText: '' };
+      }
+      if (item.lane === 'next' || item.lane === 'running') {
+        return { leftPct: 76, widthPct: 18, durationText: '' };
+      }
+      return { leftPct: 84, widthPct: 14, durationText: '' };
+    }
+    // Phase mode: 6 columns (0..100%), focus baseline at 34%
+    if (item.td.checked) {
+      const donePos = totalInSrc > 1 ? (idxInSrc / Math.max(1, totalInSrc - 1)) * 18 : 6;
+      return { leftPct: Math.round(4 + donePos), widthPct: 18, durationText: '' };
+    }
+    if (item.lane === 'running') {
+      return { leftPct: 28, widthPct: 28, durationText: '' };
+    }
+    if (item.lane === 'next') {
+      const nOffset = Math.min(18, (idxInSrc % 3) * 6);
+      return { leftPct: 33 + nOffset, widthPct: 24, durationText: '' };
+    }
+    const secIdx = Number(item.td.sectionOrder) || idxInSrc;
+    const bStart = 56 + ((secIdx % 4) * 7);
+    return { leftPct: Math.min(82, bStart), widthPct: 17, durationText: '' };
+  }
+
+  function renderTodosGanttViewHtml(data, filtered, t, busyAttr) {
+    const grouped = new Map();
+    for (const entry of filtered.matched) {
+      if (!grouped.has(entry.src.sourceId)) {
+        grouped.set(entry.src.sourceId, { src: entry.src, items: [] });
+      }
+      grouped.get(entry.src.sourceId).items.push(entry);
+    }
+    const groups = [...grouped.values()];
+    if (!groups.length) {
+      return `
+        <div class="pt-todos-empty">
+          <div class="pt-todos-empty-title">${esc(t.todoEmptyTitle)}</div>
+          <div class="pt-todos-empty-desc">${esc(t.todoGanttTrackEmpty || t.todoFilterEmptyDesc)}</div>
+          <button type="button" class="btn-secondary btn-xs" data-action="todos-reset-filters">${esc(t.todoResetFiltersBtn)}</button>
+        </div>
+      `;
+    }
+    const gMode = typeof todoGanttMode !== 'undefined' && todoGanttMode === 'time' ? 'time' : 'phase';
+    const allSources = groups.map((g) => g.src);
+    const bounds = computeGanttTimelineBounds(allSources);
+    const nowLinePct = gMode === 'time' ? 92 : 34;
+
+    const colHeaders =
+      gMode === 'time'
+        ? [
+            new Date(bounds.minMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            '+20%',
+            '+40%',
+            '+60%',
+            '+80%',
+            'Now',
+          ]
+        : ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
+
+    let inspectedEntry = null;
+    if (todoSelectedGanttItemKey) {
+      for (const g of groups) {
+        const hit = g.items.find((it) => it.itemKey === todoSelectedGanttItemKey);
+        if (hit) {
+          inspectedEntry = hit;
+          break;
+        }
+      }
+    }
+
+    const rowsHtml = groups
+      .map(({ src, items }) => {
+        const isCollapsed = todoCollapsedGanttSources.has(src.sourceId);
+        const chevSvg = isCollapsed ? ICONS.chevronRight : ICONS.chevronDown;
+        const doneCnt = Number(src.doneCount) || 0;
+        const totalCnt = Math.max(1, Number(src.totalCount) || items.length);
+        const pct = Math.round((doneCnt / totalCnt) * 100);
+        const srcBadge =
+          src.kind === 'task' ? src.localId || src.taskKey : t.todoDocKindBadge;
+        const decDiamondsHtml = renderTodoDecisionPillsHtml(src, t, { diamond: true });
+        const summaryBarLeft = gMode === 'time' ? 6 : 6;
+        const summaryBarWidth = Math.max(12, Math.min(88, Math.round(14 + pct * 0.68)));
+
+        const srcRowHtml = `
+          <div class="pt-gantt-row is-source${isCollapsed ? ' is-collapsed' : ''}" data-source-id="${esc(src.sourceId)}">
+            <div class="pt-gantt-left-cell">
+              <button type="button" class="pt-gantt-collapse-btn" data-action="todos-gantt-collapse" data-source-id="${esc(src.sourceId)}" aria-expanded="${isCollapsed ? 'false' : 'true'}">${chevSvg}</button>
+              <span class="pt-gantt-src-tag${src.kind === 'checklist_doc' ? ' is-doc' : ''}">${esc(srcBadge)}</span>
+              <span class="pt-gantt-src-title" title="${esc(src.title)}">${esc(src.title)}</span>
+              <span class="pt-gantt-src-cnt tabular">${doneCnt}/${src.totalCount || items.length}</span>
+            </div>
+            <div class="pt-gantt-track-cell">
+              <div class="pt-gantt-grid-cols" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+              <div class="pt-gantt-now-line" style="left:${nowLinePct}%" aria-hidden="true"></div>
+              <div class="pt-gantt-summary-bar" style="left:${summaryBarLeft}%;width:${summaryBarWidth}%">
+                <div class="pt-gantt-summary-fill" style="width:${pct}%"></div>
+              </div>
+              ${
+                decDiamondsHtml
+                  ? `<div class="pt-gantt-dec-pin" style="left:${nowLinePct}%">${decDiamondsHtml}</div>`
+                  : ''
+              }
+            </div>
+          </div>
+        `;
+
+        if (isCollapsed) return srcRowHtml;
+
+        const stepRowsHtml = items
+          .map((item, idx) => {
+            const pos = computeGanttItemPosition(item, idx, items.length, src, gMode, bounds);
+            const isSel = todoSelectedGanttItemKey === item.itemKey;
+            const statusCls = item.td.checked
+              ? 'is-done'
+              : item.lane === 'running'
+                ? 'is-running'
+                : item.lane === 'backlog'
+                  ? 'is-backlog'
+                  : 'is-next';
+            const cleanTxt = stripMarkdownForDispatchTitle(item.td.text || '');
+            const secHeading = String(item.td.sectionHeading || '').trim();
+            const showConnector = idx < items.length - 1;
+            return `
+              <div class="pt-gantt-row is-step${isSel ? ' is-selected' : ''}" data-item-key="${esc(item.itemKey)}">
+                <div class="pt-gantt-left-cell is-step">
+                  <input type="checkbox" class="pt-todo-chk" data-action="todos-toggle" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(item.itemKey)}"${item.td.checked ? ' checked' : ''}${busyAttr} aria-label="${esc(cleanTxt)}" />
+                  <button type="button" class="pt-gantt-step-lbl" data-action="todos-gantt-select" data-item-key="${esc(item.itemKey)}" title="${esc(cleanTxt)}">${esc(cleanTxt)}</button>
+                </div>
+                <div class="pt-gantt-track-cell">
+                  <div class="pt-gantt-grid-cols" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+                  <div class="pt-gantt-now-line" style="left:${nowLinePct}%" aria-hidden="true"></div>
+                  ${showConnector ? `<span class="pt-gantt-dep-line" style="left:${Math.min(92, pos.leftPct + pos.widthPct / 2)}%" aria-hidden="true"></span>` : ''}
+                  <button type="button" class="pt-gantt-bar ${statusCls}${isSel ? ' is-selected' : ''}" data-action="todos-gantt-select" data-item-key="${esc(item.itemKey)}" style="left:${pos.leftPct}%;width:${pos.widthPct}%" title="${esc(cleanTxt)}">
+                    <span class="pt-gantt-bar-label">${esc(secHeading || cleanTxt)}</span>
+                    ${pos.durationText ? `<span class="pt-gantt-bar-dur tabular">${esc(pos.durationText)}</span>` : ''}
+                  </button>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+
+        return srcRowHtml + stepRowsHtml;
+      })
+      .join('');
+
+    let inspectorHtml = `<div class="pt-gantt-inspector is-empty">${esc(t.todoGanttInspectorEmpty)}</div>`;
+    if (inspectedEntry) {
+      const { src, td, lane, itemKey } = inspectedEntry;
+      const isDone = Boolean(td.checked);
+      const secBread = formatTodoSectionBreadcrumb(td);
+      const notesList = Array.isArray(td.noteLines) ? td.noteLines : [];
+      const srcBadge = src.kind === 'task' ? src.localId || src.taskKey : t.todoDocKindBadge;
+      const laneText =
+        isDone
+          ? t.todoLaneDone
+          : lane === 'running'
+            ? t.todoLaneRunning
+            : lane === 'backlog'
+              ? t.todoLaneBacklog
+              : t.todoLaneNext;
+      const openBtn =
+        src.kind === 'task' && src.taskKey
+          ? `<button type="button" class="row-act" data-action="todos-open-dossier" data-task-key="${esc(src.taskKey)}">${esc(t.todoOpenDossierBtn)}</button>`
+          : src.filePath
+            ? `<button type="button" class="row-act" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}">${esc(t.todoOpenDocBtn)}</button>`
+            : '';
+      inspectorHtml = `
+        <div class="pt-gantt-inspector" data-item-key="${esc(itemKey)}">
+          <div class="pt-gantt-insp-top">
+            <span class="pt-gantt-insp-status is-${esc(isDone ? 'done' : lane)}">${esc(laneText)}</span>
+            <span class="pt-todo-src-pill${src.kind === 'checklist_doc' ? ' is-doc' : ''}">${esc(srcBadge)} ${esc(src.title || '')}</span>
+            ${secBread ? `<span class="pt-todo-sec-pill">${esc(secBread)}</span>` : ''}
+            ${renderTodoPriorityPillHtml(td.priorityTag)}
+            ${renderTodoDecisionPillsHtml(src, t, { diamond: false })}
+          </div>
+          <div class="pt-gantt-insp-text">${renderInlineMd(String(td.text || ''))}</div>
+          ${
+            notesList.length > 0
+              ? `<div class="pt-todo-notes">${notesList.map((nl) => `<div class="pt-todo-note-line">${renderInlineMd(nl)}</div>`).join('')}</div>`
+              : ''
+          }
+          <div class="pt-gantt-insp-acts">
+            <button type="button" class="row-act act-ok" data-action="todos-toggle" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(isDone ? t.todoToggleDoneShow : t.dossierFocusMarkDoneBtn)}</button>
+            ${!isDone ? `<button type="button" class="row-act act-primary" data-action="todos-advance-one" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(t.todoAdvanceBtn)}</button>` : ''}
+            ${!isDone ? `<button type="button" class="row-act" data-action="todos-dispatch-one" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(t.todoDispatchBtn)}</button>` : ''}
+            ${openBtn}
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="pt-gantt-surface" data-gantt-mode="${esc(gMode)}">
+        <div class="pt-gantt-scroll">
+          <div class="pt-gantt-header">
+            <div class="pt-gantt-left-cell is-hdr">${esc(t.todoGanttColSource)}</div>
+            <div class="pt-gantt-track-cell is-hdr">
+              <div class="pt-gantt-grid-cols">${colHeaders.map((c) => `<span>${esc(c)}</span>`).join('')}</div>
+              <div class="pt-gantt-now-badge" style="left:${nowLinePct}%">${esc(t.todoGanttNowLabel)}</div>
+            </div>
+          </div>
+          <div class="pt-gantt-rows">${rowsHtml}</div>
+        </div>
+        ${inspectorHtml}
+      </div>
+    `;
+  }
+
+  function renderTodosBatchFloatHtml(t, busyAttr) {
+    const cnt = todoSelectedMap.size;
+    if (cnt <= 0 || todoViewMode === 'gantt') return '';
+    return `
+      <div id="pt-todos-batch-float" class="pt-todos-batch-float" role="region" aria-label="${esc(t.todoSelectedCount(cnt))}">
+        <span class="pt-todos-batch-cnt tabular">${esc(t.todoSelectedCount(cnt))}</span>
+        <input id="pt-todos-batch-note" type="text" class="pt-todos-batch-input" value="${esc(todoBatchAdvanceNote)}" maxlength="1200" autocomplete="off" placeholder="${esc(t.todoBatchAdvanceNotePh)}" aria-label="${esc(t.todoBatchAdvanceNotePh)}"${busyAttr} />
+        <div class="pt-todos-batch-acts">
+          <button type="button" class="btn-secondary btn-xs" data-action="todos-clear-select"${busyAttr}>${esc(t.todoClearSelBtn)}</button>
+          <button type="button" class="btn-solid btn-xs" data-action="todos-batch-advance"${busyAttr}>${esc(t.todoBatchAdvanceConfirm)}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderTodosWorkbenchPane({ bodyOnly = false } = {}) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const pane = document.getElementById('todos-pane');
+    if (!pane) return;
+    const t = typeof L === 'function' ? L() : {};
+    if (typeof bindTodosWorkbenchEvents === 'function') {
+      bindTodosWorkbenchEvents(pane);
+    }
+    const supported =
+      typeof supportsTaskTodosWorkbench === 'function' && supportsTaskTodosWorkbench();
+    if (!supported) {
+      pane.innerHTML = `<div class="pt-todos-empty"><div class="pt-todos-empty-desc">${esc(t.todoUnsupportedBanner)}</div></div>`;
+      return;
+    }
+
+    const data = taskTodosData;
+    const filtered = collectFilteredTodoItems(data);
+    const busyAttr = taskTodosActionBusy ? ' disabled' : '';
+    const vMode = typeof todoViewMode !== 'undefined' && todoViewMode === 'gantt' ? 'gantt' : 'list';
+    const gMode = typeof todoGanttMode !== 'undefined' && todoGanttMode === 'time' ? 'time' : 'phase';
+
+    let bodyHtml = '';
+    if (taskTodosLoading && !data) {
+      bodyHtml = `<div class="pt-todos-loading">${ICONS.rowSpinner}<span>${esc(t.todoLoadingLabel)}</span></div>`;
+    } else if (taskTodosError && !data) {
+      bodyHtml = `
+        <div class="thread-load-err pt-todos-err">
+          <div class="thread-load-err-title">${esc(t.todoLoadErrTitle)}</div>
+          <div class="thread-load-err-msg">${esc(taskTodosError)}</div>
+          <button type="button" class="btn-retry-thread" data-action="todos-retry">${esc(t.dossierRetryBtn)}</button>
+        </div>
+      `;
+    } else if (vMode === 'gantt') {
+      bodyHtml = renderTodosGanttViewHtml(data, filtered, t, busyAttr);
+    } else {
+      bodyHtml = renderTodosListViewHtml(data, filtered, t, busyAttr);
+    }
+
+    const batchHtml = renderTodosBatchFloatHtml(t, busyAttr);
+    const existingBody = pane.querySelector?.('#pt-todos-body');
+    const existingBatch = pane.querySelector?.('#pt-todos-batch-float-wrap');
+    if (bodyOnly && existingBody && existingBatch) {
+      existingBody.innerHTML = bodyHtml;
+      existingBatch.innerHTML = batchHtml;
+      return;
+    }
+
+    const sources = Array.isArray(data?.sources) ? data.sources : [];
+    const taskOpts = sources
+      .filter((s) => s && s.kind === 'task')
+      .map(
+        (s) =>
+          `<option value="${esc(s.sourceId)}"${todoSourceFilter === s.sourceId ? ' selected' : ''}>${esc(`[${s.localId || s.taskKey}] ${s.title || ''}`)}</option>`,
+      )
+      .join('');
+    const docOpts = sources
+      .filter((s) => s && s.kind === 'checklist_doc')
+      .map(
+        (s) =>
+          `<option value="${esc(s.sourceId)}"${todoSourceFilter === s.sourceId ? ' selected' : ''}>${esc(s.title || s.filePath || s.docId)}</option>`,
+      )
+      .join('');
+
+    const lanePills = [
+      { key: 'all', label: t.todoLaneAllOpen, count: filtered.laneCounts.open },
+      { key: 'next', label: t.todoLaneNext, count: filtered.laneCounts.next },
+      { key: 'running', label: t.todoLaneRunning, count: filtered.laneCounts.running },
+      { key: 'backlog', label: t.todoLaneBacklog, count: filtered.laneCounts.backlog },
+    ];
+
+    const toolbarHtml = `
+      <div class="pt-todos-toolbar">
+        <div class="pt-todos-toolbar-top">
+          <div class="pt-todos-seg-wrap">
+            <div class="pt-todos-seg" role="tablist" aria-label="${esc(t.todoWorkbenchTitle)}">
+              <button type="button" role="tab" class="pt-todos-seg-btn${vMode === 'list' ? ' active' : ''}" aria-selected="${vMode === 'list' ? 'true' : 'false'}" data-action="todos-set-view" data-view="list">${ICONS.list}<span>${esc(t.todoViewListLabel)}</span></button>
+              <button type="button" role="tab" class="pt-todos-seg-btn${vMode === 'gantt' ? ' active' : ''}" aria-selected="${vMode === 'gantt' ? 'true' : 'false'}" data-action="todos-set-view" data-view="gantt">${ICONS.gantt}<span>${esc(t.todoViewGanttLabel)}</span></button>
+            </div>
+            ${
+              vMode === 'gantt'
+                ? `<div class="pt-todos-subseg" role="group">
+                    <button type="button" class="pt-todos-subseg-btn${gMode === 'phase' ? ' active' : ''}" data-action="todos-set-gantt-mode" data-gantt-mode="phase">${esc(t.todoGanttPhaseLabel)}</button>
+                    <button type="button" class="pt-todos-subseg-btn${gMode === 'time' ? ' active' : ''}" data-action="todos-set-gantt-mode" data-gantt-mode="time">${esc(t.todoGanttTimeLabel)}</button>
+                  </div>`
+                : ''
+            }
+          </div>
+          <div class="pt-todos-toolbar-right">
+            <button type="button" class="row-act pt-todos-done-btn${todoShowDone ? ' is-active' : ''}" data-action="todos-toggle-done" aria-pressed="${todoShowDone ? 'true' : 'false'}">${esc(todoShowDone ? t.todoToggleDoneHide : t.todoToggleDoneShow)}</button>
+            <button type="button" class="row-act act-primary pt-todos-mount-btn" data-action="todos-mount-doc">${ICONS.linkDoc}<span>${esc(t.todoMountDocBtn)}</span></button>
+          </div>
+        </div>
+        <div class="pt-todos-toolbar-filters">
+          <div class="pt-todos-lane-pills">
+            ${lanePills
+              .map(
+                (p) =>
+                  `<button type="button" class="pt-todos-lane-pill${todoLaneFilter === p.key ? ' active' : ''}" data-action="todos-set-lane" data-lane="${esc(p.key)}"><span>${esc(p.label)}</span><span class="tabular">${p.count}</span></button>`,
+              )
+              .join('')}
+          </div>
+          <div class="pt-todos-filter-inputs">
+            <select id="pt-todos-source-filter" class="pt-todos-source-select" aria-label="${esc(t.todoSourceFilterAll)}">
+              <option value="all"${todoSourceFilter === 'all' ? ' selected' : ''}>${esc(t.todoSourceFilterAll)}</option>
+              ${taskOpts ? `<optgroup label="${esc(t.todoSourceTasksGroup)}">${taskOpts}</optgroup>` : ''}
+              ${docOpts ? `<optgroup label="${esc(t.todoSourceDocsGroup)}">${docOpts}</optgroup>` : ''}
+            </select>
+            <div class="pt-todos-search-wrap">
+              <input id="pt-todos-search" type="search" class="pt-todos-search-input" value="${esc(todoSearchQuery)}" maxlength="200" autocomplete="off" placeholder="${esc(t.todoSearchPh)}" aria-label="${esc(t.todoSearchPh)}" />
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    pane.innerHTML = `
+      ${toolbarHtml}
+      <div id="pt-todos-body">${bodyHtml}</div>
+      <div id="pt-todos-batch-float-wrap">${batchHtml}</div>
+    `;
+  }
+
+  function bindTodosWorkbenchEvents(pane) {
+    if (!pane || pane.dataset?.todosEventsBound === '1') return;
+    if (pane.dataset) pane.dataset.todosEventsBound = '1';
+    if (typeof bindStreamInteractiveElements === 'function') {
+      bindStreamInteractiveElements(pane);
+    }
+
+    pane.addEventListener('compositionstart', (e) => {
+      if (e.target?.id === 'pt-todos-search') todoImeComposing = true;
+    });
+    pane.addEventListener('compositionend', (e) => {
+      if (e.target?.id === 'pt-todos-search') {
+        todoImeComposing = false;
+        todoSearchQuery = String(e.target.value || '');
+        renderTodosWorkbenchPane({ bodyOnly: true });
+      }
+    });
+
+    pane.addEventListener('input', (e) => {
+      const target = e.target;
+      if (!target) return;
+      if (target.id === 'pt-todos-search') {
+        todoSearchQuery = String(target.value || '');
+        if (!todoImeComposing) renderTodosWorkbenchPane({ bodyOnly: true });
+        return;
+      }
+      if (target.id === 'pt-todos-batch-note') {
+        todoBatchAdvanceNote = String(target.value || '');
+        return;
+      }
+      const docSrcId = target.dataset?.docAddInput;
+      if (docSrcId) {
+        todoDocAddDraftBySource.set(docSrcId, String(target.value || ''));
+      }
+    });
+
+    pane.addEventListener('change', (e) => {
+      const target = e.target;
+      if (!target) return;
+      if (target.id === 'pt-todos-source-filter') {
+        todoSourceFilter = String(target.value || 'all');
+        renderTodosWorkbenchPane({ bodyOnly: true });
+        return;
+      }
+      if (target.dataset?.action === 'todos-toggle') {
+        const srcId = String(target.dataset?.sourceId || '').trim();
+        const itemKey = String(target.dataset?.itemKey || '').trim();
+        if (srcId && itemKey) {
+          toggleTodoWorkbenchItem(srcId, itemKey, target);
+        }
+      }
+    });
+
+    pane.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      const target = e.target;
+      if (!target) return;
+      const docSrcId = target.dataset?.docAddInput;
+      if (docSrcId) {
+        e.preventDefault?.();
+        submitTodoDocAdd(docSrcId, target);
+        return;
+      }
+      if (target.id === 'pt-todos-batch-note' && todoSelectedMap.size > 0) {
+        e.preventDefault?.();
+        advanceTodoWorkbenchItems([...todoSelectedMap.values()], todoBatchAdvanceNote, {
+          clearSelection: true,
+        });
+      }
+    });
+
+    pane.addEventListener('click', (e) => {
+      if (typeof handleThreadRefClickEvent === 'function' && handleThreadRefClickEvent(e)) {
+        return;
+      }
+      const actionEl =
+        e.target?.closest?.('[data-action]') || (e.target?.dataset?.action ? e.target : null);
+      if (!actionEl) return;
+      const action = String(actionEl.dataset?.action || '');
+      if (!action || action === 'todos-toggle') return;
+      if (action === 'todos-retry') {
+        loadTaskTodos({ force: true, silent: false });
+        return;
+      }
+      if (action === 'todos-set-view') {
+        setTodoViewMode(actionEl.dataset?.view || 'list');
+        return;
+      }
+      if (action === 'todos-set-gantt-mode') {
+        setTodoGanttMode(actionEl.dataset?.ganttMode || 'phase');
+        return;
+      }
+      if (action === 'todos-toggle-done') {
+        todoShowDone = !todoShowDone;
+        renderTodosWorkbenchPane({ bodyOnly: false });
+        return;
+      }
+      if (action === 'todos-set-lane') {
+        todoLaneFilter = String(actionEl.dataset?.lane || 'all');
+        renderTodosWorkbenchPane({ bodyOnly: false });
+        return;
+      }
+      if (action === 'todos-reset-filters') {
+        todoLaneFilter = 'all';
+        todoSearchQuery = '';
+        todoSourceFilter = 'all';
+        todoShowDone = false;
+        renderTodosWorkbenchPane({ bodyOnly: false });
+        return;
+      }
+      if (action === 'todos-mount-doc') {
+        openMountChecklistDocModal(actionEl);
+        return;
+      }
+      if (action === 'todos-unmount-doc') {
+        const srcId = String(actionEl.dataset?.sourceId || '').trim();
+        if (srcId) unmountChecklistDocFromWorkbench(srcId);
+        return;
+      }
+      if (action === 'todos-doc-add') {
+        const srcId = String(actionEl.dataset?.sourceId || '').trim();
+        if (srcId) submitTodoDocAdd(srcId, actionEl);
+        return;
+      }
+      if (action === 'todos-select') {
+        const srcId = String(actionEl.dataset?.sourceId || '').trim();
+        const itemKey = String(actionEl.dataset?.itemKey || '').trim();
+        if (!srcId || !itemKey) return;
+        if (todoSelectedMap.has(itemKey)) {
+          todoSelectedMap.delete(itemKey);
+        } else {
+          const { src, td } = findTodoWorkbenchSourceAndItem(srcId, itemKey);
+          if (src && td && !td.checked) {
+            todoSelectedMap.set(itemKey, {
+              key: itemKey,
+              kind: src.kind,
+              sourceId: src.sourceId,
+              taskKey: src.taskKey || '',
+              docId: src.docId || '',
+              filePath: src.filePath || '',
+              taskLocalId: src.localId || '',
+              sourceTitle: src.title || '',
+              selector: td.selector || td.lineHash || '',
+              todoIndex: Number(td.todoIndex),
+              lineIndex: Number(td.lineIndex),
+              expectedBaseSha256: String(src.contentSha256 || ''),
+              text: String(td.text || ''),
+            });
+          }
+        }
+        renderTodosWorkbenchPane({ bodyOnly: true });
+        return;
+      }
+      if (action === 'todos-clear-select') {
+        todoSelectedMap.clear();
+        todoBatchAdvanceNote = '';
+        renderTodosWorkbenchPane({ bodyOnly: true });
+        return;
+      }
+      if (action === 'todos-batch-advance') {
+        if (todoSelectedMap.size > 0) {
+          advanceTodoWorkbenchItems([...todoSelectedMap.values()], todoBatchAdvanceNote, {
+            clearSelection: true,
+          });
+        }
+        return;
+      }
+      if (action === 'todos-advance-one') {
+        const srcId = String(actionEl.dataset?.sourceId || '').trim();
+        const itemKey = String(actionEl.dataset?.itemKey || '').trim();
+        const { src, td } = findTodoWorkbenchSourceAndItem(srcId, itemKey);
+        if (src && td && !td.checked) {
+          advanceTodoWorkbenchItems(
+            [
+              {
+                sourceId: src.sourceId,
+                selector: td.selector || td.lineHash || '',
+                todoIndex: Number(td.todoIndex),
+                lineIndex: Number(td.lineIndex),
+                expectedBaseSha256: String(src.contentSha256 || ''),
+              },
+            ],
+            '',
+            { clearSelection: false },
+          );
+        }
+        return;
+      }
+      if (action === 'todos-dispatch-one') {
+        const srcId = String(actionEl.dataset?.sourceId || '').trim();
+        const itemKey = String(actionEl.dataset?.itemKey || '').trim();
+        const { src, td } = findTodoWorkbenchSourceAndItem(srcId, itemKey);
+        if (src && td) {
+          openDispatchDrawerForTodo({
+            taskKey: src.taskKey || '',
+            taskLocalId: src.localId || '',
+            taskTitle: src.title || '',
+            todoText: td.text || '',
+            sectionHeading: formatTodoSectionBreadcrumb(td),
+            sourcePath: src.filePath || src.briefPath || '',
+          });
+        }
+        return;
+      }
+      if (action === 'todos-open-dossier') {
+        const tk = String(actionEl.dataset?.taskKey || '').trim();
+        if (tk && typeof openTaskDossierDrawer === 'function') {
+          openTaskDossierDrawer(tk, { view: 'overview' });
+        }
+        return;
+      }
+      if (action === 'todos-open-doc') {
+        const fp = String(actionEl.dataset?.filePath || '').trim();
+        if (fp && typeof openTargetPathInMainEditor === 'function') {
+          openTargetPathInMainEditor(fp, '');
+        }
+        return;
+      }
+      if (action === 'todos-jump-decision') {
+        const decId = String(actionEl.dataset?.decisionId || '').trim();
+        if (decId) jumpToPendingDecision(decId);
+        return;
+      }
+      if (action === 'todos-toggle-notes') {
+        const itemKey = String(actionEl.dataset?.itemKey || '').trim();
+        if (itemKey) {
+          if (todoExpandedNotesSet.has(itemKey)) todoExpandedNotesSet.delete(itemKey);
+          else todoExpandedNotesSet.add(itemKey);
+          renderTodosWorkbenchPane({ bodyOnly: true });
+        }
+        return;
+      }
+      if (action === 'todos-gantt-collapse') {
+        const srcId = String(actionEl.dataset?.sourceId || '').trim();
+        if (srcId) {
+          if (todoCollapsedGanttSources.has(srcId)) todoCollapsedGanttSources.delete(srcId);
+          else todoCollapsedGanttSources.add(srcId);
+          renderTodosWorkbenchPane({ bodyOnly: true });
+        }
+        return;
+      }
+      if (action === 'todos-gantt-select') {
+        const itemKey = String(actionEl.dataset?.itemKey || '').trim();
+        if (itemKey) {
+          todoSelectedGanttItemKey = todoSelectedGanttItemKey === itemKey ? '' : itemKey;
+          renderTodosWorkbenchPane({ bodyOnly: true });
+        }
+      }
+    });
+  }
+
   // ---------- UI Event Bindings ----------
   function switchBoardTab(nextTab) {
     if (typeof hideSelectionQuotePopover === 'function') {
@@ -65287,17 +67663,26 @@
       cancelDossierTodoDrag({ flush: false });
     }
     const prevTab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
-    const targetTab = nextTab === 'library' || nextTab === 'archived' ? nextTab : 'threads';
-    document.querySelectorAll('.nav-tab').forEach((b) => {
+    const todoSupported =
+      typeof supportsTaskTodosWorkbench === 'function' && supportsTaskTodosWorkbench();
+    const targetTab =
+      nextTab === 'library' || nextTab === 'archived'
+        ? nextTab
+        : nextTab === 'todos' && todoSupported
+          ? 'todos'
+          : 'threads';
+    document.querySelectorAll('.nav-tab[data-tab]').forEach((b) => {
       const isAct = b.dataset?.tab === targetTab;
       b.classList.toggle('active', isAct);
       b.setAttribute('aria-selected', isAct ? 'true' : 'false');
     });
     currentTab = targetTab;
     const threadsPane = document.getElementById('threads-pane');
+    const todosPane = document.getElementById('todos-pane');
     const libraryPane = document.getElementById('library-pane');
     const archivedPane = document.getElementById('archived-pane');
     if (threadsPane) threadsPane.hidden = currentTab !== 'threads';
+    if (todosPane) todosPane.hidden = currentTab !== 'todos';
     if (libraryPane) libraryPane.hidden = currentTab !== 'library';
     if (archivedPane) archivedPane.hidden = currentTab !== 'archived';
     if (targetTab !== prevTab) {
@@ -65319,7 +67704,14 @@
       }
     }
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
-    if (currentTab === 'library') {
+    if (currentTab === 'todos') {
+      if (typeof renderTodosWorkbenchPane === 'function') {
+        renderTodosWorkbenchPane();
+      }
+      if (typeof loadTaskTodos === 'function') {
+        loadTaskTodos({ force: false });
+      }
+    } else if (currentTab === 'library') {
       loadMemory();
       refreshBoard(true);
     } else if (currentTab === 'archived') {
@@ -65415,7 +67807,7 @@
     }
   }
 
-  document.querySelectorAll('.nav-tab').forEach((tabBtn) => {
+  document.querySelectorAll('.nav-tab[data-tab]').forEach((tabBtn) => {
     tabBtn.addEventListener('click', () => {
       switchBoardTab(tabBtn.dataset?.tab || 'threads');
     });
@@ -66797,6 +69189,10 @@
       }
       if (typeof isCoordTaskModalMode === 'function' && isCoordTaskModalMode(ctx.mode)) {
         await submitCoordTaskModal(ctx);
+        return;
+      }
+      if (ctx.mode === 'mount_checklist_doc' && typeof submitMountChecklistDocModal === 'function') {
+        await submitMountChecklistDocModal(ctx);
         return;
       }
       if (ctx.mode === 'dossier_bg_apply') {

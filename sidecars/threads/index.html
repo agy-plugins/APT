@@ -93,6 +93,12 @@
         if (prefs.boardGroupMode === 'grouped' || prefs.boardGroupMode === 'flat') {
           writeLs('apt.boardGroupMode', prefs.boardGroupMode);
         }
+        if (prefs.todoViewMode === 'list' || prefs.todoViewMode === 'gantt') {
+          writeLs('apt.todoViewMode', prefs.todoViewMode);
+        }
+        if (prefs.todoGanttMode === 'phase' || prefs.todoGanttMode === 'time') {
+          writeLs('apt.todoGanttMode', prefs.todoGanttMode);
+        }
         if (typeof prefs.threadsSectionCollapsed === 'boolean') {
           writeLs('apt.threadsSectionCollapsed', prefs.threadsSectionCollapsed ? '1' : '0');
         }
@@ -192,6 +198,10 @@
           <span id="lbl-tab-threads">Threads</span>
           <span id="badge-waiting" class="tab-badge warn tabular"></span>
           <span id="cnt-threads" class="tab-count tabular"></span>
+        </button>
+        <button type="button" role="tab" class="nav-tab" data-tab="todos" id="tab-todos" aria-selected="false" hidden>
+          <span id="lbl-tab-todos">Todos</span>
+          <span id="cnt-todos" class="tab-count tabular"></span>
         </button>
         <button type="button" role="tab" class="nav-tab" data-tab="library" id="tab-library" aria-selected="false">
           <span id="lbl-tab-library">Library</span>
@@ -379,6 +389,9 @@
 
         <div id="threads-cards"></div>
       </div>
+
+      <!-- Tab 1b: Aggregated Todo Workbench (List & Gantt Dual Views) -->
+      <div id="todos-pane" class="pt-todos-pane" hidden></div>
 
       <!-- Tab 2: Library (Two-Tier Shared Project Memory & Active Git Worktrees) -->
       <div id="library-pane" hidden>
@@ -1677,6 +1690,17 @@
             <div id="coord-tasks-modal-link-list" class="pt-ctask-modal-link-list"></div>
           </div>
           <div id="coord-tasks-modal-archive-info" class="pt-ctask-modal-archive-info" hidden></div>
+        </div>
+        <div id="pt-modal-mount-doc-box" class="pt-todos-mount-modal" hidden>
+          <div class="field pt-ctask-modal-field">
+            <label id="lbl-pt-modal-mount-path" for="pt-modal-mount-path-input">Markdown checklist path</label>
+            <input id="pt-modal-mount-path-input" type="text" maxlength="600" autocomplete="off" spellcheck="false">
+            <div id="pt-modal-mount-path-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
+          </div>
+          <div class="field pt-ctask-modal-field">
+            <label id="lbl-pt-modal-mount-title" for="pt-modal-mount-title-input">Display title (optional)</label>
+            <input id="pt-modal-mount-title-input" type="text" maxlength="120" autocomplete="off">
+          </div>
         </div>
         <div id="pt-modal-warn" class="pt-modal-warn" hidden></div>
         <label id="pt-modal-remove-row" class="chk pt-modal-chk" hidden>
