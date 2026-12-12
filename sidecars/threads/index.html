@@ -1716,6 +1716,15 @@
             <input id="pt-modal-mount-title-input" type="text" maxlength="120" autocomplete="off">
           </div>
         </div>
+        <div id="pt-modal-todo-adv-box" class="pt-modal-todo-adv-box" hidden>
+          <div id="pt-modal-todo-adv-summary" class="pt-modal-todo-adv-summary"></div>
+          <div class="field pt-ctask-modal-field pt-modal-todo-adv-field">
+            <label id="lbl-pt-modal-todo-adv-note" for="pt-modal-todo-adv-note">Supplemental instruction or /command (optional)</label>
+            <input id="pt-modal-todo-adv-note" class="pt-modal-todo-adv-input" type="text" maxlength="1200" autocomplete="off">
+            <div id="pt-modal-todo-adv-chips" class="pt-todo-slash-chips" role="group"></div>
+            <div id="pt-modal-todo-adv-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
+          </div>
+        </div>
         <div id="pt-modal-warn" class="pt-modal-warn" hidden></div>
         <label id="pt-modal-remove-row" class="chk pt-modal-chk" hidden>
           <input id="pt-modal-remove-wt" type="checkbox">
@@ -1742,6 +1751,8 @@
       </div>
     </div>
   </div>
+
+  <div id="pt-todo-slash-menu" class="pt-slash-menu pt-todo-slash-menu" role="listbox" hidden></div>
 
   <script src="/app.js"></script>
 </body>

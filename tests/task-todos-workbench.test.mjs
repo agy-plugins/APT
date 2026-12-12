@@ -1004,6 +1004,12 @@ function createFullTodoWorkbenchHarness({
       set todoGanttAutoScrollPending(v) { todoGanttAutoScrollPending = Boolean(v); },
       get taskTodosLoaded() { return taskTodosLoaded; },
       set taskTodosLoaded(v) { taskTodosLoaded = v; },
+      get activeModalCtx() { return activeModalCtx; },
+      get todoSlashMenuOpen() { return todoSlashMenuOpen; },
+      get todoSlashFilteredItems() { return todoSlashFilteredItems; },
+      get slashCatalogState() { return slashCatalogState; },
+      openTodoAdvanceConfirmModal,
+      closePtModal,
     };
   })();
 `,
@@ -1088,6 +1094,33 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   assert.equal(decDiamondRuleMatch[0].includes('--pt-warn-soft'), false, '.pt-gantt-dec-diamond must use opaque surface mix');
   assert.match(decDiamondRuleMatch[0], /z-index:\s*2;/);
 
+  // tsk-081 Inspector pill left-clipping fix & unified advance modal + slash menu CSS/HTML guards
+  assert.match(
+    cssSrc,
+    /\.pt-todo-src-pill,\s*\.pt-todo-sec-pill\s*\{[\s\S]*?display:\s*block;[\s\S]*?min-width:\s*0;[\s\S]*?text-align:\s*left;[\s\S]*?overflow:\s*hidden;[\s\S]*?text-overflow:\s*ellipsis;[\s\S]*?white-space:\s*nowrap;/,
+  );
+  assert.match(
+    cssSrc,
+    /button\.pt-todo-src-pill,\s*button\.pt-todo-src-pill\.is-clickable\s*\{[\s\S]*?display:\s*block;[\s\S]*?min-width:\s*0;[\s\S]*?text-align:\s*left;[\s\S]*?justify-content:\s*flex-start;/,
+  );
+  assert.match(
+    cssSrc,
+    /\.pt-dossier-next-sec\s*\{[\s\S]*?display:\s*block;[\s\S]*?min-width:\s*0;[\s\S]*?text-align:\s*left;/,
+  );
+  assert.match(
+    cssSrc,
+    /\.pt-todo-dec-pill\s*\{[\s\S]*?justify-content:\s*flex-start;[\s\S]*?text-align:\s*left;[\s\S]*?text-overflow:\s*ellipsis;/,
+  );
+  assert.match(cssSrc, /\.pt-modal-todo-adv-box\s*\{/);
+  assert.match(cssSrc, /\.pt-todo-slash-chips\s*\{/);
+  assert.match(cssSrc, /button\.pt-todo-slash-chip\s*\{/);
+  assert.match(cssSrc, /\.pt-todo-slash-menu\s*\{[\s\S]*?position:\s*fixed;/);
+  assert.match(htmlSrc, /id="pt-modal-todo-adv-box"/);
+  assert.match(htmlSrc, /id="pt-modal-todo-adv-summary"/);
+  assert.match(htmlSrc, /id="pt-modal-todo-adv-note"/);
+  assert.match(htmlSrc, /id="pt-modal-todo-adv-chips"/);
+  assert.match(htmlSrc, /id="pt-todo-slash-menu"/);
+
   const i18nMatch = appSrc.match(/const I18N = \{[\s\S]*?\n  \};/);
   assert.ok(i18nMatch);
   const i18nCtx = {};
@@ -1110,6 +1143,17 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   assert.equal(i18nCtx.I18N.en.todoGanttPhaseCols.length, 6);
   assert.equal(i18nCtx.I18N['zh-CN'].todoGanttPhaseCols.length, 6);
   assert.equal(i18nCtx.I18N['zh-TW'].todoGanttPhaseCols.length, 6);
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    assert.ok(i18nCtx.I18N[loc].todoAdvanceModalTitle);
+    assert.ok(i18nCtx.I18N[loc].todoAdvanceModalConfirm);
+    assert.equal(typeof i18nCtx.I18N[loc].todoAdvanceModalSourceTask, 'function');
+    assert.equal(typeof i18nCtx.I18N[loc].todoAdvanceModalSourceDoc, 'function');
+    assert.ok(i18nCtx.I18N[loc].todoAdvanceModalNoteLabel);
+    assert.ok(i18nCtx.I18N[loc].todoAdvanceModalNotePh);
+    assert.ok(i18nCtx.I18N[loc].todoAdvanceModalHint);
+    assert.ok(i18nCtx.I18N[loc].todoAdvanceModalSlashGroup);
+    assert.ok(i18nCtx.I18N[loc].todoSlashBuiltinDescs?.goal);
+  }
 });
 
 test('Multi-section parser (prep_todo_checklist blueprint) & byte-preserving toggle/add writeback (#94)', async (t) => {
@@ -2705,4 +2749,464 @@ test('Backend R3 parity: live -> degraded -> live digest/progress match, /api/ta
   assert.equal(liveAfterDeleteSeeded.tasks[0].roadmapSummary.done, 1);
   assert.equal(degradedAfterDeleteSeeded.tasks[0].roadmapSummary.done, 1, 'Fallback sync updates liveTaskRoadmapCache instead of leaving stale 2/2');
   assert.equal(degradedAfterDeleteSeeded.tasksDigest, liveAfterDeleteSeeded.tasksDigest);
+});
+
+test('Backend slash-command forwarding in advance_todos & advance_multi_todos across 5 note variants (tsk-081)', async (t) => {
+  const env = createTempEnv(t, 'apt-todo-slash-back-');
+  const dbMod = await import('../lib/db.mjs');
+  const { storeMod, tasksMod, restore } = await importFreshModules(env);
+  t.after(restore);
+
+  await storeMod.initCoordinator({ workspacePath: env.repoDir, coordinatorId: 'coord-slash-1' });
+  const created = await storeMod.executeTaskAction({
+    workspacePath: env.repoDir,
+    action: 'create',
+    title: 'Slash Command Task',
+  });
+  const dossierPath = join(env.repoDir, '.agents', 'tasks', `${created.task.localId}.md`);
+  mkdirSync(dirname(dossierPath), { recursive: true });
+  writeFileSync(
+    dossierPath,
+    `# ${created.task.localId}\n\n## Roadmap & Todos\n- [ ] Step one for slash test\n- [ ] Step two for slash test\n`,
+    'utf8',
+  );
+  const extDocPath = join(env.repoDir, 'slash_doc.md');
+  writeFileSync(extDocPath, '# Slash Doc\n- [ ] External checklist step\n', 'utf8');
+  await storeMod.executeTaskTodosAction({
+    workspacePath: env.repoDir,
+    action: 'mount_checklist_doc',
+    filePath: 'slash_doc.md',
+  });
+  const todosSnap = await storeMod.getTaskTodosForScope({ workspacePath: env.repoDir });
+  const taskSrc = todosSnap.sources.find((s) => s.kind === 'task');
+  const docSrc = todosSnap.sources.find((s) => s.kind === 'checklist_doc');
+  assert.ok(taskSrc && docSrc);
+
+  const scopeCtx = await storeMod.resolveProjectScope({ workspacePath: env.repoDir });
+  const db = dbMod.openStoreDb(env.stateDir);
+  const sentCalls = [];
+  let currentLoc = 'zh-CN';
+  const svc = tasksMod.createTaskService({
+    loadRegistry: () => ({ coordinators: {}, threads: {}, tasks: {} }),
+    mutateRegistry: () => {},
+    resolveProjectScope: async (input) => storeMod.resolveProjectScope(input),
+    resolveScopedThreadTarget: storeMod.resolveScopedThreadTarget,
+    assertNotRetiredCoordinator: storeMod.assertNotRetiredCoordinator,
+    decorateThreadRecord: (th) => th,
+    toCompactThreadRecord: (th) => th,
+    getThreadDisplayId: storeMod.getThreadDisplayId,
+    hasPendingCleanupWorktree: storeMod.hasPendingCleanupWorktree,
+    parseAndValidateRawScopeInputs: storeMod.parseAndValidateRawScopeInputs,
+    finalizeAuthorizedCoordinatorScope: storeMod.finalizeAuthorizedCoordinatorScope,
+    assertValidConversationIdFormat: storeMod.assertValidConversationIdFormat,
+    lookupCoordinatorForScope: (_reg, args) =>
+      dbMod.queryCoordinatorByScope(db, args?.scopeKey || scopeCtx.scopeKey),
+    inferScopeKeyFromRegistry: () => '',
+    archiveThread: async () => {},
+    inspectThreadRunningState: async () => ({}),
+    invokeAgentApiSend: async (payload) => {
+      sentCalls.push(payload);
+      return { ok: true };
+    },
+    resolveAppLocale: () => currentLoc,
+    useSqliteDirect: true,
+  });
+
+  const dossierItem = taskSrc.todos[0];
+  const docItem = docSrc.todos[0];
+
+  const runBoth = async (note, locale = 'zh-CN') => {
+    currentLoc = locale;
+    await svc.executeTaskDossierAction({
+      workspacePath: env.repoDir,
+      coordinatorId: 'coord-slash-1',
+      action: 'advance_todos',
+      taskId: created.task.taskKey,
+      todoItems: [{ todoIndex: dossierItem.todoIndex, lineHash: dossierItem.lineHash }],
+      expectedBaseSha256: taskSrc.contentSha256,
+      note,
+    });
+    const dossierMsg = sentCalls.at(-1).message;
+
+    await svc.executeTaskTodosAction({
+      workspacePath: env.repoDir,
+      coordinatorId: 'coord-slash-1',
+      action: 'advance_multi_todos',
+      items: [
+        { sourceId: taskSrc.sourceId, selector: dossierItem.selector, expectedBaseSha256: taskSrc.contentSha256 },
+        { sourceId: docSrc.sourceId, selector: docItem.selector, expectedBaseSha256: docSrc.contentSha256 },
+      ],
+      note,
+    });
+    const multiMsg = sentCalls.at(-1).message;
+    return { dossierMsg, multiMsg };
+  };
+
+  // 1. Pure /goal: prepends /goal on line 1, zero empty supplemental-note header
+  const pureGoal = await runBoth('/goal', 'zh-CN');
+  for (const msg of [pureGoal.dossierMsg, pureGoal.multiMsg]) {
+    assert.equal(msg.startsWith('/goal\n\n[BOARD_TODO_ADVANCE]'), true);
+    assert.equal(msg.includes('补充指令'), false);
+    assert.equal(msg.includes('补充要求'), false);
+  }
+
+  // 2. /plan with supplemental explanation + multi-line newline variant (also verify 'en')
+  const planWithNote = await runBoth('/plan 优先复核单测并补充用例', 'zh-CN');
+  for (const msg of [planWithNote.dossierMsg, planWithNote.multiMsg]) {
+    assert.equal(msg.startsWith('/plan\n\n[BOARD_TODO_ADVANCE]'), true);
+    assert.equal(msg.includes('  > 优先复核单测并补充用例'), true);
+    assert.equal(msg.includes('  > /plan'), false);
+  }
+  const boostMultiline = await runBoth('/boost\nKeep diff minimal', 'en');
+  for (const msg of [boostMultiline.dossierMsg, boostMultiline.multiMsg]) {
+    assert.equal(msg.startsWith('/boost\n\n[BOARD_TODO_ADVANCE]'), true);
+    assert.equal(msg.includes('User Note**'), true);
+    assert.equal(msg.includes('  > Keep diff minimal'), true);
+    assert.equal(msg.includes('  > /boost'), false);
+  }
+
+  // 3. Normal plain text note: 100% backwards-compatible [BOARD_TODO_ADVANCE] opening
+  const plain = await runBoth('只修样式左裁，勿改后端', 'zh-CN');
+  for (const msg of [plain.dossierMsg, plain.multiMsg]) {
+    assert.equal(msg.startsWith('[BOARD_TODO_ADVANCE]'), true);
+    assert.equal(msg.includes('  > 只修样式左裁，勿改后端'), true);
+  }
+
+  // 4. Empty / whitespace note: clean [BOARD_TODO_ADVANCE] without note block
+  const emptyRes = await runBoth('   \n  ', 'en');
+  for (const msg of [emptyRes.dossierMsg, emptyRes.multiMsg]) {
+    assert.equal(msg.startsWith('[BOARD_TODO_ADVANCE]'), true);
+    assert.equal(msg.includes('User Note**'), false);
+  }
+
+  // 5. Invalid path / non-slash command prefixes: /a/b/c, /README.md, /-flag must NOT promote to line 1
+  for (const nonCmd of ['/a/b/c 请查收路径', '/README.md 核对文档', '/-flag 仅参数']) {
+    const res = await runBoth(nonCmd, 'zh-CN');
+    for (const msg of [res.dossierMsg, res.multiMsg]) {
+      assert.equal(msg.startsWith('[BOARD_TODO_ADVANCE]'), true, `${nonCmd} must NOT be promoted`);
+      assert.equal(msg.includes(`  > ${nonCmd}`), true);
+    }
+  }
+
+  // Length limit 1200 remains enforced
+  await assert.rejects(
+    () =>
+      svc.executeTaskTodosAction({
+        workspacePath: env.repoDir,
+        coordinatorId: 'coord-slash-1',
+        action: 'advance_multi_todos',
+        items: [{ sourceId: docSrc.sourceId, selector: docItem.selector, expectedBaseSha256: docSrc.contentSha256 }],
+        note: `/${'a'.repeat(1205)}`,
+      }),
+    (err) => err?.statusCode === 400 && err?.code === 'invalid_request',
+  );
+});
+
+test('Frontend unified advance confirmation modal & slash autocomplete across List, Gantt Inspector & batch float (tsk-081)', async () => {
+  const fullCaps = [
+    'coordinator_tasks',
+    'coordinator_task_dossier',
+    'task_dossier_todo_edit',
+    'task_dossier_todo_advance',
+    'ui_prefs_persistence',
+    'task_todos_workbench',
+    'slash_commands',
+  ];
+  const todosPayload = {
+    ok: true,
+    scopeKey: 'ws:/repo-adv-modal',
+    sources: [
+      {
+        sourceId: 'tsk-001',
+        kind: 'task',
+        taskKey: 'tsk-001',
+        localId: 'tsk-001',
+        title: 'Long Storyboard Title That Previously Clipped Left Side',
+        status: 'active',
+        contentSha256: 'e'.repeat(64),
+        doneCount: 0,
+        totalCount: 1,
+        openCount: 1,
+        pendingDecisionIds: [],
+        activeThreads: [],
+        todos: [
+          {
+            todoIndex: 0,
+            lineIndex: 3,
+            selector: 'h0#0',
+            lineHash: 'hash0',
+            checked: false,
+            text: '**【P0】** Verify inspector badge left alignment',
+            inTodosSection: true,
+            sectionHeading: 'Inspector Section With Very Long Title',
+            sectionOrder: 0,
+            noteLines: [],
+            priorityTag: 'P0',
+            linkedThreadIds: [],
+            lane: 'next',
+          },
+        ],
+      },
+      {
+        sourceId: 'tdoc-xyz',
+        kind: 'checklist_doc',
+        mountKind: 'mounted',
+        docId: 'tdoc-xyz',
+        filePath: '/repo-adv-modal/release_prep.md',
+        title: 'release_prep',
+        exists: true,
+        contentSha256: 'f'.repeat(64),
+        doneCount: 0,
+        totalCount: 1,
+        openCount: 1,
+        pendingDecisionIds: [],
+        activeThreads: [],
+        todos: [
+          {
+            todoIndex: 0,
+            lineIndex: 2,
+            selector: 'd0#0',
+            lineHash: 'dhash0',
+            checked: false,
+            text: 'Verify Windows archive artifact',
+            inTodosSection: true,
+            sectionHeading: 'Packaging',
+            sectionOrder: 0,
+            noteLines: [],
+            priorityTag: '',
+            linkedThreadIds: [],
+            lane: 'next',
+          },
+        ],
+      },
+    ],
+  };
+
+  let nextTodoActionResponse = null;
+  let slashCommandsRequests = 0;
+  const postedActions = [];
+
+  const harness = createFullTodoWorkbenchHarness({
+    onFetch: (url, init) => {
+      if (url.startsWith('/api/commands')) {
+        slashCommandsRequests += 1;
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            commands: [],
+            hostCommands: [
+              { name: 'goal', command: '/goal', description: 'Run autonomous goal' },
+              { name: 'plan', command: '/plan', description: 'Draft step-by-step plan' },
+              { name: 'boost', command: '/boost', description: 'Deep planning and verification' },
+            ],
+            skills: [
+              {
+                name: 'workvm-claude-review',
+                kind: 'skill',
+                source: 'user',
+                description: 'Cross-review code inside Work-VM',
+              },
+            ],
+            serverInfo: { apiRevision: 41, capabilities: fullCaps },
+          },
+        };
+      }
+      if (url.startsWith('/api/task_todos?')) {
+        return { ...todosPayload, serverInfo: { apiRevision: 41, capabilities: fullCaps } };
+      }
+      if (url.startsWith('/api/task_todos_action')) {
+        const body = JSON.parse(init.body || '{}');
+        postedActions.push({ url, body });
+        if (nextTodoActionResponse) {
+          const r = nextTodoActionResponse;
+          nextTodoActionResponse = null;
+          return r;
+        }
+        return {
+          status: 200,
+          body: { ok: true, action: body.action, sentCount: body.items?.length || 1, serverInfo: { apiRevision: 41, capabilities: fullCaps } },
+        };
+      }
+      if (url.startsWith('/api/state?')) {
+        return {
+          ok: true,
+          scopeKey: 'ws:/repo-adv-modal',
+          tasks: [],
+          threads: [],
+          decisions: [],
+          serverInfo: { apiRevision: 41, capabilities: fullCaps },
+        };
+      }
+      return { ok: true, serverInfo: { apiRevision: 41, capabilities: fullCaps } };
+    },
+  });
+
+  harness.api.serverCapabilities = new Set(fullCaps);
+  harness.api.inspectServerInfo({ serverInfo: { apiRevision: 41, capabilities: fullCaps } });
+  harness.api.workspace = '/repo-adv-modal';
+  harness.api.switchBoardTab('todos');
+  harness.api.setTodoViewMode('list', { persist: false });
+  await harness.api.loadTaskTodos({ force: true });
+
+  const pane = harness.getEl('todos-pane');
+  const externalBtn = pane.querySelector('[data-action="todos-mount-doc"]');
+  const advBox = harness.getEl('pt-modal-todo-adv-box');
+  const noteInput = harness.getEl('pt-modal-todo-adv-note');
+  const slashMenu = harness.getEl('pt-todo-slash-menu');
+  const modalConfirm = harness.getEl('pt-modal-confirm');
+
+  // 1. Clicking List row Advance opens confirmation modal instead of sending directly
+  const listAdvBtn = pane.querySelector('.pt-todo-row[data-item-key="tsk-001::h0#0"] [data-action="todos-advance-one"]');
+  assert.ok(listAdvBtn);
+  listAdvBtn.click();
+  assert.equal(postedActions.length, 0, 'Clicking List Advance must NOT POST immediately');
+  assert.equal(harness.getEl('pt-modal-backdrop').hidden, false);
+  assert.equal(advBox.hidden, false);
+  assert.equal(harness.getEl('pt-modal-merge-box').hidden, true);
+  assert.equal(harness.getEl('pt-modal-remove-row').hidden, true);
+  assert.equal(harness.docObj.activeElement, noteInput, 'Modal auto-focuses optional note/slash input');
+  assert.equal(harness.getEl('pt-modal-todo-adv-summary').textContent, 'Verify inspector badge left alignment');
+  assert.ok(harness.getEl('pt-modal-thread').textContent.includes('[tsk-001]'));
+  assert.equal(harness.getEl('pt-modal-todo-adv-chips').querySelectorAll('.pt-todo-slash-chip').length, 4);
+
+  // Silent /api/commands fetch kicked off automatically on modal open (while fallback works immediately)
+  assert.equal(slashCommandsRequests >= 1, true);
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Pressing Enter with empty note sends advance_multi_todos with no note & closes modal
+  noteInput.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true });
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(postedActions.length, 1);
+  assert.equal(postedActions[0].body.action, 'advance_multi_todos');
+  assert.equal(postedActions[0].body.note, undefined);
+  assert.equal(postedActions[0].body.items[0].sourceId, 'tsk-001');
+  assert.equal(harness.getEl('pt-modal-backdrop').hidden, true);
+
+  // 2. Gantt view + Inspector Advance button also opens unified modal, locale updates live
+  pane.querySelector('[data-action="todos-set-view"][data-view="gantt"]').click();
+  const docBar = pane.querySelector('.pt-gantt-row[data-item-key="tdoc-xyz::d0#0"] .pt-gantt-bar');
+  assert.ok(docBar);
+  docBar.click();
+  const inspAdvBtn = pane.querySelector('.pt-gantt-inspector [data-action="todos-advance-one"]');
+  assert.ok(inspAdvBtn);
+  inspAdvBtn.click();
+  assert.equal(postedActions.length, 1, 'Gantt Inspector Advance opens modal before POST');
+  assert.equal(advBox.hidden, false);
+  assert.ok(harness.getEl('pt-modal-thread').textContent.includes('Checklist: release_prep'));
+
+  // applyLocale live update
+  harness.api.applyLocale('zh-CN');
+  assert.equal(harness.getEl('pt-modal-title').textContent, '推进待办给总控');
+  assert.equal(modalConfirm.textContent, '发送给总控');
+  assert.ok(harness.getEl('pt-modal-thread').textContent.includes('外部清单：release_prep'));
+  harness.api.applyLocale('en');
+
+  // Typing '/' opens slash autocomplete menu; Escape closes slash menu WITHOUT closing modal
+  noteInput.value = '/';
+  noteInput.selectionStart = 1;
+  noteInput.selectionEnd = 1;
+  noteInput.dispatchEvent({ type: 'input', bubbles: true });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(harness.api.todoSlashMenuOpen, true);
+  assert.equal(slashMenu.hidden, false);
+  harness.docObj.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(harness.api.todoSlashMenuOpen, false, 'First Escape closes slash menu only');
+  assert.equal(slashMenu.hidden, true);
+  assert.equal(harness.getEl('pt-modal-backdrop').hidden, false, 'Modal stays open after slash menu Esc');
+
+  // Typing '/wo' finds skill workvm-claude-review; Enter inside slash menu inserts command WITHOUT submitting modal
+  noteInput.value = '/wo';
+  noteInput.selectionStart = 3;
+  noteInput.selectionEnd = 3;
+  noteInput.dispatchEvent({ type: 'input', bubbles: true });
+  assert.equal(harness.api.todoSlashFilteredItems[0]?.name, 'workvm-claude-review');
+  noteInput.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true });
+  assert.equal(noteInput.value, '/workvm-claude-review ');
+  assert.equal(harness.api.todoSlashMenuOpen, false);
+  assert.equal(postedActions.length, 1, 'Enter picking slash suggestion must NOT submit modal yet');
+
+  // File path like '/a/b/c' must NOT trigger slash menu
+  noteInput.value = '/a/b/c';
+  noteInput.selectionStart = 6;
+  noteInput.selectionEnd = 6;
+  noteInput.dispatchEvent({ type: 'input', bubbles: true });
+  assert.equal(harness.api.todoSlashMenuOpen, false);
+
+  // Clicking quick chip /goal replaces or prepends cleanly while preserving remaining note
+  noteInput.value = '/plan check win archive';
+  noteInput.selectionStart = 23;
+  noteInput.selectionEnd = 23;
+  harness.getEl('pt-modal-todo-adv-chips').querySelector('[data-slash-cmd="goal"]').click();
+  assert.equal(noteInput.value, '/goal check win archive');
+
+  // Submit -> 409 recently_requested keeps modal open + unlocks inputs; next submit 200 sends '/goal check win archive'
+  nextTodoActionResponse = {
+    status: 409,
+    body: {
+      ok: false,
+      action: 'advance_multi_todos',
+      statusCode: 409,
+      errorCode: 'recently_requested',
+      error: 'Just requested',
+      serverInfo: { apiRevision: 41, capabilities: fullCaps },
+    },
+  };
+  modalConfirm.click();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(harness.getEl('pt-modal-backdrop').hidden, false, '409 recently_requested keeps modal open');
+  assert.equal(harness.getEl('pt-modal-err').hidden, false);
+  assert.equal(noteInput.disabled, false);
+
+  // Successful retry sends exact slash command note
+  modalConfirm.click();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(postedActions.at(-1).body.note, '/goal check win archive');
+  assert.equal(postedActions.at(-1).body.items[0].sourceId, 'tdoc-xyz');
+  assert.equal(harness.getEl('pt-modal-backdrop').hidden, true);
+
+  // 409 dossier_conflict closes modal & refreshes task_todos
+  pane.querySelector('.pt-gantt-inspector [data-action="todos-advance-one"]').click();
+  assert.equal(harness.getEl('pt-modal-backdrop').hidden, false);
+  nextTodoActionResponse = {
+    status: 409,
+    body: {
+      ok: false,
+      action: 'advance_multi_todos',
+      statusCode: 409,
+      errorCode: 'dossier_conflict',
+      error: 'Digest changed',
+      serverInfo: { apiRevision: 41, capabilities: fullCaps },
+    },
+  };
+  modalConfirm.click();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(harness.getEl('pt-modal-backdrop').hidden, true, '409 dossier_conflict closes modal cleanly');
+
+  // 3. Batch float pill #pt-todos-batch-note supports quick chips, '/' autocomplete + Tab without stealing list focus
+  pane.querySelector('[data-action="todos-set-view"][data-view="list"]').click();
+  pane.querySelector('.pt-todo-row[data-item-key="tsk-001::h0#0"] [data-action="todos-select"]').click();
+  externalBtn.focus();
+  const batchFloat = harness.getEl('pt-todos-batch-float');
+  assert.ok(batchFloat);
+  const batchNote = harness.getEl('pt-todos-batch-note');
+  batchFloat.querySelector('[data-action="todo-slash-chip"][data-slash-cmd="boost"]').click();
+  assert.equal(batchNote.value, '/boost ');
+  assert.equal(harness.docObj.activeElement, batchNote);
+  batchNote.value = '/pl';
+  batchNote.selectionStart = 3;
+  batchNote.selectionEnd = 3;
+  batchNote.dispatchEvent({ type: 'input', bubbles: true });
+  assert.equal(harness.api.todoSlashMenuOpen, true);
+  assert.equal(harness.api.todoSlashFilteredItems[0]?.name, 'plan');
+  batchNote.dispatchEvent({ type: 'keydown', key: 'Tab', bubbles: true });
+  assert.equal(batchNote.value, '/plan ');
+  assert.equal(harness.api.todoSlashMenuOpen, false);
+  batchFloat.querySelector('[data-action="todos-batch-advance"]').click();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(postedActions.at(-1).body.note, '/plan');
+  // External focus remains unhijacked when closed
+  harness.api.closePtModal(true);
+  externalBtn.focus();
+  assert.equal(harness.docObj.activeElement, externalBtn);
 });

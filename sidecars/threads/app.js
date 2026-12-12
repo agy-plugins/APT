@@ -2016,8 +2016,8 @@
       dossierTodoClearBtn: 'Clear',
       dossierTodoSelectedBadge: (n) => `Selected ${n}`,
       dossierTodoAdvSingleHeader: (text) => `Advance: ${text}`,
-      dossierTodoAdvNotePh: 'Optional instruction for Coordinator…',
-      dossierTodoBulkNotePh: 'Optional note for selected todos…',
+      dossierTodoAdvNotePh: 'Optional instruction or /command for Coordinator…',
+      dossierTodoBulkNotePh: 'Optional note or /command for selected todos…',
       dossierTodoSelectTip: 'Select for batch advance',
       dossierTodoSelectAria: (text) => `Select todo: ${text}`,
       dossierTodoToggleAria: (text) => `Toggle todo: ${text}`,
@@ -2636,8 +2636,32 @@
       todoDecisionPillLabel: (id) => `Decision ${id}`,
       todoDecisionJumpTip: (id) => `Switch to Threads and jump to Pending Decision ${id}`,
       todoSelectedCount: (n) => `Selected ${n}`,
-      todoBatchAdvanceNotePh: 'Optional Coordinator instruction...',
+      todoBatchAdvanceNotePh: 'Optional Coordinator instruction or /command...',
       todoBatchAdvanceConfirm: 'Send to Coordinator',
+      todoAdvanceModalTitle: 'Advance Todo to Coordinator',
+      todoAdvanceModalConfirm: 'Send to Coordinator',
+      todoAdvanceModalSourceTask: (localId, title) =>
+        title ? `[${localId}] ${title}` : String(localId || ''),
+      todoAdvanceModalSourceDoc: (title) => `Checklist: ${title || 'Markdown'}`,
+      todoAdvanceModalNoteLabel: 'Supplemental instruction or /command (optional)',
+      todoAdvanceModalNotePh: 'Leave blank to send directly, or type /goal, /plan, /boost…',
+      todoAdvanceModalHint:
+        'Leading /command (such as /goal or /plan) is placed on line 1 for Coordinator; press Enter to send.',
+      todoAdvanceModalSlashGroup: 'Quick /commands',
+      todoSlashChipInsertTip: (cmd) => `Attach ${cmd} command`,
+      todoSlashGroupCommands: 'Coordinator Commands',
+      todoSlashEmpty: 'No matching /command found',
+      todoSlashBuiltinDescs: {
+        goal: 'Run an autonomous multi-step goal loop until achieved.',
+        plan: 'Enter step-by-step planning before making changes.',
+        'grill-me': 'Run an interactive Q&A interview to align design decisions.',
+        boost: 'Activate deep multi-perspective reasoning & verification.',
+        teamwork: 'Coordinate a multi-agent team workflow for large tasks.',
+        compact: 'Compact conversation history into a checkpoint.',
+        schedule: 'Create a recurring cron job or one-shot reminder.',
+        browser: 'Launch the built-in browser agent workflow.',
+        learn: 'Persist a correction or reusable setup into memory.',
+      },
       todoClearSelBtn: 'Clear',
       todoExpandNotes: (n) => `Notes (${n})`,
       todoCollapseNotes: 'Collapse Notes',
@@ -4599,8 +4623,8 @@
       dossierTodoClearBtn: '清空',
       dossierTodoSelectedBadge: (n) => `已选 ${n} 项`,
       dossierTodoAdvSingleHeader: (text) => `推进待办：${text}`,
-      dossierTodoAdvNotePh: '可选：给总控的补充要求…',
-      dossierTodoBulkNotePh: '可选：为已选待办附加要求…',
+      dossierTodoAdvNotePh: '可选：给总控的补充要求或 /命令…',
+      dossierTodoBulkNotePh: '可选：为已选待办附加要求或 /命令…',
       dossierTodoSelectTip: '勾选加入批量推进',
       dossierTodoSelectAria: (text) => `选择待办：${text}`,
       dossierTodoToggleAria: (text) => `切换待办状态：${text}`,
@@ -5197,8 +5221,32 @@
       todoDecisionPillLabel: (id) => `待决策 ${id}`,
       todoDecisionJumpTip: (id) => `切回线程页并定位到待决策 ${id}`,
       todoSelectedCount: (n) => `已选 ${n} 项`,
-      todoBatchAdvanceNotePh: '补充推进指令（可选）...',
+      todoBatchAdvanceNotePh: '补充推进指令或 /命令（可选）...',
       todoBatchAdvanceConfirm: '批量推进总控',
+      todoAdvanceModalTitle: '推进待办给总控',
+      todoAdvanceModalConfirm: '发送给总控',
+      todoAdvanceModalSourceTask: (localId, title) =>
+        title ? `[${localId}] ${title}` : String(localId || ''),
+      todoAdvanceModalSourceDoc: (title) => `外部清单：${title || 'Markdown'}`,
+      todoAdvanceModalNoteLabel: '补充指令 / 附带命令（可选）',
+      todoAdvanceModalNotePh: '留空可直接回车发送，或输入 /goal、/plan、补充要求…',
+      todoAdvanceModalHint:
+        '以 /command（如 /goal、/plan）开头时将前置到总控消息首行；无需附带可直接回车发送。',
+      todoAdvanceModalSlashGroup: '快捷 / 命令',
+      todoSlashChipInsertTip: (cmd) => `附带 ${cmd} 命令`,
+      todoSlashGroupCommands: '总控命令',
+      todoSlashEmpty: '未找到匹配的 / 命令',
+      todoSlashBuiltinDescs: {
+        goal: '开启持久目标驱动模式直至彻底达成目标。',
+        plan: '进入分步规划模式，对齐方案后再执行改动。',
+        'grill-me': '通过交互式追问访谈对齐关键设计与技术决策。',
+        boost: '开启深度思考、多视角审查与严格验证模式。',
+        teamwork: '协同多个自主代理并行推进大型复杂任务。',
+        compact: '压缩当前会话上下文并生成检查点。',
+        schedule: '创建定时巡检任务或一次性提醒。',
+        browser: '调用内置浏览器代理执行网页交互任务。',
+        learn: '沉淀经验与配置规范到持久化记忆中。',
+      },
       todoClearSelBtn: '清空',
       todoExpandNotes: (n) => `子说明 (${n})`,
       todoCollapseNotes: '收起说明',
@@ -7155,8 +7203,8 @@
       dossierTodoClearBtn: '清空',
       dossierTodoSelectedBadge: (n) => `已選 ${n} 項`,
       dossierTodoAdvSingleHeader: (text) => `推進待辦：${text}`,
-      dossierTodoAdvNotePh: '可選：給總控的補充要求…',
-      dossierTodoBulkNotePh: '可選：為已選待辦附加要求…',
+      dossierTodoAdvNotePh: '可選：給總控的補充要求或 /命令…',
+      dossierTodoBulkNotePh: '可選：為已選待辦附加要求或 /命令…',
       dossierTodoSelectTip: '勾選加入批次推進',
       dossierTodoSelectAria: (text) => `選擇待辦：${text}`,
       dossierTodoToggleAria: (text) => `切換待辦狀態：${text}`,
@@ -7753,8 +7801,32 @@
       todoDecisionPillLabel: (id) => `待決策 ${id}`,
       todoDecisionJumpTip: (id) => `切回執行緒頁並定位至待決策 ${id}`,
       todoSelectedCount: (n) => `已選 ${n} 項`,
-      todoBatchAdvanceNotePh: '補充推進指令（可選）...',
+      todoBatchAdvanceNotePh: '補充推進指令或 /命令（可選）...',
       todoBatchAdvanceConfirm: '批次推進總控',
+      todoAdvanceModalTitle: '推進待辦給總控',
+      todoAdvanceModalConfirm: '傳送給總控',
+      todoAdvanceModalSourceTask: (localId, title) =>
+        title ? `[${localId}] ${title}` : String(localId || ''),
+      todoAdvanceModalSourceDoc: (title) => `外部清單：${title || 'Markdown'}`,
+      todoAdvanceModalNoteLabel: '補充指令 / 附帶命令（可選）',
+      todoAdvanceModalNotePh: '留空可直接按 Enter 傳送，或輸入 /goal、/plan、補充要求…',
+      todoAdvanceModalHint:
+        '以 /command（如 /goal、/plan）開頭時將前置到總控訊息首行；無需附帶可直接按 Enter 傳送。',
+      todoAdvanceModalSlashGroup: '快捷 / 命令',
+      todoSlashChipInsertTip: (cmd) => `附帶 ${cmd} 命令`,
+      todoSlashGroupCommands: '總控命令',
+      todoSlashEmpty: '未找到相符的 / 命令',
+      todoSlashBuiltinDescs: {
+        goal: '開啟持久目標驅動模式直至徹底達成目標。',
+        plan: '進入分步規劃模式，對齊方案後再執行改動。',
+        'grill-me': '透過互動式追問訪談對齊關鍵設計與技術決策。',
+        boost: '開啟深度思考、多視角審查與嚴格驗證模式。',
+        teamwork: '協同多個自主代理平行推進大型複雜任務。',
+        compact: '壓縮目前會話上下文並產生檢查點。',
+        schedule: '建立定時巡檢任務或一次性提醒。',
+        browser: '呼叫內建瀏覽器代理執行網頁互動任務。',
+        learn: '沉澱經驗與設定規範至持久化記憶中。',
+      },
       todoClearSelBtn: '清空',
       todoExpandNotes: (n) => `子說明 (${n})`,
       todoCollapseNotes: '收起說明',
@@ -12062,6 +12134,21 @@
       syncMountChecklistDocModalLocale();
     }
     if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'todo_advance_confirm' &&
+      !activeModalCtx.busy &&
+      typeof syncTodoAdvanceModalLocale === 'function'
+    ) {
+      syncTodoAdvanceModalLocale();
+    }
+    if (
+      typeof todoSlashMenuOpen !== 'undefined' &&
+      todoSlashMenuOpen &&
+      typeof renderTodoSlashMenu === 'function'
+    ) {
+      renderTodoSlashMenu({ scrollIntoView: false });
+    }
+    if (
       typeof currentTab !== 'undefined' &&
       currentTab === 'todos' &&
       typeof renderTodosWorkbenchPane === 'function'
@@ -12740,6 +12827,13 @@
         : t.todoMountModalConfirm;
       return;
     }
+    if (activeModalCtx.mode === 'todo_advance_confirm') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.todoAdvanceModalConfirm;
+      return;
+    }
     if (activeModalCtx.mode === 'dossier_bg_apply') {
       elModalConfirm.className = 'btn-danger';
       elModalConfirm.textContent = activeModalCtx.busy
@@ -13012,6 +13106,22 @@
     if (mountTitleIn) {
       mountTitleIn.value = '';
       mountTitleIn.disabled = false;
+    }
+    const todoAdvBox = getModalNode(undefined, 'pt-modal-todo-adv-box');
+    if (todoAdvBox) todoAdvBox.hidden = true;
+    const todoAdvSummary = getModalNode(undefined, 'pt-modal-todo-adv-summary');
+    if (todoAdvSummary) todoAdvSummary.textContent = '';
+    const todoAdvNote = getModalNode(undefined, 'pt-modal-todo-adv-note');
+    if (todoAdvNote) {
+      todoAdvNote.value = '';
+      todoAdvNote.disabled = false;
+    }
+    const todoAdvChips = getModalNode(undefined, 'pt-modal-todo-adv-chips');
+    if (todoAdvChips) todoAdvChips.innerHTML = '';
+    const todoAdvHint = getModalNode(undefined, 'pt-modal-todo-adv-hint');
+    if (todoAdvHint) todoAdvHint.textContent = '';
+    if (typeof closeTodoSlashMenu === 'function') {
+      closeTodoSlashMenu({ keepFocus: false });
     }
     const modalAltBtn = getModalNode(
       typeof elModalAlt !== 'undefined' ? elModalAlt : undefined,
@@ -24081,6 +24191,9 @@
     } else if (typeof dossierTodoDragState !== 'undefined') {
       dossierTodoDragState = null;
     }
+    if (typeof closeTodoSlashMenu === 'function') {
+      closeTodoSlashMenu({ keepFocus: false });
+    }
     if (typeof deferredDossierSnapshot !== 'undefined') deferredDossierSnapshot = null;
     if (typeof deferredDossierOverviewRefresh !== 'undefined') {
       deferredDossierOverviewRefresh = false;
@@ -24374,6 +24487,7 @@
                 <div class="pt-dossier-todo-adv-tray">
                   <div class="pt-dossier-todo-adv-hdr">${esc(t.dossierTodoAdvSingleHeader(rawText))}</div>
                   <input id="dossier-todo-single-adv-note" class="pt-dossier-todo-input" type="text" maxlength="1200" autocomplete="off" value="${esc(dossierTodoAdvanceDraft)}" placeholder="${esc(t.dossierTodoAdvNotePh)}" aria-label="${esc(t.dossierTodoAdvNotePh)}" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr} />
+                  ${typeof renderTodoSlashQuickChipsHtml === 'function' ? renderTodoSlashQuickChipsHtml('dossier-todo-single-adv-note', t, { disabled: Boolean(dossierActionBusy), inline: true }) : ''}
                   <div class="pt-dossier-todo-adv-acts">
                     <button type="button" class="btn-solid btn-xs" data-action="dossier-todo-confirm-advance" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoSendCoordBtn)}</button>
                     <button type="button" class="btn-secondary btn-xs" data-action="dossier-todo-cancel-advance"${busyAttr}>${esc(t.fCancel)}</button>
@@ -24412,6 +24526,7 @@
                 <button type="button" class="btn-solid btn-xs" data-action="dossier-todo-bulk-advance"${busyAttr}>${esc(t.dossierTodoBulkAdvanceBtn)}</button>
               </div>
             </div>
+            ${typeof renderTodoSlashQuickChipsHtml === 'function' ? renderTodoSlashQuickChipsHtml('dossier-todo-bulk-note', t, { disabled: Boolean(dossierActionBusy), inline: true }) : ''}
           </div>`
         : '';
 
@@ -25318,6 +25433,18 @@
       ${metaCardHtml}
       ${mdCardHtml}
     `;
+    if (
+      typeof todoSlashMenuOpen !== 'undefined' &&
+      todoSlashMenuOpen &&
+      typeof todoSlashAnchorInput !== 'undefined' &&
+      todoSlashAnchorInput &&
+      (todoSlashAnchorInput.id === 'dossier-todo-single-adv-note' ||
+        todoSlashAnchorInput.id === 'dossier-todo-bulk-note') &&
+      document.getElementById(todoSlashAnchorInput.id) !== todoSlashAnchorInput &&
+      typeof closeTodoSlashMenu === 'function'
+    ) {
+      closeTodoSlashMenu({ keepFocus: false });
+    }
     if (typeof bindStreamInteractiveElements === 'function') {
       bindStreamInteractiveElements(pane);
     }
@@ -26634,6 +26761,9 @@
       } else if (action === 'advance_todos') {
         dossierTodoConflictNotice = '';
         if (typeof dossierTodoConflictSource !== 'undefined') dossierTodoConflictSource = '';
+        if (typeof closeTodoSlashMenu === 'function') {
+          closeTodoSlashMenu({ keepFocus: false });
+        }
         if (advanceMode === 'single') {
           dossierTodoAdvanceOpenIndex = -1;
           dossierTodoAdvanceOpenHash = '';
@@ -26929,6 +27059,9 @@
     if (typeof cancelDossierTodoDrag === 'function') {
       cancelDossierTodoDrag({ flush: false });
     }
+    if (typeof closeTodoSlashMenu === 'function') {
+      closeTodoSlashMenu({ keepFocus: false });
+    }
     if (typeof openThreadId !== 'undefined') openThreadId = '';
     if (typeof openThreadObj !== 'undefined') openThreadObj = null;
     if (typeof openExternalCodexSessionId !== 'undefined') {
@@ -27066,9 +27199,13 @@
     if (
       typeof activeModalCtx !== 'undefined' &&
       (activeModalCtx?.mode === 'dossier_bg_apply' ||
-        activeModalCtx?.mode === 'dossier_todo_delete')
+        activeModalCtx?.mode === 'dossier_todo_delete' ||
+        (activeModalCtx?.mode === 'todo_advance_confirm' && activeModalCtx?.origin === 'dossier'))
     ) {
       closePtModal(true);
+    }
+    if (typeof closeTodoSlashMenu === 'function') {
+      closeTodoSlashMenu({ keepFocus: false });
     }
     clearToast({ target: 'dossier' });
     if (screenEl) screenEl.hidden = true;
@@ -27409,6 +27546,9 @@
       };
 
       const cancelDossierTodoSingleAdvance = () => {
+        if (typeof closeTodoSlashMenu === 'function') {
+          closeTodoSlashMenu({ keepFocus: false });
+        }
         dossierTodoAdvanceOpenIndex = -1;
         dossierTodoAdvanceOpenHash = '';
         dossierTodoAdvanceDraft = '';
@@ -27418,6 +27558,9 @@
 
       const submitDossierTodoSingleAdvance = async (triggerEl) => {
         if (dossierActionBusy) return null;
+        if (typeof closeTodoSlashMenu === 'function') {
+          closeTodoSlashMenu({ keepFocus: false });
+        }
         const targetIdx =
           dossierTodoAdvanceOpenIndex >= 0
             ? dossierTodoAdvanceOpenIndex
@@ -27455,6 +27598,9 @@
       };
 
       const clearDossierTodoSelection = () => {
+        if (typeof closeTodoSlashMenu === 'function') {
+          closeTodoSlashMenu({ keepFocus: false });
+        }
         dossierTodoSelectedIndices.clear();
         dossierTodoSelectedKeys.clear();
         dossierTodoBulkDraft = '';
@@ -27464,6 +27610,9 @@
 
       const submitDossierTodoBulkAdvance = async (triggerEl) => {
         if (dossierActionBusy) return null;
+        if (typeof closeTodoSlashMenu === 'function') {
+          closeTodoSlashMenu({ keepFocus: false });
+        }
         const todosList = Array.isArray(dossierData?.dossier?.todos)
           ? dossierData.dossier.todos
           : [];
@@ -27987,6 +28136,13 @@
         dossierTodoDragState = dragState;
       });
 
+      bodyEl.addEventListener('mousedown', (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        if (e.target?.closest?.('.pt-todo-slash-chip')) {
+          e.preventDefault?.();
+        }
+      });
+
       bodyEl.addEventListener('compositionstart', (e) => {
         const id = e.target?.id || '';
         if (
@@ -28010,9 +28166,15 @@
         } else if (id === 'dossier-todo-single-adv-note') {
           dossierTodoImeComposing = false;
           dossierTodoAdvanceDraft = String(e.target.value || '');
+          if (typeof syncTodoSlashMenuFromInput === 'function') {
+            syncTodoSlashMenuFromInput(e.target);
+          }
         } else if (id === 'dossier-todo-bulk-note') {
           dossierTodoImeComposing = false;
           dossierTodoBulkDraft = String(e.target.value || '');
+          if (typeof syncTodoSlashMenuFromInput === 'function') {
+            syncTodoSlashMenuFromInput(e.target);
+          }
         }
       });
 
@@ -28035,8 +28197,14 @@
           dossierTodoEditDraft = String(e.target.value || '');
         } else if (e.target?.id === 'dossier-todo-single-adv-note') {
           dossierTodoAdvanceDraft = String(e.target.value || '');
+          if (!dossierTodoImeComposing && typeof syncTodoSlashMenuFromInput === 'function') {
+            syncTodoSlashMenuFromInput(e.target);
+          }
         } else if (e.target?.id === 'dossier-todo-bulk-note') {
           dossierTodoBulkDraft = String(e.target.value || '');
+          if (!dossierTodoImeComposing && typeof syncTodoSlashMenuFromInput === 'function') {
+            syncTodoSlashMenuFromInput(e.target);
+          }
         }
       });
 
@@ -28126,6 +28294,12 @@
           }
         } else if (targetId === 'dossier-todo-single-adv-note') {
           if (composing) return;
+          if (
+            typeof handleTodoSlashInputKeydown === 'function' &&
+            handleTodoSlashInputKeydown(e, e.target)
+          ) {
+            return;
+          }
           if (e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();
@@ -28140,6 +28314,12 @@
           }
         } else if (targetId === 'dossier-todo-bulk-note') {
           if (composing) return;
+          if (
+            typeof handleTodoSlashInputKeydown === 'function' &&
+            handleTodoSlashInputKeydown(e, e.target)
+          ) {
+            return;
+          }
           if (e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();
@@ -28525,30 +28705,57 @@
           );
           return;
         }
+        if (action === 'todo-slash-chip') {
+          const cmdName = String(actionEl.dataset?.slashCmd || '').trim();
+          const targetInputId = String(actionEl.dataset?.targetInput || '').trim();
+          const targetInput = targetInputId ? document.getElementById(targetInputId) : null;
+          if (cmdName && targetInput && typeof applyTodoSlashCommandToInput === 'function') {
+            applyTodoSlashCommandToInput(targetInput, cmdName, { keepFocus: true });
+          }
+          return;
+        }
         if (action === 'dossier-next-advance') {
           if (dossierActionBusy) return;
+          if (typeof activeModalCtx !== 'undefined' && activeModalCtx?.busy) return;
+          if (
+            typeof supportsTaskDossierTodoAdvance !== 'function' ||
+            !supportsTaskDossierTodoAdvance()
+          ) {
+            flashToast(L().dossierTodoAdvanceUnsupported, 'warn', 4200);
+            return;
+          }
           const todo = findActiveDossierTodo(
             actionEl.dataset?.todoIndex,
             actionEl.dataset?.lineIndex,
           );
           if (!todo || todo.checked) return;
-          const expectedBaseSha256 = String(dossierData?.dossier?.contentSha256 || '');
-          await runTaskDossierAction(
-            'advance_todos',
-            {
-              todoIndices: [Number(todo.todoIndex)],
-              todoItems: [
-                {
-                  todoIndex: Number(todo.todoIndex),
-                  lineHash: String(todo.lineHash || ''),
-                },
-              ],
-              expectedBaseSha256,
-              note: '',
-              __advanceMode: 'single',
-            },
-            actionEl,
-          );
+          const tk =
+            typeof getActiveDossierTaskObject === 'function' ? getActiveDossierTaskObject() : null;
+          if (typeof openTodoAdvanceConfirmModal === 'function') {
+            openTodoAdvanceConfirmModal({
+              origin: 'dossier',
+              sourceKind: 'task',
+              sourceId: openDossierTaskKey,
+              taskKey: openDossierTaskKey,
+              localId: tk ? getTaskLocalDisplayId(tk) : openDossierTaskKey,
+              sourceTitle: String(tk?.title || ''),
+              sectionText:
+                typeof formatTodoSectionBreadcrumb === 'function'
+                  ? formatTodoSectionBreadcrumb(todo)
+                  : '',
+              priorityTag:
+                typeof resolveTodoPriorityTag === 'function'
+                  ? resolveTodoPriorityTag(todo)
+                  : String(todo.priorityTag || '').trim(),
+              todoIndex: Number(todo.todoIndex),
+              lineIndex: Number(todo.lineIndex),
+              lineHash: String(todo.lineHash || ''),
+              selector: String(todo.selector || todo.lineHash || ''),
+              expectedBaseSha256: String(dossierData?.dossier?.contentSha256 || ''),
+              todoText: String(todo.text || ''),
+              triggerBtn: actionEl,
+            });
+          }
           return;
         }
         if (action === 'dossier-todo-dispatch') {
@@ -37461,6 +37668,9 @@
     if (typeof cancelDossierTodoDrag === 'function') {
       cancelDossierTodoDrag({ flush: false });
     }
+    if (typeof closeTodoSlashMenu === 'function') {
+      closeTodoSlashMenu({ keepFocus: false });
+    }
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
     }
@@ -38984,6 +39194,9 @@
     }
     if (typeof cancelDossierTodoDrag === 'function') {
       cancelDossierTodoDrag({ flush: false });
+    }
+    if (typeof closeTodoSlashMenu === 'function') {
+      closeTodoSlashMenu({ keepFocus: false });
     }
     if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
       clearGoalCompanionTransientDom(document.getElementById('goal-companion'));
@@ -52675,6 +52888,9 @@
     if (typeof cancelDossierTodoDrag === 'function') {
       cancelDossierTodoDrag({ flush: false });
     }
+    if (typeof closeTodoSlashMenu === 'function') {
+      closeTodoSlashMenu({ keepFocus: false });
+    }
     clearToast({ target: 'board' });
     settingsScreenOpen = true;
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
@@ -56064,6 +56280,9 @@
     }
     if (typeof cancelDossierTodoDrag === 'function') {
       cancelDossierTodoDrag({ flush: false });
+    }
+    if (typeof closeTodoSlashMenu === 'function') {
+      closeTodoSlashMenu({ keepFocus: false });
     }
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
@@ -66726,6 +66945,9 @@
     todoExpandedNotesSet.clear();
     todoCollapsedGanttSources.clear();
     todoDocAddDraftBySource.clear();
+    if (typeof closeTodoSlashMenu === 'function') {
+      closeTodoSlashMenu({ keepFocus: false });
+    }
     if (typeof syncTodoWorkbenchTabUi === 'function') {
       syncTodoWorkbenchTabUi(null);
     }
@@ -67313,6 +67535,1141 @@
     return res;
   }
 
+  // ---------- Unified Todo Advance Confirmation Modal & Slash Command Autocomplete (tsk-081) ----------
+  const TODO_SLASH_QUICK_CHIP_NAMES = ['goal', 'plan', 'grill-me', 'boost'];
+  const TODO_SLASH_PRIORITY_ORDER = [
+    'goal',
+    'plan',
+    'grill-me',
+    'boost',
+    'teamwork',
+    'compact',
+    'schedule',
+    'browser',
+    'learn',
+  ];
+  const TODO_SLASH_VALID_CMD_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
+  const TODO_SLASH_TARGET_INPUT_IDS = new Set([
+    'pt-modal-todo-adv-note',
+    'pt-todos-batch-note',
+    'dossier-todo-single-adv-note',
+    'dossier-todo-bulk-note',
+  ]);
+  let todoSlashMenuOpen = false;
+  let todoSlashAnchorInput = null;
+  let todoSlashMenuQuery = '';
+  let todoSlashReplaceRange = null;
+  let todoSlashFilteredItems = [];
+  let todoSlashActiveIndex = 0;
+  let todoSlashMenuKbNav = false;
+  let todoSlashPointerPos = null;
+  let todoSlashSuppressNullMoveUntil = 0;
+  let modalTodoAdvImeComposing = false;
+
+  function sanitizeTodoAdvanceNoteText(rawVal) {
+    return String(rawVal || '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/\t/g, ' ')
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+      .replace(/\u00b7+/g, '-')
+      .trim();
+  }
+
+  function getTodoSlashBuiltinHostCommands(t = L()) {
+    const descs = t.todoSlashBuiltinDescs && typeof t.todoSlashBuiltinDescs === 'object' ? t.todoSlashBuiltinDescs : {};
+    return TODO_SLASH_PRIORITY_ORDER.map((name) => ({
+      kind: 'host_command',
+      name,
+      command: `/${name}`,
+      source: 'host',
+      description: String(descs[name] || ''),
+    }));
+  }
+
+  function getTodoSlashCatalogGroups() {
+    const t = typeof L === 'function' ? L() : {};
+    const catalogOk =
+      typeof slashCatalogState !== 'undefined' &&
+      slashCatalogState &&
+      (!slashCatalogState.locale || slashCatalogState.locale === curLocale);
+    const rawHost =
+      catalogOk && Array.isArray(slashCatalogState.hostCommands)
+        ? slashCatalogState.hostCommands
+        : [];
+    const rawSkills =
+      catalogOk && Array.isArray(slashCatalogState.skills) ? slashCatalogState.skills : [];
+
+    const builtinDescs =
+      t.todoSlashBuiltinDescs && typeof t.todoSlashBuiltinDescs === 'object'
+        ? t.todoSlashBuiltinDescs
+        : {};
+    const priorityRank = new Map(TODO_SLASH_PRIORITY_ORDER.map((n, i) => [n, i]));
+
+    const hostSeed = rawHost.length > 0 ? rawHost : getTodoSlashBuiltinHostCommands(t);
+    const seenLower = new Set();
+    const hostCommands = [];
+    for (const item of hostSeed) {
+      if (!item || typeof item !== 'object') continue;
+      const cleanName = String(item.name || item.command || '')
+        .trim()
+        .replace(/^\/+/, '');
+      if (!cleanName || !TODO_SLASH_VALID_CMD_RE.test(cleanName)) continue;
+      const low = cleanName.toLowerCase();
+      if (seenLower.has(low)) continue;
+      seenLower.add(low);
+      const locDesc =
+        item.descriptions?.[curLocale] ||
+        item.descriptions?.en ||
+        item.description ||
+        builtinDescs[low] ||
+        '';
+      hostCommands.push({
+        ...item,
+        kind: 'host_command',
+        name: cleanName,
+        command: `/${cleanName}`,
+        description: String(locDesc || ''),
+      });
+    }
+    hostCommands.sort((a, b) => {
+      const ra = priorityRank.has(a.name.toLowerCase()) ? priorityRank.get(a.name.toLowerCase()) : 999;
+      const rb = priorityRank.has(b.name.toLowerCase()) ? priorityRank.get(b.name.toLowerCase()) : 999;
+      if (ra !== rb) return ra - rb;
+      return a.name.localeCompare(b.name);
+    });
+
+    const skills = [];
+    for (const item of rawSkills) {
+      if (!item || typeof item !== 'object' || item.kind === 'host_command') continue;
+      const cleanName = String(item.name || item.command || '')
+        .trim()
+        .replace(/^\/+/, '');
+      if (!cleanName || !TODO_SLASH_VALID_CMD_RE.test(cleanName)) continue;
+      const low = cleanName.toLowerCase();
+      if (seenLower.has(low)) continue;
+      seenLower.add(low);
+      skills.push({
+        ...item,
+        kind: item.kind || 'skill',
+        name: cleanName,
+        command: `/${cleanName}`,
+      });
+    }
+
+    return { hostCommands, skills };
+  }
+
+  function renderTodoSlashQuickChipsHtml(targetInputId, t = L(), { disabled = false, inline = false } = {}) {
+    const disAttr = disabled ? ' disabled' : '';
+    const groupLabel = t.todoAdvanceModalSlashGroup || 'Quick /commands';
+    const chips = TODO_SLASH_QUICK_CHIP_NAMES.map((cmdName) => {
+      const cmd = `/${cmdName}`;
+      const tip =
+        typeof t.todoSlashChipInsertTip === 'function' ? t.todoSlashChipInsertTip(cmd) : cmd;
+      return `<button type="button" class="pt-todo-slash-chip" data-action="todo-slash-chip" data-slash-cmd="${esc(cmdName)}" data-target-input="${esc(targetInputId)}" title="${esc(tip)}" aria-label="${esc(tip)}"${disAttr}>${esc(cmd)}</button>`;
+    }).join('');
+    return `<div class="pt-todo-slash-chips${inline ? ' is-inline' : ''}" role="group" aria-label="${esc(groupLabel)}">${chips}</div>`;
+  }
+
+  function setTodoSlashMenuKbNav(enabled) {
+    todoSlashMenuKbNav = Boolean(enabled);
+    const menuEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-todo-slash-menu')
+        : null;
+    if (menuEl && menuEl.classList && typeof menuEl.classList.toggle === 'function') {
+      menuEl.classList.toggle('is-kb-nav', todoSlashMenuKbNav);
+    }
+  }
+
+  function closeTodoSlashMenu({ keepFocus = false } = {}) {
+    const prevAnchor = todoSlashAnchorInput;
+    const menuEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-todo-slash-menu')
+        : null;
+    todoSlashMenuOpen = false;
+    todoSlashAnchorInput = null;
+    todoSlashMenuQuery = '';
+    todoSlashReplaceRange = null;
+    todoSlashFilteredItems = [];
+    todoSlashActiveIndex = 0;
+    todoSlashPointerPos = null;
+    todoSlashSuppressNullMoveUntil = 0;
+    setTodoSlashMenuKbNav(false);
+    if (menuEl) {
+      menuEl.hidden = true;
+      if (menuEl.classList && typeof menuEl.classList.remove === 'function') {
+        menuEl.classList.remove('is-kb-nav');
+      }
+      if (menuEl.dataset) {
+        delete menuEl.dataset.renderKey;
+        delete menuEl.dataset.listRenderKey;
+      }
+    }
+    if (prevAnchor) {
+      if (typeof prevAnchor.setAttribute === 'function') {
+        prevAnchor.setAttribute('aria-expanded', 'false');
+      }
+      if (typeof prevAnchor.removeAttribute === 'function') {
+        prevAnchor.removeAttribute('aria-activedescendant');
+      }
+      if (keepFocus && !prevAnchor.disabled) {
+        prevAnchor.focus?.();
+      }
+    }
+  }
+
+  function extractTodoSlashTriggerAtCursor(inputEl) {
+    if (!inputEl) return null;
+    const val = String(inputEl.value || '');
+    const start = Number.isInteger(inputEl.selectionStart) ? inputEl.selectionStart : val.length;
+    const end = Number.isInteger(inputEl.selectionEnd) ? inputEl.selectionEnd : start;
+    if (start !== end || start <= 0 || start > val.length) return null;
+    const before = val.slice(0, start);
+    const match = /^([ \t]*)\/([a-zA-Z0-9_-]*)$/.exec(before);
+    if (!match) return null;
+    return {
+      query: match[2],
+      replaceStart: match[1].length,
+      replaceEnd: start,
+    };
+  }
+
+  function positionTodoSlashMenu() {
+    if (!todoSlashMenuOpen || !todoSlashAnchorInput) return;
+    const menuEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-todo-slash-menu')
+        : null;
+    if (!menuEl || !menuEl.style) return;
+    if (typeof todoSlashAnchorInput.getBoundingClientRect !== 'function') return;
+    const rect = todoSlashAnchorInput.getBoundingClientRect();
+    if (!rect || (!Number.isFinite(rect.top) && !Number.isFinite(rect.bottom))) return;
+    const vw = typeof window !== 'undefined' && Number.isFinite(window.innerWidth) ? window.innerWidth : 460;
+    const vh = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 720;
+    const menuW = Math.min(360, Math.max(220, Number(rect.width) || 300), Math.max(180, vw - 16));
+    const left = Math.max(8, Math.min(Number(rect.left) || 8, vw - menuW - 8));
+    menuEl.style.left = `${Math.round(left)}px`;
+    menuEl.style.width = `${Math.round(menuW)}px`;
+    const spaceBelow = vh - (Number(rect.bottom) || 0);
+    const openUp = spaceBelow < 210 && (Number(rect.top) || 0) > spaceBelow;
+    if (openUp) {
+      menuEl.style.top = 'auto';
+      menuEl.style.bottom = `${Math.max(8, Math.round(vh - (Number(rect.top) || 0) + 4))}px`;
+    } else {
+      menuEl.style.bottom = 'auto';
+      menuEl.style.top = `${Math.max(8, Math.round((Number(rect.bottom) || 0) + 4))}px`;
+    }
+  }
+
+  function syncTodoSlashDraftForInput(inputEl, nextVal) {
+    if (!inputEl) return;
+    const id = inputEl.id || '';
+    if (id === 'pt-modal-todo-adv-note') {
+      if (typeof activeModalCtx !== 'undefined' && activeModalCtx?.mode === 'todo_advance_confirm') {
+        activeModalCtx.noteDraft = nextVal;
+      }
+      if (typeof elModalErr !== 'undefined' && elModalErr) {
+        elModalErr.hidden = true;
+        elModalErr.textContent = '';
+      }
+    } else if (id === 'pt-todos-batch-note') {
+      todoBatchAdvanceNote = nextVal;
+    } else if (id === 'dossier-todo-single-adv-note') {
+      if (typeof dossierTodoAdvanceDraft !== 'undefined') dossierTodoAdvanceDraft = nextVal;
+    } else if (id === 'dossier-todo-bulk-note') {
+      if (typeof dossierTodoBulkDraft !== 'undefined') dossierTodoBulkDraft = nextVal;
+    }
+  }
+
+  function applyTodoSlashCommandToInput(
+    inputEl,
+    commandName,
+    { keepFocus = true, replaceRange = null } = {},
+  ) {
+    if (!inputEl || inputEl.disabled) return '';
+    const cleanCmd = String(commandName || '')
+      .trim()
+      .replace(/^\/+/, '');
+    if (!cleanCmd || !TODO_SLASH_VALID_CMD_RE.test(cleanCmd)) return '';
+    const cmdToken = `/${cleanCmd}`;
+    const rawVal = String(inputEl.value || '');
+    let nextVal = '';
+    if (replaceRange && Number.isInteger(replaceRange.start) && Number.isInteger(replaceRange.end)) {
+      const before = rawVal.slice(0, replaceRange.start);
+      const after = rawVal.slice(replaceRange.end);
+      const afterTrim = after.startsWith(' ') ? after.slice(1) : after;
+      const prefixClean = before.trimStart();
+      nextVal = prefixClean
+        ? `${prefixClean}${cmdToken} ${afterTrim}`
+        : afterTrim
+          ? `${cmdToken} ${afterTrim}`
+          : `${cmdToken} `;
+    } else {
+      const leadMatch = /^([ \t]*)(\/[a-zA-Z0-9][a-zA-Z0-9_-]{0,63})(?:(?:[ \t]+|\r?\n+)([\s\S]*))?$/.exec(
+        rawVal,
+      );
+      if (leadMatch) {
+        const rest = String(leadMatch[3] || '');
+        nextVal = rest ? `${cmdToken} ${rest}` : `${cmdToken} `;
+      } else {
+        const trimmed = rawVal.trimStart();
+        nextVal = trimmed ? `${cmdToken} ${trimmed}` : `${cmdToken} `;
+      }
+    }
+    inputEl.value = nextVal;
+    if (typeof inputEl.setSelectionRange === 'function') {
+      inputEl.setSelectionRange(nextVal.length, nextVal.length);
+    }
+    syncTodoSlashDraftForInput(inputEl, nextVal);
+    closeTodoSlashMenu({ keepFocus: false });
+    if (keepFocus && !inputEl.disabled) {
+      inputEl.focus?.();
+    }
+    return nextVal;
+  }
+
+  function selectTodoSlashCommandItem(item) {
+    if (!item || !todoSlashAnchorInput) return;
+    applyTodoSlashCommandToInput(todoSlashAnchorInput, item.name || item.command || '', {
+      keepFocus: true,
+      replaceRange: todoSlashReplaceRange,
+    });
+  }
+
+  function bindTodoSlashMenuEvents() {
+    const menuEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-todo-slash-menu')
+        : null;
+    if (!menuEl || menuEl.dataset?.todoSlashBound === '1') return;
+    if (menuEl.dataset) menuEl.dataset.todoSlashBound = '1';
+    menuEl.addEventListener('mousedown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      e.preventDefault?.();
+    });
+    menuEl.addEventListener('mousemove', (e) => {
+      if (!todoSlashMenuOpen) return;
+      const hasCoords = Number.isFinite(e?.clientX) && Number.isFinite(e?.clientY);
+      if (!hasCoords) {
+        if (todoSlashKbNav) return;
+      } else {
+        const prev = todoSlashPointerPos;
+        if (prev === null) {
+          todoSlashPointerPos = { x: e.clientX, y: e.clientY };
+          if (todoSlashKbNav && Date.now() < todoSlashSuppressNullMoveUntil) return;
+        } else {
+          const moved = e.clientX !== prev.x || e.clientY !== prev.y;
+          todoSlashPointerPos = { x: e.clientX, y: e.clientY };
+          if (todoSlashKbNav && !moved) return;
+        }
+      }
+      if (todoSlashKbNav) setTodoSlashMenuKbNav(false);
+      const opt = e.target?.closest?.('.pt-todo-slash-opt');
+      if (!opt) return;
+      const idx = Number(opt.dataset?.slashIdx);
+      if (
+        Number.isInteger(idx) &&
+        idx >= 0 &&
+        idx < todoSlashFilteredItems.length &&
+        idx !== todoSlashActiveIndex
+      ) {
+        todoSlashActiveIndex = idx;
+        renderTodoSlashMenu({ scrollIntoView: false });
+      }
+    });
+    menuEl.addEventListener('mouseover', (e) => {
+      if (!todoSlashMenuOpen || todoSlashKbNav) return;
+      const opt = e.target?.closest?.('.pt-todo-slash-opt');
+      if (!opt) return;
+      const idx = Number(opt.dataset?.slashIdx);
+      if (
+        Number.isInteger(idx) &&
+        idx >= 0 &&
+        idx < todoSlashFilteredItems.length &&
+        idx !== todoSlashActiveIndex
+      ) {
+        todoSlashActiveIndex = idx;
+        renderTodoSlashMenu({ scrollIntoView: false });
+      }
+    });
+    menuEl.addEventListener('click', (e) => {
+      const opt = e.target?.closest?.('.pt-todo-slash-opt');
+      if (!opt) return;
+      e.stopPropagation?.();
+      const idx = Number(opt.dataset?.slashIdx);
+      const item = Number.isInteger(idx) ? todoSlashFilteredItems[idx] : null;
+      if (item) selectTodoSlashCommandItem(item);
+    });
+  }
+
+  function renderTodoSlashMenu(options = {}) {
+    const menuEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-todo-slash-menu')
+        : null;
+    if (!menuEl) return;
+    bindTodoSlashMenuEvents();
+    const shouldScroll = options?.scrollIntoView !== false;
+    const syncAria = (expanded, activeOptId = '') => {
+      if (!todoSlashAnchorInput) return;
+      if (typeof todoSlashAnchorInput.setAttribute === 'function') {
+        todoSlashAnchorInput.setAttribute('aria-controls', 'pt-todo-slash-menu');
+        todoSlashAnchorInput.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        if (expanded && activeOptId) {
+          todoSlashAnchorInput.setAttribute('aria-activedescendant', activeOptId);
+        }
+      }
+      if (
+        (!expanded || !activeOptId) &&
+        typeof todoSlashAnchorInput.removeAttribute === 'function'
+      ) {
+        todoSlashAnchorInput.removeAttribute('aria-activedescendant');
+      }
+    };
+    if (!todoSlashMenuOpen || !todoSlashAnchorInput || todoSlashAnchorInput.disabled) {
+      menuEl.hidden = true;
+      syncAria(false);
+      return;
+    }
+
+    const t = typeof L === 'function' ? L() : {};
+    const { hostCommands, skills } = getTodoSlashCatalogGroups();
+    let matchedHost = hostCommands;
+    let matchedSkills = skills;
+    if (typeof filterAndSortSlashCommands === 'function') {
+      const filtered = filterAndSortSlashCommands(skills, hostCommands, todoSlashMenuQuery);
+      matchedHost = filtered.hostCommands;
+      matchedSkills = filtered.skills;
+    } else if (todoSlashMenuQuery) {
+      const qLow = todoSlashMenuQuery.toLowerCase();
+      matchedHost = hostCommands.filter((x) => x.name.toLowerCase().includes(qLow));
+      matchedSkills = skills.filter((x) => x.name.toLowerCase().includes(qLow));
+    }
+    todoSlashFilteredItems = [...matchedHost, ...matchedSkills];
+    if (
+      options?.autoSelectBest &&
+      todoSlashMenuQuery &&
+      todoSlashFilteredItems.length > 1 &&
+      typeof scoreSlashCommandItem === 'function'
+    ) {
+      const qLow = todoSlashMenuQuery.toLowerCase();
+      let bestIdx = 0;
+      let bestScore = -1;
+      for (let i = 0; i < todoSlashFilteredItems.length; i += 1) {
+        const sc = scoreSlashCommandItem(todoSlashFilteredItems[i], qLow);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestIdx = i;
+        }
+      }
+      todoSlashActiveIndex = bestIdx;
+    } else if (todoSlashActiveIndex < 0) {
+      todoSlashActiveIndex = 0;
+    } else if (todoSlashActiveIndex >= todoSlashFilteredItems.length) {
+      todoSlashActiveIndex = Math.max(0, todoSlashFilteredItems.length - 1);
+    }
+
+    const listRenderKey = JSON.stringify([
+      curLocale,
+      todoSlashMenuQuery,
+      todoSlashFilteredItems.map((x) => [x.kind || '', x.name || '', x.description || '']),
+    ]);
+    const renderKey = JSON.stringify([listRenderKey, todoSlashActiveIndex]);
+    const wasHidden = Boolean(menuEl.hidden);
+
+    const existingListEl =
+      typeof menuEl.querySelector === 'function' ? menuEl.querySelector('.pt-slash-list') : null;
+    const sameList = Boolean(
+      !wasHidden && existingListEl && menuEl.dataset?.listRenderKey === listRenderKey,
+    );
+
+    const updateSelectionInPlace = () => {
+      const opts =
+        typeof menuEl.querySelectorAll === 'function'
+          ? [...menuEl.querySelectorAll('.pt-todo-slash-opt')]
+          : [];
+      if (todoSlashFilteredItems.length > 0 && opts.length !== todoSlashFilteredItems.length) {
+        return false;
+      }
+      let activeOptId = '';
+      for (let i = 0; i < opts.length; i += 1) {
+        const opt = opts[i];
+        const isActive = i === todoSlashActiveIndex;
+        if (opt.classList && typeof opt.classList.toggle === 'function') {
+          opt.classList.toggle('active', isActive);
+        } else {
+          const baseCls = String(opt.className || '')
+            .replace(/\bactive\b/g, '')
+            .trim();
+          opt.className = isActive ? `${baseCls} active`.trim() : baseCls;
+        }
+        if (typeof opt.setAttribute === 'function') {
+          opt.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        }
+        if (isActive && opt.id) activeOptId = opt.id;
+      }
+      syncAria(true, activeOptId);
+      return true;
+    };
+
+    if (menuEl.dataset?.renderKey === renderKey && !wasHidden) {
+      positionTodoSlashMenu();
+      return;
+    }
+
+    if (sameList && updateSelectionInPlace()) {
+      if (menuEl.dataset) menuEl.dataset.renderKey = renderKey;
+      positionTodoSlashMenu();
+      if (shouldScroll) {
+        menuEl.querySelector?.('.pt-todo-slash-opt.active')?.scrollIntoView?.({ block: 'nearest' });
+      }
+      return;
+    }
+
+    const renderOpt = (item, flatIdx) => {
+      const isActive = flatIdx === todoSlashActiveIndex;
+      const isHost = item.kind === 'host_command';
+      const srcLabel = isHost
+        ? t.slashHostBadge || 'Host'
+        : t.slashSourceLabels?.[item.source] || item.sourceLabel || item.source || '';
+      const descText =
+        item.descriptions?.[curLocale] || item.descriptions?.en || item.description || '';
+      const badgeHtml = srcLabel
+        ? `<span class="pt-slash-badge${isHost ? ' is-host' : ''}">${esc(srcLabel)}</span>`
+        : '';
+      const descHtml = descText
+        ? `<div class="pt-slash-desc" title="${esc(descText)}">${esc(descText)}</div>`
+        : '';
+      return `<button type="button" id="pt-todo-slash-opt-${flatIdx}" class="pt-slash-opt pt-todo-slash-opt${isActive ? ' active' : ''}" role="option" aria-selected="${isActive ? 'true' : 'false'}" data-slash-idx="${flatIdx}" data-slash-cmd="${esc(item.name)}"><div class="pt-slash-opt-top"><span class="pt-slash-opt-left"><span class="pt-slash-cmd">${esc(item.command || `/${item.name}`)}</span></span>${badgeHtml}</div>${descHtml}</button>`;
+    };
+
+    let listHtml = '';
+    if (todoSlashFilteredItems.length === 0) {
+      listHtml = `<div class="pt-slash-empty">${esc(t.todoSlashEmpty || t.slashMenuEmpty || 'No matching command')}</div>`;
+    } else {
+      const parts = [];
+      let flatIdx = 0;
+      if (matchedHost.length > 0) {
+        parts.push(
+          `<div class="pt-slash-group-hdr"><span>${esc(t.todoSlashGroupCommands || t.slashGroupHost || 'Commands')}</span></div>`,
+        );
+        for (const item of matchedHost) parts.push(renderOpt(item, flatIdx++));
+      }
+      if (matchedSkills.length > 0) {
+        parts.push(
+          `<div class="pt-slash-group-hdr${matchedHost.length > 0 ? ' is-host' : ''}"><span>${esc(t.slashGroupSkills || 'Skills')}</span></div>`,
+        );
+        for (const item of matchedSkills) parts.push(renderOpt(item, flatIdx++));
+      }
+      listHtml = parts.join('');
+    }
+
+    if (existingListEl) {
+      existingListEl.innerHTML = listHtml;
+    } else {
+      menuEl.innerHTML = `<div class="pt-slash-menu-card"><div class="pt-slash-list">${listHtml}</div></div>`;
+    }
+    if (menuEl.dataset) {
+      menuEl.dataset.listRenderKey = listRenderKey;
+      menuEl.dataset.renderKey = renderKey;
+    }
+    menuEl.hidden = false;
+    updateSelectionInPlace();
+    positionTodoSlashMenu();
+    if (shouldScroll) {
+      menuEl.querySelector?.('.pt-todo-slash-opt.active')?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }
+
+  function moveTodoSlashSelection(delta) {
+    if (!todoSlashMenuOpen || !todoSlashFilteredItems.length) return;
+    const len = todoSlashFilteredItems.length;
+    setTodoSlashMenuKbNav(true);
+    todoSlashSuppressNullMoveUntil = Math.max(todoSlashSuppressNullMoveUntil, Date.now() + 120);
+    todoSlashActiveIndex = (todoSlashActiveIndex + delta + len) % len;
+    renderTodoSlashMenu({ scrollIntoView: true });
+  }
+
+  function syncTodoSlashMenuFromInput(inputEl) {
+    if (!inputEl || inputEl.disabled || !TODO_SLASH_TARGET_INPUT_IDS.has(inputEl.id || '')) {
+      if (todoSlashMenuOpen && todoSlashAnchorInput === inputEl) {
+        closeTodoSlashMenu({ keepFocus: false });
+      }
+      return;
+    }
+    const trigger = extractTodoSlashTriggerAtCursor(inputEl);
+    if (!trigger) {
+      if (todoSlashMenuOpen && todoSlashAnchorInput === inputEl) {
+        closeTodoSlashMenu({ keepFocus: false });
+      }
+      return;
+    }
+    const wasOpen = Boolean(todoSlashMenuOpen && todoSlashAnchorInput === inputEl);
+    const queryChanged =
+      !wasOpen ||
+      todoSlashMenuQuery !== trigger.query ||
+      todoSlashReplaceRange?.start !== trigger.replaceStart;
+    todoSlashMenuOpen = true;
+    todoSlashAnchorInput = inputEl;
+    todoSlashMenuQuery = trigger.query;
+    todoSlashReplaceRange = { start: trigger.replaceStart, end: trigger.replaceEnd };
+    if (queryChanged) {
+      todoSlashActiveIndex = 0;
+      setTodoSlashMenuKbNav(true);
+      todoSlashSuppressNullMoveUntil = Math.max(todoSlashSuppressNullMoveUntil, Date.now() + 120);
+    }
+    renderTodoSlashMenu({
+      scrollIntoView: queryChanged || !wasOpen,
+      autoSelectBest: Boolean(queryChanged && trigger.query),
+    });
+    if (
+      typeof supportsSlashCommands === 'function' &&
+      supportsSlashCommands() &&
+      typeof loadSlashCatalog === 'function' &&
+      typeof slashCatalogState !== 'undefined' &&
+      (!slashCatalogState.loadedAt || slashCatalogState.locale !== curLocale) &&
+      !slashCatalogState.loading
+    ) {
+      const anchorSnapshot = inputEl;
+      Promise.resolve(loadSlashCatalog(false))
+        .then(() => {
+          if (todoSlashMenuOpen && todoSlashAnchorInput === anchorSnapshot) {
+            renderTodoSlashMenu({
+              scrollIntoView: false,
+              autoSelectBest: Boolean(todoSlashMenuQuery),
+            });
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
+  function handleTodoSlashInputKeydown(e, inputEl) {
+    if (!todoSlashMenuOpen || todoSlashAnchorInput !== inputEl) return false;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      moveTodoSlashSelection(1);
+      return true;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      moveTodoSlashSelection(-1);
+      return true;
+    }
+    if (e.key === 'Tab') {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      const activeItem = todoSlashFilteredItems[todoSlashActiveIndex] || null;
+      if (activeItem) selectTodoSlashCommandItem(activeItem);
+      return true;
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      const activeItem = todoSlashFilteredItems[todoSlashActiveIndex] || null;
+      if (activeItem) {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        selectTodoSlashCommandItem(activeItem);
+        return true;
+      }
+      return false;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      closeTodoSlashMenu({ keepFocus: true });
+      return true;
+    }
+    return false;
+  }
+
+  function setTodoAdvanceModalInputsDisabled(disabled) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const noteEl = document.getElementById('pt-modal-todo-adv-note');
+    if (noteEl) noteEl.disabled = Boolean(disabled);
+    const chipsBox = document.getElementById('pt-modal-todo-adv-chips');
+    if (chipsBox && typeof chipsBox.querySelectorAll === 'function') {
+      for (const btn of [...chipsBox.querySelectorAll('.pt-todo-slash-chip')]) {
+        btn.disabled = Boolean(disabled);
+      }
+    }
+  }
+
+  function syncTodoAdvanceModalLocale() {
+    if (!activeModalCtx || activeModalCtx.mode !== 'todo_advance_confirm') return;
+    const t = L();
+    if (elModalTitle) elModalTitle.textContent = t.todoAdvanceModalTitle;
+    if (elModalClose) elModalClose.title = t.closeTip;
+    if (elModalCancel) elModalCancel.textContent = t.fCancel;
+    if (elModalThread) {
+      if (activeModalCtx.sourceKind === 'checklist_doc') {
+        elModalThread.textContent =
+          typeof t.todoAdvanceModalSourceDoc === 'function'
+            ? t.todoAdvanceModalSourceDoc(activeModalCtx.sourceTitle)
+            : activeModalCtx.sourceTitle || t.todoDocKindBadge;
+      } else {
+        const lid = activeModalCtx.localId || activeModalCtx.taskKey || activeModalCtx.sourceId;
+        elModalThread.textContent =
+          typeof t.todoAdvanceModalSourceTask === 'function'
+            ? t.todoAdvanceModalSourceTask(lid, activeModalCtx.sourceTitle)
+            : `[${lid}] ${activeModalCtx.sourceTitle || ''}`.trim();
+      }
+    }
+    const lblNote = document.getElementById('lbl-pt-modal-todo-adv-note');
+    const noteEl = document.getElementById('pt-modal-todo-adv-note');
+    const chipsBox = document.getElementById('pt-modal-todo-adv-chips');
+    const hintEl = document.getElementById('pt-modal-todo-adv-hint');
+    if (lblNote) lblNote.textContent = t.todoAdvanceModalNoteLabel;
+    if (noteEl) {
+      noteEl.placeholder = t.todoAdvanceModalNotePh;
+      noteEl.setAttribute?.('aria-label', t.todoAdvanceModalNotePh);
+    }
+    if (chipsBox) {
+      chipsBox.innerHTML = TODO_SLASH_QUICK_CHIP_NAMES.map((cmdName) => {
+        const cmd = `/${cmdName}`;
+        const tip =
+          typeof t.todoSlashChipInsertTip === 'function' ? t.todoSlashChipInsertTip(cmd) : cmd;
+        const disAttr = activeModalCtx.busy ? ' disabled' : '';
+        return `<button type="button" class="pt-todo-slash-chip" data-action="todo-slash-chip" data-slash-cmd="${esc(cmdName)}" data-target-input="pt-modal-todo-adv-note" title="${esc(tip)}" aria-label="${esc(tip)}"${disAttr}>${esc(cmd)}</button>`;
+      }).join('');
+      chipsBox.setAttribute?.('aria-label', t.todoAdvanceModalSlashGroup || 'Quick /commands');
+    }
+    if (hintEl) hintEl.textContent = t.todoAdvanceModalHint;
+    if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+  }
+
+  function bindTodoAdvanceModalEvents() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const noteEl = document.getElementById('pt-modal-todo-adv-note');
+    if (noteEl && noteEl.dataset?.todoAdvBound !== '1') {
+      if (noteEl.dataset) noteEl.dataset.todoAdvBound = '1';
+      noteEl.addEventListener('compositionstart', () => {
+        modalTodoAdvImeComposing = true;
+      });
+      noteEl.addEventListener('compositionend', () => {
+        modalTodoAdvImeComposing = false;
+        syncTodoSlashDraftForInput(noteEl, String(noteEl.value || ''));
+        syncTodoSlashMenuFromInput(noteEl);
+      });
+      noteEl.addEventListener('input', () => {
+        syncTodoSlashDraftForInput(noteEl, String(noteEl.value || ''));
+        if (!modalTodoAdvImeComposing) {
+          syncTodoSlashMenuFromInput(noteEl);
+        }
+      });
+      noteEl.addEventListener('click', () => {
+        if (!modalTodoAdvImeComposing) syncTodoSlashMenuFromInput(noteEl);
+      });
+      noteEl.addEventListener('keyup', (e) => {
+        if (modalTodoAdvImeComposing || e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+          syncTodoSlashMenuFromInput(noteEl);
+        }
+      });
+      noteEl.addEventListener('keydown', (e) => {
+        if (
+          (typeof isImeComposing !== 'undefined' && isImeComposing) ||
+          modalTodoAdvImeComposing ||
+          e.isComposing ||
+          e.keyCode === 229
+        ) {
+          return;
+        }
+        if (handleTodoSlashInputKeydown(e, noteEl)) {
+          return;
+        }
+        if (
+          e.key === 'Enter' &&
+          !e.shiftKey &&
+          typeof activeModalCtx !== 'undefined' &&
+          activeModalCtx?.mode === 'todo_advance_confirm' &&
+          !activeModalCtx.busy
+        ) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          if (typeof elModalConfirm !== 'undefined' && elModalConfirm && !elModalConfirm.disabled) {
+            elModalConfirm.click();
+          }
+        }
+      });
+    }
+
+    const chipsBox = document.getElementById('pt-modal-todo-adv-chips');
+    if (chipsBox && chipsBox.dataset?.todoAdvBound !== '1') {
+      if (chipsBox.dataset) chipsBox.dataset.todoAdvBound = '1';
+      chipsBox.addEventListener('mousedown', (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        if (e.target?.closest?.('.pt-todo-slash-chip')) {
+          e.preventDefault?.();
+        }
+      });
+      chipsBox.addEventListener('click', (e) => {
+        const chip = e.target?.closest?.('.pt-todo-slash-chip');
+        if (!chip || chip.disabled) return;
+        if (!activeModalCtx || activeModalCtx.mode !== 'todo_advance_confirm' || activeModalCtx.busy) {
+          return;
+        }
+        const cmdName = String(chip.dataset?.slashCmd || '').trim();
+        const targetEl = document.getElementById('pt-modal-todo-adv-note');
+        if (cmdName && targetEl) {
+          applyTodoSlashCommandToInput(targetEl, cmdName, { keepFocus: true });
+        }
+      });
+    }
+  }
+
+  function openTodoAdvanceConfirmModal({
+    origin = 'workbench',
+    sourceKind = 'task',
+    sourceId = '',
+    taskKey = '',
+    docId = '',
+    filePath = '',
+    localId = '',
+    sourceTitle = '',
+    sectionText = '',
+    priorityTag = '',
+    todoIndex = -1,
+    lineIndex = -1,
+    lineHash = '',
+    selector = '',
+    expectedBaseSha256 = '',
+    todoText = '',
+    triggerBtn = null,
+  } = {}) {
+    if (typeof activeModalCtx !== 'undefined' && activeModalCtx?.busy) return false;
+    const cleanSourceId = String(sourceId || taskKey || docId || '').trim();
+    const cleanTodoText = String(todoText || '').trim();
+    const cleanSelector = String(selector || lineHash || '').trim();
+    const idxNum = Number(todoIndex);
+    if (!cleanSourceId || (!cleanTodoText && !cleanSelector && !Number.isInteger(idxNum))) {
+      return false;
+    }
+    if (origin === 'dossier' && (!String(taskKey || '').trim() || !Number.isInteger(idxNum) || idxNum < 0)) {
+      return false;
+    }
+
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    bindTodoAdvanceModalEvents();
+
+    const cleanOrigin = origin === 'dossier' ? 'dossier' : 'workbench';
+    const cleanKind = sourceKind === 'checklist_doc' ? 'checklist_doc' : 'task';
+    const cleanPrio = String(priorityTag || '').trim();
+    const cleanSection = String(sectionText || '').trim();
+    const cleanLocalId = String(localId || '').trim();
+    const cleanSourceTitle = String(sourceTitle || '').trim();
+
+    activeModalCtx = {
+      mode: 'todo_advance_confirm',
+      origin: cleanOrigin,
+      sourceKind: cleanKind,
+      sourceId: cleanSourceId,
+      taskKey: String(taskKey || '').trim(),
+      docId: String(docId || '').trim(),
+      filePath: String(filePath || '').trim(),
+      localId: cleanLocalId,
+      sourceTitle: cleanSourceTitle,
+      sectionText: cleanSection,
+      priorityTag: cleanPrio,
+      todoIndex: Number.isInteger(idxNum) ? idxNum : -1,
+      lineIndex: Number.isInteger(Number(lineIndex)) ? Number(lineIndex) : -1,
+      lineHash: String(lineHash || '').trim(),
+      selector: cleanSelector,
+      expectedBaseSha256: String(expectedBaseSha256 || '').trim(),
+      todoText: cleanTodoText,
+      noteDraft: '',
+      triggerBtn,
+      busy: false,
+    };
+
+    const t = L();
+    const pills = [];
+    if (cleanKind === 'task' && (cleanLocalId || activeModalCtx.taskKey)) {
+      pills.push(`<span class="tid-pill mono">${esc(cleanLocalId || activeModalCtx.taskKey)}</span>`);
+    } else if (cleanKind === 'checklist_doc') {
+      pills.push(`<span class="wt-pill">${esc(t.todoDocKindBadge || 'Checklist')}</span>`);
+    }
+    if (cleanPrio && typeof renderTodoPriorityPillHtml === 'function') {
+      pills.push(renderTodoPriorityPillHtml(cleanPrio));
+    }
+    if (cleanSection) {
+      pills.push(`<span class="wt-pill">${esc(cleanSection)}</span>`);
+    }
+    if (typeof elModalWtInfo !== 'undefined' && elModalWtInfo) {
+      elModalWtInfo.innerHTML = pills.join('');
+    }
+
+    const advBox = document.getElementById('pt-modal-todo-adv-box');
+    const summaryEl = document.getElementById('pt-modal-todo-adv-summary');
+    const noteEl = document.getElementById('pt-modal-todo-adv-note');
+    if (advBox) advBox.hidden = false;
+    if (summaryEl) {
+      const displaySummaryRaw =
+        typeof stripTodoPriorityDisplayTokens === 'function'
+          ? stripTodoPriorityDisplayTokens(cleanTodoText, cleanPrio)
+          : cleanTodoText;
+      const displaySummary =
+        typeof stripMarkdownForDispatchTitle === 'function'
+          ? stripMarkdownForDispatchTitle(displaySummaryRaw)
+          : displaySummaryRaw;
+      summaryEl.textContent = displaySummary || cleanTodoText;
+      summaryEl.title = cleanTodoText;
+    }
+    if (noteEl) {
+      noteEl.value = '';
+      noteEl.disabled = false;
+    }
+    setTodoAdvanceModalInputsDisabled(false);
+
+    if (typeof elModalWarn !== 'undefined' && elModalWarn) {
+      elModalWarn.hidden = true;
+      elModalWarn.textContent = '';
+    }
+    if (typeof elModalRemoveRow !== 'undefined' && elModalRemoveRow) elModalRemoveRow.hidden = true;
+    if (typeof elModalBranchRow !== 'undefined' && elModalBranchRow) elModalBranchRow.hidden = true;
+    if (typeof elModalForceRow !== 'undefined' && elModalForceRow) elModalForceRow.hidden = true;
+    if (typeof elModalErr !== 'undefined' && elModalErr) {
+      elModalErr.hidden = true;
+      elModalErr.textContent = '';
+    }
+    if (typeof elModalConfirm !== 'undefined' && elModalConfirm) elModalConfirm.disabled = false;
+    if (typeof elModalCancel !== 'undefined' && elModalCancel) elModalCancel.disabled = false;
+    if (typeof elModalClose !== 'undefined' && elModalClose) elModalClose.disabled = false;
+
+    syncTodoAdvanceModalLocale();
+    if (typeof elModalBackdrop !== 'undefined' && elModalBackdrop) {
+      elModalBackdrop.hidden = false;
+    }
+    if (noteEl && typeof noteEl.focus === 'function') {
+      noteEl.focus();
+    } else {
+      elModalConfirm?.focus?.();
+    }
+    if (
+      typeof supportsSlashCommands === 'function' &&
+      supportsSlashCommands() &&
+      typeof loadSlashCatalog === 'function' &&
+      typeof slashCatalogState !== 'undefined' &&
+      (!slashCatalogState.loadedAt || slashCatalogState.locale !== curLocale) &&
+      !slashCatalogState.loading
+    ) {
+      Promise.resolve(loadSlashCatalog(false)).catch(() => {});
+    }
+    return true;
+  }
+
+  async function submitTodoAdvanceConfirmModal(ctx, callerReqEpoch = null) {
+    const reqEpoch = Number.isInteger(callerReqEpoch)
+      ? callerReqEpoch
+      : typeof scopeEpoch !== 'undefined'
+        ? scopeEpoch
+        : 0;
+    const t = L();
+    if (typeof closeTodoSlashMenu === 'function') {
+      closeTodoSlashMenu({ keepFocus: false });
+    }
+    const noteEl = document.getElementById('pt-modal-todo-adv-note');
+    const rawNote = noteEl ? String(noteEl.value || '') : String(ctx?.noteDraft || '');
+    const cleanNote = sanitizeTodoAdvanceNoteText(rawNote);
+    if (ctx) ctx.noteDraft = rawNote;
+    if (cleanNote.length > 1200) {
+      throw new Error(t.dossierTodoAdvNoteTooLong || 'Instruction note must not exceed 1200 characters.');
+    }
+
+    const buildTaggedError = (msg, code) => {
+      const e = new Error(msg);
+      if (code) e.errorCode = code;
+      return e;
+    };
+
+    setTodoAdvanceModalInputsDisabled(true);
+
+    if (ctx.origin === 'dossier') {
+      if (typeof supportsTaskDossierTodoAdvance !== 'function' || !supportsTaskDossierTodoAdvance()) {
+        throw new Error(t.dossierTodoAdvanceUnsupported);
+      }
+      if (dossierActionBusy) {
+        throw buildTaggedError(t.dossierTodoAdvanceDedupToast || t.dossierActionFailed, 'in_progress');
+      }
+      dossierActionBusy = true;
+      try {
+        await syncHostConversationScope();
+        if (
+          reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+          openDossierTaskKey !== ctx.taskKey
+        ) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return null;
+        }
+        const res = await postApi(
+          '/api/task_dossier_action',
+          '',
+          buildScopePayload(
+            {
+              action: 'advance_todos',
+              taskId: ctx.taskKey,
+              todoIndices: [Number(ctx.todoIndex)],
+              todoItems: [
+                {
+                  todoIndex: Number(ctx.todoIndex),
+                  lineHash: String(ctx.lineHash || ''),
+                },
+              ],
+              expectedBaseSha256: String(ctx.expectedBaseSha256 || ''),
+              note: cleanNote,
+            },
+            { stripUnmatchedHostConv: true },
+          ),
+          { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+        );
+        if (
+          reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+          openDossierTaskKey !== ctx.taskKey
+        ) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return null;
+        }
+        if (
+          res?.errorCode === 'dossier_conflict' ||
+          (res?.statusCode === 409 && res?.dossier)
+        ) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          if (typeof handleDossierTodoConflict === 'function') {
+            await handleDossierTodoConflict(ctx.taskKey, res, res?.error);
+          }
+          return null;
+        }
+        if (res?.errorCode === 'recently_requested' || res?.errorCode === 'in_progress') {
+          throw buildTaggedError(
+            res?.error || t.dossierTodoAdvanceDedupToast,
+            String(res.errorCode),
+          );
+        }
+        if (res?.errorCode === 'todo_already_completed') {
+          if (activeModalCtx === ctx) closePtModal(true);
+          if (typeof loadTaskDossier === 'function') {
+            await loadTaskDossier(ctx.taskKey, { silent: true });
+          }
+          flashToast(res?.error || t.dossierActionFailed, 'warn', 3600);
+          return null;
+        }
+        if (!res?.ok || res.action !== 'advance_todos') {
+          throw new Error(res?.error || t.dossierActionFailed);
+        }
+        dossierTodoConflictNotice = '';
+        if (typeof dossierTodoConflictSource !== 'undefined') dossierTodoConflictSource = '';
+        if (activeModalCtx === ctx) closePtModal(true);
+        const sentCnt =
+          Number(res.sentCount) || (Array.isArray(res.todoIndices) ? res.todoIndices.length : 1);
+        flashToast(t.dossierTodoAdvanceSuccessToast(sentCnt), 'ok', 3200);
+        return res;
+      } finally {
+        dossierActionBusy = false;
+        if (
+          reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+          openDossierTaskKey === ctx.taskKey &&
+          typeof renderTaskDossierScreen === 'function'
+        ) {
+          renderTaskDossierScreen();
+        }
+      }
+    }
+
+    if (taskTodosActionBusy) {
+      throw buildTaggedError(t.dossierTodoAdvanceDedupToast || t.todoActionErrToast, 'in_progress');
+    }
+    const actionSeq = ++taskTodosActionSeq;
+    taskTodosActionBusy = true;
+    renderTodosWorkbenchPane({ bodyOnly: false });
+    try {
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        if (activeModalCtx === ctx) closePtModal(true);
+        return null;
+      }
+      const res = await postApi(
+        '/api/task_todos_action',
+        '',
+        buildScopePayload(
+          {
+            action: 'advance_multi_todos',
+            items: [
+              {
+                sourceId: String(ctx.sourceId || ctx.taskKey || ctx.docId || ''),
+                selector: String(ctx.selector || ctx.lineHash || ''),
+                ...(Number.isInteger(ctx.todoIndex) && ctx.todoIndex >= 0
+                  ? { todoIndex: Number(ctx.todoIndex) }
+                  : {}),
+                ...(Number.isInteger(ctx.lineIndex) && ctx.lineIndex >= 0
+                  ? { lineIndex: Number(ctx.lineIndex) }
+                  : {}),
+                ...(ctx.expectedBaseSha256
+                  ? { expectedBaseSha256: String(ctx.expectedBaseSha256) }
+                  : {}),
+              },
+            ],
+            ...(cleanNote ? { note: cleanNote } : {}),
+          },
+          { stripUnmatchedHostConv: true },
+        ),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        if (activeModalCtx === ctx) closePtModal(true);
+        return null;
+      }
+      if (
+        res?.errorCode === 'dossier_conflict' ||
+        (Number(res?.statusCode || res?.status || 0) === 409 &&
+          res?.errorCode !== 'recently_requested' &&
+          res?.errorCode !== 'in_progress')
+      ) {
+        if (activeModalCtx === ctx) closePtModal(true);
+        await loadTaskTodos({ force: true, silent: true });
+        flashToast(res?.error || t.todoConflictToast, 'warn', 3600);
+        return null;
+      }
+      if (res?.errorCode === 'recently_requested' || res?.errorCode === 'in_progress') {
+        throw buildTaggedError(
+          res?.error || t.dossierTodoAdvanceDedupToast,
+          String(res.errorCode),
+        );
+      }
+      if (res?.errorCode === 'todo_already_completed') {
+        if (activeModalCtx === ctx) closePtModal(true);
+        await loadTaskTodos({ force: true, silent: true });
+        flashToast(res?.error || t.todoActionErrToast, 'warn', 3600);
+        return null;
+      }
+      if (!res?.ok || res.action !== 'advance_multi_todos') {
+        throw new Error(res?.error || t.todoActionErrToast);
+      }
+      if (activeModalCtx === ctx) closePtModal(true);
+      await loadTaskTodos({ force: true, silent: true });
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+      const sentCnt = Number(res.sentCount) || 1;
+      flashToast(
+        typeof t.todoMultiAdvanceToast === 'function'
+          ? t.todoMultiAdvanceToast(sentCnt)
+          : `Sent ${sentCnt} item(s)`,
+        'ok',
+        3200,
+      );
+      return res;
+    } finally {
+      if (actionSeq === taskTodosActionSeq) {
+        taskTodosActionBusy = false;
+        if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
+          renderTodosWorkbenchPane({ bodyOnly: false });
+        }
+      }
+    }
+  }
+
   function findTodoWorkbenchSourceAndItem(sourceId, itemKey) {
     const sources = Array.isArray(taskTodosData?.sources) ? taskTodosData.sources : [];
     const src = sources.find((s) => s && s.sourceId === sourceId) || null;
@@ -67631,10 +68988,13 @@
 
   async function advanceTodoWorkbenchItems(items, rawNote = '', { clearSelection = false, triggerEl = null } = {}) {
     if (taskTodosActionBusy || !Array.isArray(items) || items.length === 0) return null;
+    if (typeof closeTodoSlashMenu === 'function') {
+      closeTodoSlashMenu({ keepFocus: false });
+    }
     const t = L();
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const actionSeq = ++taskTodosActionSeq;
-    const cleanNote = String(rawNote || '').trim().slice(0, 1200);
+    const cleanNote = sanitizeTodoAdvanceNoteText(rawNote).slice(0, 1200);
     taskTodosActionBusy = true;
     renderTodosWorkbenchPane({ bodyOnly: false });
     try {
@@ -68427,12 +69787,13 @@
           : src.filePath
             ? `<button type="button" class="row-act" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}">${esc(t.todoOpenDocBtn)}</button>`
             : '';
+      const inspSrcTitle = `${srcBadge} ${src.title || ''}`.trim();
       const inspSrcPillHtml =
         src.kind === 'task' && src.taskKey
-          ? `<button type="button" class="pt-todo-src-pill is-clickable" data-action="todos-open-dossier" data-task-key="${esc(src.taskKey)}">${esc(srcBadge)} ${esc(src.title || '')}</button>`
+          ? `<button type="button" class="pt-todo-src-pill is-clickable" data-action="todos-open-dossier" data-task-key="${esc(src.taskKey)}" title="${esc(inspSrcTitle)}">${esc(inspSrcTitle)}</button>`
           : src.filePath
-            ? `<button type="button" class="pt-todo-src-pill is-doc is-clickable" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}">${esc(srcBadge)} ${esc(src.title || '')}</button>`
-            : `<span class="pt-todo-src-pill${src.kind === 'checklist_doc' ? ' is-doc' : ''}">${esc(srcBadge)} ${esc(src.title || '')}</span>`;
+            ? `<button type="button" class="pt-todo-src-pill is-doc is-clickable" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}" title="${esc(inspSrcTitle)}">${esc(inspSrcTitle)}</button>`
+            : `<span class="pt-todo-src-pill${src.kind === 'checklist_doc' ? ' is-doc' : ''}" title="${esc(inspSrcTitle)}">${esc(inspSrcTitle)}</span>`;
       const inspPrio = resolveTodoPriorityTag(td);
       const inspDisplayText = stripTodoPriorityDisplayTokens(td.text || '', inspPrio);
       inspectorHtml = `
@@ -68441,7 +69802,7 @@
             <div class="pt-gantt-insp-top">
               <span class="pt-gantt-insp-status is-${esc(isDone ? 'done' : lane)}">${esc(laneText)}</span>
               ${inspSrcPillHtml}
-              ${secBread ? `<span class="pt-todo-sec-pill">${esc(secBread)}</span>` : ''}
+              ${secBread ? `<span class="pt-todo-sec-pill" title="${esc(secBread)}">${esc(secBread)}</span>` : ''}
               ${renderTodoPriorityPillHtml(inspPrio)}
               ${renderTodoDecisionPillsHtml(src, t, { diamond: false })}
             </div>
@@ -68496,14 +69857,24 @@
   function renderTodosBatchFloatHtml(t, busyAttr) {
     const cnt = todoSelectedMap.size;
     if (cnt <= 0 || todoViewMode === 'gantt') return '';
+    const chipsHtml =
+      typeof renderTodoSlashQuickChipsHtml === 'function'
+        ? renderTodoSlashQuickChipsHtml('pt-todos-batch-note', t, {
+            disabled: Boolean(busyAttr),
+            inline: true,
+          })
+        : '';
     return `
       <div id="pt-todos-batch-float" class="pt-todos-batch-float" role="region" aria-label="${esc(t.todoSelectedCount(cnt))}">
-        <span class="pt-todos-batch-cnt tabular">${esc(t.todoSelectedCount(cnt))}</span>
-        <input id="pt-todos-batch-note" type="text" class="pt-todos-batch-input" value="${esc(todoBatchAdvanceNote)}" maxlength="1200" autocomplete="off" placeholder="${esc(t.todoBatchAdvanceNotePh)}" aria-label="${esc(t.todoBatchAdvanceNotePh)}"${busyAttr} />
-        <div class="pt-todos-batch-acts">
-          <button type="button" class="btn-secondary btn-xs" data-action="todos-clear-select"${busyAttr}>${esc(t.todoClearSelBtn)}</button>
-          <button type="button" class="row-act act-primary pt-todos-batch-confirm" data-action="todos-batch-advance"${busyAttr}>${esc(t.todoBatchAdvanceConfirm)}</button>
+        <div class="pt-todos-batch-main">
+          <span class="pt-todos-batch-cnt tabular">${esc(t.todoSelectedCount(cnt))}</span>
+          <input id="pt-todos-batch-note" type="text" class="pt-todos-batch-input" value="${esc(todoBatchAdvanceNote)}" maxlength="1200" autocomplete="off" placeholder="${esc(t.todoBatchAdvanceNotePh)}" aria-label="${esc(t.todoBatchAdvanceNotePh)}"${busyAttr} />
+          <div class="pt-todos-batch-acts">
+            <button type="button" class="btn-secondary btn-xs" data-action="todos-clear-select"${busyAttr}>${esc(t.todoClearSelBtn)}</button>
+            <button type="button" class="row-act act-primary pt-todos-batch-confirm" data-action="todos-batch-advance"${busyAttr}>${esc(t.todoBatchAdvanceConfirm)}</button>
+          </div>
         </div>
+        ${chipsHtml}
       </div>
     `;
   }
@@ -68638,6 +70009,16 @@
           cntEl.textContent = String(laneCountsMap[lk]);
         }
       });
+      if (
+        typeof todoSlashMenuOpen !== 'undefined' &&
+        todoSlashMenuOpen &&
+        typeof todoSlashAnchorInput !== 'undefined' &&
+        todoSlashAnchorInput?.id === 'pt-todos-batch-note' &&
+        document.getElementById('pt-todos-batch-note') !== todoSlashAnchorInput &&
+        typeof closeTodoSlashMenu === 'function'
+      ) {
+        closeTodoSlashMenu({ keepFocus: false });
+      }
       reconcileGanttScrollAfterRender(pane, vMode, prevGanttScroll);
       return;
     }
@@ -68720,6 +70101,16 @@
       <div id="pt-todos-body">${bodyHtml}</div>
       <div id="pt-todos-batch-float-wrap">${batchHtml}</div>
     `;
+    if (
+      typeof todoSlashMenuOpen !== 'undefined' &&
+      todoSlashMenuOpen &&
+      typeof todoSlashAnchorInput !== 'undefined' &&
+      todoSlashAnchorInput?.id === 'pt-todos-batch-note' &&
+      document.getElementById('pt-todos-batch-note') !== todoSlashAnchorInput &&
+      typeof closeTodoSlashMenu === 'function'
+    ) {
+      closeTodoSlashMenu({ keepFocus: false });
+    }
     reconcileGanttScrollAfterRender(pane, vMode, prevGanttScroll);
   }
 
@@ -68730,6 +70121,12 @@
       bindStreamInteractiveElements(pane);
     }
 
+    pane.addEventListener('mousedown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      if (e.target?.closest?.('.pt-todo-slash-chip')) {
+        e.preventDefault?.();
+      }
+    });
     pane.addEventListener('compositionstart', (e) => {
       if (e.target?.id === 'pt-todos-search') todoImeComposing = true;
     });
@@ -68739,6 +70136,11 @@
         todoSearchQuery = String(e.target.value || '');
         taskTodosDeferredSilentRender = false;
         renderTodosWorkbenchPane({ bodyOnly: true });
+      } else if (e.target?.id === 'pt-todos-batch-note') {
+        todoBatchAdvanceNote = String(e.target.value || '');
+        if (typeof syncTodoSlashMenuFromInput === 'function') {
+          syncTodoSlashMenuFromInput(e.target);
+        }
       }
     });
     pane.addEventListener('focusin', () => {
@@ -68784,6 +70186,9 @@
       }
       if (target.id === 'pt-todos-batch-note') {
         todoBatchAdvanceNote = String(target.value || '');
+        if (typeof syncTodoSlashMenuFromInput === 'function') {
+          syncTodoSlashMenuFromInput(target);
+        }
         return;
       }
       const docSrcId = target.dataset?.docAddInput;
@@ -68810,9 +70215,17 @@
     });
 
     pane.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      if (e.isComposing || e.keyCode === 229) return;
       const target = e.target;
       if (!target) return;
+      if (
+        target.id === 'pt-todos-batch-note' &&
+        typeof handleTodoSlashInputKeydown === 'function' &&
+        handleTodoSlashInputKeydown(e, target)
+      ) {
+        return;
+      }
+      if (e.key !== 'Enter') return;
       const docSrcId = target.dataset?.docAddInput;
       if (docSrcId) {
         e.preventDefault?.();
@@ -68918,9 +70331,21 @@
         return;
       }
       if (action === 'todos-clear-select') {
+        if (typeof closeTodoSlashMenu === 'function') {
+          closeTodoSlashMenu({ keepFocus: false });
+        }
         todoSelectedMap.clear();
         todoBatchAdvanceNote = '';
         renderTodosWorkbenchPane({ bodyOnly: true });
+        return;
+      }
+      if (action === 'todo-slash-chip') {
+        const cmdName = String(actionEl.dataset?.slashCmd || '').trim();
+        const targetInputId = String(actionEl.dataset?.targetInput || '').trim();
+        const targetInput = targetInputId ? document.getElementById(targetInputId) : null;
+        if (cmdName && targetInput && typeof applyTodoSlashCommandToInput === 'function') {
+          applyTodoSlashCommandToInput(targetInput, cmdName, { keepFocus: true });
+        }
         return;
       }
       if (action === 'todos-batch-advance') {
@@ -68933,23 +70358,32 @@
         return;
       }
       if (action === 'todos-advance-one') {
+        if (taskTodosActionBusy || (typeof activeModalCtx !== 'undefined' && activeModalCtx?.busy)) {
+          return;
+        }
         const srcId = String(actionEl.dataset?.sourceId || '').trim();
         const itemKey = String(actionEl.dataset?.itemKey || '').trim();
         const { src, td } = findTodoWorkbenchSourceAndItem(srcId, itemKey);
-        if (src && td && !td.checked) {
-          advanceTodoWorkbenchItems(
-            [
-              {
-                sourceId: src.sourceId,
-                selector: td.selector || td.lineHash || '',
-                todoIndex: Number(td.todoIndex),
-                lineIndex: Number(td.lineIndex),
-                expectedBaseSha256: String(src.contentSha256 || ''),
-              },
-            ],
-            '',
-            { clearSelection: false, triggerEl: actionEl },
-          );
+        if (src && td && !td.checked && typeof openTodoAdvanceConfirmModal === 'function') {
+          openTodoAdvanceConfirmModal({
+            origin: 'workbench',
+            sourceKind: src.kind === 'checklist_doc' ? 'checklist_doc' : 'task',
+            sourceId: src.sourceId,
+            taskKey: src.taskKey || '',
+            docId: src.docId || '',
+            filePath: src.filePath || '',
+            localId: src.localId || '',
+            sourceTitle: src.title || '',
+            sectionText: formatTodoSectionBreadcrumb(td, src),
+            priorityTag: resolveTodoPriorityTag(td),
+            todoIndex: Number(td.todoIndex),
+            lineIndex: Number(td.lineIndex),
+            lineHash: String(td.lineHash || ''),
+            selector: String(td.selector || td.lineHash || ''),
+            expectedBaseSha256: String(src.contentSha256 || ''),
+            todoText: String(td.text || ''),
+            triggerBtn: actionEl,
+          });
         }
         return;
       }
@@ -69029,6 +70463,9 @@
     }
     if (typeof cancelDossierTodoDrag === 'function') {
       cancelDossierTodoDrag({ flush: false });
+    }
+    if (typeof closeTodoSlashMenu === 'function') {
+      closeTodoSlashMenu({ keepFocus: false });
     }
     const prevTab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
     const todoSupported =
@@ -69871,6 +71308,14 @@
         closeSlashMenu();
       }
     }
+    if (typeof todoSlashMenuOpen !== 'undefined' && todoSlashMenuOpen) {
+      if (
+        !e.target?.closest?.('#pt-todo-slash-menu') &&
+        e.target !== todoSlashAnchorInput
+      ) {
+        closeTodoSlashMenu({ keepFocus: false });
+      }
+    }
     if (!modelMenuOpen) return;
     if (e.target.closest('#pt-model-menu') || e.target.closest('#btn-comp-model')) return;
     closeModelMenu();
@@ -70062,6 +71507,12 @@
         e.preventDefault();
         e.stopPropagation();
         closeSlashMenu({ keepFocus: true });
+        return;
+      }
+      if (typeof todoSlashMenuOpen !== 'undefined' && todoSlashMenuOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTodoSlashMenu({ keepFocus: true });
         return;
       }
       if (pendingHostCmdPrompt) {
@@ -70573,6 +72024,10 @@
         await submitMountChecklistDocModal(ctx, reqEpoch);
         return;
       }
+      if (ctx.mode === 'todo_advance_confirm' && typeof submitTodoAdvanceConfirmModal === 'function') {
+        await submitTodoAdvanceConfirmModal(ctx, reqEpoch);
+        return;
+      }
       if (ctx.mode === 'dossier_bg_apply') {
         await syncHostConversationScope();
         if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
@@ -70883,6 +72338,53 @@
         }
         if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
           markStaleBackendMismatch(err.code || 'route_not_found');
+        }
+      }
+      if (ctx.mode === 'todo_advance_confirm') {
+        const errPayload = err?.data && typeof err.data === 'object' ? err.data : null;
+        const errCode = String(err?.errorCode || errPayload?.errorCode || '').trim();
+        if (
+          errCode === 'dossier_conflict' ||
+          (err?.status === 409 && (errPayload?.dossier || errPayload?.source))
+        ) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          if (reqEpoch === curEpoch) {
+            if (ctx.origin === 'dossier' && typeof handleDossierTodoConflict === 'function') {
+              await handleDossierTodoConflict(ctx.taskKey, errPayload, err?.message);
+            } else if (typeof loadTaskTodos === 'function') {
+              await loadTaskTodos({ force: true, silent: true });
+              flashToast(err?.message || L().todoConflictToast, 'warn', 3600);
+            }
+          }
+          return;
+        }
+        if (errCode === 'todo_already_completed') {
+          if (activeModalCtx === ctx) closePtModal(true);
+          if (reqEpoch === curEpoch) {
+            if (ctx.origin === 'dossier' && typeof loadTaskDossier === 'function') {
+              await loadTaskDossier(ctx.taskKey, { silent: true });
+              flashToast(err?.message || L().dossierActionFailed, 'warn', 3600);
+            } else if (typeof loadTaskTodos === 'function') {
+              await loadTaskTodos({ force: true, silent: true });
+              flashToast(err?.message || L().todoActionErrToast, 'warn', 3600);
+            }
+          }
+          return;
+        }
+        if (modalStillActive) {
+          if (typeof setTodoAdvanceModalInputsDisabled === 'function') {
+            setTodoAdvanceModalInputsDisabled(false);
+          }
+          if (errCode === 'recently_requested' || errCode === 'in_progress') {
+            flashToast(err?.message || L().dossierTodoAdvanceDedupToast, 'warn', 3200);
+          } else {
+            if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+              markStaleBackendMismatch(err.code || 'route_not_found');
+            }
+            const fallbackErr =
+              ctx.origin === 'dossier' ? L().dossierActionFailed : L().todoActionErrToast;
+            flashToast(err?.message || fallbackErr, 'err', 4200);
+          }
         }
       }
       if (!modalStillActive) return;
