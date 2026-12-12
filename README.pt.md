@@ -4,7 +4,7 @@
   <h1>APT (Antigravity Project Threads)</h1>
 
   <p>
-    Proteja sua atenção e mantenha o desenvolvimento paralelo com IA calmo e organizado no <strong>Antigravity 2.0 Desktop</strong>.
+    Use um único chat Coordinator no <strong>Antigravity 2.0 Desktop</strong> para dividir tarefas, executar agentes em paralelo e reunir as decisões que dependem de você.
   </p>
 
   <p>
@@ -23,21 +23,21 @@
 
 ## Vídeo de Apresentação
 
-Assista à demonstração narrada de 52 segundos sobre o despacho pelo Coordinator, isolamento com Worktree e Decisões Pendentes.
+Demonstração narrada de 52 segundos: o Coordinator distribui tarefas, os threads rodam em Worktrees isolados e você resolve as decisões pendentes no painel.
 
 https://github.com/user-attachments/assets/0afb7c4b-b6fa-4685-8439-e3a7d2b9e5c9
 
 ## 7 Capacidades Principais do 3.x
 
-| Capacidade | O que você ganha |
+| Recurso | O que faz |
 | --- | --- |
-| 🧭 **Coordinator e Divisão de Tarefas** | **Pilar central**: mantenha o chat principal fixado como Coordinator permanente para dividir escopos, despachar threads assíncronas em Worktrees Git isolados, leitura e revisão, fechando o ciclo com merges seguros. |
-| 🧠 **Regras de Projeto Auto-Destiladas** | Memória compartilhada em duas camadas (índice enxuto sempre ativo + tópicos sob demanda) captura, divide e sincroniza convenções entre threads para evitar desvios e erros repetidos. |
-| 📥 **Decisões** | Centraliza bloqueios, aprovações de merge e confirmações de arquivamento que exigem sua palavra, com botões rápidos, respostas livres e pré-visualização inline, reduzindo trocas de contexto. |
-| 📁 **Dossiê da Tarefa** | O dossiê unificado View D registra automaticamente a linha do tempo e documentos vinculados, com atualizações incrementais por IA em segundo plano e revisão Diff linha a linha para manter projetos longos claros. |
-| ✅ **Tarefas (Todos)** | Bancada agregada na barra superior com modos Lista e Gantt (avanço por fases e linha do tempo real), conectando Dossiês e checklists externos `.md` com sincronização bidirecional. |
-| ✨ **UI Polida e Fluida** | Design hairline suave, layout responsivo em 3 larguras, feedback de progresso com companheiro, citações por seleção, anexos de imagem, busca e ordenação bidirecional no arquivo, idioma dinâmico e 13 preferências persistidas. |
-| 🤖 **Suporte Multi-Engine** | Orquestração unificada entre Antigravity, Codex CLI e Claude Code (local, espelho remoto SSH e revisão sem disco), com roteamento padrão por modo e fallback automático em duas fases. |
+| 🧭 **Coordinator e divisão de tarefas (principal)** | Fixe o chat principal como Coordinator com `/coord`. Ele divide o trabalho e inicia subagentes em segundo plano: alterações de código rodam em Git Worktrees isolados, enquanto pesquisa e revisão rodam em somente leitura. Ao terminar, você aprova o merge. |
+| 🧠 **Regras compartilhadas do projeto** | O Coordinator registra convenções e erros passados na memória compartilhada: um índice curto sempre carregado e arquivos temáticos sob demanda. Novos threads herdam essas regras e reduzem suposições. |
+| 📥 **Decisões pendentes** | Itens que precisam da sua decisão (bloqueios, merges, arquivamento) ficam no topo do painel, cada um com 1 a 3 opções rápidas ou resposta em texto livre. |
+| 📁 **Dossiê da tarefa** | Cada tarefa (`tsk-NNN`) tem um dossiê que registra threads vinculados, linha do tempo e documentos relacionados. A IA pode atualizá-lo em segundo plano, com revisão opcional de Diff linha a linha antes de aplicar. |
+| ✅ **Painel de tarefas (Todos)** | A aba Todos reúne pendências de todas as tarefas em Lista ou Gantt, acompanha etapas e tempo real gasto, e sincroniza nos dois sentidos com dossiês e listas `.md` externas. |
+| ✨ **Interface prática** | O layout se adapta a painéis largos e estreitos. Cite trechos selecionados, anexe imagens, pesquise e ordene threads arquivados, troque o idioma e mantenha preferências de visualização ao reiniciar. |
+| 🤖 **Suporte a terceiros** | Execute threads no Antigravity, Codex CLI ou Claude Code; o Claude Code também roda em máquinas remotas via SSH. Defina modelos padrão por tipo de thread, com troca automática para um modelo reserva quando indisponível. |
 
 ## Fluxo de Trabalho Principal
 
@@ -45,18 +45,18 @@ https://github.com/user-attachments/assets/0afb7c4b-b6fa-4685-8439-e3a7d2b9e5c9
   <img src="./assets/workflow-pt-light.svg#gh-light-mode-only" width="100%" alt="Fluxo de Trabalho Principal do APT (Antigravity Project Threads)" />
   <img src="./assets/workflow-pt-dark.svg#gh-dark-mode-only" width="100%" alt="Fluxo de Trabalho Principal do APT (Antigravity Project Threads)" />
 </p>
-<p align="center"><sub>Você decide, o Coordinator distribui entre as trilhas Worktree, Somente Leitura e Revisão, e os resultados voltam para o painel para ação em um clique.</sub></p>
+<p align="center"><sub>Você decide. O Coordinator dispara threads de código, leitura e revisão, e os resultados voltam ao painel para ação em um clique.</sub></p>
 
 ## Início Rápido
 
-> Zero dependências externas: requer Node.js >= 22.13.0 para `node:sqlite` WAL nativo (`apt.db`), com fallback automático `agy-node` nos hooks (`run-hook.{sh,cmd}`) e sem `npm install`.
+> Sem `npm install`. Requer Node.js >= 22.13.0 (`node:sqlite` integrado); se o Node do sistema for antigo, os hooks usam `agy-node` automaticamente.
 
-**Opção 1: Instalação em um clique via `npx` (Recomendado)** — Clona o histórico `.git` completo em `~/.gemini/config/plugins/apt`, preservando o atualizador quente em dois canais com zero `node_modules` em execução.
+**Opção 1: instalação via `npx` (recomendada)** — Clona o repositório em `~/.gemini/config/plugins/apt`, com atualizador integrado para verificar e instalar atualizações direto pelas Configurações do painel.
 
 ```bash
 npx @agy-tools/apt                 # Canal estável (branch main)
 npx @agy-tools/apt --channel dev   # Pré-lançamento (branch dev)
-npx @agy-tools/apt doctor          # Diagnóstico (git / Node / guarda dupla)
+npx @agy-tools/apt doctor          # Diagnóstico (git / Node / detecção de instalação duplicada)
 npx @agy-tools/apt status          # Versão, branch e canal de atualização
 ```
 
@@ -106,7 +106,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### Evolução 3.x e Legado
 
 - **v3.1.x**: Bancada agregada de Todos (Lista / Gantt e sincronia `.md` externa), persistência SSR de 13 `uiPrefs`, fallback de modelo por modo e global, início frio em 6 projetos sem degradação e Diff linha a linha em conflitos da View D.
-- **v3.0.0**: Unificação visual Style 1 hairline em todo o painel, bancada responsiva C+D (raias estreitas / painel duplo largo) e alinhamento `0.00px` na View D.
+- **v3.0.0**: Estilo visual unificado no painel e cartões, área responsiva C+D (raias estreitas / painel duplo largo) e alinhamento de layout no Dossiê.
 - **v2.x & v1.x**: Protocolo `v20`, `apt_coordinator` com 9 ferramentas, SQLite WAL `apt.db`, memória em camadas, suporte Codex / Claude e SSH, e migração sem perdas `v1.x -> v2.0.0` (diretório legado mantido somente leitura).
 
 </details>
@@ -172,7 +172,7 @@ apt/
 │   ├── package.json
 │   ├── main.mjs                            # Servidor API local (rev 41, 51 capacidades)
 │   ├── index.html                          # Painel APT, dossiês, bancada Todos e configurações
-│   ├── theme.css                           # Sistema visual hairline --pt-* (claro e escuro)
+│   ├── theme.css                           # Tokens visuais --pt-* (temas claro e escuro)
 │   └── app.js                              # Polling ao vivo, 13 uiPrefs, 3 motores e estado UI
 └── tests/*.test.mjs                        # Suíte de testes Node.js com zero dependências
 ```

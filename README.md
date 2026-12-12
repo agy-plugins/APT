@@ -4,7 +4,7 @@
   <h1>APT (Antigravity Project Threads)</h1>
 
   <p>
-    Protect your attention and keep parallel AI development calm and orderly in <strong>Antigravity 2.0 Desktop</strong>.
+    Use one Coordinator chat in <strong>Antigravity 2.0 Desktop</strong> to split work, dispatch parallel agents, and collect the decisions that need you.
   </p>
 
   <p>
@@ -23,21 +23,21 @@
 
 ## 52-Second Overview Video
 
-Watch the 52-second narrated walkthrough covering Coordinator dispatch, Worktree isolation, and Pending Decisions.
+A 52-second narrated demo: the Coordinator dispatches tasks, threads run in isolated Worktrees, and you resolve Pending Decisions on the board.
 
 https://github.com/user-attachments/assets/cb8a6e1f-eb79-4ec9-bb1b-42531a631f74
 
 ## 7 Core Capabilities in 3.x
 
-| Capability | What You Get |
+| Capability | What it does |
 | --- | --- |
-| 🧭 **Coordinator & Task Splitting** | **Core pillar**: Keep your main chat pinned as an always-on Coordinator that splits work, dispatches async multi-agent threads across isolated Git Worktree, read-only, and review tracks, and closes the loop with safe merges. |
-| 🧠 **Auto-Distilled Project Rules** | Two-tier shared memory (lean always-on index + on-demand topics) automatically captures, splits, and syncs project conventions across threads to prevent Coordinator drift and repeated mistakes. |
-| 📥 **Decisions** | Centralizes blockers, merge approvals, and cleanup confirmations that need your call with quick buttons, custom replies, and inline thread previews, cutting context-switching fatigue. |
-| 📁 **Task Dossier** | View D single-task dossier automatically captures progress timelines and linked docs, with background AI incremental refreshes and line-level Diff review so long-running work stays clear. |
-| ✅ **Todos** | Top-bar aggregated Todos workbench with dual List and Gantt views (phase advance & real-time timeline), connecting Task Dossiers and external `.md` checklists with bidirectional sync. |
-| ✨ **Polished, Effortless UI** | Soft-tinted hairline design, 3-width responsive layout, companion mood & progress feedback, selection quotes, image attachments, archive search & bidirectional sort, multi-language UI, and 13 persisted view prefs. |
-| 🤖 **Multi-Engine Models** | Unified orchestration across Antigravity, Codex CLI, and Claude Code (local, SSH remote mirror, and diskless review), with per-mode default routing and two-phase automatic fallback. |
+| 🧭 **Coordinator & Task Splitting (core)** | Pin your main chat as the Coordinator with `/coord`. It splits the work and dispatches sub-agents in the background: code-change threads run in isolated Git Worktrees, research and review threads run read-only. Threads report back when done, and you approve the merge. |
+| 🧠 **Shared Project Rules** | The Coordinator records project conventions and past mistakes in shared memory: a short always-loaded index plus topic files read on demand. New threads inherit these rules, so agents guess less. |
+| 📥 **Pending Decisions** | Items that need your call (blockers, merges, archiving) are pinned to the top of the board, each with 1 to 3 quick options or a free-text reply. |
+| 📁 **Task Dossier** | Each task (`tsk-NNN`) has a dossier that records linked threads, a timeline, and related docs. AI can update it in the background, with optional line-by-line diff review before changes are applied. |
+| ✅ **Todos** | The Todos tab collects todo items from all tasks in a list or Gantt view, tracks phases and actual time spent, and syncs both ways with dossiers and external `.md` checklists. |
+| ✨ **Easy-to-Use UI** | The layout adapts to wide and narrow panels. Quote selected text, attach images, search and sort archived threads, switch the UI language, and keep view settings across restarts. |
+| 🤖 **Third-Party Engines** | Run threads on Antigravity, Codex CLI, or Claude Code; Claude Code can also run on a remote machine over SSH. Set default models per thread type, with automatic fallback when a model is unavailable. |
 
 ## Core Workflow
 
@@ -45,19 +45,19 @@ https://github.com/user-attachments/assets/cb8a6e1f-eb79-4ec9-bb1b-42531a631f74
   <img src="./assets/workflow-en-light.svg#gh-light-mode-only" width="100%" alt="APT (Antigravity Project Threads) Core Workflow" />
   <img src="./assets/workflow-en-dark.svg#gh-dark-mode-only" width="100%" alt="APT (Antigravity Project Threads) Core Workflow" />
 </p>
-<p align="center"><sub>You decide, the Coordinator dispatches across Worktree, Read-Only, and Review tracks, and results flow back to the board for one-click action.</sub></p>
+<p align="center"><sub>You decide. The Coordinator dispatches code, read-only, and review threads, and their results come back to the board for one-click action.</sub></p>
 
 ## Quick Start
 
-> Zero external dependencies—APT plugin runtime requires Node.js >= 22.13.0 for native `node:sqlite` WAL (`apt.db`), with automatic `agy-node` hook fallback (`run-hook.{sh,cmd}`) and no `npm install`.
+> No `npm install` needed. Requires Node.js >= 22.13.0 (built-in `node:sqlite`); if the system Node is too old, hooks fall back to `agy-node` automatically.
 
-**Option 1: One-click `npx` install (Recommended)** — Clones full `.git` history into `~/.gemini/config/plugins/apt`, preserving the built-in dual-channel hot updater with zero runtime `node_modules`.
+**Option 1: `npx` install (recommended)** — Clones the repo into `~/.gemini/config/plugins/apt`, so you can check for and install updates from the board's Settings page.
 
 ```bash
 npx @agy-tools/apt                 # Stable channel (default main branch)
 npx @agy-tools/apt --channel dev   # Pre-release channel (dev branch)
-npx @agy-tools/apt doctor          # Non-destructive diagnostics (git, Node, dual-install guard)
-npx @agy-tools/apt status          # Read-only status (version, branch, updateChannel)
+npx @agy-tools/apt doctor          # Diagnostics (git, Node, duplicate installs)
+npx @agy-tools/apt status          # Version, branch, and update channel
 ```
 
 <details>
@@ -106,7 +106,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### 3.x & Legacy Evolution
 
 - **v3.1.x**: Aggregated Todos workbench (List / Gantt dual views & external `.md` sync), 13-key `uiPrefs` SSR persistence, per-mode & global model fallback, zero-flash 6-project cold start, and View D conflict line-level Diff.
-- **v3.0.0**: Full-panel Style 1 soft-tinted hairline unification, responsive C+D master-detail workbench (narrow swimlanes / wide split rail), and `0.00px` View D alignment.
+- **v3.0.0**: Unified visual styling across the board, responsive C+D master-detail workbench (narrow swimlanes / wide split rail), and Task Dossier layout alignment.
 - **v2.x & v1.x**: `v20` protocol, 9-tool `apt_coordinator`, SQLite WAL `apt.db`, layered memory, Codex / Claude multi-engine & SSH transport, and lossless `v1.x -> v2.0.0` migration (legacy state directory preserved read-only).
 
 </details>
@@ -172,7 +172,7 @@ apt/
 │   ├── package.json
 │   ├── main.mjs                            # Local API server (rev 41, 51 capabilities)
 │   ├── index.html                          # APT board, dossiers, Todos workbench & settings
-│   ├── theme.css                           # --pt-* soft-tinted hairline design (light & dark)
+│   ├── theme.css                           # --pt-* scoped design tokens (light & dark themes)
 │   └── app.js                              # Live polling, 13 uiPrefs, 3 engines & UI state
 └── tests/*.test.mjs                        # Zero-dependency Node.js test suite
 ```

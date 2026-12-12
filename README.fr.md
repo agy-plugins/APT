@@ -4,7 +4,7 @@
   <h1>APT (Antigravity Project Threads)</h1>
 
   <p>
-    Protégez votre attention et gardez le développement parallèle par IA serein et ordonné dans <strong>Antigravity 2.0 Desktop</strong>.
+    Utilisez une seule discussion Coordinator dans <strong>Antigravity 2.0 Desktop</strong> pour découper les tâches, lancer des agents en parallèle et centraliser les décisions qui demandent votre validation.
   </p>
 
   <p>
@@ -23,21 +23,21 @@
 
 ## Vidéo de Présentation
 
-Découvrez la démonstration commentée de 52 secondes présentant la répartition par le Coordinator, l'isolation Worktree et les Décisions en Attente.
+Démo commentée de 52 secondes : le Coordinator répartit les tâches, les threads travaillent dans des Worktrees isolés et vous traitez les décisions en attente sur le tableau.
 
 https://github.com/user-attachments/assets/56eb5b33-3a30-4787-b021-05840e671e81
 
 ## 7 Capacités Clés de la 3.x
 
-| Capacité | Ce que vous obtenez |
+| Capacité | Ce qu'elle fait |
 | --- | --- |
-| 🧭 **Coordinator et Découpage des Tâches** | **Pilier central** : gardez votre discussion principale épinglée en Coordinator permanent pour découper le travail, orchestrer des threads asynchrones sur Worktrees Git isolés, lecture seule et revue, jusqu'au merge sûr. |
-| 🧠 **Règles Projet Auto-Distillées** | Mémoire partagée à deux niveaux (index léger permanent + sujets à la demande) qui capture, découpe et synchronise les conventions entre threads pour éviter la dérive et les erreurs répétées. |
-| 📥 **Décisions** | Centralise blocages, validations de merge et archivages demandant votre arbitrage via boutons rapides, instructions libres et aperçu inline, réduisant la fatigue mentale. |
-| 📁 **Dossier de Tâche** | Le dossier unifié View D enregistre automatiquement chronologie et documents liés, avec mise à jour incrémentale par IA en arrière-plan et revue Diff ligne par ligne pour garder le fil sur le long terme. |
-| ✅ **À Faire (Todos)** | Espace agrégé en barre supérieure avec double vue Liste et Gantt (avancement par phase et chronologie réelle), reliant Dossiers et checklists `.md` externes en synchronisation bidirectionnelle. |
-| ✨ **UI Soignée et Fluide** | Lignes fines adoucies, 3 largeurs adaptatives, compagnon de progression, citations par sélection, pièces jointes image, recherche et tri bidirectionnel des archives, interface multilingue et 13 préférences persistées. |
-| 🤖 **Support Multi-Moteurs** | Orchestration unifiée d'Antigravity, Codex CLI et Claude Code (local, miroir distant SSH et revue sans disque), avec routage par mode et repli automatique en deux phases. |
+| 🧭 **Coordinator et découpage des tâches (cœur)** | Épinglez la discussion principale comme Coordinator avec `/coord`. Il découpe le travail et lance des sous-agents en arrière-plan : les modifications de code tournent dans des Git Worktrees isolés, la recherche et la revue restent en lecture seule. Une fois terminés, vous validez la fusion. |
+| 🧠 **Règles de projet partagées** | Le Coordinator consigne les conventions du projet et les erreurs passées dans une mémoire partagée : un court index toujours chargé et des fiches thématiques lues au besoin. Les nouveaux threads en héritent pour limiter les approximations. |
+| 📥 **Décisions en attente** | Les points demandant votre arbitrage (blocages, fusions, archivage) sont regroupés en haut du tableau, chacun avec 1 à 3 choix rapides ou une réponse libre. |
+| 📁 **Dossier de tâche** | Chaque tâche (`tsk-NNN`) dispose d'un dossier qui enregistre les threads liés, la chronologie et les documents associés. L'IA peut le mettre à jour en arrière-plan, avec revue Diff ligne par ligne optionnelle avant d'appliquer les changements. |
+| ✅ **Tâches à faire (Todos)** | L'onglet Todos rassemble les éléments de toutes les tâches en vue Liste ou Gantt, suit les étapes et le temps réel passé, et se synchronise dans les deux sens avec les dossiers et des listes `.md` externes. |
+| ✨ **Interface simple et pratique** | La mise en page s'adapte aux panneaux larges ou étroits. Citez du texte sélectionné, joignez des images, recherchez et triez les archives, changez la langue de l'interface et conservez vos préférences d'affichage entre redémarrages. |
+| 🤖 **Moteurs tiers pris en charge** | Exécutez les threads sur Antigravity, Codex CLI ou Claude Code ; Claude Code peut aussi tourner à distance via SSH. Définissez des modèles par défaut selon le type de thread, avec bascule automatique sur un modèle de secours si besoin. |
 
 ## Flux de Travail Principal
 
@@ -45,18 +45,18 @@ https://github.com/user-attachments/assets/56eb5b33-3a30-4787-b021-05840e671e81
   <img src="./assets/workflow-fr-light.svg#gh-light-mode-only" width="100%" alt="Flux de Travail Principal de APT (Antigravity Project Threads)" />
   <img src="./assets/workflow-fr-dark.svg#gh-dark-mode-only" width="100%" alt="Flux de Travail Principal de APT (Antigravity Project Threads)" />
 </p>
-<p align="center"><sub>Vous décidez, le Coordinator répartit sur les voies Worktree, Lecture seule et Revue, puis les résultats reviennent au tableau pour une action en un clic.</sub></p>
+<p align="center"><sub>Vous décidez. Le Coordinator lance des threads code, lecture seule et revue, puis les résultats reviennent au tableau pour être traités en un clic.</sub></p>
 
 ## Démarrage Rapide
 
-> Zéro dépendance externe : requiert Node.js >= 22.13.0 pour `node:sqlite` WAL natif (`apt.db`), avec repli automatique `agy-node` dans les hooks (`run-hook.{sh,cmd}`) et sans `npm install`.
+> Aucun `npm install` requis. Nécessite Node.js >= 22.13.0 (`node:sqlite` intégré) ; si la version système est insuffisante, les hooks basculent automatiquement sur `agy-node`.
 
-**Option 1 : Installation en un clic via `npx` (Recommandé)** — Clone l'historique `.git` complet dans `~/.gemini/config/plugins/apt`, préservant le module de mise à jour à chaud double canal avec zéro `node_modules` à l'exécution.
+**Option 1 : installation `npx` (recommandée)** — Clone le dépôt dans `~/.gemini/config/plugins/apt`, permettant ensuite de vérifier et d'installer les mises à jour depuis les Paramètres du tableau.
 
 ```bash
 npx @agy-tools/apt                 # Canal stable (branche main)
 npx @agy-tools/apt --channel dev   # Pré-version (branche dev)
-npx @agy-tools/apt doctor          # Diagnostic (git / Node / garde double)
+npx @agy-tools/apt doctor          # Diagnostic (git / Node / détection de double installation)
 npx @agy-tools/apt status          # Version, branche et canal de mise à jour
 ```
 
@@ -106,7 +106,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### Évolution 3.x et Historique
 
 - **v3.1.x** : Espace agrégé Todos (Liste / Gantt et synchro `.md` externe), persistance SSR de 13 `uiPrefs`, repli de modèle par mode et global, démarrage à froid sans dégradation sur 6 projets et Diff ligne par ligne sur conflits View D.
-- **v3.0.0** : Unification visuelle Style 1 hairline sur tout le panneau, espace réactif C+D (couloirs étroits / double volet large) et alignement `0.00px` View D.
+- **v3.0.0** : Uniformisation visuelle du panneau, espace réactif C+D (voies étroites / double volet large) et alignement de la mise en page du dossier de tâche.
 - **v2.x & v1.x** : Protocole `v20`, `apt_coordinator` à 9 outils, SQLite WAL `apt.db`, mémoire en couches, support Codex / Claude et transport SSH, plus migration sans perte `v1.x -> v2.0.0` (ancien dossier conservé en lecture seule).
 
 </details>
@@ -172,7 +172,7 @@ apt/
 │   ├── package.json
 │   ├── main.mjs                            # Serveur API local (rev 41, 51 capacités)
 │   ├── index.html                          # Tableau APT, dossiers, espace Todos et paramètres
-│   ├── theme.css                           # Système visuel hairline --pt-* (clair et sombre)
+│   ├── theme.css                           # Jetons de style --pt-* (thèmes clair et sombre)
 │   └── app.js                              # Polling en direct, 13 uiPrefs, 3 moteurs et état UI
 └── tests/*.test.mjs                        # Suite de tests Node.js sans dépendances
 ```

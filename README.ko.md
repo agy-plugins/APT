@@ -4,7 +4,7 @@
   <h1>APT (Antigravity Project Threads)</h1>
 
   <p>
-    주의력을 보호하고 <strong>Antigravity 2.0 Desktop</strong> 에서 병렬 AI 개발을 차분하고 질서 있게 유지하세요.
+    <strong>Antigravity 2.0 Desktop</strong> 에서 하나의 Coordinator 채팅으로 작업을 나누고, 여러 에이전트를 병렬 실행하며, 확인이 필요한 결정을 한곳에서 처리하세요.
   </p>
 
   <p>
@@ -23,21 +23,21 @@
 
 ## 제품 소개 영상
 
-52초 음성 내레이션 데모 영상으로 Coordinator 작업 분배, Worktree 격리 병렬 개발 및 대기 중인 결정 처리 흐름을 확인해 보세요.
+52초 음성 데모: Coordinator 가 작업을 분배하고, 스레드가 독립 Worktree 에서 병렬 실행되며, 보드에서 대기 중인 결정을 처리합니다.
 
 https://github.com/user-attachments/assets/4a324df7-8dd8-43ea-9f65-9238b485cd40
 
 ## 3.x 7대 핵심 기능
 
-| 핵심 기능 | 제공 가치 |
+| 기능 | 설명 |
 | --- | --- |
-| 🧭 **Coordinator 스레드 및 작업 분할 관리** | **핵심 기능**: 메인 창에 상시 고정된 Coordinator 가 작업을 분할 및 조율하고, 독립 Git Worktree 코드 수정, 읽기 전용 조사, 독립 리뷰의 3-트랙 비동기 스레드를 실행해 안전한 병합까지 완결합니다. |
-| 🧠 **지식 베이스 프로젝트 규칙 자동 추출** | 2계층 공유 프로젝트 메모리(상주 슬림 인덱스 + 온디맨드 토픽)가 스레드 간 프로젝트 규칙을 자동 축적, 분할 및 동기화하여 Coordinator 착오와 반복 실수를 방지합니다. |
-| 📥 **의사결정 (Decisions)** | 사용자 결단이 필요한 블로커, 병합 및 보관 승인을 한곳에 모아 빠른 버튼, 직접 지시, 인라인 미리보기로 즉시 처리해 컨텍스트 전환 피로를 줄입니다. |
-| 📁 **작업 도시에 (Task Dossier) 관리** | View D 단일 작업 통합 도시에가 진행 타임라인과 연결 문서를 자동 기록하고, 백그라운드 AI 증분 정리와 줄 단위 Diff 리뷰로 장기 작업 맥락을 선명하게 유지합니다. |
-| ✅ **할 일 (Todos) 워크벤치** | 상단 통합 할 일 탭이 목록과 간트 듀얼 뷰(단계 추진 및 실측 타임라인)를 제공하며, 작업 도시에와 외부 `.md` 체크리스트를 양방향 동기화합니다. |
-| ✨ **손에 익는 매끄러운 UI** | 소프트 헤어라인 디자인, 3단 너비 및 좁은 사이드바 반응형, 컴패니언 상태 피드백, 드래그 인용 및 이미지 첨부, 보관 검색 및 양방향 정렬, 다국어 및 13종 뷰 설정 영속화를 지원합니다. |
-| 🤖 **3사 모델 엔진 지원** | Antigravity, Codex CLI, Claude Code(로컬 및 SSH 원격 미러/무디스크 리뷰)를 통합 오케스트레이션하며, 모드별 기본 라우팅과 2단계 자동 폴백을 제공합니다. |
+| 🧭 **Coordinator 스레드 및 작업 분할 (핵심)** | `/coord` 로 메인 채팅을 Coordinator 로 고정합니다. Coordinator 가 작업을 나누고 백그라운드에서 여러 서브 에이전트를 비동기 실행합니다. 코드 수정은 독립 Git Worktree 에서, 조사와 리뷰는 읽기 전용으로 실행되며 완료 보고를 확인한 뒤 병합할 수 있습니다. |
+| 🧠 **공유 프로젝트 규칙** | Coordinator 가 프로젝트 규칙과 과거 실수를 공유 메모리(상시 로드되는 짧은 인덱스 + 필요 시 읽는 토픽 파일)에 기록합니다. 새 스레드가 이를 이어받아 에이전트의 추측을 줄입니다. |
+| 📥 **대기 중인 결정** | 확인이 필요한 항목(블로커, 병합, 보관)이 보드 상단에 모여 표시되며, 각 항목마다 1~3개의 빠른 선택지나 직접 입력 응답을 지원합니다. |
+| 📁 **작업 기록** | 각 작업(`tsk-NNN`)마다 연결된 스레드, 진행 타임라인, 관련 문서를 자동 기록하는 작업 기록이 생성됩니다. AI 가 백그라운드에서 업데이트할 수 있으며, 승인 설정이나 충돌 시 줄 단위 Diff 를 확인한 뒤 반영합니다. |
+| ✅ **할 일** | 상단 '할 일' 탭에서 모든 작업의 할 일을 목록 또는 간트 보기로 모아 보고, 단계 진행과 실제 소요 시간을 기록하며, 작업 기록 및 외부 `.md` 체크리스트와 양방향 동기화합니다. |
+| ✨ **사용하기 편한 UI** | 넓은 화면과 좁은 사이드바에 맞춰 레이아웃이 자동 전환됩니다. 텍스트 선택 인용, 이미지 첨부, 보관 스레드 검색 및 오름차순/내림차순 정렬, UI 언어 전환, 재시작 후 보기 설정 유지를 지원합니다. |
+| 🤖 **서드파티 모델 지원** | Antigravity, Codex CLI, Claude Code 에서 스레드를 실행하며 Claude Code 는 SSH 로 원격 머신에서도 동작합니다. 스레드 유형별 기본 모델을 지정할 수 있고, 모델 사용 불가 시 자동으로 대체 모델로 전환됩니다. |
 
 ## 핵심 워크플로
 
@@ -45,18 +45,18 @@ https://github.com/user-attachments/assets/4a324df7-8dd8-43ea-9f65-9238b485cd40
   <img src="./assets/workflow-ko-light.svg#gh-light-mode-only" width="100%" alt="APT (Antigravity Project Threads) 핵심 워크플로" />
   <img src="./assets/workflow-ko-dark.svg#gh-dark-mode-only" width="100%" alt="APT (Antigravity Project Threads) 핵심 워크플로" />
 </p>
-<p align="center"><sub>사용자가 결정하면 Coordinator 가 Worktree, 읽기 전용, 리뷰 트랙으로 분배하고 결과가 보드로 돌아와 원클릭으로 처리됩니다.</sub></p>
+<p align="center"><sub>결정은 사용자가 내립니다. Coordinator 가 코드 수정, 읽기 전용 조사, 리뷰 스레드를 분배하면 결과가 보드로 돌아와 원클릭으로 처리할 수 있습니다.</sub></p>
 
 ## 빠른 시작
 
-> 외부 의존성 없음. 네이티브 `node:sqlite` WAL(`apt.db`)을 위해 Node.js >= 22.13.0 이 필요하며, 훅에 `agy-node` 자동 폴백이 내장되어 `npm install` 이 필요하지 않습니다.
+> `npm install` 이 필요 없습니다. Node.js >= 22.13.0(내장 `node:sqlite` 사용)이 필요하며, 시스템 Node 버전이 부족하면 훅이 자동으로 `agy-node` 로 전환합니다.
 
-**방법 1: 원클릭 `npx` 설치 (권장)** — `~/.gemini/config/plugins/apt` 에 전체 `.git` 이력을 클론하여 내장 듀얼 채널 핫 업데이터를 유지하며 런타임 `node_modules` 를 전혀 설치하지 않습니다.
+**방법 1: `npx` 설치 (권장)** — `~/.gemini/config/plugins/apt` 에 저장소를 클론하며, 이후 보드의 설정 화면에서 바로 업데이트를 확인하고 설치할 수 있습니다.
 
 ```bash
 npx @agy-tools/apt                 # 안정 버전 설치 (main 브랜치)
 npx @agy-tools/apt --channel dev   # 프리릴리스 설치 (dev 브랜치)
-npx @agy-tools/apt doctor          # 환경 진단 (git / Node / 이중 설치 가드)
+npx @agy-tools/apt doctor          # 환경 진단 (git / Node / 중복 설치 확인)
 npx @agy-tools/apt status          # 버전, 브랜치, 업데이트 채널 확인
 ```
 
@@ -77,7 +77,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 | 1️⃣ 플러그인 활성화 | 2️⃣ Coordinator 고정 | 3️⃣ 보드 열기 |
 | :---: | :---: | :---: |
-| **Customizations → Plugins** 에서 **APT** 를 활성화합니다. | 메인 채팅에 `/coord` 를 입력해 상시 Coordinator 로 고정합니다. | 우측 상단 사이드바 **`+`** 로 진행률, 도시에, 할 일을 확인합니다. |
+| **Customizations → Plugins** 에서 **APT** 를 활성화합니다. | 메인 채팅에 `/coord` 를 입력해 상시 Coordinator 로 고정합니다. | 우측 상단 사이드바 **`+`** 로 진행률, 작업 기록, 할 일을 확인합니다. |
 
 <details>
 <summary><strong>기술 레퍼런스 및 프로토콜 계약 (개발자 가이드)</strong></summary>
@@ -94,19 +94,19 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 | `archive_thread` | 스레드를 보관하고 깨끗하며 병합된(`cherry-pick` 등가 포함) Git Worktree 와 브랜치를 안전하게 제거합니다. |
 | `update_project_memory` | 2계층 공유 메모리(`.agents/rules/project-memory.md` `<= 60`줄, `.agents/memory/<topic>.md`)를 관리하고 활성 Worktree 에 자동 동기화합니다. |
 | `manage_decisions` | 보드 상단에 고정되는 **대기 중인 결정** 을 등록, 조회, 해결, 해제하며 빠른 버튼과 직접 지시(`custom_reply`)를 지원합니다. |
-| `manage_tasks` | 프로젝트별 Coordinator 작업(`tsk-NNN`) 생성, 수정, 스레드 연결, 완료, 보관 및 작업 도시에와 연결 문서를 관리합니다. |
+| `manage_tasks` | 프로젝트별 Coordinator 작업(`tsk-NNN`) 생성, 수정, 스레드 연결, 완료, 보관 및 작업 기록과 연결 문서를 관리합니다. |
 
 ### 핵심 프로토콜, 기능 매트릭스 및 보안 경계
 
 - **프로토콜 및 영속화**: `v20` 수명 주기 훅(`PreInvocation` / `PreToolUse` / `Stop`)과 네이티브 `node:sqlite` WAL(`apt.db`)을 기반으로 Fail-Closed `thr-NNN` / `tsk-NNN` 격리, 13종 `uiPrefs` 재시작 유지 SSR 영속화(`ui_prefs_persistence`), AI 토픽 분할, `v1.x -> v2.0.0` 프로세스 간 원자적 무손실 마이그레이션 및 이중 설치 가드(`lib/migration.mjs`, `lib/install-guard.mjs`)를 수행합니다.
-- **워크벤치 및 API 계약 (`API rev 41` / `51`개 기능)**: `sidecars/threads/main.mjs` 가 `51`개 `SERVER_CAPABILITIES` 를 노출하며 작업/라벨(`#39`, `coordinator_tasks`, `coordinator_task_labels`, `coordinator_task_archive_threads`), 작업 도시에/Diff 승인(`coordinator_task_dossier`, `task_dossier_background_refresh`, `task_dossier_todo_edit`, `task_dossier_todo_advance`, `task_dossier_todo_reorder`, `task_dossier_review_approval`), 통합 할 일 워크벤치(`task_todos_workbench`), 스레드 제어/자동 복귀(`#40`, `#86`, `thread_context_detail`, `thread_message_quotes`, `thread_attachments`, `thread_worktree_merge_request`, `thread_unarchive`), UI 언어/폴백(`ui_language_setting`, `model_fallback_settings`, `hot_reload_mcp`), 외부 엔진/SSH(`claude_engine`, `claude_ssh_transport`, `claude_ssh_remote_mirror`, `claude_ssh_mirror_filters`, `claude_ssh_mirror_content_scan_toggle`, `claude_ssh_remote_mirror_write`, `external_sessions_hub`)를 포괄합니다.
+- **워크벤치 및 API 계약 (`API rev 41` / `51`개 기능)**: `sidecars/threads/main.mjs` 가 `51`개 `SERVER_CAPABILITIES` 를 노출하며 작업/라벨(`#39`, `coordinator_tasks`, `coordinator_task_labels`, `coordinator_task_archive_threads`), 작업 기록/Diff 승인(`coordinator_task_dossier`, `task_dossier_background_refresh`, `task_dossier_todo_edit`, `task_dossier_todo_advance`, `task_dossier_todo_reorder`, `task_dossier_review_approval`), 통합 할 일 워크벤치(`task_todos_workbench`), 스레드 제어/자동 복귀(`#40`, `#86`, `thread_context_detail`, `thread_message_quotes`, `thread_attachments`, `thread_worktree_merge_request`, `thread_unarchive`), UI 언어/폴백(`ui_language_setting`, `model_fallback_settings`, `hot_reload_mcp`), 외부 엔진/SSH(`claude_engine`, `claude_ssh_transport`, `claude_ssh_remote_mirror`, `claude_ssh_mirror_filters`, `claude_ssh_mirror_content_scan_toggle`, `claude_ssh_remote_mirror_write`, `external_sessions_hub`)를 포괄합니다.
 - **멀티 엔진, 3모드 OpenSSH 및 외부 세션**: **Antigravity**(`update_steps` 및 자동 복귀), **Codex CLI**, **Claude Code** 를 통합 실행하며 **외부 세션** 허브(`#73`, `external_sessions_hub` / `claude-external-sessions.mjs`)로 로컬 `~/.codex/sessions` 및 `~/.claude/projects` 를 읽기 전용 탐색 및 소프트 보관합니다. Claude OpenSSH(`claude-ssh.mjs`)는 무디스크 `stdin_review` 패킹(`claude-ssh-packer.mjs`, 후속 턴 `reviewContext` 재패킹 및 호스트별 per-host 직렬화), 증분 `remote_mirror` 스냅샷(`claude-ssh-mirror.mjs`, Layer A `mirrorExcludePatterns` + `.aptmirrorignore`, Layer B `secretScanExemptPaths`, `mirrorContentSecretScanMode` 전환, 제어된 쓰기 풀백) 및 `remote_workspace` 경로 매핑을 제공합니다.
 - **드리프트 감시 및 핫 리로드**: `lib/version-drift.mjs` 가 `41`개 핵심 모듈을 감시해 프로세스 간 MCP 스냅샷 대조, 재시작 지속 리로드 알림 및 앱 내 MCP 핫 리로드(`hot_reload_mcp`)를 지원합니다.
 
 ### 3.x 및 이전 버전 타임라인
 
 - **v3.1.x**: 통합 할 일 워크벤치(목록/간트 듀얼 뷰 및 외부 `.md` 동기화), 13종 `uiPrefs` SSR 영속화, 모드별 및 전역 모델 폴백, 6개 프로젝트 동시 초기 화면 무저하 및 View D 충돌 줄 단위 Diff 추가.
-- **v3.0.0**: 전면 Style 1 헤어라인 디자인 통일, 반응형 C+D 마스터-디테일 워크벤치(좁은 레인 / 넓은 분할 뷰) 및 View D `0.00px` 정렬 완성.
+- **v3.0.0**: 보드 전반의 시각 스타일과 카드 구성을 통일하고, 반응형 C+D 워크벤치(좁은 레인 / 넓은 분할 뷰) 및 작업 기록 화면 레이아웃 정렬을 적용.
 - **v2.x & v1.x**: `v20` 프로토콜, 9도구 `apt_coordinator`, SQLite WAL `apt.db`, 계층형 메모리, Codex / Claude 멀티 엔진 및 SSH 전송, `v1.x -> v2.0.0` 무손실 마이그레이션(구 상태 디렉토리 읽기 전용 보존) 정립.
 
 </details>
@@ -162,7 +162,7 @@ apt/
 │   ├── slash-commands.mjs                  # 인라인 / 명령어 및 스킬 검색
 │   ├── sqlite-migration.mjs                # JSON -> apt.db WAL 무손실 마이그레이션
 │   ├── store.mjs                           # 프로젝트 격리 레지스트리, thr-NNN, 결정 및 설정
-│   ├── tasks.mjs                           # 작업(tsk-NNN), 도시에 및 할 일 동기화
+│   ├── tasks.mjs                           # 작업(tsk-NNN), 작업 기록 및 할 일 동기화
 │   ├── transcript.mjs                      # 대화 로그 파서, LRU 캐시 및 실행 시간 텔레메트리
 │   ├── updater.mjs                         # 듀얼 채널 업데이트, 핫 리로드 및 업데이터
 │   ├── version-drift.mjs                   # 41개 파일 지문 및 프로세스 간 드리프트 감시
@@ -171,8 +171,8 @@ apt/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 설정
 │   ├── package.json
 │   ├── main.mjs                            # 로컬 API 서버 (rev 41, 51개 기능)
-│   ├── index.html                          # APT 보드, 도시에, 할 일 워크벤치 및 설정 UI
-│   ├── theme.css                           # --pt-* 헤어라인 디자인 시스템 (라이트/다크)
+│   ├── index.html                          # APT 보드, 작업 기록, 할 일 워크벤치 및 설정 UI
+│   ├── theme.css                           # --pt-* 스코프 디자인 시스템 (라이트/다크)
 │   └── app.js                              # 실시간 폴링, 13종 uiPrefs, 3엔진 및 상태 관리
 └── tests/*.test.mjs                        # 무의존 Node.js 테스트 스위트
 ```

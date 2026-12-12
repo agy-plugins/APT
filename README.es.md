@@ -4,7 +4,7 @@
   <h1>APT (Antigravity Project Threads)</h1>
 
   <p>
-    Protege tu atención y mantén el desarrollo paralelo con IA tranquilo y ordenado en <strong>Antigravity 2.0 Desktop</strong>.
+    Usa un único chat Coordinator en <strong>Antigravity 2.0 Desktop</strong> para dividir tareas, ejecutar agentes en paralelo y reunir las decisiones que necesitan tu confirmación.
   </p>
 
   <p>
@@ -23,21 +23,21 @@
 
 ## Video de Presentación
 
-Mira la demostración narrada de 52 segundos sobre el envío de tareas con Coordinator, aislamiento en Worktree y Decisiones Pendientes.
+Demostración narrada de 52 segundos: el Coordinator reparte tareas, los hilos trabajan en Worktrees aislados y tú resuelves las decisiones pendientes en el panel.
 
 https://github.com/user-attachments/assets/fd7a6a78-ef67-4e7a-821c-0dea3c6d7dee
 
 ## 7 Capacidades Clave en 3.x
 
-| Capacidad | Lo que obtienes |
+| Capacidad | Qué hace |
 | --- | --- |
-| 🧭 **Coordinator y División de Tareas** | **Pilar central**: mantén tu chat principal fijado como Coordinator permanente para dividir tareas, lanzar hilos asíncronos en Git Worktrees aislados, solo lectura y revisión, y cerrar el ciclo con merges seguros. |
-| 🧠 **Reglas de Proyecto Autodestiladas** | Memoria compartida en dos niveles (índice ligero siempre activo + temas bajo demanda) que captura, divide y sincroniza convenciones entre hilos para evitar desvíos y errores repetidos. |
-| 📥 **Decisiones** | Centraliza bloqueos, aprobaciones de merge y limpiezas que requieren tu decisión con botones rápidos, respuestas libres y vista previa inline, reduciendo el desgaste por cambios de contexto. |
-| 📁 **Expediente de Tarea** | El expediente único View D registra automáticamente la cronología y documentos enlazados, con refresco incremental por IA en segundo plano y revisión Diff línea a línea para no perder el hilo en proyectos largos. |
-| ✅ **Pendientes (Todos)** | Mesa agregada en la barra superior con doble vista Lista y Gantt (avance por fases y línea temporal real), conectando Expedientes y listas externas `.md` con sincronización bidireccional. |
-| ✨ **UI Pulida y Cómoda** | Diseño hairline suave, 3 anchos adaptables, compañero de progreso, citas al seleccionar texto, adjuntos de imagen, búsqueda y ordenación bidireccional en Archivo, UI multilingüe y 13 preferencias persistentes. |
-| 🤖 **Soporte Multimodelo** | Orquestación unificada de Antigravity, Codex CLI y Claude Code (local, espejo remoto SSH y revisión sin disco), con rutas predeterminadas por modo y fallback automático en dos fases. |
+| 🧭 **Coordinator y división de tareas (base)** | Fija el chat principal como Coordinator con `/coord`. Divide el trabajo y lanza subagentes en segundo plano: los cambios de código van en Git Worktrees aislados, mientras investigación y revisión son de solo lectura. Al terminar, informan para que apruebes el merge. |
+| 🧠 **Reglas de proyecto compartidas** | El Coordinator guarda convenciones y errores previos en una memoria compartida: un índice breve siempre cargado y archivos temáticos bajo demanda. Los hilos nuevos heredan estas reglas y suponen menos. |
+| 📥 **Decisiones pendientes** | Los puntos que requieren tu decisión (bloqueos, merges, archivado) se fijan arriba en el panel, cada uno con 1 a 3 opciones rápidas o respuesta de texto libre. |
+| 📁 **Expediente de tarea** | Cada tarea (`tsk-NNN`) tiene un expediente con hilos vinculados, cronología y documentos asociados. La IA puede actualizarlo en segundo plano, con revisión Diff línea a línea opcional antes de aplicar cambios. |
+| ✅ **Panel de pendientes (Todos)** | La pestaña Todos reúne las tareas pendientes en vista de Lista o Gantt, registra fases y tiempo real dedicado, y sincroniza en ambos sentidos con expedientes y listas `.md` externas. |
+| ✨ **Interfaz cómoda y práctica** | El diseño se adapta a paneles anchos y estrechos. Cita texto seleccionado, adjunta imágenes, busca y ordena hilos archivados, cambia el idioma y conserva tus ajustes de vista al reiniciar. |
+| 🤖 **Modelos de terceros** | Ejecuta hilos con Antigravity, Codex CLI o Claude Code; Claude Code también funciona en equipos remotos por SSH. Configura modelos por defecto según el tipo de hilo, con cambio automático a un modelo de respaldo si falla. |
 
 ## Flujo de Trabajo Principal
 
@@ -45,18 +45,18 @@ https://github.com/user-attachments/assets/fd7a6a78-ef67-4e7a-821c-0dea3c6d7dee
   <img src="./assets/workflow-es-light.svg#gh-light-mode-only" width="100%" alt="Flujo de Trabajo Principal de APT (Antigravity Project Threads)" />
   <img src="./assets/workflow-es-dark.svg#gh-dark-mode-only" width="100%" alt="Flujo de Trabajo Principal de APT (Antigravity Project Threads)" />
 </p>
-<p align="center"><sub>Tú decides, el Coordinator distribuye entre las vías Worktree, Solo Lectura y Revisión, y los resultados regresan al panel para actuar con un clic.</sub></p>
+<p align="center"><sub>Tú decides. El Coordinator lanza hilos de código, solo lectura y revisión, y los resultados vuelven al panel para actuar con un clic.</sub></p>
 
 ## Inicio Rápido
 
-> Cero dependencias externas: requiere Node.js >= 22.13.0 para `node:sqlite` WAL nativo (`apt.db`), con respaldo automático `agy-node` en hooks (`run-hook.{sh,cmd}`) y sin `npm install`.
+> No requiere `npm install`. Necesita Node.js >= 22.13.0 (`node:sqlite` integrado); si la versión del sistema no alcanza, los hooks usan `agy-node` automáticamente.
 
-**Opción 1: Instalación en un clic con `npx` (Recomendado)** — Clona el historial `.git` completo en `~/.gemini/config/plugins/apt`, conservando el actualizador en caliente de doble canal sin ningún `node_modules` en ejecución.
+**Opción 1: instalación con `npx` (recomendada)** — Clona el repositorio en `~/.gemini/config/plugins/apt`, para comprobar e instalar actualizaciones desde la página de Ajustes del panel.
 
 ```bash
 npx @agy-tools/apt                 # Canal estable (rama main)
 npx @agy-tools/apt --channel dev   # Prelanzamiento (rama dev)
-npx @agy-tools/apt doctor          # Diagnóstico (git / Node / guardia doble)
+npx @agy-tools/apt doctor          # Diagnóstico (git / Node / detección de instalación duplicada)
 npx @agy-tools/apt status          # Versión, rama y canal de actualización
 ```
 
@@ -99,14 +99,14 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### Protocolo Central, Matriz de Capacidades y Seguridad
 
 - **Protocolo y Persistencia**: Basado en hooks `v20` (`PreInvocation` / `PreToolUse` / `Stop`) y `node:sqlite` WAL nativo (`apt.db`), aplica aislamiento Fail-Closed `thr-NNN` / `tsk-NNN`, persistencia SSR de las 13 preferencias `uiPrefs` entre reinicios (`ui_prefs_persistence`), división asistida por IA de memoria, migración atómica `v1.x -> v2.0.0` y guardia de doble instalación (`lib/migration.mjs`, `lib/install-guard.mjs`).
-- **Mesa de Trabajo y Contrato API (`API rev 41` / `51` Capacidades)**: `sidecars/threads/main.mjs` expone `51` `SERVER_CAPABILITIES`, cubriendo tareas y etiquetas (`#39`, `coordinator_tasks`, `coordinator_task_labels`, `coordinator_task_archive_threads`), Expediente y aprobación Diff (`coordinator_task_dossier`, `task_dossier_background_refresh`, `task_dossier_todo_edit`, `task_dossier_todo_advance`, `task_dossier_todo_reorder`, `task_dossier_review_approval`), mesa agregada de Pendientes (`task_todos_workbench`), controles de hilo y reactivación automática (`#40`, `#86`, `thread_context_detail`, `thread_message_quotes`, `thread_attachments`, `thread_worktree_merge_request`, `thread_unarchive`), idioma y fallback (`ui_language_setting`, `model_fallback_settings`, `hot_reload_mcp`), además de motores externos y SSH (`claude_engine`, `claude_ssh_transport`, `claude_ssh_remote_mirror`, `claude_ssh_mirror_filters`, `claude_ssh_mirror_content_scan_toggle`, `claude_ssh_remote_mirror_write`, `external_sessions_hub`).
+- **Panel de Trabajo y Contrato API (`API rev 41` / `51` Capacidades)**: `sidecars/threads/main.mjs` expone `51` `SERVER_CAPABILITIES`, cubriendo tareas y etiquetas (`#39`, `coordinator_tasks`, `coordinator_task_labels`, `coordinator_task_archive_threads`), Expediente y aprobación Diff (`coordinator_task_dossier`, `task_dossier_background_refresh`, `task_dossier_todo_edit`, `task_dossier_todo_advance`, `task_dossier_todo_reorder`, `task_dossier_review_approval`), panel de pendientes Todos (`task_todos_workbench`), controles de hilo y reactivación automática (`#40`, `#86`, `thread_context_detail`, `thread_message_quotes`, `thread_attachments`, `thread_worktree_merge_request`, `thread_unarchive`), idioma y respaldo (`ui_language_setting`, `model_fallback_settings`, `hot_reload_mcp`), además de motores externos y SSH (`claude_engine`, `claude_ssh_transport`, `claude_ssh_remote_mirror`, `claude_ssh_mirror_filters`, `claude_ssh_mirror_content_scan_toggle`, `claude_ssh_remote_mirror_write`, `external_sessions_hub`).
 - **Multimotor, OpenSSH Tri-Modo y Sesiones Externas**: Ejecuta **Antigravity** (`update_steps` y reactivación), **Codex CLI** y **Claude Code**, unificando **Sesiones Externas** (`#73`, `external_sessions_hub` / `claude-external-sessions.mjs`) para descubrimiento local de solo lectura y archivado suave de `~/.codex/sessions` y `~/.claude/projects`. Claude OpenSSH (`claude-ssh.mjs`) ofrece empaquetado sin disco `stdin_review` (`claude-ssh-packer.mjs` con reempaquetado automático de `reviewContext` en turnos siguientes y serialización por host), snapshots incrementales `remote_mirror` (`claude-ssh-mirror.mjs` con filtros Capa A `mirrorExcludePatterns` + `.aptmirrorignore`, exenciones Capa B `secretScanExemptPaths`, selector `mirrorContentSecretScanMode` y pullback controlado) y mapeo `remote_workspace`.
 - **Vigilancia de Desfase y Recarga en Caliente**: `lib/version-drift.mjs` vigila `41` archivos esenciales para comparar snapshots MCP entre procesos, emitir avisos persistentes y recargar MCP en la app (`hot_reload_mcp`).
 
 ### Evolución 3.x y Legado
 
-- **v3.1.x**: Mesa agregada de Pendientes (Lista / Gantt y sincronía `.md` externa), persistencia SSR de 13 `uiPrefs`, fallback de modelo por modo y global, arranque en frío sin degradación en 6 proyectos y Diff línea a línea en conflictos de View D.
-- **v3.0.0**: Unificación visual Style 1 hairline en todo el panel, mesa responsiva C+D (carriles estrechos / panel doble ancho) y alineación `0.00px` en View D.
+- **v3.1.x**: Panel de pendientes Todos (Lista / Gantt y sincronía `.md` externa), persistencia SSR de 13 `uiPrefs`, modelo de respaldo por modo y global, arranque en frío sin degradación en 6 proyectos y Diff línea a línea en conflictos de View D.
+- **v3.0.0**: Unificación visual del panel y tarjetas, vista adaptable C+D (carriles estrechos / panel doble ancho) y alineación del expediente de tarea.
 - **v2.x & v1.x**: Protocolo `v20`, `apt_coordinator` con 9 herramientas, SQLite WAL `apt.db`, memoria en capas, motores Codex / Claude y transporte SSH, más migración sin pérdidas `v1.x -> v2.0.0` (directorio legado conservado en solo lectura).
 
 </details>
@@ -172,7 +172,7 @@ apt/
 │   ├── package.json
 │   ├── main.mjs                            # Servidor API local (rev 41, 51 capacidades)
 │   ├── index.html                          # Panel APT, expedientes, mesa Todos y ajustes
-│   ├── theme.css                           # Sistema visual hairline --pt-* (claro y oscuro)
+│   ├── theme.css                           # Variables de estilo --pt-* (temas claro y oscuro)
 │   └── app.js                              # Sondeo en vivo, 13 uiPrefs, 3 motores y estado UI
 └── tests/*.test.mjs                        # Suite de pruebas Node.js sin dependencias
 ```

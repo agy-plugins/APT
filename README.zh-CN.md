@@ -4,7 +4,7 @@
   <h1>APT (Antigravity Project Threads)</h1>
 
   <p>
-    管理你的注意力，让 <strong>Antigravity 2.0 Desktop</strong> 的多 Agent 并行开发井然有序。
+    在 <strong>Antigravity 2.0 Desktop</strong> 里用一个总控对话拆分任务、并行派发多个 Agent，并集中处理需要你确认的事项。
   </p>
 
   <p>
@@ -23,21 +23,21 @@
 
 ## 产品宣传片
 
-观看 52 秒配音演示，快速了解总控任务派发、Worktree 隔离并行与待决策一键收口。
+52 秒配音演示：总控派发任务，子线程在独立 Worktree 中并行修改，你在看板上处理待决策。
 
 https://github.com/user-attachments/assets/5788d8fb-0544-4af1-8615-118e249cf1bc
 
 ## 3.x 七大核心能力
 
-| 核心能力 | 带来的体验 |
+| 能力 | 说明 |
 | --- | --- |
-| 🧭 **主控线程与任务拆分管理** | **核心能力**：主窗常驻总控专注拆解与编排，异步调度多 Agent 子线程在独立 Git Worktree 改码、只读调研与独立审查三轨并行，完成任务推进与安全合入闭环。 |
-| 🧠 **知识库自动提炼项目规则** | 双层共享项目记忆（常驻薄索引 + 按需主题库），跨线程自动沉淀、拆分并同步项目约定，避免主控幻觉与重复踩坑。 |
-| 📥 **决策** | 集中收敛需要人工拍板的阻塞问题、合入与归档确认，支持快捷按钮、自定义指令与内联预览，大幅减少来回切换的心力损耗。 |
-| 📁 **任务档案管理** | View D 单任务全貌档案，自动沉淀处理时间线与关联文档，支持后台 AI 增量整理与行级 Diff 审阅，长周期复杂任务脉络清晰不丢失。 |
-| ✅ **待办** | 顶栏聚合待办工作台支持清单与甘特双视图（含阶段推进与实测时间轴），同时打通任务档案与外置 `.md` 清单双向同步，进度一目了然。 |
-| ✨ **顺手易用的 UI** | 柔雾细线设计、三档宽屏与窄边栏自适应、情绪伴侣进度反馈、划词引用与图片附件、归档检索与双向排序、多语言及 13 项视图偏好跨重启持久化。 |
-| 🤖 **三方模型支持** | 统一编排 Antigravity、Codex CLI 与 Claude Code（支持本地及 SSH 远程镜像/无盘审查），配备分模式默认路由与双阶段自动回退兜底。 |
+| 🧭 **主控线程与任务拆分（核心）** | 用 `/coord` 把主对话固定为总控。总控拆分任务，在后台异步派发多个子 Agent：改代码的线程在独立 Git Worktree 中工作，调研和代码评审线程只读运行。子线程完成后自动回报，你确认后再合入。 |
+| 🧠 **知识库自动提炼项目规则** | 总控把项目约定和踩过的坑写入共享记忆（一份常驻的简短索引，加按需读取的专题文件）。新派发的子线程自动带上这些规则，减少凭空臆测。 |
+| 📥 **待决策** | 需要你拍板的事项（阻塞问题、合入、归档）集中显示在看板顶部，每项带 1 到 3 个快捷选项，也可以直接输入指令回复。 |
+| 📁 **任务档案** | 每个任务（`tsk-NNN`）有一份档案，自动记录关联线程、处理时间线和相关文档。AI 可在后台更新档案，开启审核或发生冲突时以逐行 Diff 展示，确认后才采纳。 |
+| ✅ **待办** | 顶栏「待办」页汇总所有任务的待办事项，可切换清单和甘特图两种视图，按阶段推进并记录实际耗时，并与任务档案及外部 `.md` 清单双向同步。 |
+| ✨ **顺手易用的 UI** | 宽屏和窄侧栏自动切换布局；支持划词引用和图片附件；已归档线程可搜索、可按时间正序或倒序排列；界面支持多语言，视图设置重启后保留。 |
+| 🤖 **三方模型支持** | 子线程可由 Antigravity、Codex CLI 或 Claude Code 执行，Claude Code 还能通过 SSH 在远程机器上运行。可按线程类型设置默认模型，模型不可用时自动换用备用模型。 |
 
 ## 核心工作流
 
@@ -45,18 +45,18 @@ https://github.com/user-attachments/assets/5788d8fb-0544-4af1-8615-118e249cf1bc
   <img src="./assets/workflow-zh-CN-light.svg#gh-light-mode-only" width="100%" alt="APT (Antigravity Project Threads) 核心工作流" />
   <img src="./assets/workflow-zh-CN-dark.svg#gh-dark-mode-only" width="100%" alt="APT (Antigravity Project Threads) 核心工作流" />
 </p>
-<p align="center"><sub>你只管拍板，总控按需派发代码、只读与审查三轨并行线程，结果自动回流看板一键处理。</sub></p>
+<p align="center"><sub>你负责拍板；总控派发改代码、只读调研和代码评审三类线程，结果回到看板，由你一键处理。</sub></p>
 
 ## 快速开始
 
-> 零外部依赖——需 Node.js >= 22.13.0 启用原生 `node:sqlite` WAL（`apt.db`），钩子内置 `agy-node` 自动回退，无需 `npm install`。
+> 无需 `npm install`。需要 Node.js >= 22.13.0（使用内置 `node:sqlite`）；系统 Node 版本不满足时，钩子会自动改用 `agy-node`。
 
-**方式一：一键 `npx` 安装（推荐）** —— 克隆完整 `.git` 至 `~/.gemini/config/plugins/apt`，保留内置双渠道热更新器，无任何运行期 `node_modules`。
+**方式一：`npx` 安装（推荐）** —— 将仓库克隆到 `~/.gemini/config/plugins/apt`，之后可在看板设置页直接检查和安装更新。
 
 ```bash
 npx @agy-tools/apt                 # 安装稳定版（main 分支）
 npx @agy-tools/apt --channel dev   # 安装先行版（dev 分支）
-npx @agy-tools/apt doctor          # 环境诊断（git / Node / 双装守卫）
+npx @agy-tools/apt doctor          # 环境诊断（git / Node / 重复安装检查）
 npx @agy-tools/apt status          # 查看版本、分支与更新渠道
 ```
 
@@ -106,7 +106,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### 3.x 与早期版本演进
 
 - **v3.1.x**：新增聚合「待办」工作台（清单 / 甘特双视图与外部 `.md` 同步）、13 键 `uiPrefs` 跨重启 SSR 持久化、分模式与全局模型回退、多项目并发首屏零降级及 View D 冲突行级 Diff。
-- **v3.0.0**：全盘 Style 1 柔雾细线视觉统一、响应式 C+D 主从工作台（窄屏泳道 / 宽屏双栏）及 View D 精准对齐。
+- **v3.0.0**：统一全盘视觉风格与卡片样式，提供响应式 C+D 主从工作台（窄屏泳道 / 宽屏双栏）及任务档案布局对齐。
 - **v2.x & v1.x**：确立 `v20` 协议、9 工具 `apt_coordinator`、SQLite WAL `apt.db`、双层记忆、Codex / Claude 多引擎与 SSH 传输，以及 `v1.x -> v2.0.0` 无损迁移（旧状态目录只读保留）。
 
 </details>
@@ -172,7 +172,7 @@ apt/
 │   ├── package.json
 │   ├── main.mjs                            # 本地 API 服务（rev 41、51 项能力）
 │   ├── index.html                          # APT 看板、任务档案、待办工作台与设置页
-│   ├── theme.css                           # --pt-* 柔雾细线设计语言（深浅色主题）
+│   ├── theme.css                           # 独立 --pt-* 样式表（深浅色主题）
 │   └── app.js                              # 实时轮询、13 项 uiPrefs、三引擎与交互状态
 └── tests/*.test.mjs                        # 零依赖 Node.js 自动化测试套件
 ```

@@ -4,7 +4,7 @@
   <h1>APT (Antigravity Project Threads)</h1>
 
   <p>
-    管理你的注意力，讓 <strong>Antigravity 2.0 Desktop</strong> 的多 Agent 平行開發井然有序。
+    在 <strong>Antigravity 2.0 Desktop</strong> 裡用一個總控對話拆分任務、平行派發多個 Agent，並集中處理需要你確認的事項。
   </p>
 
   <p>
@@ -23,21 +23,21 @@
 
 ## 產品宣傳片
 
-觀看 52 秒配音示範，快速了解總控任務派發、Worktree 隔離平行開發與待決策一鍵收口。
+52 秒配音示範：總控派發任務，子執行緒在獨立 Worktree 中平行修改，你在看板上處理待決策。
 
 https://github.com/user-attachments/assets/2aebdcf9-6c44-4e5d-83f7-0d29c2e1d100
 
 ## 3.x 七大核心能力
 
-| 核心能力 | 帶來的體驗 |
+| 能力 | 說明 |
 | --- | --- |
-| 🧭 **主控執行緒與任務拆分管理** | **核心能力**：主視窗常駐總控專注拆解與編排，非同步排程多 Agent 子執行緒於獨立 Git Worktree 改碼、唯讀調研與獨立審查三軌並行，完成任務推進與安全合併閉環。 |
-| 🧠 **知識庫自動提煉專案規則** | 雙層共享專案記憶（常駐薄索引 + 按需主題庫），跨執行緒自動沉澱、拆分並同步專案約定，避免主控幻覺與重複踩坑。 |
-| 📥 **決策** | 集中收斂需要人工拍板的阻塞問題、合併與封存確認，支援快捷按鈕、自訂指令與內嵌預覽，大幅減少來回切換的心力損耗。 |
-| 📁 **任務檔案管理** | View D 單任務全貌檔案，自動沉澱處理時間軸與關聯文件，支援背景 AI 增量整理與行級 Diff 審閱，長週期複雜任務脈絡清晰不遺失。 |
-| ✅ **待辦** | 頂欄聚合待辦工作台支援清單與甘特雙檢視（含階段推進與實測時間軸），同時打通任務檔案與外置 `.md` 清單雙向同步，進度一目了然。 |
-| ✨ **順手易用的 UI** | 柔霧細線設計、三檔寬螢幕與窄側欄自適應、情緒伴侶進度回饋、劃詞引用與圖片附件、已封存檢索與雙向排序、多語言及 13 項檢視偏好跨重啟持久化。 |
-| 🤖 **三方模型支援** | 統一編排 Antigravity、Codex CLI 與 Claude Code（支援本機及 SSH 遠端鏡像/無磁碟審查），配備分模式預設路由與雙階段自動回退兜底。 |
+| 🧭 **主控執行緒與任務拆分（核心）** | 用 `/coord` 把主對話固定為總控。總控拆分任務，在背景非同步派發多個子 Agent：改程式的執行緒在獨立 Git Worktree 中工作，調研和程式碼評審執行緒唯讀執行。子執行緒完成後自動回報，你確認後再合併。 |
+| 🧠 **知識庫自動提煉專案規則** | 總控把專案約定和踩過的坑寫入共享記憶（一份常駐的簡短索引，加按需讀取的專題檔案）。新派發的子執行緒自動帶上這些規則，減少憑空臆測。 |
+| 📥 **待決策** | 需要你拍板的事項（阻塞問題、合併、封存）集中顯示在看板頂部，每項帶 1 到 3 個快捷選項，也可以直接輸入指令回覆。 |
+| 📁 **任務檔案** | 每個任務（`tsk-NNN`）有一份檔案，自動記錄關聯執行緒、處理時間軸和相關文件。AI 可在背景更新檔案，開啟審核或發生衝突時以逐行 Diff 展示，確認後才採納。 |
+| ✅ **待辦** | 頂欄「待辦」頁彙整所有任務的待辦事項，可切換清單和甘特圖兩種檢視，按階段推進並記錄實際耗時，並與任務檔案及外部 `.md` 清單雙向同步。 |
+| ✨ **順手易用的 UI** | 寬螢幕和窄側欄自動切換版面配置；支援劃詞引用和圖片附件；已封存執行緒可搜尋、可依時間正序或倒序排列；介面支援多語言，檢視設定重啟後保留。 |
+| 🤖 **三方模型支援** | 子執行緒可由 Antigravity、Codex CLI 或 Claude Code 執行，Claude Code 還能透過 SSH 在遠端機器上執行。可依執行緒類型設定預設模型，模型不可用時自動改用備用模型。 |
 
 ## 核心工作流
 
@@ -45,18 +45,18 @@ https://github.com/user-attachments/assets/2aebdcf9-6c44-4e5d-83f7-0d29c2e1d100
   <img src="./assets/workflow-zh-TW-light.svg#gh-light-mode-only" width="100%" alt="APT (Antigravity Project Threads) 核心工作流" />
   <img src="./assets/workflow-zh-TW-dark.svg#gh-dark-mode-only" width="100%" alt="APT (Antigravity Project Threads) 核心工作流" />
 </p>
-<p align="center"><sub>你只管拍板，總控按需派發程式、唯讀與審查三軌並行執行緒，結果自動回流看板一鍵處理。</sub></p>
+<p align="center"><sub>你負責拍板；總控派發改程式、唯讀調研和程式碼評審三類執行緒，結果回到看板，由你一鍵處理。</sub></p>
 
 ## 快速開始
 
-> 零外部依賴——需 Node.js >= 22.13.0 啟用原生 `node:sqlite` WAL（`apt.db`），鉤子內建 `agy-node` 自動回退，無需 `npm install`。
+> 無需 `npm install`。需要 Node.js >= 22.13.0（使用內建 `node:sqlite`）；系統 Node 版本不滿足時，鉤子會自動改用 `agy-node`。
 
-**方式一：一鍵 `npx` 安裝（推薦）** —— 複製完整 `.git` 至 `~/.gemini/config/plugins/apt`，保留內建雙渠道熱更新器，無任何執行期 `node_modules`。
+**方式一：`npx` 安裝（推薦）** —— 將儲存庫複製到 `~/.gemini/config/plugins/apt`，之後可在看板設定頁直接檢查和安裝更新。
 
 ```bash
 npx @agy-tools/apt                 # 安裝穩定版（main 分支）
 npx @agy-tools/apt --channel dev   # 安裝先行版（dev 分支）
-npx @agy-tools/apt doctor          # 環境診斷（git / Node / 雙裝守衛）
+npx @agy-tools/apt doctor          # 環境診斷（git / Node / 重複安裝檢查）
 npx @agy-tools/apt status          # 檢視版本、分支與更新渠道
 ```
 
@@ -106,7 +106,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### 3.x 與早期版本演進
 
 - **v3.1.x**：新增聚合「待辦」工作台（清單 / 甘特雙檢視與外部 `.md` 同步）、13 鍵 `uiPrefs` 跨重啟 SSR 持久化、分模式與全域模型回退、多專案並發首屏零降級及 View D 衝突行級 Diff。
-- **v3.0.0**：全盤 Style 1 柔霧細線視覺統一、響應式 C+D 主從工作台（窄螢幕泳道 / 寬螢幕雙欄）及 View D 精準對齊。
+- **v3.0.0**：統一全盤視覺風格與卡片樣式，提供響應式 C+D 主從工作台（窄螢幕泳道 / 寬螢幕雙欄）及任務檔案版面配置對齊。
 - **v2.x & v1.x**：確立 `v20` 協議、9 工具 `apt_coordinator`、SQLite WAL `apt.db`、雙層記憶、Codex / Claude 多引擎與 SSH 傳輸，以及 `v1.x -> v2.0.0` 無損遷移（舊狀態目錄唯讀保留）。
 
 </details>
@@ -172,7 +172,7 @@ apt/
 │   ├── package.json
 │   ├── main.mjs                            # 本機 API 服務（rev 41、51 項能力）
 │   ├── index.html                          # APT 看板、任務檔案、待辦工作台與設定頁
-│   ├── theme.css                           # --pt-* 柔霧細線設計語言（深淺色主題）
+│   ├── theme.css                           # 獨立 --pt-* 樣式表（深淺色主題）
 │   └── app.js                              # 即時輪詢、13 項 uiPrefs、三引擎與互動狀態
 └── tests/*.test.mjs                        # 零依賴 Node.js 自動化測試套件
 ```
