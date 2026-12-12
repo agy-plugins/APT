@@ -2637,6 +2637,14 @@
       todoExpandNotes: (n) => `Notes (${n})`,
       todoCollapseNotes: 'Collapse Notes',
       todoGanttNowLabel: 'Focus Line',
+      todoGanttTimeNowLabel: 'Now',
+      todoGanttPhaseCols: ['Done', 'Prep', 'Running', 'Focus Now', 'Backlog', 'Verify'],
+      todoGanttLegendDone: 'Done',
+      todoGanttLegendRunning: 'Running',
+      todoGanttLegendNext: 'Next Focus',
+      todoGanttLegendBacklog: 'Backlog',
+      todoGanttLegendDecision: 'Pending Decision',
+      todoGanttLegendHint: 'Click any bar to inspect details and launch actions',
       todoGanttColSource: 'Task / Checklist',
       todoGanttInspectorEmpty: 'Click any bar on the Gantt track to inspect context and launch actions.',
       todoGanttDurationLabel: (text) => `Elapsed ${text}`,
@@ -5183,6 +5191,14 @@
       todoExpandNotes: (n) => `子说明 (${n})`,
       todoCollapseNotes: '收起说明',
       todoGanttNowLabel: '推进基准线',
+      todoGanttTimeNowLabel: '此刻',
+      todoGanttPhaseCols: ['已完成', '前置收尾', '进行中', '下一步焦点', '依赖排期', '验收交付'],
+      todoGanttLegendDone: '已完成',
+      todoGanttLegendRunning: '进行中',
+      todoGanttLegendNext: '下一步焦点',
+      todoGanttLegendBacklog: '后续排期',
+      todoGanttLegendDecision: '待决策节点',
+      todoGanttLegendHint: '点击任意步骤条查看上下文并一键推进',
       todoGanttColSource: '任务 / 清单',
       todoGanttInspectorEmpty: '点击甘特图任意步骤条，在此查看上下文并一键推进或派发。',
       todoGanttDurationLabel: (text) => `耗时 ${text}`,
@@ -7724,6 +7740,14 @@
       todoExpandNotes: (n) => `子說明 (${n})`,
       todoCollapseNotes: '收起說明',
       todoGanttNowLabel: '推進基準線',
+      todoGanttTimeNowLabel: '此刻',
+      todoGanttPhaseCols: ['已完成', '前置收尾', '進行中', '下一步焦點', '依賴排期', '驗收交付'],
+      todoGanttLegendDone: '已完成',
+      todoGanttLegendRunning: '進行中',
+      todoGanttLegendNext: '下一步焦點',
+      todoGanttLegendBacklog: '後續排期',
+      todoGanttLegendDecision: '待決策節點',
+      todoGanttLegendHint: '點擊任意步驟條檢視上下文並一鍵推進',
       todoGanttColSource: '任務 / 清單',
       todoGanttInspectorEmpty: '點擊甘特圖任意步驟條，在此檢視上下文並一鍵推進或派發。',
       todoGanttDurationLabel: (text) => `耗時 ${text}`,
@@ -22779,7 +22803,16 @@
       btnRefresh.setAttribute?.('aria-label', t.dossierRefreshTip);
     }
     const btnEditMain = document.getElementById('btn-dossier-edit-main');
-    if (btnEditMain) btnEditMain.textContent = t.dossierEditMainBtn;
+    if (btnEditMain) {
+      btnEditMain.title = t.dossierEditMainBtn;
+      btnEditMain.setAttribute?.('aria-label', t.dossierEditMainBtn);
+      const lblEditMain = document.getElementById('lbl-dossier-edit-main');
+      if (lblEditMain) {
+        lblEditMain.textContent = t.dossierEditMainBtn;
+      } else {
+        btnEditMain.textContent = t.dossierEditMainBtn;
+      }
+    }
     const btnSummarize = document.getElementById('btn-dossier-coord-summarize');
     if (btnSummarize) {
       const bgCap =
@@ -23956,9 +23989,12 @@
         </div>`;
 
     const visibleIndicesSet = computeVisibleDossierTodoIndicesSet(todosList, hierarchy, hideDone);
+    const hasDossierTodoSelection =
+      Boolean(todoAdvCap) &&
+      todosList.some((td) => td && !td.checked && dossierTodoSelectedIndices.has(Number(td.todoIndex)));
 
     const rowsHtml = todosList.length
-      ? `<div class="pt-dossier-todo-list">${todosList
+      ? `<div class="pt-dossier-todo-list${hasDossierTodoSelection ? ' has-selection' : ''}">${todosList
           .map((todo, arrayIdx) => {
             if (!visibleIndicesSet.has(arrayIdx)) return '';
             const todoIdx = Number(todo.todoIndex);
@@ -24752,13 +24788,15 @@
       if (rmNext) {
         const marker = '\u0000';
         const tipTemplate = String(t.coordTaskRoadmapNextTip(marker) || '');
+        const supCls = showInteractiveFocusCard ? ' is-superseded' : '';
+        const supAttr = showInteractiveFocusCard ? ' hidden' : '';
         if (tipTemplate.includes(marker)) {
           const idx = tipTemplate.indexOf(marker);
           const prefix = tipTemplate.slice(0, idx);
           const suffix = tipTemplate.slice(idx + marker.length);
-          rmNextHtml = `<div class="pt-dossier-roadmap-next">${esc(prefix)}${renderInlineMd(rmNext)}${esc(suffix)}</div>`;
+          rmNextHtml = `<div class="pt-dossier-roadmap-next${supCls}"${supAttr}>${esc(prefix)}${renderInlineMd(rmNext)}${esc(suffix)}</div>`;
         } else {
-          rmNextHtml = `<div class="pt-dossier-roadmap-next">${esc(t.coordTaskRoadmapNextTip(rmNext))}</div>`;
+          rmNextHtml = `<div class="pt-dossier-roadmap-next${supCls}"${supAttr}>${esc(t.coordTaskRoadmapNextTip(rmNext))}</div>`;
         }
       }
       let focusNextCardHtml = '';
@@ -24766,11 +24804,78 @@
         const nextIdx = Number(nextPendingTodo.todoIndex);
         const nextLineIdx = Number(nextPendingTodo.lineIndex);
         const nextLineHash = String(nextPendingTodo.lineHash || '');
-        const nextText = String(nextPendingTodo.text || '');
         const nextPrio = String(nextPendingTodo.priorityTag || '').trim();
-        const nextSec = String(
+        const nextRawText = String(nextPendingTodo.text || '');
+        const nextDisplayText =
+          typeof stripTodoPriorityDisplayTokens === 'function'
+            ? stripTodoPriorityDisplayTokens(nextRawText, nextPrio)
+            : nextRawText;
+        const nextSecRaw = String(
           nextPendingTodo.sectionHeading || nextPendingTodo.sectionGroup || '',
         ).trim();
+        const nextSec =
+          nextSecRaw &&
+          !(typeof isDefaultDossierTodosHeading === 'function' && isDefaultDossierTodosHeading(nextSecRaw))
+            ? nextSecRaw
+            : '';
+        const linkedThreadSet = new Set();
+        if (Array.isArray(nextPendingTodo.linkedThreadIds)) {
+          for (const lid of nextPendingTodo.linkedThreadIds) {
+            const clean = String(lid || '').trim();
+            if (clean) linkedThreadSet.add(clean);
+          }
+        }
+        const snapThreadsList =
+          typeof lastSnap !== 'undefined' && Array.isArray(lastSnap?.threads) ? lastSnap.threads : [];
+        for (const th of snapThreadsList) {
+          if (!th) continue;
+          const matchesTask =
+            th.taskId === openDossierTaskKey ||
+            th.taskKey === openDossierTaskKey;
+          if (!matchesTask) continue;
+          if (th.runState === 'running' || th.runState === 'waiting') {
+            const tid = String(th.localId || th.threadId || '').trim();
+            if (tid) linkedThreadSet.add(tid);
+          }
+        }
+        const linkedThreadPillsHtml = [...linkedThreadSet]
+          .slice(0, 3)
+          .map(
+            (tid) =>
+              `<button type="button" class="pt-dossier-next-thr" data-action="dossier-tl-preview" data-thread-id="${esc(tid)}">${esc(tid)}</button>`,
+          )
+          .join('');
+        const openDecs =
+          typeof lastSnap !== 'undefined' && Array.isArray(lastSnap?.decisions)
+            ? lastSnap.decisions.filter(
+                (dec) =>
+                  dec &&
+                  dec.status !== 'resolved' &&
+                  dec.status !== 'dismissed' &&
+                  (dec.taskKey === openDossierTaskKey || dec.taskId === openDossierTaskKey),
+              )
+            : [];
+        const focusDecPillsHtml = openDecs
+          .slice(0, 2)
+          .map((dec) => {
+            const did = String(dec.decisionId || dec.id || '').trim();
+            if (!did) return '';
+            const lbl =
+              typeof t.todoDecisionPillLabel === 'function'
+                ? t.todoDecisionPillLabel(did)
+                : did;
+            const tip =
+              typeof t.todoDecisionJumpTip === 'function'
+                ? t.todoDecisionJumpTip(did)
+                : did;
+            return `<button type="button" class="pt-todo-dec-pill" data-action="todos-jump-decision" data-decision-id="${esc(did)}" title="${esc(tip)}">${esc(lbl)} ↗</button>`;
+          })
+          .filter(Boolean)
+          .join('');
+        const focusLinksRowHtml =
+          linkedThreadPillsHtml || focusDecPillsHtml
+            ? `<div class="pt-dossier-next-links">${linkedThreadPillsHtml}${focusDecPillsHtml}</div>`
+            : '';
         const busyAttrFocus = dossierActionBusy ? ' disabled' : '';
         focusNextCardHtml = `
           <div class="pt-dossier-next-card" data-next-todo-index="${nextIdx}">
@@ -24779,7 +24884,8 @@
               ${nextSec ? `<span class="pt-dossier-next-sec" title="${esc(nextSec)}">${esc(nextSec)}</span>` : ''}
               ${nextPrio ? `<span class="pt-todo-prio-pill">${esc(nextPrio)}</span>` : ''}
             </div>
-            <div class="pt-dossier-next-text">${renderInlineMd(nextText)}</div>
+            <div class="pt-dossier-next-text">${renderInlineMd(nextDisplayText)}</div>
+            ${focusLinksRowHtml}
             <div class="pt-dossier-next-acts">
               <button type="button" class="row-act act-ok" data-action="dossier-next-complete" data-todo-index="${nextIdx}" data-line-index="${nextLineIdx}" data-line-hash="${esc(nextLineHash)}"${busyAttrFocus}>${esc(t.dossierFocusMarkDoneBtn || 'Mark Done')}</button>
               ${todoAdvCap ? `<button type="button" class="row-act act-primary" data-action="dossier-next-advance" data-todo-index="${nextIdx}" data-line-index="${nextLineIdx}" data-line-hash="${esc(nextLineHash)}"${busyAttrFocus}>${esc(t.todoAdvanceBtn || 'Advance')}</button>` : ''}
@@ -28118,6 +28224,13 @@
               sourcePath: String(brief?.briefPath || ''),
               closeDossierFirst: true,
             });
+          }
+          return;
+        }
+        if (action === 'todos-jump-decision') {
+          const decId = String(actionEl.dataset?.decisionId || '').trim();
+          if (decId && typeof jumpToPendingDecision === 'function') {
+            jumpToPendingDecision(decId);
           }
           return;
         }
@@ -66167,6 +66280,20 @@
         ? taskTodosData.sources
         : null;
     const tasks = Array.isArray(snap?.tasks) ? snap.tasks : [];
+    const snapDocOpen = Math.max(0, Number(snap?.todoDocOpenCount) || 0);
+    const snapTotalOpen = Number.isFinite(Number(snap?.todoOpenCount))
+      ? Math.max(0, Number(snap.todoOpenCount))
+      : null;
+    const snapTaskOpen = snapTotalOpen !== null ? Math.max(0, snapTotalOpen - snapDocOpen) : null;
+    let docOpen = snapDocOpen;
+    if (sources) {
+      docOpen = 0;
+      for (const s of sources) {
+        if (s && s.kind === 'checklist_doc') {
+          docOpen += Math.max(0, Number(s.openCount) || 0);
+        }
+      }
+    }
     let taskOpen = 0;
     if (tasks.length > 0) {
       for (const tk of tasks) {
@@ -66177,19 +66304,16 @@
         const done = Math.max(0, Math.min(tot, Number(rm.done) || 0));
         taskOpen += Math.max(0, tot - done);
       }
-      if (sources) {
-        let docOpen = 0;
-        for (const s of sources) {
-          if (s && s.kind === 'checklist_doc') {
-            docOpen += Math.max(0, Number(s.openCount) || 0);
-          }
-        }
-        return taskOpen + docOpen;
+      if (snapTaskOpen !== null && snapTaskOpen > taskOpen) {
+        taskOpen = snapTaskOpen;
       }
-      return taskOpen;
+      return taskOpen + docOpen;
     }
     if (sources) {
       return Math.max(0, Number(taskTodosData?.counts?.open) || 0);
+    }
+    if (snapTotalOpen !== null || snapDocOpen > 0) {
+      return snapTotalOpen !== null ? Math.max(snapTotalOpen, snapDocOpen) : snapDocOpen;
     }
     return 0;
   }
@@ -66370,6 +66494,9 @@
   function jumpToPendingDecision(decId) {
     const targetId = String(decId || '').trim();
     if (!targetId) return false;
+    if (typeof openDossierTaskKey !== 'undefined' && openDossierTaskKey && typeof closeTaskDossierDrawer === 'function') {
+      closeTaskDossierDrawer({ refresh: false });
+    }
     if (typeof currentTab !== 'undefined' && currentTab !== 'threads' && typeof switchBoardTab === 'function') {
       switchBoardTab('threads');
     }
@@ -66446,8 +66573,20 @@
   function stripMarkdownForDispatchTitle(raw) {
     let s = String(raw || '').trim();
     s = s.replace(/\[([^\]]+)\]\((?:[^)]+)\)/g, '$1');
-    s = s.replace(/`([^`]+)`/g, '$1');
-    s = s.replace(/[*_~]+/g, '');
+    const codeTokens = [];
+    s = s.replace(/`([^`]+)`/g, (_, code) => {
+      const idx = codeTokens.length;
+      codeTokens.push(code);
+      return `\u0001PTCODE${idx}\u0002`;
+    });
+    s = s.replace(/~~([\s\S]*?)~~/g, '$1');
+    s = s.replace(/\*\*\*([\s\S]*?)\*\*\*/g, '$1');
+    s = s.replace(/\*\*([\s\S]*?)\*\*/g, '$1');
+    s = s.replace(/\*([^\s*](?:[^*]*?[^\s*])?)\*/g, '$1');
+    s = s.replace(/[*]+/g, '');
+    s = s.replace(/(?<![\p{L}\p{N}_\\/.-])__([^\s](?:[\s\S]*?[^\s])?)__(?![\p{L}\p{N}_\\/.-])/gu, '$1');
+    s = s.replace(/(?<![\p{L}\p{N}_\\/.-])_([^\s_](?:[^_]*?[^\s_])?)_(?![\p{L}\p{N}_\\/.-])/gu, '$1');
+    s = s.replace(/\u0001PTCODE(\d+)\u0002/g, (_, idx) => codeTokens[Number(idx)] ?? '');
     s = s.replace(/\s+/g, ' ').trim();
     return s;
   }
@@ -67106,11 +67245,47 @@
     return { matched, laneCounts, totalSources: sources.length };
   }
 
-  function formatTodoSectionBreadcrumb(td) {
+  function isDefaultDossierTodosHeading(heading) {
+    const raw = String(heading || '').trim();
+    if (!raw) return false;
+    return /^(?:当前待办(?:与路线图)?|待办与路线图|待办事项|待办清单|待办|路线图与待办|路线图|todos?|roadmap(?:\s*(?:&|and)\s*todos?)?|current\s+roadmap(?:\s*(?:&|and)\s*todos?)?|現在の?todo(?:とロードマップ)?|目前待辦(?:與路線圖)?)$/iu.test(
+      raw,
+    );
+  }
+
+  function stripTodoPriorityDisplayTokens(rawText, priorityTag) {
+    const orig = String(rawText || '');
+    const tag = String(priorityTag || '').trim();
+    if (!orig || !tag) return orig;
+    let tokPat = '';
+    const upper = tag.toUpperCase();
+    if (upper === 'P0') tokPat = 'P0';
+    else if (upper === 'P1') tokPat = 'P1';
+    else if (tag === '最优先' || tag === '最優先') tokPat = '(?:最优先|最優先)';
+    else if (tag === '选拍' || tag === '選拍') tokPat = '(?:选拍|選拍)';
+    else return orig;
+    let out = orig;
+    out = out.replace(
+      new RegExp(`(?:\\*\\*|__)?(?:[\\[【(（])\\s*${tokPat}\\s*(?:[\\]】)）])(?:\\*\\*|__)?\\s*`, 'giu'),
+      ' ',
+    );
+    out = out.replace(
+      new RegExp(`^\\s*(?:\\*\\*|__)?${tokPat}(?:\\*\\*|__)?(?:\\s*[:：\\-—|/]\\s*|\\s+)`, 'iu'),
+      '',
+    );
+    out = out.replace(/\s{2,}/g, ' ').replace(/^\s*[:：\-—|]+\s*/, '').trim();
+    return out || orig;
+  }
+
+  function formatTodoSectionBreadcrumb(td, src = null) {
     const g = String(td?.sectionGroup || '').trim();
     const h = String(td?.sectionHeading || '').trim();
-    if (g && h && g !== h) return `${g} / ${h}`;
-    return h || g || '';
+    if (src && src.kind === 'checklist_doc') {
+      return h || g || '';
+    }
+    if (h && !isDefaultDossierTodosHeading(h)) return h;
+    if (g && !isDefaultDossierTodosHeading(g)) return g;
+    return '';
   }
 
   function formatTodoDurationShort(ms) {
@@ -67249,6 +67424,9 @@
       `;
     }
 
+    const hasBatchSel = todoSelectedMap.size > 0;
+    const decBadgeShownForSource = new Set();
+
     const lanesHtml = nonEmptyLanes
       .map((laneKey) => {
         const entries = byLane.get(laneKey) || [];
@@ -67258,7 +67436,7 @@
             const isSel = !isDone && todoSelectedMap.has(itemKey);
             const notesList = Array.isArray(td.noteLines) ? td.noteLines : [];
             const notesExpanded = notesList.length > 0 && todoExpandedNotesSet.has(itemKey);
-            const secBread = formatTodoSectionBreadcrumb(td);
+            const secBread = formatTodoSectionBreadcrumb(td, src);
             const srcBadge =
               src.kind === 'task'
                 ? src.localId || src.taskKey
@@ -67273,7 +67451,14 @@
                 : src.filePath
                   ? `<button type="button" class="pt-todo-src-pill is-doc is-clickable" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}" title="${esc(srcTitleShort)}">${esc(srcTitleShort)}</button>`
                   : `<span class="pt-todo-src-pill${src.kind === 'checklist_doc' ? ' is-doc' : ''}" title="${esc(srcTitleShort)}">${esc(srcTitleShort)}</span>`;
-            const decPillsHtml = renderTodoDecisionPillsHtml(src, t, { diamond: false });
+            let decPillsHtml = '';
+            if (!isDone && !decBadgeShownForSource.has(src.sourceId)) {
+              const renderedDec = renderTodoDecisionPillsHtml(src, t, { diamond: false });
+              if (renderedDec) {
+                decPillsHtml = renderedDec;
+                decBadgeShownForSource.add(src.sourceId);
+              }
+            }
             const notesToggleHtml =
               notesList.length > 0
                 ? `<button type="button" class="pt-todo-notes-btn${notesExpanded ? ' is-open' : ''}" data-action="todos-toggle-notes" data-item-key="${esc(itemKey)}">${esc(notesExpanded ? t.todoCollapseNotes : typeof t.todoExpandNotes === 'function' ? t.todoExpandNotes(notesList.length) : `Notes (${notesList.length})`)}</button>`
@@ -67301,8 +67486,7 @@
                 </div>
                 <div class="pt-todo-main">
                   <div class="pt-todo-headline">
-                    ${renderTodoPriorityPillHtml(td.priorityTag)}
-                    <div class="pt-todo-text${isDone ? ' is-done' : ''}">${renderInlineMd(String(td.text || ''))}</div>
+                    ${renderTodoPriorityPillHtml(td.priorityTag)}<span class="pt-todo-text${isDone ? ' is-done' : ''}">${renderInlineMd(stripTodoPriorityDisplayTokens(td.text || '', td.priorityTag))}</span>
                   </div>
                   <div class="pt-todo-meta">
                     ${srcPillHtml}
@@ -67338,7 +67522,7 @@
 
     return `
       ${docsStripHtml}
-      <div class="pt-todos-list-surface">${lanesHtml}</div>
+      <div class="pt-todos-list-surface${hasBatchSel ? ' has-selection' : ''}">${lanesHtml}</div>
     `;
   }
 
@@ -67371,7 +67555,7 @@
     return { minMs, maxMs, span, nowMs };
   }
 
-  function computeGanttItemPosition(item, idxInSrc, totalInSrc, src, mode, bounds) {
+  function computeGanttItemPosition(item, idxInSrc, totalInSrc, src, mode, bounds, { nextOrdinal = 0 } = {}) {
     if (mode === 'time') {
       const linkedIds = Array.isArray(item.td?.linkedThreadIds) ? item.td.linkedThreadIds : [];
       const activeThreads = Array.isArray(src?.activeThreads) ? src.activeThreads : [];
@@ -67395,8 +67579,8 @@
         const eMs =
           Date.parse(matchedTh.updatedAt || '') ||
           (matchedTh.durationMs ? sMs + Number(matchedTh.durationMs) : bounds.nowMs);
-        const leftPct = Math.max(2, Math.min(82, ((sMs - bounds.minMs) / bounds.span) * 84));
-        const rightPct = Math.max(leftPct + 12, Math.min(92, ((eMs - bounds.minMs) / bounds.span) * 86 + 6));
+        const leftPct = Math.max(2, Math.min(72, ((sMs - bounds.minMs) / bounds.span) * 82));
+        const rightPct = Math.max(leftPct + 12, Math.min(86, ((eMs - bounds.minMs) / bounds.span) * 84 + 2));
         return {
           leftPct: Number(leftPct.toFixed(1)),
           widthPct: Number(Math.max(11, rightPct - leftPct).toFixed(1)),
@@ -67405,29 +67589,32 @@
       }
       if (item.td.checked) {
         const frac = totalInSrc > 1 ? idxInSrc / totalInSrc : 0.2;
-        const leftPct = Math.round(6 + frac * 62);
-        return { leftPct, widthPct: 16, durationText: '' };
+        const leftPct = Math.round(4 + frac * 58);
+        return { leftPct, widthPct: 14, durationText: '' };
       }
-      if (item.lane === 'next' || item.lane === 'running') {
-        return { leftPct: 76, widthPct: 18, durationText: '' };
+      if (item.lane === 'running') {
+        return { leftPct: 70, widthPct: 16, durationText: '' };
       }
-      return { leftPct: 84, widthPct: 14, durationText: '' };
+      if (item.lane === 'next') {
+        return { leftPct: 86, widthPct: 12, durationText: '' };
+      }
+      return { leftPct: 88, widthPct: 10, durationText: '' };
     }
-    // Phase mode: 6 columns (0..100%), focus baseline at 34%
+    // Phase mode: 6 equal columns (0..100%), focus baseline at exact column divider 50%
     if (item.td.checked) {
-      const donePos = totalInSrc > 1 ? (idxInSrc / Math.max(1, totalInSrc - 1)) * 18 : 6;
-      return { leftPct: Math.round(4 + donePos), widthPct: 18, durationText: '' };
+      const donePos = totalInSrc > 1 ? (idxInSrc / Math.max(1, totalInSrc - 1)) * 16 : 4;
+      return { leftPct: Number((3 + donePos).toFixed(1)), widthPct: 16, durationText: '' };
     }
     if (item.lane === 'running') {
-      return { leftPct: 28, widthPct: 28, durationText: '' };
+      return { leftPct: 34, widthPct: 16, durationText: '' };
     }
     if (item.lane === 'next') {
-      const nOffset = Math.min(18, (idxInSrc % 3) * 6);
-      return { leftPct: 33 + nOffset, widthPct: 24, durationText: '' };
+      const nOffset = nextOrdinal <= 0 ? 0 : Math.min(12, nextOrdinal * 4);
+      return { leftPct: 50 + nOffset, widthPct: 18, durationText: '' };
     }
     const secIdx = Number(item.td.sectionOrder) || idxInSrc;
-    const bStart = 56 + ((secIdx % 4) * 7);
-    return { leftPct: Math.min(82, bStart), widthPct: 17, durationText: '' };
+    const bStart = 67 + ((secIdx % 3) * 5);
+    return { leftPct: Math.min(82, bStart), widthPct: 16, durationText: '' };
   }
 
   function renderTodosGanttViewHtml(data, filtered, t, busyAttr) {
@@ -67451,7 +67638,11 @@
     const gMode = typeof todoGanttMode !== 'undefined' && todoGanttMode === 'time' ? 'time' : 'phase';
     const allSources = groups.map((g) => g.src);
     const bounds = computeGanttTimelineBounds(allSources);
-    const nowLinePct = gMode === 'time' ? 92 : 34;
+    const nowLinePct = gMode === 'time' ? 86 : 50;
+    const nowBadgeLabel =
+      gMode === 'time'
+        ? t.todoGanttTimeNowLabel || 'Now'
+        : t.todoGanttNowLabel || 'Focus Line';
 
     const colHeaders =
       gMode === 'time'
@@ -67461,9 +67652,11 @@
             '+40%',
             '+60%',
             '+80%',
-            'Now',
+            '',
           ]
-        : ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
+        : Array.isArray(t.todoGanttPhaseCols) && t.todoGanttPhaseCols.length === 6
+          ? t.todoGanttPhaseCols
+          : ['Done', 'Prep', 'Running', 'Focus Now', 'Backlog', 'Verify'];
 
     let inspectedEntry = null;
     if (todoSelectedGanttItemKey) {
@@ -67486,8 +67679,35 @@
         const srcBadge =
           src.kind === 'task' ? src.localId || src.taskKey : t.todoDocKindBadge;
         const decDiamondsHtml = renderTodoDecisionPillsHtml(src, t, { diamond: true });
-        const summaryBarLeft = gMode === 'time' ? 6 : 6;
-        const summaryBarWidth = Math.max(12, Math.min(88, Math.round(14 + pct * 0.68)));
+        let nextOrdCounter = 0;
+        const stepEntries = items.map((item, idx) => {
+          const isNextItem = !item.td.checked && item.lane === 'next';
+          const ord = isNextItem ? nextOrdCounter++ : 0;
+          return {
+            item,
+            idx,
+            pos: computeGanttItemPosition(item, idx, items.length, src, gMode, bounds, {
+              nextOrdinal: ord,
+            }),
+          };
+        });
+        let summaryBarLeft = 6;
+        let summaryBarWidth = Math.max(12, Math.min(88, Math.round(14 + pct * 0.68)));
+        if (stepEntries.length > 0 && gMode === 'time') {
+          const minL = Math.min(...stepEntries.map((s) => s.pos.leftPct));
+          const maxR = Math.max(...stepEntries.map((s) => s.pos.leftPct + s.pos.widthPct));
+          summaryBarLeft = Number(Math.max(2, Math.min(86, minL)).toFixed(1));
+          summaryBarWidth = Number(
+            Math.max(10, Math.min(98 - summaryBarLeft, maxR - summaryBarLeft)).toFixed(1),
+          );
+        } else if (stepEntries.length > 0) {
+          const minL = Math.min(...stepEntries.map((s) => s.pos.leftPct));
+          const maxR = Math.max(...stepEntries.map((s) => s.pos.leftPct + s.pos.widthPct));
+          summaryBarLeft = Number(Math.max(3, Math.min(80, minL)).toFixed(1));
+          summaryBarWidth = Number(
+            Math.max(16, Math.min(96 - summaryBarLeft, maxR - summaryBarLeft)).toFixed(1),
+          );
+        }
 
         const srcTagHtml =
           src.kind === 'task' && src.taskKey
@@ -67521,9 +67741,9 @@
 
         if (isCollapsed) return srcRowHtml;
 
-        const stepRowsHtml = items
-          .map((item, idx) => {
-            const pos = computeGanttItemPosition(item, idx, items.length, src, gMode, bounds);
+        let prevSubSecLabel = '';
+        const stepRowsHtml = stepEntries
+          .map(({ item, idx, pos }) => {
             const isSel = todoSelectedGanttItemKey === item.itemKey;
             const statusCls = item.td.checked
               ? 'is-done'
@@ -67532,10 +67752,28 @@
                 : item.lane === 'backlog'
                   ? 'is-backlog'
                   : 'is-next';
-            const cleanTxt = stripMarkdownForDispatchTitle(item.td.text || '');
-            const secHeading = String(item.td.sectionHeading || '').trim();
-            const showConnector = idx < items.length - 1;
-            return `
+            const cleanTxt = stripMarkdownForDispatchTitle(
+              stripTodoPriorityDisplayTokens(item.td.text || '', item.td.priorityTag),
+            );
+            const subSecLabel =
+              src.kind === 'checklist_doc'
+                ? String(item.td.sectionHeading || item.td.sectionGroup || '').trim()
+                : '';
+            let subSecRowHtml = '';
+            if (src.kind === 'checklist_doc' && subSecLabel && subSecLabel !== prevSubSecLabel) {
+              prevSubSecLabel = subSecLabel;
+              subSecRowHtml = `
+                <div class="pt-gantt-row is-subsec">
+                  <div class="pt-gantt-left-cell is-subsec" title="${esc(subSecLabel)}">${esc(subSecLabel)}</div>
+                  <div class="pt-gantt-track-cell is-subsec">
+                    <div class="pt-gantt-grid-cols" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+                    <div class="pt-gantt-now-line" style="left:${nowLinePct}%" aria-hidden="true"></div>
+                  </div>
+                </div>
+              `;
+            }
+            const showConnector = idx < stepEntries.length - 1;
+            return `${subSecRowHtml}
               <div class="pt-gantt-row is-step${isSel ? ' is-selected' : ''}" data-item-key="${esc(item.itemKey)}">
                 <div class="pt-gantt-left-cell is-step">
                   <input type="checkbox" class="pt-todo-chk" data-action="todos-toggle" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(item.itemKey)}"${item.td.checked ? ' checked' : ''}${busyAttr} aria-label="${esc(cleanTxt)}" />
@@ -67546,7 +67784,7 @@
                   <div class="pt-gantt-now-line" style="left:${nowLinePct}%" aria-hidden="true"></div>
                   ${showConnector ? `<span class="pt-gantt-dep-line" style="left:${Math.min(92, pos.leftPct + pos.widthPct / 2)}%" aria-hidden="true"></span>` : ''}
                   <button type="button" class="pt-gantt-bar ${statusCls}${isSel ? ' is-selected' : ''}" data-action="todos-gantt-select" data-item-key="${esc(item.itemKey)}" style="left:${pos.leftPct}%;width:${pos.widthPct}%" title="${esc(cleanTxt)}">
-                    <span class="pt-gantt-bar-label">${esc(secHeading || cleanTxt)}</span>
+                    <span class="pt-gantt-bar-label">${esc(cleanTxt)}</span>
                     ${pos.durationText ? `<span class="pt-gantt-bar-dur tabular">${esc(pos.durationText)}</span>` : ''}
                   </button>
                 </div>
@@ -67563,7 +67801,7 @@
     if (inspectedEntry) {
       const { src, td, lane, itemKey } = inspectedEntry;
       const isDone = Boolean(td.checked);
-      const secBread = formatTodoSectionBreadcrumb(td);
+      const secBread = formatTodoSectionBreadcrumb(td, src);
       const notesList = Array.isArray(td.noteLines) ? td.noteLines : [];
       const srcBadge = src.kind === 'task' ? src.localId || src.taskKey : t.todoDocKindBadge;
       const laneText =
@@ -67586,39 +67824,56 @@
           : src.filePath
             ? `<button type="button" class="pt-todo-src-pill is-doc is-clickable" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}">${esc(srcBadge)} ${esc(src.title || '')}</button>`
             : `<span class="pt-todo-src-pill${src.kind === 'checklist_doc' ? ' is-doc' : ''}">${esc(srcBadge)} ${esc(src.title || '')}</span>`;
+      const inspDisplayText = stripTodoPriorityDisplayTokens(td.text || '', td.priorityTag);
       inspectorHtml = `
         <div class="pt-gantt-inspector" data-item-key="${esc(itemKey)}">
-          <div class="pt-gantt-insp-top">
-            <span class="pt-gantt-insp-status is-${esc(isDone ? 'done' : lane)}">${esc(laneText)}</span>
-            ${inspSrcPillHtml}
-            ${secBread ? `<span class="pt-todo-sec-pill">${esc(secBread)}</span>` : ''}
-            ${renderTodoPriorityPillHtml(td.priorityTag)}
-            ${renderTodoDecisionPillsHtml(src, t, { diamond: false })}
+          <div class="pt-gantt-insp-hdr">
+            <div class="pt-gantt-insp-top">
+              <span class="pt-gantt-insp-status is-${esc(isDone ? 'done' : lane)}">${esc(laneText)}</span>
+              ${inspSrcPillHtml}
+              ${secBread ? `<span class="pt-todo-sec-pill">${esc(secBread)}</span>` : ''}
+              ${renderTodoPriorityPillHtml(td.priorityTag)}
+              ${renderTodoDecisionPillsHtml(src, t, { diamond: false })}
+            </div>
+            <div class="pt-gantt-insp-acts">
+              <button type="button" class="row-act act-ok" data-action="todos-toggle" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(isDone ? t.todoMarkOpenBtn || 'Reopen' : t.dossierFocusMarkDoneBtn)}</button>
+              ${!isDone ? `<button type="button" class="row-act act-primary" data-action="todos-advance-one" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(t.todoAdvanceBtn)}</button>` : ''}
+              ${!isDone ? `<button type="button" class="row-act" data-action="todos-dispatch-one" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(t.todoDispatchBtn)}</button>` : ''}
+              ${openBtn}
+            </div>
           </div>
-          <div class="pt-gantt-insp-text">${renderInlineMd(String(td.text || ''))}</div>
+          <div class="pt-gantt-insp-text">${renderInlineMd(inspDisplayText)}</div>
           ${
             notesList.length > 0
               ? `<div class="pt-todo-notes">${notesList.map((nl) => `<div class="pt-todo-note-line">${renderInlineMd(nl)}</div>`).join('')}</div>`
               : ''
           }
-          <div class="pt-gantt-insp-acts">
-            <button type="button" class="row-act act-ok" data-action="todos-toggle" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(isDone ? t.todoMarkOpenBtn || 'Reopen' : t.dossierFocusMarkDoneBtn)}</button>
-            ${!isDone ? `<button type="button" class="row-act act-primary" data-action="todos-advance-one" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(t.todoAdvanceBtn)}</button>` : ''}
-            ${!isDone ? `<button type="button" class="row-act" data-action="todos-dispatch-one" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(itemKey)}"${busyAttr}>${esc(t.todoDispatchBtn)}</button>` : ''}
-            ${openBtn}
-          </div>
         </div>
       `;
     }
 
+    const legendHtml = `
+      <div class="pt-gantt-legend">
+        <div class="pt-gantt-legend-items">
+          <span class="pt-gantt-leg-item"><span class="pt-gantt-leg-swatch is-done" aria-hidden="true"></span>${esc(t.todoGanttLegendDone || t.todoLaneDone)}</span>
+          <span class="pt-gantt-leg-item"><span class="pt-gantt-leg-swatch is-running" aria-hidden="true"></span>${esc(t.todoGanttLegendRunning || t.todoLaneRunning)}</span>
+          <span class="pt-gantt-leg-item"><span class="pt-gantt-leg-swatch is-next" aria-hidden="true"></span>${esc(t.todoGanttLegendNext || t.todoLaneNext)}</span>
+          <span class="pt-gantt-leg-item"><span class="pt-gantt-leg-swatch is-backlog" aria-hidden="true"></span>${esc(t.todoGanttLegendBacklog || t.todoLaneBacklog)}</span>
+          <span class="pt-gantt-leg-item"><svg class="ico pt-gantt-dec-svg is-legend" width="9" height="9" viewBox="0 0 12 12" aria-hidden="true"><polygon points="6,1 11,6 6,11 1,6" fill="currentColor"/></svg>${esc(t.todoGanttLegendDecision || 'Pending Decision')}</span>
+        </div>
+        ${t.todoGanttLegendHint ? `<span class="pt-gantt-legend-hint">${esc(t.todoGanttLegendHint)}</span>` : ''}
+      </div>
+    `;
+
     return `
       <div class="pt-gantt-surface" data-gantt-mode="${esc(gMode)}">
+        ${legendHtml}
         <div class="pt-gantt-scroll">
           <div class="pt-gantt-header">
             <div class="pt-gantt-left-cell is-hdr">${esc(t.todoGanttColSource)}</div>
             <div class="pt-gantt-track-cell is-hdr">
               <div class="pt-gantt-grid-cols">${colHeaders.map((c) => `<span>${esc(c)}</span>`).join('')}</div>
-              <div class="pt-gantt-now-badge" style="left:${nowLinePct}%">${esc(t.todoGanttNowLabel)}</div>
+              <div class="pt-gantt-now-badge" style="left:${nowLinePct}%">${esc(nowBadgeLabel)}</div>
             </div>
           </div>
           <div class="pt-gantt-rows">${rowsHtml}</div>
@@ -67637,7 +67892,7 @@
         <input id="pt-todos-batch-note" type="text" class="pt-todos-batch-input" value="${esc(todoBatchAdvanceNote)}" maxlength="1200" autocomplete="off" placeholder="${esc(t.todoBatchAdvanceNotePh)}" aria-label="${esc(t.todoBatchAdvanceNotePh)}"${busyAttr} />
         <div class="pt-todos-batch-acts">
           <button type="button" class="btn-secondary btn-xs" data-action="todos-clear-select"${busyAttr}>${esc(t.todoClearSelBtn)}</button>
-          <button type="button" class="btn-solid btn-xs" data-action="todos-batch-advance"${busyAttr}>${esc(t.todoBatchAdvanceConfirm)}</button>
+          <button type="button" class="row-act act-primary pt-todos-batch-confirm" data-action="todos-batch-advance"${busyAttr}>${esc(t.todoBatchAdvanceConfirm)}</button>
         </div>
       </div>
     `;

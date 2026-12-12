@@ -930,6 +930,14 @@ function createFullTodoWorkbenchHarness({
       applyLocale,
       L,
       inspectServerInfo,
+      stripMarkdownForDispatchTitle,
+      stripTodoPriorityDisplayTokens,
+      formatTodoSectionBreadcrumb,
+      isDefaultDossierTodosHeading,
+      computeTodoNavBadgeCount,
+      computeGanttItemPosition,
+      get taskTodosLoaded() { return taskTodosLoaded; },
+      set taskTodosLoaded(v) { taskTodosLoaded = v; },
     };
   })();
 `,
@@ -982,6 +990,22 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   assert.equal((strippedCss.match(/\binfinite\b/g) || []).length, 19);
   assert.equal(/transition\s*:\s*[^;]*\ball\b/i.test(strippedCss), false);
   assert.equal(/--pt-surface\b(?!-)/.test(strippedCss), false);
+  assert.equal(cssSrc.includes('\u00b7'), false);
+
+  // R3 visual polish static CSS invariants
+  assert.match(cssSrc, /\.pt-gantt-step-lbl\s*\{[\s\S]*?display:\s*block;[\s\S]*?text-align:\s*left;[\s\S]*?text-overflow:\s*ellipsis;/);
+  assert.match(cssSrc, /\.pt-gantt-header\s*\{[\s\S]*?position:\s*sticky;\s*top:\s*0;/);
+  assert.match(cssSrc, /\.pt-gantt-scroll\s*\{[\s\S]*?overflow:\s*auto;/);
+  assert.match(cssSrc, /\.pt-todo-chk\s*\{[\s\S]*?appearance:\s*none;[\s\S]*?border-radius:\s*999px;/);
+  assert.match(cssSrc, /\.pt-todo-sel-pill\s*\{[\s\S]*?border-radius:\s*4px;/);
+  assert.match(cssSrc, /\.pt-dossier-hdr\s+\.hdr-title\s*\{[\s\S]*?min-width:\s*72px;/);
+  assert.match(cssSrc, /\.pt-dossier-roadmap-next\.is-superseded,\s*\.pt-dossier-roadmap-next\[hidden\]\s*\{[\s\S]*?display:\s*none;/);
+  assert.match(cssSrc, /:root\[data-status-tint="off"\]\s+\.pt-todo-dec-pill,\s*:root\[data-status-tint="off"\]\s+\.pt-gantt-dec-diamond\s*\{[\s\S]*?--pt-warn/);
+  const mq520Slice = cssSrc.slice(cssSrc.indexOf('@media (max-width: 520px)'));
+  assert.match(mq520Slice, /\.pt-todos-lane-pills\s*\{[\s\S]*?flex-wrap:\s*nowrap;[\s\S]*?overflow-x:\s*auto;/);
+  assert.equal(/\.pt-todo-row-acts\s*\{\s*opacity:\s*1;/.test(mq520Slice.slice(0, mq520Slice.indexOf('@media (max-width: 480px)'))), false);
+  assert.match(mq520Slice, /\.pt-dossier-edit-main-btn\s+\.pt-btn-label\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(mq520Slice, /\.pt-gantt-step-lbl\s*\{[\s\S]*?-webkit-line-clamp:\s*2;/);
 
   const i18nMatch = appSrc.match(/const I18N = \{[\s\S]*?\n  \};/);
   assert.ok(i18nMatch);
@@ -993,6 +1017,12 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   assert.equal(i18nCtx.I18N.en.todoMarkOpenBtn, 'Reopen');
   assert.equal(i18nCtx.I18N['zh-CN'].todoMarkOpenBtn, '标为未完成');
   assert.equal(i18nCtx.I18N['zh-TW'].todoMarkOpenBtn, '標為未完成');
+  assert.equal(i18nCtx.I18N.en.todoGanttTimeNowLabel, 'Now');
+  assert.equal(i18nCtx.I18N['zh-CN'].todoGanttTimeNowLabel, '此刻');
+  assert.equal(i18nCtx.I18N['zh-TW'].todoGanttTimeNowLabel, '此刻');
+  assert.equal(i18nCtx.I18N.en.todoGanttPhaseCols.length, 6);
+  assert.equal(i18nCtx.I18N['zh-CN'].todoGanttPhaseCols.length, 6);
+  assert.equal(i18nCtx.I18N['zh-TW'].todoGanttPhaseCols.length, 6);
 });
 
 test('Multi-section parser (prep_todo_checklist blueprint) & byte-preserving toggle/add writeback (#94)', async (t) => {
@@ -1354,6 +1384,16 @@ test('HTTP E2E: GET /api/task_todos & POST-only /api/task_todos_action (405/404/
   assert.equal(mountRes.status, 200);
   assert.equal(mountRes.json.ok, true);
   const mountedDocId = mountRes.json.doc.docId;
+
+  // 2b. Initial-load /api/state reflects live dossier roadmapSummary on disk & todoOpenCount/todoDocOpenCount before visiting /api/task_todos
+  const getStateBeforeTodos = await sidecar.request(`/api/state?workspace=${encodeURIComponent(env.repoDir)}`);
+  assert.equal(getStateBeforeTodos.status, 200);
+  const stateTask0 = (getStateBeforeTodos.json.tasks || []).find((tk) => tk.taskKey === t1.task.taskKey);
+  assert.ok(stateTask0 && stateTask0.roadmapSummary);
+  assert.equal(stateTask0.roadmapSummary.total, 1, 'State task card progress aligns with View D Roadmap on disk');
+  assert.equal(stateTask0.roadmapSummary.done, 0);
+  assert.equal(getStateBeforeTodos.json.todoOpenCount, 3, 'todoOpenCount equals combined 2 task + 1 doc open items');
+  assert.equal(getStateBeforeTodos.json.todoDocOpenCount, 1, 'todoDocOpenCount reflects mounted checklist before Todos tab visit');
 
   // 3. GET /api/task_todos returns rev 41 + 51 caps + 2 sources
   const getTodos = await sidecar.request(`/api/task_todos?${qs}`);
@@ -1827,6 +1867,43 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   harness.api.renderBoard(snapStub);
   assert.equal(harness.getEl('cnt-todos').textContent, '2');
 
+  // R3 visual polish assertions: first-render badge with todoDocOpenCount, underscore preservation, priority dedup, single dec pill per source, Gantt baseline & time bounds
+  harness.api.taskTodosLoaded = false;
+  harness.api.renderBoard({
+    ...snapStub,
+    todoOpenCount: 5,
+    todoDocOpenCount: 3,
+  });
+  assert.equal(harness.getEl('cnt-todos').textContent, '5', 'First-render #cnt-todos sums task + doc open counts without double-counting before Todos tab load');
+
+  const preservedTitle = harness.api.stripMarkdownForDispatchTitle(
+    '`WhenCloudsClear_7th\\scripts\\ai_pipeline` in **01_Audio_Master** _italic note_ ~~old~~',
+  );
+  assert.equal(preservedTitle.includes('WhenCloudsClear_7th\\scripts\\ai_pipeline'), true);
+  assert.equal(preservedTitle.includes('01_Audio_Master'), true);
+  assert.equal(preservedTitle.includes('italic note'), true);
+  assert.equal(preservedTitle.includes('_italic'), false);
+  assert.equal(preservedTitle.includes('~'), false);
+
+  assert.equal(harness.api.isDefaultDossierTodosHeading('当前待办与路线图'), true);
+  assert.equal(harness.api.isDefaultDossierTodosHeading('Roadmap & Todos'), true);
+  assert.equal(
+    harness.api.formatTodoSectionBreadcrumb({ sectionGroup: '当前待办与路线图', sectionHeading: '' }, { kind: 'task' }),
+    '',
+  );
+  assert.equal(
+    harness.api.formatTodoSectionBreadcrumb({ sectionGroup: 'Section 1', sectionHeading: '1. JinFeng Shoot' }, { kind: 'checklist_doc' }),
+    '1. JinFeng Shoot',
+  );
+  assert.equal(
+    harness.api.stripTodoPriorityDisplayTokens('[P0] Confirm pricing in `01_Audio_Master`', 'P0'),
+    'Confirm pricing in `01_Audio_Master`',
+  );
+  assert.equal(
+    harness.api.stripTodoPriorityDisplayTokens('全量实拍 （最优先）', '最优先'),
+    '全量实拍',
+  );
+
   // Protect View D #dossier-nav-tabs from switchBoardTab
   const dossierOverviewTab = harness.docObj.querySelector('#dossier-nav-tabs .nav-tab[data-dossier-view="overview"]');
   dossierOverviewTab.classList.add('active');
@@ -1841,6 +1918,12 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   assert.equal(pane.querySelector('img'), null, 'XSS payload must not create <img> DOM element');
   assert.equal(String(pane._rawInnerHtml || '').includes('&lt;img src=x'), true);
   assert.equal(pane.querySelectorAll('.pt-todo-row').length, 3, 'Done items hidden by default in List view');
+  // Decision pill renders once per source (tsk-078 has 2 open rows but only 1 decision pill)
+  const decPillsInList = pane.querySelectorAll('.pt-todo-row [data-action="todos-jump-decision"]');
+  assert.equal(decPillsInList.length, 1, 'Pending decision badge renders only once per task source in List view');
+  // External checklist doc pill prefers sectionHeading ('Power') over group/heading concatenation
+  const docRow = pane.querySelector('.pt-todo-row[data-source-id="tdoc-abc"]');
+  assert.equal(docRow.querySelector('.pt-todo-sec-pill').textContent, 'Power');
 
   // P1-2: Unmount button MUST render when mountKind === 'mounted'
   assert.ok(pane.querySelector('[data-action="todos-unmount-doc"][data-source-id="tdoc-abc"]'));
@@ -1912,16 +1995,34 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   assert.ok(unmountPost);
   assert.equal(unmountPost.body.docId, 'tdoc-abc');
 
-  // Switch to Refined D Gantt view + time submode + clickable source tag + Inspector toggle (open & completed Reopen)
+  // Switch to Refined D Gantt view + semantic Phase headers + checklist doc sub-section & step label + time submode + summary bar bounds + Inspector top header layout
   pane.querySelector('[data-action="todos-set-view"][data-view="gantt"]').click();
   assert.equal(harness.api.todoViewMode, 'gantt');
   assert.ok(pane.querySelector('.pt-gantt-surface'));
+  assert.ok(pane.querySelector('.pt-gantt-legend'), 'Gantt legend renders');
   assert.equal(pane.querySelector('.pt-gantt-src-tag[data-action="todos-open-dossier"]').tagName, 'BUTTON');
+  // Phase mode uses 6 semantic column headers and left:50% baseline matching first next bar
+  const phaseCols = [...pane.querySelectorAll('.pt-gantt-header .pt-gantt-grid-cols span')].map((s) => s.textContent);
+  assert.equal(phaseCols[0], 'Done');
+  assert.equal(phaseCols[3], 'Focus Now');
+  assert.equal(pane.querySelector('.pt-gantt-now-badge').getAttribute('style').includes('left:50%'), true);
+  assert.equal(pane.querySelector('.pt-gantt-row.is-subsec .pt-gantt-left-cell.is-subsec').textContent, 'Power');
+  const docBar = pane.querySelector('.pt-gantt-row[data-item-key="tdoc-abc::d0#0"] .pt-gantt-bar');
+  assert.equal(docBar.getAttribute('style').includes('left:50%'), true, 'First focus next bar aligns at exact 50% baseline');
+  assert.equal(docBar.querySelector('.pt-gantt-bar-label').textContent, 'Charge batteries before departure', 'Checklist doc bar shows own item text, not section heading');
+
   pane.querySelector('[data-action="todos-set-gantt-mode"][data-gantt-mode="time"]').click();
   assert.equal(harness.api.todoGanttMode, 'time');
+  const timeCols = [...pane.querySelectorAll('.pt-gantt-header .pt-gantt-grid-cols span')].map((s) => s.textContent);
+  assert.equal(timeCols.includes('Now'), false, 'Time mode does not render duplicate Now column tick under badge');
+  assert.equal(pane.querySelector('.pt-gantt-now-badge').textContent, 'Now');
+  assert.equal(pane.querySelector('.pt-gantt-now-badge').getAttribute('style').includes('left:86%'), true);
+  const timeDocSummaryStyle = pane.querySelector('.pt-gantt-row[data-source-id="tdoc-abc"] .pt-gantt-summary-bar').getAttribute('style');
+  assert.equal(timeDocSummaryStyle.includes('left:86%'), true, 'Time summary bar spans real child step bounds');
   const openBar = pane.querySelector('.pt-gantt-row[data-item-key="tsk-078::h1#0"] .pt-gantt-bar');
   assert.ok(openBar);
   openBar.click();
+  assert.ok(pane.querySelector('.pt-gantt-inspector .pt-gantt-insp-hdr'), 'Inspector wraps header top + actions cleanly');
   assert.equal(Boolean(pane.querySelector('.pt-gantt-inspector').classList.contains('is-empty')), false);
   // P1-3: Click Inspector button (<button data-action="todos-toggle">) -> fires toggle_todo checked: true
   const postedLenBeforeInsp = posted.length;
@@ -2058,26 +2159,62 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   fetchState.viewDDossier = {
     exists: true,
     contentSha256: 'c'.repeat(64),
-    content: '## Roadmap & Todos\n- [x] Done 0\n- [ ] Open 1\n- [x] Done 2\n- [ ] Open 3\n',
+    content: '## Roadmap & Todos\n- [x] Done 0\n- [ ] [P0] Open 1 thr-002\n- [x] Done 2\n- [ ] Open 3\n',
     todos: [
       { todoIndex: 0, lineIndex: 1, lineHash: 'a0', checked: true, text: 'Done 0' },
-      { todoIndex: 1, lineIndex: 2, lineHash: 'a1', checked: false, text: 'Open 1' },
+      { todoIndex: 1, lineIndex: 2, lineHash: 'a1', checked: false, text: '[P0] Open 1 thr-002', priorityTag: 'P0', linkedThreadIds: ['thr-002'] },
       { todoIndex: 2, lineIndex: 3, lineHash: 'a2', checked: true, text: 'Done 2' },
       { todoIndex: 3, lineIndex: 4, lineHash: 'a3', checked: false, text: 'Open 3' },
     ],
-    roadmapSummary: { total: 4, done: 2, nextTodo: 'Open 1' },
+    roadmapSummary: { total: 4, done: 2, nextTodo: '[P0] Open 1 thr-002' },
   };
   harness.api.openDossierTaskKey = 'tsk-078';
   harness.api.dossierData = {
     task: fetchState.viewDTask,
     dossier: fetchState.viewDDossier,
   };
+  harness.api.lastSnap = {
+    ...snapStub,
+    decisions: [
+      {
+        id: 'dec-001',
+        taskKey: 'tsk-078',
+        title: 'Confirm location',
+        options: [{ id: 'ok', label: 'Yes', action: 'send_coordinator' }],
+      },
+    ],
+  };
+  harness.api.cachedDecisions = harness.api.lastSnap.decisions;
   harness.api.bindTaskDossierEvents(harness.docObj);
+  harness.api.applyLocale('zh-CN');
+  assert.equal(harness.getEl('lbl-dossier-edit-main').textContent, '在主窗编辑');
+  harness.api.applyLocale('en');
   harness.api.renderTaskDossierOverviewPane();
   const ovPane = harness.getEl('dossier-pane-overview');
   assert.ok(ovPane.querySelector('.pt-dossier-next-card'), 'View D renders Focused Next Step card');
-  assert.ok(ovPane.querySelector('.pt-dossier-next-text').textContent.includes('Open 1'));
+  const nextTextPlain = ovPane.querySelector('.pt-dossier-next-text').textContent;
+  assert.ok(nextTextPlain.includes('Open 1'));
+  assert.equal(nextTextPlain.includes('[P0]'), false, 'Priority pill deduplicated in View D focus card display without mutating raw text');
+  assert.equal(fetchState.viewDDossier.todos[1].text, '[P0] Open 1 thr-002');
+  const rmNextSup = ovPane.querySelector('.pt-dossier-roadmap-next');
+  assert.ok(rmNextSup && rmNextSup.classList.contains('is-superseded') && rmNextSup.hidden, 'Legacy next line hidden when Focus card shown');
+  assert.ok(ovPane.querySelector('.pt-dossier-next-card .pt-dossier-next-thr[data-thread-id="thr-002"]'), 'Focus card shows linked thread pill');
+  const focusDecBtn = ovPane.querySelector('.pt-dossier-next-card [data-action="todos-jump-decision"][data-decision-id="dec-001"]');
+  assert.ok(focusDecBtn, 'Focus card shows pending decision jump pill');
+  focusDecBtn.click();
+  assert.equal(harness.api.openDossierTaskKey, '', 'Jumping to decision from View D closes dossier view');
+  assert.equal(harness.api.currentTab, 'threads');
+  harness.api.openDossierTaskKey = 'tsk-078';
+  harness.api.dossierData = {
+    task: fetchState.viewDTask,
+    dossier: fetchState.viewDDossier,
+  };
+  harness.api.renderTaskDossierOverviewPane();
   assert.equal(ovPane.querySelectorAll('.pt-dossier-todo-item').length, 4);
+  // Selecting a View D todo adds .has-selection to .pt-dossier-todo-list
+  ovPane.querySelector('.pt-dossier-todo-item[data-todo-index="1"] [data-action="dossier-todo-select"]').click();
+  assert.equal(ovPane.querySelector('.pt-dossier-todo-list').classList.contains('has-selection'), true);
+  ovPane.querySelector('[data-action="dossier-todo-clear-select"]').click();
 
   // Editing hidden completed item cancels cleanly when enabling Hide Completed
   harness.api.dossierTodoEditIndex = 0;

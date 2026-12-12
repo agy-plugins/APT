@@ -68,6 +68,7 @@ import {
   getMirrorPullbackDetail,
   getTaskDossierForScope,
   getTaskTodosForScope,
+  computeScopeTodoSummaryFast,
   getThreadContextDetailForScope,
   getThreadMessages,
   hasActiveSyncThreadsInFlight,
@@ -692,6 +693,19 @@ app.api(
           );
         }
         const snap = raceResult;
+        let todoSummaryFields = {};
+        if (!archivedOnly && snap && !snap.error && snap.scopeKey) {
+          try {
+            const ts = computeScopeTodoSummaryFast({
+              scopeKey: snap.scopeKey,
+              baseDir: snap.workspacePath || workspacePath || '',
+              tasks: snap.tasks || [],
+            });
+            if (ts && typeof ts === 'object') todoSummaryFields = ts;
+          } catch {
+            // Ignore optional fast todo summary failure
+          }
+        }
         const migrationNotice = getMigrationNoticeState({
           appDataDir: getAppDataDir(),
           scopeKey: snap?.scopeKey || '',
@@ -701,6 +715,7 @@ app.api(
         const uiPrefsMeta = resolveUiPrefsMetaState();
         return {
           ...ensureStateTasksFields(snap, { archivedOnly }),
+          ...todoSummaryFields,
           locale: localeState.locale,
           uiLanguage: localeState.uiLanguage,
           detectedLocale: localeState.detectedLocale,

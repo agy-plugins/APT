@@ -601,7 +601,7 @@ test('tsk-069: View D task dossier aligns tabs, neutralizes segmented slider, so
   assert.match(ghostTodoActs, /opacity:/);
 
   const reorderRule = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-reorder {');
-  assert.match(reorderRule, /opacity:\s*0\.[2-6]/);
+  assert.match(reorderRule, /opacity:\s*0;/);
   assert.match(
     extractCssRuleBlock(
       cssNoComments,
@@ -616,10 +616,10 @@ test('tsk-069: View D task dossier aligns tabs, neutralizes segmented slider, so
 
   const todoChk = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-chk {');
   assert.match(todoChk, /appearance:\s*none;/);
-  assert.match(todoChk, /border-radius:\s*(?:4px|var\(--pt-r-xs\));/);
+  assert.match(todoChk, /border-radius:\s*var\(--pt-r-pill\);/);
   const selectPill = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-select-pill {');
-  assert.match(selectPill, /border-radius:\s*var\(--pt-r-pill\);/);
-  assert.match(selectPill, /border:\s*1\.25px dashed/);
+  assert.match(selectPill, /border-radius:\s*(?:4px|var\(--pt-r-xs\));/);
+  assert.match(selectPill, /border:\s*1\.5px solid/);
 
   const doneCode = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-text.is-done code {');
   assert.match(doneCode, /background:\s*color-mix\(/);
