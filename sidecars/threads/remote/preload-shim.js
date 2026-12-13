@@ -48,16 +48,6 @@
     return null;
   }
 
-  function getLegacyIosHandler() {
-    try {
-      const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aptRemote;
-      if (h && typeof h.postMessage === 'function') return h;
-    } catch {
-      // ignore
-    }
-    return null;
-  }
-
   const initialBridge = getNativeBridge();
   const hasDec405Bridge = isDec405IosBridge(initialBridge);
 
@@ -68,7 +58,7 @@
   let csrfPromise = null;
   let cachedProjects = null;
   let toastTimer = null;
-  let handlingSelfThemePostMessage = false;
+  const pendingThemeNonces = new Set();
   let boardReadySent = false;
   let nativeVisible = true;
 
@@ -99,13 +89,11 @@
   const visibilityListeners = new Set();
 
   function isNativeIosClient() {
-    return Boolean(hasDec405Bridge || getNativeBridge() || getDirectAptBridgeHandler() || getLegacyIosHandler());
+    return Boolean(hasDec405Bridge || isDec405IosBridge(getNativeBridge()) || getDirectAptBridgeHandler());
   }
 
   function hasNativeFetchBridge() {
-    const bridge = getNativeBridge();
-    if (isDec405IosBridge(bridge)) return true;
-    return Boolean(bridge && (typeof bridge.fetch === 'function' || typeof bridge.request === 'function'));
+    return isDec405IosBridge(getNativeBridge());
   }
 
   async function invokeDec405(type, payload) {
@@ -117,13 +105,6 @@
     const direct = getDirectAptBridgeHandler();
     if (direct) {
       return direct.postMessage({ v: 1, type: String(type || ''), payload: safePayload });
-    }
-    if (bridge && typeof bridge.postMessage === 'function') {
-      return bridge.postMessage(Object.assign({ type: String(type || '') }, safePayload));
-    }
-    const legacy = getLegacyIosHandler();
-    if (legacy) {
-      return legacy.postMessage(Object.assign({ type: String(type || '') }, safePayload));
     }
     return null;
   }
@@ -213,10 +194,12 @@
   }
 
   function normalizeTargetUrl(input) {
-    const raw = typeof input === 'string' ? input : (input && typeof input.url === 'string' ? input.url : '');
+    const raw = String(
+      typeof input === 'string' ? input : (input && typeof input.url === 'string' ? input.url : ''),
+    ).trim();
     if (!raw) throw new Error('Invalid request URL.');
-    if (raw.startsWith('/')) {
-      return raw;
+    if (/^\/\/|^\/\\/.test(raw) || /[\x00-\x1f\x7f]/.test(raw)) {
+      throw new Error('Protocol-relative and backslash URLs are forbidden in APT Remote preload.');
     }
     const parsed = new URL(raw, window.location.origin);
     if (parsed.origin !== window.location.origin) {
@@ -340,16 +323,10 @@
     if (!res) return;
     if (res.status === 401) {
       postToParent({ type: 'apt-remote:auth-required', status: 401, url: relUrl });
-      if (!isDec405IosBridge(getNativeBridge())) {
-        void invokeDec405('authRequired', { status: 401, url: relUrl }).catch(() => {});
-      }
       return;
     }
     if (res.status === 503) {
       postToParent({ type: 'apt-remote:ls-offline', status: 503, url: relUrl });
-      if (!isDec405IosBridge(getNativeBridge())) {
-        void invokeDec405('lsOffline', { status: 503, url: relUrl }).catch(() => {});
-      }
       return;
     }
     if (res.status === 403) {
@@ -370,26 +347,16 @@
     if (hasNativeFetchBridge()) {
       const bridge = getNativeBridge();
       const nativeHeaders = buildPlainHeadersRecord(headers);
-      let rawReply;
-      if (isDec405IosBridge(bridge)) {
-        const bodyArg =
-          reqInit.body === undefined || reqInit.body === null
-            ? undefined
-            : (typeof reqInit.body === 'string' ? reqInit.body : JSON.stringify(reqInit.body));
-        rawReply = await bridge.invoke('fetch', {
-          url: relUrl,
-          method,
-          headers: nativeHeaders,
-          ...(bodyArg !== undefined ? { body: bodyArg } : {}),
-        });
-      } else {
-        const invoker = typeof bridge.fetch === 'function' ? bridge.fetch.bind(bridge) : bridge.request.bind(bridge);
-        rawReply = await invoker(relUrl, {
-          method,
-          headers: nativeHeaders,
-          body: reqInit.body === undefined ? null : reqInit.body,
-        });
-      }
+      const bodyArg =
+        reqInit.body === undefined || reqInit.body === null
+          ? undefined
+          : (typeof reqInit.body === 'string' ? reqInit.body : JSON.stringify(reqInit.body));
+      const rawReply = await bridge.invoke('fetch', {
+        url: relUrl,
+        method,
+        headers: nativeHeaders,
+        ...(bodyArg !== undefined ? { body: bodyArg } : {}),
+      });
       const response = buildResponseFromNativeResult(rawReply);
       cacheProjectsFromResponse(relUrl, response);
       notifyResponseSignals(response, relUrl);
@@ -506,13 +473,6 @@
         handledNative = false;
       }
       emitHaptic('light');
-    } else if (bridge || getLegacyIosHandler()) {
-      try {
-        await invokeDec405('openFile', { uri: rawUri || filePath, path: filePath });
-        handledNative = true;
-      } catch {
-        handledNative = false;
-      }
     }
     postToParent({
       type: 'apt-remote:open-file',
@@ -566,11 +526,18 @@
       }
     }
     if (notifySelf && window.location && window.location.origin) {
-      handlingSelfThemePostMessage = true;
+      const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      if (pendingThemeNonces.size > 32) {
+        pendingThemeNonces.clear();
+      }
+      pendingThemeNonces.add(nonce);
+      const gcTimer = setTimeout(() => pendingThemeNonces.delete(nonce), 5000);
+      if (gcTimer && typeof gcTimer.unref === 'function') gcTimer.unref();
       try {
         window.postMessage(
           {
             type: 'theme-change',
+            __aptRemoteThemeNonce: nonce,
             theme: Object.assign(
               {},
               themePayload,
@@ -580,9 +547,7 @@
           window.location.origin,
         );
       } catch {
-        // ignore
-      } finally {
-        handlingSelfThemePostMessage = false;
+        pendingThemeNonces.delete(nonce);
       }
     }
   }
@@ -752,12 +717,19 @@
   }
 
   window.addEventListener('message', (event) => {
-    if (handlingSelfThemePostMessage) return;
     if (!window.location || event.origin !== window.location.origin) return;
-    const hasParent = Boolean(window.parent && window.parent !== window);
-    if (hasParent ? event.source !== window.parent : event.source !== window) return;
     const data = event.data;
     if (!data || typeof data !== 'object') return;
+    if (
+      event.source === window &&
+      typeof data.__aptRemoteThemeNonce === 'string' &&
+      pendingThemeNonces.has(data.__aptRemoteThemeNonce)
+    ) {
+      pendingThemeNonces.delete(data.__aptRemoteThemeNonce);
+      return;
+    }
+    const hasParent = Boolean(window.parent && window.parent !== window);
+    if (hasParent ? event.source !== window.parent : event.source !== window) return;
     if (data.type === 'theme-change') {
       applyThemePayload(data.theme || data, { notifySelf: false });
       return;
@@ -846,7 +818,7 @@
           ...(opts && typeof opts === 'object' && opts.threadId ? { threadId: String(opts.threadId) } : {}),
         };
         const bridge = getNativeBridge();
-        if (isDec405IosBridge(bridge) || getDirectAptBridgeHandler() || bridge || getLegacyIosHandler()) {
+        if (isDec405IosBridge(bridge) || getDirectAptBridgeHandler()) {
           void invokeDec405('toggleConversation', payload).catch(() => {});
         }
         postToParent({ type: 'apt-remote:toggle-conversation', conversationId: convId });

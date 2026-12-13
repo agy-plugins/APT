@@ -10,10 +10,48 @@
   let capturedPairToken = '';
   let submitting = false;
 
-  function extractTokenFromHash() {
-    const rawHash = String(window.location.hash || '');
-    if (!rawHash) return '';
-    const trimmed = rawHash.startsWith('#') ? rawHash.slice(1) : rawHash;
+  const rawHash = String(window.location.hash || '');
+  // Immediately scrub #p= from browser history & address bar BEFORE parsing or decoding.
+  if (rawHash && window.history && typeof window.history.replaceState === 'function') {
+    try {
+      window.history.replaceState(null, '', '/_r/pair');
+    } catch {
+      // ignore replaceState failure
+    }
+  }
+
+  function resolvePairTheme() {
+    try {
+      const saved = String(window.localStorage.getItem('apt_remote_shell_theme') || '').toLowerCase();
+      if (saved === 'light' || saved === 'dark') return saved;
+    } catch {
+      // ignore storage failure
+    }
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+
+  let currentTheme = resolvePairTheme();
+
+  function applyPairTheme(mode, persist) {
+    currentTheme = mode === 'light' ? 'light' : 'dark';
+    const root = document.documentElement;
+    root.dataset.theme = currentTheme;
+    root.classList.toggle('dark', currentTheme === 'dark');
+    if (persist) {
+      try {
+        window.localStorage.setItem('apt_remote_shell_theme', currentTheme);
+      } catch {
+        // ignore storage failure
+      }
+    }
+  }
+
+  applyPairTheme(currentTheme, false);
+
+  function extractTokenFromHash(hashInput) {
+    const raw = String(hashInput || '');
+    if (!raw) return '';
+    const trimmed = raw.startsWith('#') ? raw.slice(1) : raw;
     if (!trimmed) return '';
     try {
       const params = new URLSearchParams(trimmed);
@@ -22,23 +60,19 @@
       const byPairToken = String(params.get('pairToken') || '').trim();
       if (byPairToken) return byPairToken;
     } catch {
-      // fallback regex below
+      // fallback decode below
     }
     if (trimmed.startsWith('p=')) {
-      return decodeURIComponent(trimmed.slice(2)).trim();
+      try {
+        return decodeURIComponent(trimmed.slice(2)).trim();
+      } catch {
+        return '';
+      }
     }
     return '';
   }
 
-  capturedPairToken = extractTokenFromHash();
-  // Immediately scrub #p= from browser history & address bar to minimize leak exposure.
-  if (window.location.hash && window.history && typeof window.history.replaceState === 'function') {
-    try {
-      window.history.replaceState(null, '', '/_r/pair');
-    } catch {
-      // ignore replaceState failure
-    }
-  }
+  capturedPairToken = extractTokenFromHash(rawHash);
 
   function suggestDeviceName() {
     const ua = String(navigator.userAgent || '');
@@ -58,6 +92,7 @@
   }
 
   const els = {
+    themeBtn: document.getElementById('pair-theme-btn'),
     tabToken: document.getElementById('tab-pair-token'),
     tabCode: document.getElementById('tab-pair-code'),
     tokenPanel: document.getElementById('pair-token-panel'),
@@ -99,7 +134,12 @@
   function setMode(nextMode) {
     activeMode = nextMode === 'code' ? 'code' : 'token';
     setError('');
-    if (els.tabToken) {
+    if (els.themeBtn) {
+    els.themeBtn.addEventListener('click', () => {
+      applyPairTheme(currentTheme === 'dark' ? 'light' : 'dark', true);
+    });
+  }
+  if (els.tabToken) {
       const isTok = activeMode === 'token';
       els.tabToken.classList.toggle('is-active', isTok);
       els.tabToken.setAttribute('aria-selected', String(isTok));
@@ -171,6 +211,11 @@
     }
   }
 
+  if (els.themeBtn) {
+    els.themeBtn.addEventListener('click', () => {
+      applyPairTheme(currentTheme === 'dark' ? 'light' : 'dark', true);
+    });
+  }
   if (els.tabToken) {
     els.tabToken.addEventListener('click', () => setMode('token'));
   }

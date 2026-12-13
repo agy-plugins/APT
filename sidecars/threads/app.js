@@ -5451,8 +5451,8 @@
       remoteAccessRevokeAllConfirm: '确认吊销全部',
       remotePairModalTitle: '远程设备配对（5 分钟有效）',
       remotePairModalDesc: '以下凭证仅一次性有效，请勿将二维码或配对链接发送给无关人员。',
-      remotePairModalTabIos: 'iOS 客户端扫码（多机 JSON）',
-      remotePairModalTabWeb: '浏览器扫码（#p= 链接）',
+      remotePairModalTabIos: 'iOS 客户端扫码',
+      remotePairModalTabWeb: '浏览器扫码 (#p=)',
       remotePairModalExpired: '已过期（请关闭后重新生成）',
       remotePairModalMeta: (role, origin) => `权限: ${role} | 网关入口: ${origin}`,
       remotePairModalCopyCode: '复制短码',
@@ -8087,8 +8087,8 @@
       remoteAccessRevokeAllConfirm: '確認撤銷全部',
       remotePairModalTitle: '遠端裝置配對（5 分鐘有效）',
       remotePairModalDesc: '以下憑證僅一次性有效，請勿將 QR 碼或配對連結分享給他人。',
-      remotePairModalTabIos: 'iOS 用戶端掃碼（多機 JSON）',
-      remotePairModalTabWeb: '瀏覽器掃碼（#p= 連結）',
+      remotePairModalTabIos: 'iOS 用戶端掃碼',
+      remotePairModalTabWeb: '瀏覽器掃碼 (#p=)',
       remotePairModalExpired: '已過期（請關閉後重新產生）',
       remotePairModalMeta: (role, origin) => `權限: ${role} | 閘道入口: ${origin}`,
       remotePairModalCopyCode: '複製短碼',
@@ -13459,6 +13459,24 @@
         typeof L === 'function' ? L()?.fCancel || 'Cancel' : 'Cancel';
       modalCancelBtn.textContent = fallbackCancelLabel;
     }
+    const modalWtInfoNode = getModalNode(
+      typeof elModalWtInfo !== 'undefined' ? elModalWtInfo : undefined,
+      'pt-modal-wt-info',
+    );
+    if (modalWtInfoNode) {
+      modalWtInfoNode.textContent = '';
+      modalWtInfoNode.hidden = false;
+    }
+    const modalRemotePairBox = getModalNode(
+      typeof elModalRemotePairBox !== 'undefined' ? elModalRemotePairBox : undefined,
+      'pt-modal-remote-pair-box',
+    );
+    if (modalRemotePairBox) {
+      modalRemotePairBox.hidden = true;
+    }
+    if (typeof clearRemotePairModalDom === 'function') {
+      clearRemotePairModalDom();
+    }
     if (typeof hideSelectionQuotePopover === 'function') {
       hideSelectionQuotePopover();
     }
@@ -13467,11 +13485,40 @@
     }
   }
 
+  function clearRemotePairModalDom() {
+    if (typeof elModalRemotePairBox !== 'undefined' && elModalRemotePairBox) {
+      elModalRemotePairBox.hidden = true;
+    }
+    if (typeof elModalRemotePairSvg !== 'undefined' && elModalRemotePairSvg) {
+      elModalRemotePairSvg.textContent = '';
+    }
+    if (typeof elModalRemotePairMeta !== 'undefined' && elModalRemotePairMeta) {
+      elModalRemotePairMeta.textContent = '';
+    }
+    if (typeof elModalRemotePairShortCodeRow !== 'undefined' && elModalRemotePairShortCodeRow) {
+      elModalRemotePairShortCodeRow.hidden = true;
+    }
+    if (typeof elModalRemotePairShortCode !== 'undefined' && elModalRemotePairShortCode) {
+      elModalRemotePairShortCode.textContent = '';
+    }
+    if (typeof elModalRemotePairUrl !== 'undefined' && elModalRemotePairUrl) {
+      elModalRemotePairUrl.textContent = '';
+    }
+    if (typeof elModalRemotePairCountdown !== 'undefined' && elModalRemotePairCountdown) {
+      elModalRemotePairCountdown.textContent = '';
+    }
+    if (typeof elModalRemotePairBar !== 'undefined' && elModalRemotePairBar) {
+      elModalRemotePairBar.style.width = '100%';
+    }
+  }
+
   function closePtModal(force = false) {
     if (typeof clearRemotePairCountdownTimer === 'function') {
       clearRemotePairCountdownTimer();
     }
-    if (typeof elModalRemotePairBox !== 'undefined' && elModalRemotePairBox) {
+    if (typeof clearRemotePairModalDom === 'function') {
+      clearRemotePairModalDom();
+    } else if (typeof elModalRemotePairBox !== 'undefined' && elModalRemotePairBox) {
       elModalRemotePairBox.hidden = true;
     }
     if (!activeModalCtx) return;
@@ -30869,14 +30916,69 @@
     if (!container) return;
     container.textContent = '';
     const markup = String(rawSvg || '').trim();
-    if (!markup || typeof DOMParser === 'undefined') return;
+    if (!markup || typeof DOMParser === 'undefined' || typeof document === 'undefined') return;
     try {
       const parser = new DOMParser();
       const doc = parser.parseFromString(markup, 'image/svg+xml');
       const root = doc?.documentElement;
-      if (!root || root.tagName.toLowerCase() !== 'svg') return;
-      if (root.querySelector('script')) return;
-      container.appendChild(document.importNode(root, true));
+      if (!root || String(root.tagName || '').toLowerCase() !== 'svg') return;
+
+      const SVG_NS = 'http://www.w3.org/2000/svg';
+      const ALLOWED_TAGS = new Set(['svg', 'rect', 'path']);
+      const ALLOWED_ATTRS = new Set([
+        'viewbox',
+        'width',
+        'height',
+        'role',
+        'aria-label',
+        'shape-rendering',
+        'fill',
+        'stroke',
+        'stroke-width',
+        'x',
+        'y',
+        'rx',
+        'ry',
+        'd',
+        'fill-rule',
+        'class',
+      ]);
+      const CANONICAL_ATTR = {
+        viewbox: 'viewBox',
+      };
+
+      const sanitizeSvgElement = (srcEl) => {
+        const tag = String(srcEl?.tagName || '').toLowerCase();
+        if (!ALLOWED_TAGS.has(tag)) return null;
+        const outEl =
+          typeof document.createElementNS === 'function'
+            ? document.createElementNS(SVG_NS, tag)
+            : document.createElement(tag);
+        const attrs = srcEl.attributes ? Array.from(srcEl.attributes) : [];
+        for (const attr of attrs) {
+          const rawName = String(attr?.name || '');
+          const lower = rawName.toLowerCase();
+          if (lower.startsWith('on') || lower === 'href' || lower === 'xlink:href' || lower === 'xmlns:xlink') {
+            continue;
+          }
+          if (!ALLOWED_ATTRS.has(lower)) continue;
+          const val = String(attr?.value ?? '');
+          if (/javascript:|data:|url\s*\(/i.test(val)) continue;
+          outEl.setAttribute(CANONICAL_ATTR[lower] || rawName, val);
+        }
+        const children = srcEl.children ? Array.from(srcEl.children) : [];
+        for (const child of children) {
+          const safeChild = sanitizeSvgElement(child);
+          if (!safeChild) return null;
+          outEl.appendChild(safeChild);
+        }
+        return outEl;
+      };
+
+      const safeRoot = sanitizeSvgElement(root);
+      if (safeRoot) {
+        container.appendChild(safeRoot);
+      }
     } catch {
       // Ignore malformed SVG
     }
@@ -31019,14 +31121,15 @@
       nameEl.textContent = String(dev.name || dev.id || 'Device');
       head.appendChild(nameEl);
 
+      const roleValue = String(dev.role || 'readonly').toLowerCase() === 'control' ? 'control' : 'readonly';
       const roleBadge = document.createElement('span');
-      roleBadge.className = 'badge';
-      roleBadge.textContent = String(dev.role || 'readonly');
+      roleBadge.className = `badge remote-device-badge ${roleValue === 'control' ? 'is-control' : 'is-readonly'}`;
+      roleBadge.textContent = roleValue;
       head.appendChild(roleBadge);
 
       if (dev.isRevoked || dev.revokedAt) {
         const revBadge = document.createElement('span');
-        revBadge.className = 'badge';
+        revBadge.className = 'badge remote-device-badge is-revoked';
         revBadge.textContent = t.remoteAccessDeviceRevokedBadge;
         head.appendChild(revBadge);
       }
@@ -31058,6 +31161,16 @@
     }
   }
 
+  function syncRemoteAccessEnabledSwitchUi() {
+    if (!elRemoteAccessEnabled) return;
+    const isOn = Boolean(elRemoteAccessEnabled.checked);
+    elRemoteAccessEnabled.setAttribute?.('aria-checked', isOn ? 'true' : 'false');
+    const switchWrap = elRemoteAccessEnabled.closest?.('.pt-switch') || elRemoteAccessEnabled.parentElement;
+    if (switchWrap) {
+      switchWrap.classList?.toggle?.('is-on', isOn);
+    }
+  }
+
   function renderRemoteAccessCard(syncInputs = false) {
     if (!elRemoteAccessCard) return;
     const isProjectScope = typeof settingsScope !== 'undefined' && settingsScope === 'project';
@@ -31079,6 +31192,7 @@
 
     if (syncInputs && !remoteAccessDirtyByUser) {
       if (elRemoteAccessEnabled) elRemoteAccessEnabled.checked = Boolean(cfg.enabled);
+      syncRemoteAccessEnabledSwitchUi();
       if (elRemoteAccessPublicOrigin) elRemoteAccessPublicOrigin.value = String(cfg.publicOrigin || '');
       if (elRemoteAccessTrustedProxy) elRemoteAccessTrustedProxy.value = String(cfg.trustedProxy || 'none');
       if (elRemoteAccessPort) elRemoteAccessPort.value = String(cfg.port || 47821);
@@ -31166,7 +31280,7 @@
         renderRemoteAccessCard(true);
         const errMsg = String(res.json?.error || L().remoteAccessSaveErr);
         setRemoteAccessCardError(errMsg);
-        flashRemoteAccessCardStatus(errMsg, 'err');
+        flashRemoteAccessCardStatus('', 'ok');
         return;
       }
       remoteAccessDirtyByUser = false;
@@ -31179,7 +31293,7 @@
     } catch (err) {
       const msg = String(err?.message || L().remoteAccessSaveErr);
       setRemoteAccessCardError(msg);
-      flashRemoteAccessCardStatus(msg, 'err');
+      flashRemoteAccessCardStatus('', 'ok');
     } finally {
       remoteAccessSaving = false;
       if (elBtnRemoteAccessSave) elBtnRemoteAccessSave.disabled = false;
@@ -31248,13 +31362,19 @@
     const t = L();
     if (activeModalCtx.mode === 'remote_pair') {
       if (elModalTitle) elModalTitle.textContent = t.remotePairModalTitle;
-      if (elModalDesc) elModalDesc.textContent = t.remotePairModalDesc;
+      if (elModalWtInfo) {
+        elModalWtInfo.textContent = t.remotePairModalDesc;
+        elModalWtInfo.hidden = false;
+      }
       renderRemotePairModalContent();
       updateRemotePairModalCountdown();
       syncModalConfirmButton();
     } else if (activeModalCtx.mode === 'remote_revoke_all') {
       if (elModalTitle) elModalTitle.textContent = t.remoteAccessRevokeAllTitle;
-      if (elModalDesc) elModalDesc.textContent = t.remoteAccessRevokeAllDesc;
+      if (elModalWtInfo) {
+        elModalWtInfo.textContent = t.remoteAccessRevokeAllDesc;
+        elModalWtInfo.hidden = false;
+      }
       syncModalConfirmButton();
     }
   }
@@ -31370,6 +31490,9 @@
       const evtName = el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input';
       el.addEventListener(evtName, () => {
         remoteAccessDirtyByUser = true;
+        if (el === elRemoteAccessEnabled) {
+          syncRemoteAccessEnabledSwitchUi();
+        }
       });
     }
     if (elBtnRemoteAccessSave) {
@@ -72975,21 +73098,13 @@
         return;
       }
       if (ctx.mode === 'remote_revoke_all') {
-        const res = await requestRemoteAccessApi('/api/remote_access_revoke', {
-          method: 'POST',
-          body: { all: true },
-        });
-        if (Array.isArray(res.json?.devices)) {
-          remoteAccessDevicesData = res.json.devices;
-          renderRemoteAccessDevicesList();
+        const errMsg = err?.message || L().remoteAccessRevokeErr;
+        setRemoteAccessCardError(errMsg);
+        if (modalStillActive && elModalErr) {
+          elModalErr.textContent = errMsg;
+          elModalErr.hidden = false;
         }
-        if (!res.ok) {
-          throw new Error(res.json?.error || L().remoteAccessRevokeErr);
-        }
-        if (activeModalCtx === ctx) closePtModal(true);
-        const cnt = Number(res.json?.revokedCount || 0);
-        flashRemoteAccessCardStatus(L().remoteAccessRevokeAllDoneToast(cnt), 'ok');
-        flashToast(L().remoteAccessRevokeAllDoneToast(cnt), 'ok', 2800);
+        syncModalConfirmButton();
         return;
       }
       if (ctx.mode === 'dossier_todo_delete') {
@@ -73217,21 +73332,13 @@
         }
       }
       if (ctx.mode === 'remote_revoke_all') {
-        const res = await requestRemoteAccessApi('/api/remote_access_revoke', {
-          method: 'POST',
-          body: { all: true },
-        });
-        if (Array.isArray(res.json?.devices)) {
-          remoteAccessDevicesData = res.json.devices;
-          renderRemoteAccessDevicesList();
+        const errMsg = err?.message || L().remoteAccessRevokeErr;
+        setRemoteAccessCardError(errMsg);
+        if (modalStillActive && elModalErr) {
+          elModalErr.textContent = errMsg;
+          elModalErr.hidden = false;
         }
-        if (!res.ok) {
-          throw new Error(res.json?.error || L().remoteAccessRevokeErr);
-        }
-        if (activeModalCtx === ctx) closePtModal(true);
-        const cnt = Number(res.json?.revokedCount || 0);
-        flashRemoteAccessCardStatus(L().remoteAccessRevokeAllDoneToast(cnt), 'ok');
-        flashToast(L().remoteAccessRevokeAllDoneToast(cnt), 'ok', 2800);
+        syncModalConfirmButton();
         return;
       }
       if (ctx.mode === 'dossier_todo_delete') {

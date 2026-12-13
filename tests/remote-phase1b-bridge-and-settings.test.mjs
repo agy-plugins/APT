@@ -215,6 +215,11 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
   assert.equal(handlers.has('GET /api/remote_access_save'), false, 'save route must be POST-only');
   assert.equal(handlers.has('GET /api/remote_access_pair'), false, 'pair route must be POST-only');
   assert.equal(handlers.has('GET /api/remote_access_revoke'), false, 'revoke route must be POST-only');
+  assert.equal(handlers.has('POST /api/remote_access_status'), false, 'status route must be GET-only');
+  assert.equal(handlers.has('POST /api/remote_access_devices'), false, 'devices route must be GET-only');
+  for (const suffix of ['status_get', 'save_get', 'pair_get', 'devices_get', 'revoke_get']) {
+    assert.equal(handlers.has(`GET /api/remote_access_${suffix}`), false, `no legacy _get route ${suffix}`);
+  }
   assert.ok(factory.buildServerInfo().capabilities.includes('remote_access_gateway'));
 
   // 1. store.mjs enforces global-only remoteAccess and preserves across sibling saves
@@ -311,11 +316,16 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
     assert.equal(res.headers['cache-control'], 'no-store');
     assert.equal(res.headers['x-content-type-options'], 'nosniff');
     assert.equal(res.headers['referrer-policy'], 'no-referrer');
-    if (assetPath.startsWith('/_r/')) {
+    if (assetPath === '/_r' || assetPath.startsWith('/_r/')) {
+      assert.equal(res.headers['x-frame-options'], 'DENY', `${assetPath} must enforce X-Frame-Options: DENY`);
       const csp = String(res.headers['content-security-policy'] || '');
       assert.match(csp, /script-src 'self'(?!\s*'unsafe-inline')/);
-      assert.match(csp, /frame-src 'self'/);
       assert.match(csp, /frame-ancestors 'none'/);
+      if (assetPath.startsWith('/_r/pair')) {
+        assert.match(csp, /frame-src 'none'/, `${assetPath} must forbid all iframes (frame-src 'none')`);
+      } else {
+        assert.match(csp, /frame-src 'self'/, `${assetPath} must allow same-origin iframe panel`);
+      }
     }
   }
 
@@ -356,6 +366,16 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
   const cookieHeader = setCookie.split(';')[0];
   assert.ok(cookieHeader.includes('='));
 
+  const webSession = await httpRequest({
+    port: boundPort,
+    path: '/_r/api/v1/auth/session',
+    headers: { Cookie: cookieHeader },
+  });
+  assert.equal(webSession.status, 200);
+  assert.equal(webSession.json?.ok, true);
+  assert.equal(webSession.json?.authenticated, true);
+  assert.equal(webSession.json?.role, 'control');
+
   const pairIos = await invoke('POST', '/api/remote_access_pair', {
     role: 'control',
     enableShortCode: true,
@@ -374,6 +394,29 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
   const iosToken = iosRedeem.json.token;
   assert.ok(iosToken);
 
+  const pairReadonly = await invoke('POST', '/api/remote_access_pair', {
+    role: 'readonly',
+    enableShortCode: true,
+  });
+  const roRedeem = await httpRequest({
+    port: boundPort,
+    method: 'POST',
+    path: '/_r/api/v1/auth/redeem',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-APT-Remote-Client': 'web',
+    },
+    body: { shortCode: pairReadonly.shortCode, deviceName: 'Readonly Viewer' },
+  });
+  assert.equal(roRedeem.status, 200);
+  const roCookie = (
+    Array.isArray(roRedeem.headers['set-cookie'])
+      ? roRedeem.headers['set-cookie'][0]
+      : String(roRedeem.headers['set-cookie'] || '')
+  ).split(';')[0];
+  const roCsrf = roRedeem.json.csrfToken;
+  assert.ok(roCookie && roCsrf);
+
   // Authenticated GET / serves APT index.html
   const authedRoot = await httpRequest({
     port: boundPort,
@@ -383,14 +426,24 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
   assert.equal(authedRoot.status, 200);
   assert.match(authedRoot.text, /<script src="\/preload\.js"><\/script>/);
 
-  // 8. Remote gateway MUST reject all 5 /api/remote_access_* routes and settings_save remoteAccess with 403
+  // 8. Remote gateway MUST reject all /api/remote_access_* routes (including wrong methods, *_get aliases, readonly) and settings_save remoteAccess with 403
   const csrfToken = webRedeem.json.csrfToken;
   for (const [m, p, b] of [
     ['GET', '/api/remote_access_status', null],
+    ['POST', '/api/remote_access_status', {}],
+    ['GET', '/api/remote_access_status_get', null],
     ['POST', '/api/remote_access_save', { remoteAccess: { enabled: false } }],
+    ['GET', '/api/remote_access_save', null],
+    ['GET', '/api/remote_access_save_get', null],
     ['POST', '/api/remote_access_pair', { role: 'control' }],
+    ['GET', '/api/remote_access_pair', null],
+    ['GET', '/api/remote_access_pair_get', null],
     ['GET', '/api/remote_access_devices', null],
+    ['POST', '/api/remote_access_devices', {}],
+    ['GET', '/api/remote_access_devices_get', null],
     ['POST', '/api/remote_access_revoke', { all: true }],
+    ['GET', '/api/remote_access_revoke', null],
+    ['GET', '/api/remote_access_revoke_get', null],
     ['POST', '/api/settings_save', { scope: 'global', remoteAccess: { enabled: false } }],
   ]) {
     const blockedRes = await httpRequest({
@@ -405,6 +458,19 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
       body: b,
     });
     assert.equal(blockedRes.status, 403, `Remote Bearer request to ${m} ${p} must be 403`);
+
+    const blockedRoRes = await httpRequest({
+      port: boundPort,
+      method: m,
+      path: p,
+      headers: {
+        Cookie: roCookie,
+        ...(m === 'POST' ? { 'X-APT-Remote-CSRF': roCsrf, Origin: `http://127.0.0.1:${boundPort}` } : {}),
+        ...(b ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: b,
+    });
+    assert.equal(blockedRoRes.status, 403, `Remote readonly request to ${m} ${p} must be 403`);
   }
 
   // Also test Cookie + CSRF browser auth against remote blocked routes
@@ -422,10 +488,33 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
   });
   assert.equal(cookieBlocked.status, 403);
 
+  // Readonly device may self-revoke via POST /_r/api/v1/auth/revoke { self: true } (clears cookie & subsequent /auth/session is 401)
+  const roSelfRevoke = await httpRequest({
+    port: boundPort,
+    method: 'POST',
+    path: '/_r/api/v1/auth/revoke',
+    headers: {
+      Cookie: roCookie,
+      'X-APT-Remote-CSRF': roCsrf,
+      Origin: `http://127.0.0.1:${boundPort}`,
+      'Content-Type': 'application/json',
+    },
+    body: { self: true },
+  });
+  assert.equal(roSelfRevoke.status, 200);
+  assert.equal(roSelfRevoke.json?.selfRevoked, true);
+  assert.ok(roSelfRevoke.headers['set-cookie']);
+  const roSessionAfter = await httpRequest({
+    port: boundPort,
+    path: '/_r/api/v1/auth/session',
+    headers: { Cookie: roCookie },
+  });
+  assert.equal(roSessionAfter.status, 401);
+
   // 9. Host lists devices without exposing secrets, then revokes single & all
   const devList = await invoke('GET', '/api/remote_access_devices');
   assert.equal(devList.ok, true);
-  assert.equal(devList.devices.length, 2);
+  assert.equal(devList.devices.length, 3);
   const devJsonText = JSON.stringify(devList.devices);
   assert.equal(devJsonText.includes(iosToken), false);
   assert.equal(devJsonText.includes('token_hash'), false);
@@ -454,18 +543,64 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
   });
   assert.equal(iosAfterRevokeAll.status, 401);
 
-  // 10. Disabling remoteAccess releases bound port cleanly, and device list remains readable while stopped
+  // 10. P1-sec: Saving an invalid config while gateway IS running must stop old port immediately & fail closed
+  const invalidWhileRunning = await invoke('POST', '/api/remote_access_save', {
+    remoteAccess: {
+      enabled: true,
+      host: '127.0.0.1',
+      port: 0,
+      publicOrigin: '',
+      trustedProxy: 'none',
+      allowInsecureLoopbackHttp: false,
+    },
+  });
+  assert.equal(invalidWhileRunning.ok, false);
+  assert.equal(invalidWhileRunning.statusCode, 400);
+  assert.equal(invalidWhileRunning.runtime.running, false);
+  assert.equal(invalidWhileRunning.config.enabled, false);
+  assert.equal(await checkPortClosed(boundPort), true, 'Old listening port must stop immediately on invalid save');
+
+  // Re-enable briefly, then test /api/settings_save reset syncs & stops running gateway cleanly
+  const restartSave = await invoke('POST', '/api/remote_access_save', {
+    remoteAccess: {
+      enabled: true,
+      host: '127.0.0.1',
+      port: 0,
+      trustedProxy: 'none',
+      allowInsecureLoopbackHttp: true,
+      allowRewrittenLocalHost: true,
+      hostName: 'Test-Workstation-2',
+    },
+  });
+  assert.equal(restartSave.ok, true);
+  assert.equal(restartSave.runtime.running, true);
+  const restartPort = restartSave.runtime.port;
+  assert.ok(restartPort > 0);
+
+  const resetViaSettings = await invoke('POST', '/api/settings_save', {
+    scope: 'global',
+    reset: true,
+    section: 'remote_access',
+  });
+  assert.equal(resetViaSettings.ok, true);
+  assert.equal(await checkPortClosed(restartPort), true, 'Resetting remote_access via settings_save must stop gateway');
+
+  const statusAfterReset = await invoke('GET', '/api/remote_access_status');
+  assert.equal(statusAfterReset.runtime.running, false);
+  assert.equal(statusAfterReset.config.enabled, false);
+
+  // Explicit disable via remote_access_save also keeps port closed & auth.db readable while stopped
   const disableRes = await invoke('POST', '/api/remote_access_save', {
     remoteAccess: { enabled: false },
   });
   assert.equal(disableRes.ok, true);
   assert.equal(disableRes.config.enabled, false);
   assert.equal(disableRes.runtime.running, false);
-  assert.equal(await checkPortClosed(boundPort), true, 'Gateway TCP port must close cleanly when disabled');
+  assert.equal(await checkPortClosed(restartPort), true, 'Gateway TCP port must close cleanly when disabled');
 
   const devicesWhenStopped = await invoke('GET', '/api/remote_access_devices');
   assert.equal(devicesWhenStopped.ok, true);
-  assert.equal(devicesWhenStopped.devices.length, 2);
+  assert.equal(devicesWhenStopped.devices.length, 3);
   assert.ok(existsSync(join(stateDir, 'apt-remote', 'auth.db')));
 });
 
@@ -598,6 +733,13 @@ test('Zero-Fork /preload.js shim supports browser closure CSRF, iOS native bridg
   assert.equal(offlineRes.status, 503);
   assert.ok(postedToParent.some((p) => p.payload.type === 'apt-remote:ls-offline'));
 
+  // Reject protocol-relative //evil.example/x, /\evil.example/x, and cross-origin URLs without invoking fetch
+  const fetchCountBeforeBadUrls = fetchCalls.length;
+  for (const badUrl of ['//evil.example/x', '/\\evil.example/x', 'https://evil.example/api']) {
+    await assert.rejects(() => browserWin.sidecar.fetch(badUrl, { method: 'GET' }));
+  }
+  assert.equal(fetchCalls.length, fetchCountBeforeBadUrls);
+
   // Reject cross-origin and untrusted-source postMessage; accept same-origin parent
   const wsEvents = [];
   const convEvents = [];
@@ -644,27 +786,30 @@ test('Zero-Fork /preload.js shim supports browser closure CSRF, iOS native bridg
   browserWin.sidecar.ui.toggleConversation('thr-100');
   assert.ok(postedToParent.some((p) => p.payload.type === 'apt-remote:toggle-conversation' && p.payload.conversationId === 'thr-100'));
 
-  // B. Native iOS WKWebView Bridge mode
+  // B. Native iOS WKWebView Bridge mode (strict dec-405 only; legacy non-dec-405 bridge/aptRemote ignored)
   const nativeCalls = [];
   const nativeEvents = [];
   const iosWin = {
     location: { origin: 'https://apt.example.ts.net', href: 'https://apt.example.ts.net/', search: '', pathname: '/' },
     __APT_NATIVE_BRIDGE__: {
-      async fetch(url, init) {
-        nativeCalls.push({ url, init });
-        return {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ ok: true, viaNativeBridge: true }),
-        };
-      },
-      postMessage(msg) {
-        nativeEvents.push(msg);
+      version: 1,
+      platform: 'ios-wkwebview',
+      async invoke(type, payload) {
+        if (type === 'fetch') {
+          nativeCalls.push({ url: payload.url, init: { headers: payload.headers, method: payload.method } });
+          return {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ok: true, viaNativeBridge: true }),
+          };
+        }
+        nativeEvents.push({ type, ...payload });
+        return { ok: true };
       },
     },
     addEventListener() {},
     fetch: async () => {
-      throw new Error('Browser fetch should not run when native bridge handles request');
+      throw new Error('Browser fetch should not run when dec-405 native bridge handles request');
     },
   };
   iosWin.window = iosWin;
@@ -688,6 +833,45 @@ test('Zero-Fork /preload.js shim supports browser closure CSRF, iOS native bridg
   assert.equal(nativeCalls[0].init.headers['X-APT-Remote-Client'], 'ios');
   iosWin.sidecar.ui.toggleConversation('coord-ios');
   assert.ok(nativeEvents.some((e) => e.type === 'toggleConversation' && e.conversationId === 'coord-ios'));
+
+  // Legacy non-dec-405 objects (aptRemote / bridge.fetch / bridge.postMessage) must NOT trigger native bridge
+  const legacyCalled = [];
+  const legacyWin = {
+    location: { origin: 'https://apt.example.ts.net', href: 'https://apt.example.ts.net/', search: '', pathname: '/' },
+    history: { replaceState() {} },
+    __APT_NATIVE_BRIDGE__: {
+      fetch: async () => { legacyCalled.push('legacyFetch'); return { status: 200, body: '{}' }; },
+      postMessage: (m) => legacyCalled.push(m),
+    },
+    webkit: { messageHandlers: { aptRemote: { postMessage: (m) => legacyCalled.push(m) } } },
+    addEventListener() {},
+    fetch: async (url) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => (url === '/_r/api/v1/auth/session' ? { ok: true, authenticated: true, role: 'control' } : { ok: true }),
+      clone() { return this; },
+    }),
+  };
+  legacyWin.window = legacyWin;
+  vm.runInNewContext(shimCode, {
+    window: legacyWin,
+    document: docMock,
+    navigator: {},
+    fetch: legacyWin.fetch,
+    Headers,
+    Response,
+    Request,
+    URL,
+    URLSearchParams,
+    Set,
+    setTimeout,
+    clearTimeout,
+  });
+  assert.equal(legacyWin.sidecar.remote.getClientMode(), 'web');
+  await legacyWin.sidecar.fetch('/api/threads', { method: 'GET' });
+  legacyWin.sidecar.ui.toggleConversation('coord-legacy-ignore');
+  assert.deepEqual(legacyCalled, []);
 });
 
 test('Remote HTML/JS/CSS & APT Settings static hygiene, zero inline scripts, I18N symmetry, and theme.css redlines', () => {
@@ -702,17 +886,38 @@ test('Remote HTML/JS/CSS & APT Settings static hygiene, zero inline scripts, I18
 
   const pairJs = readFileSync(join(remoteDir, 'pair.js'), 'utf8');
   assert.match(pairJs, /history\.replaceState\s*\(\s*null\s*,\s*''\s*,\s*'\/_r\/pair'\s*\)/);
+  assert.ok(
+    pairJs.indexOf("history.replaceState(null, '', '/_r/pair')") < pairJs.indexOf('extractTokenFromHash('),
+    'pair.js must scrub hash history via replaceState BEFORE decoding/parsing',
+  );
   assert.match(pairJs, /X-APT-Remote-Client'\s*:\s*'web'/);
+  assert.match(pairJs, /apt_remote_shell_theme/);
+
+  const pairHtml = readFileSync(join(remoteDir, 'pair.html'), 'utf8');
+  assert.ok(pairHtml.includes('id="pair-theme-btn"'));
 
   const shellJs = readFileSync(join(remoteDir, 'shell.js'), 'utf8');
   assert.match(shellJs, /visualViewport/);
   assert.match(shellJs, /event\.origin\s*!==\s*window\.location\.origin/);
   assert.match(shellJs, /is-mobile-hidden/);
+  assert.match(shellJs, /\/_r\/api\/v1\/auth\/revoke/);
+  assert.match(shellJs, /self:\s*true/);
+  assert.match(shellJs, /data\.liveState/);
+  assert.match(shellJs, /WAITING_FOR_USER/);
+  assert.match(shellJs, /isChatPaneHidden/);
   assert.equal(/\bwindow\.(alert|confirm|prompt)\b/.test(shellJs), false);
 
   const shellCss = readFileSync(join(remoteDir, 'shell.css'), 'utf8');
+  assert.match(shellCss, /^[\s\S]*\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
   assert.match(shellCss, /100dvh/);
+  assert.match(shellCss, /#131416/);
+  assert.match(shellCss, /:focus-visible/);
+  assert.equal(/transition\s*:\s*all\b/i.test(shellCss), false);
   assert.match(shellCss, /is-mobile-hidden[\s\S]*display:\s*none\s*!important/);
+
+  const shellHtml = readFileSync(join(remoteDir, 'shell.html'), 'utf8');
+  assert.match(shellHtml, /id="mobile-tab-chat"[\s\S]*<svg\b/);
+  assert.match(shellHtml, /id="mobile-tab-panel"[\s\S]*<svg\b/);
 
   // APT desktop files checks: theme.css 19 infinite / 0 transition: all, zero U+00B7/U+25C6
   const themeCss = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'theme.css'), 'utf8');
@@ -725,10 +930,14 @@ test('Remote HTML/JS/CSS & APT Settings static hygiene, zero inline scripts, I18
   const appJs = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'app.js'), 'utf8');
   assert.equal(/[\u00B7\u25C6]/.test(appJs), false);
   assert.equal(/\bwindow\.(alert|confirm|prompt)\s*\(/.test(appJs), false);
+  assert.equal(/\belModalDesc\b/.test(appJs), false, 'app.js must never reference undefined elModalDesc');
 
   const indexHtml = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'index.html'), 'utf8');
   assert.equal(/[\u00B7\u25C6]/.test(indexHtml), false);
   assert.ok(indexHtml.includes('id="settings-remote-access-card"'));
+  assert.match(indexHtml, /id="settings-remote-access-card"\s+class="pt-card settings-remote-card"/);
+  assert.match(indexHtml, /class="settings-card-hdr settings-remote-hdr"/);
+  assert.match(indexHtml, /id="remote-access-switch-label"\s+class="pt-switch"/);
   assert.ok(indexHtml.includes('id="pt-modal-remote-pair-box"'));
 
   // 3-locale I18N symmetry check for remoteAccess*/remotePair* keys across en, zh-CN, zh-TW
@@ -746,6 +955,57 @@ test('Remote HTML/JS/CSS & APT Settings static hygiene, zero inline scripts, I18
   assert.deepEqual(zhTwKeys, enKeys, 'zh-TW and en I18N keys must remain 100% symmetric');
   assert.ok(enKeys.includes('remoteAccessTitle'));
   assert.ok(enKeys.includes('remotePairModalTitle'));
+
+  // Runtime VM checks for pair.js malformed hash & theme toggle, plus app.js modal & SVG sanitization helpers
+  const pairReplacedOrder = [];
+  const pairEls = {
+    'pair-theme-btn': { listeners: {}, addEventListener(t, fn) { this.listeners[t] = fn; } },
+    'tab-pair-token': { classList: { toggle() {} }, setAttribute() {}, addEventListener() {} },
+    'tab-pair-code': { classList: { toggle() {} }, setAttribute() {}, addEventListener() {} },
+    'pair-token-panel': {},
+    'pair-code-panel': {},
+    'pair-token-status': { classList: { add() {}, remove() {} } },
+    'pair-manual-token-row': {},
+    'pair-token-input': { value: '' },
+    'pair-short-code': { value: '', addEventListener() {} },
+    'pair-device-name': { value: '' },
+    'pair-error': {},
+    'pair-submit-btn': {},
+    'pair-form': { addEventListener() {} },
+  };
+  const pairStore = new Map();
+  const pairWin = {
+    location: { hash: '#p=&%zz', href: 'https://apt.example.ts.net/_r/pair#p=&%zz' },
+    history: {
+      replaceState(_s, _t, u) {
+        pairReplacedOrder.push(u);
+        pairWin.location.hash = '';
+      },
+    },
+    localStorage: {
+      getItem: (k) => pairStore.get(k) || null,
+      setItem: (k, v) => pairStore.set(k, String(v)),
+    },
+    matchMedia: () => ({ matches: true }),
+    addEventListener() {},
+  };
+  pairWin.window = pairWin;
+  const pairDoc = {
+    documentElement: { dataset: {}, classList: { toggle() {} } },
+    getElementById: (id) => pairEls[id] || null,
+  };
+  vm.runInNewContext(pairJs, {
+    window: pairWin,
+    document: pairDoc,
+    navigator: { userAgent: 'Chrome' },
+    URLSearchParams,
+    fetch: async () => ({ ok: true, json: async () => ({ ok: true }) }),
+  });
+  assert.deepEqual(pairReplacedOrder, ['/_r/pair']);
+  assert.equal(pairDoc.documentElement.dataset.theme, 'light');
+  pairEls['pair-theme-btn'].listeners.click();
+  assert.equal(pairDoc.documentElement.dataset.theme, 'dark');
+  assert.equal(pairStore.get('apt_remote_shell_theme'), 'dark');
 });
 
 test('dec-405 native iOS WKWebView bridge (aptBridge), readonly getConversationMetadata fallback, and zero token-in-JS', async () => {
@@ -797,12 +1057,18 @@ test('dec-405 native iOS WKWebView bridge (aptBridge), readonly getConversationM
     },
     postMessage(data, origin) {
       postMessages.push({ data, origin });
+      for (const listener of winMsgListeners) {
+        listener({ origin, source: iosBridgeWin, data });
+      }
     },
-    addEventListener() {},
+    addEventListener(type, fn) {
+      if (type === 'message') winMsgListeners.push(fn);
+    },
     fetch: async () => {
       throw new Error('Browser fetch must NOT execute when dec-405 iOS native bridge is active');
     },
   };
+  const winMsgListeners = [];
   iosBridgeWin.window = iosBridgeWin;
 
   const nativeBridgeObj = Object.freeze({
@@ -901,9 +1167,11 @@ test('dec-405 native iOS WKWebView bridge (aptBridge), readonly getConversationM
   // 3. _dispatchFromNative for workspaceChange, conversationChange, themeChange (wakes theme-change postMessage), visibilityChange
   const wsObserved = [];
   const convObserved = [];
+  const themeObserved = [];
   const visObserved = [];
   iosBridgeWin.sidecar.onWorkspaceChange((uris) => wsObserved.push([...uris]));
   iosBridgeWin.sidecar.onConversationChange((cid) => convObserved.push(cid));
+  iosBridgeWin.sidecar.onThemeChange((th) => themeObserved.push(th));
   iosBridgeWin.sidecar.onVisibilityChange((v) => visObserved.push(v));
 
   iosBridgeWin.__APT_NATIVE_BRIDGE__._dispatchFromNative('workspaceChange', {
@@ -921,8 +1189,16 @@ test('dec-405 native iOS WKWebView bridge (aptBridge), readonly getConversationM
 
   assert.deepEqual(wsObserved, [['/repo/next']]);
   assert.deepEqual(convObserved, ['coord-next', 'coord-final']);
+  assert.equal(themeObserved.length, 1, 'themeChange self-postMessage nonce must deduplicate async echo');
   assert.ok(domCssProps.some(([k, v]) => k === '--background' && v === '#FFFFFF'));
-  assert.ok(postMessages.some((p) => p.origin === 'https://home.example.ts.net' && p.data?.type === 'theme-change'));
+  assert.ok(
+    postMessages.some(
+      (p) =>
+        p.origin === 'https://home.example.ts.net' &&
+        p.data?.type === 'theme-change' &&
+        typeof p.data.__aptRemoteThemeNonce === 'string',
+    ),
+  );
   assert.deepEqual(JSON.parse(JSON.stringify(visObserved)), [{ visible: false }]);
   assert.ok(docEvents.includes('apt-remote:visibility-change'));
 
@@ -1326,4 +1602,531 @@ test('Remote API v1 tasks/dossier, tasks/action, and tasks/dossier/action enforc
   assert.equal(coordinatorActionCalls[0].action, 'advance_todos');
   assert.deepEqual(coordinatorActionCalls[0].todoIndices, [0]);
   assert.equal(coordinatorActionCalls[0].note, '/plan');
+});
+
+
+test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitizer, P2-14 credential DOM cleanup, P1-ui-5 deduplicated save error)', async () => {
+  const appJsLf = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+
+  const extractFn = (name) => {
+    let start = appJsLf.indexOf(`async function ${name}(`);
+    if (start === -1) start = appJsLf.indexOf(`function ${name}(`);
+    assert.notEqual(start, -1, `Expected ${name} in app.js`);
+    const bodyStart = appJsLf.indexOf('{', appJsLf.indexOf(')', start));
+    let depth = 0;
+    for (let i = bodyStart; i < appJsLf.length; i++) {
+      const ch = appJsLf[i];
+      if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) return appJsLf.slice(start, i + 1);
+      }
+    }
+    throw new Error(`Unclosed ${name}`);
+  };
+
+  const i18nStart = appJsLf.indexOf('const I18N = {');
+  const i18nEnd = appJsLf.indexOf('\n  };\n', i18nStart);
+  const i18nSource = appJsLf.slice(i18nStart, i18nEnd + 5);
+
+  const makeMockNode = (tagName = 'div', attrsInit = {}) => {
+    const classes = new Set();
+    const attrs = { ...attrsInit };
+    const children = [];
+    let _text = '';
+    const node = {
+      tagName: tagName.toUpperCase(),
+      hidden: false,
+      disabled: false,
+      checked: false,
+      value: '',
+      children,
+      attributes: [],
+      style: {},
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : f ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c),
+      },
+      get textContent() {
+        return _text;
+      },
+      set textContent(v) {
+        _text = String(v ?? '');
+        if (_text === '') children.length = 0;
+      },
+      set innerHTML(v) {
+        _text = String(v ?? '');
+        if (_text === '') children.length = 0;
+      },
+      get innerHTML() {
+        return _text;
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      getAttribute: (k) => attrs[k],
+      removeAttribute: (k) => {
+        delete attrs[k];
+      },
+      appendChild: (c) => {
+        children.push(c);
+        return c;
+      },
+      closest: () => null,
+      _attrs: attrs,
+    };
+    return node;
+  };
+
+  // Minimal XML element parser for testing renderSafeQrSvgMarkup DOM sanitization logic
+  function parseMiniXml(xmlText) {
+    const stack = [];
+    let root = null;
+    const tagRe = /<(\/?)([A-Za-z0-9:_-]+)([^>]*?)(\/?)>/g;
+    let m;
+    while ((m = tagRe.exec(xmlText))) {
+      const isClose = m[1] === '/';
+      const tagName = m[2];
+      const rawAttrs = m[3] || '';
+      const selfClose = m[4] === '/';
+      if (isClose) {
+        stack.pop();
+        continue;
+      }
+      const el = makeMockNode(tagName);
+      const attrRe = /([A-Za-z0-9:_-]+)\s*=\s*"([^"]*)"/g;
+      let am;
+      while ((am = attrRe.exec(rawAttrs))) {
+        el.attributes.push({ name: am[1], value: am[2] });
+      }
+      if (!root) root = el;
+      if (stack.length > 0) {
+        stack[stack.length - 1].children.push(el);
+      }
+      if (!selfClose) {
+        stack.push(el);
+      }
+    }
+    return { documentElement: root };
+  }
+
+  const elsById = new Map([
+    ['pt-modal-backdrop', makeMockNode('div')],
+    ['pt-modal-title', makeMockNode('span')],
+    ['pt-modal-wt-info', makeMockNode('div')],
+    ['pt-modal-confirm', makeMockNode('button')],
+    ['pt-modal-cancel', makeMockNode('button')],
+    ['pt-modal-err', makeMockNode('div')],
+    ['pt-modal-remote-pair-box', makeMockNode('div')],
+    ['btn-pt-modal-pair-tab-ios', makeMockNode('button')],
+    ['btn-pt-modal-pair-tab-web', makeMockNode('button')],
+    ['pt-modal-remote-pair-svg', makeMockNode('div')],
+    ['pt-modal-remote-pair-meta', makeMockNode('div')],
+    ['pt-modal-remote-pair-shortcode-row', makeMockNode('div')],
+    ['pt-modal-remote-pair-shortcode', makeMockNode('code')],
+    ['pt-modal-remote-pair-url', makeMockNode('code')],
+    ['pt-modal-remote-pair-countdown', makeMockNode('span')],
+    ['pt-modal-remote-pair-bar', makeMockNode('div')],
+    ['btn-pt-modal-remote-copy-code', makeMockNode('button')],
+    ['btn-pt-modal-remote-copy-url', makeMockNode('button')],
+    ['remote-access-err', makeMockNode('div')],
+    ['remote-access-status-msg', makeMockNode('span')],
+    ['remote-access-card', makeMockNode('div')],
+  ]);
+
+  const toastCalls = [];
+  let saveErrorMode = true;
+  const mockDoc = {
+    getElementById: (id) => elsById.get(id) || null,
+    createElementNS: (_ns, tag) => makeMockNode(tag),
+    createElement: (tag) => makeMockNode(tag),
+  };
+
+  const sandbox = {
+    document: mockDoc,
+    DOMParser: class MockDOMParser {
+      parseFromString(str) {
+        return parseMiniXml(str);
+      }
+    },
+    window: {
+      sidecar: {
+        fetch: async (path) => {
+          if (path === '/api/remote_access_save' && saveErrorMode) {
+            return {
+              ok: false,
+              status: 400,
+              json: async () => ({ ok: false, error: 'Simulated full wrapped error text' }),
+            };
+          }
+          return { ok: true, status: 200, json: async () => ({ ok: true, config: { enabled: false }, runtime: {} }) };
+        },
+      },
+    },
+    AbortController,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+  };
+
+  const code = `
+    ${i18nSource}
+    let curLocale = 'zh-CN';
+    const L = () => I18N[curLocale] || I18N.en;
+    const elModalBackdrop = document.getElementById('pt-modal-backdrop');
+    const elModalTitle = document.getElementById('pt-modal-title');
+    const elModalWtInfo = document.getElementById('pt-modal-wt-info');
+    const elModalConfirm = document.getElementById('pt-modal-confirm');
+    const elModalCancel = document.getElementById('pt-modal-cancel');
+    const elModalErr = document.getElementById('pt-modal-err');
+    const elModalRemotePairBox = document.getElementById('pt-modal-remote-pair-box');
+    const elBtnModalPairTabIos = document.getElementById('btn-pt-modal-pair-tab-ios');
+    const elBtnModalPairTabWeb = document.getElementById('btn-pt-modal-pair-tab-web');
+    const elModalRemotePairSvg = document.getElementById('pt-modal-remote-pair-svg');
+    const elModalRemotePairMeta = document.getElementById('pt-modal-remote-pair-meta');
+    const elModalRemotePairShortCodeRow = document.getElementById('pt-modal-remote-pair-shortcode-row');
+    const elModalRemotePairShortCode = document.getElementById('pt-modal-remote-pair-shortcode');
+    const elModalRemotePairUrl = document.getElementById('pt-modal-remote-pair-url');
+    const elModalRemotePairCountdown = document.getElementById('pt-modal-remote-pair-countdown');
+    const elModalRemotePairBar = document.getElementById('pt-modal-remote-pair-bar');
+    const elBtnModalRemoteCopyCode = document.getElementById('btn-pt-modal-remote-copy-code');
+    const elBtnModalRemoteCopyUrl = document.getElementById('btn-pt-modal-remote-copy-url');
+    const elRemoteAccessErr = document.getElementById('remote-access-err');
+    const elRemoteAccessStatusMsg = document.getElementById('remote-access-status-msg');
+    const elRemoteAccessCard = document.getElementById('settings-remote-access-card');
+    let elRemoteAccessEnabled = null;
+    let elRemoteAccessPublicOrigin = null;
+    let elRemoteAccessTrustedProxy = null;
+    let elRemoteAccessPort = null;
+    let elRemoteAccessHostName = null;
+    let elRemoteAccessBindHost = null;
+    let elRemoteAccessAllowLoopbackHttp = null;
+    let elRemoteAccessAllowRewrittenHost = null;
+    let elRemoteAccessAllowUntrustedProxy = null;
+    let elBtnRemoteAccessSave = null;
+    let elBtnRemoteAccessPair = null;
+    let activeModalCtx = null;
+    let remotePairCountdownTimer = null;
+    let activeRemotePairTab = 'ios';
+    let remoteAccessSaving = false;
+    let remoteAccessPairingLoading = false;
+    let remoteAccessDirtyByUser = false;
+    let remoteAccessStatusData = { config: { enabled: false }, runtime: {} };
+    const supportsRemoteAccessGateway = () => true;
+    const renderRemoteAccessCard = () => {};
+    const syncRemoteAccessCardLocale = () => {};
+    const flashRemoteAccessCardStatus = (msg, tone) => { toastCalls.push({ msg, tone }); };
+    ${extractFn('clearRemotePairCountdownTimer')}
+    ${extractFn('formatRemotePairCountdown')}
+    ${extractFn('renderSafeQrSvgMarkup')}
+    ${extractFn('requestRemoteAccessApi')}
+    ${extractFn('setRemoteAccessCardError')}
+    ${extractFn('collectRemoteAccessFormPayload')}
+    ${extractFn('saveRemoteAccessSettings')}
+    ${extractFn('renderRemotePairModalContent')}
+    ${extractFn('updateRemotePairModalCountdown')}
+    ${extractFn('syncModalConfirmButton')}
+    ${extractFn('syncRemoteAccessModalLocale')}
+    ${extractFn('resetExtraModalBoxes')}
+    ${extractFn('clearRemotePairModalDom')}
+    ${extractFn('closePtModal')}
+    globalThis.__api = {
+      setCtx: (c) => { activeModalCtx = c; },
+      getCtx: () => activeModalCtx,
+      renderSafeQrSvgMarkup,
+      syncRemoteAccessModalLocale,
+      resetExtraModalBoxes,
+      closePtModal,
+      saveRemoteAccessSettings,
+    };
+  `;
+
+  sandbox.toastCalls = toastCalls;
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(code, sandbox);
+
+  // 1. P2-11: Strict QR SVG whitelist sanitizer
+  const svgContainer = elsById.get('pt-modal-remote-pair-svg');
+  sandbox.__api.renderSafeQrSvgMarkup(
+    svgContainer,
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29" onload="alert(1)" href="javascript:alert(2)"><rect width="100%" height="100%" fill="#fff" onclick="evil()"/><path d="M4 4h1v1h-1z" fill="#000" xlink:href="#bad"/></svg>',
+  );
+  assert.equal(svgContainer.children.length, 1);
+  const renderedSvg = svgContainer.children[0];
+  assert.equal(renderedSvg.tagName, 'SVG');
+  assert.equal(renderedSvg._attrs.onload, undefined);
+  assert.equal(renderedSvg._attrs.href, undefined);
+  assert.equal(renderedSvg.children[0]._attrs.onclick, undefined);
+  assert.equal(renderedSvg.children[1]._attrs['xlink:href'], undefined);
+
+  for (const evilTag of [
+    '<svg viewBox="0 0 10 10"><foreignObject><div>xss</div></foreignObject></svg>',
+    '<svg viewBox="0 0 10 10"><animate attributeName="x" from="0" to="1"/></svg>',
+    '<svg viewBox="0 0 10 10"><set attributeName="fill" to="red"/></svg>',
+    '<svg viewBox="0 0 10 10"><script>alert(1)</script></svg>',
+  ]) {
+    sandbox.__api.renderSafeQrSvgMarkup(svgContainer, evilTag);
+    assert.equal(svgContainer.children.length, 0, `SVG sanitizer must reject ${evilTag}`);
+  }
+
+  // 2. P0-1: syncRemoteAccessModalLocale works for remote_pair and remote_revoke_all with zero ReferenceError
+  elsById.get('pt-modal-wt-info').hidden = true;
+  sandbox.__api.setCtx({
+    mode: 'remote_pair',
+    openedAtMs: Date.now(),
+    busy: false,
+    pairing: {
+      role: 'control',
+      origin: 'https://apt.example.ts.net',
+      shortCode: 'A7K9M2QX',
+      pairUrl: 'https://apt.example.ts.net/_r/pair#p=secret-token-xyz',
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      iosQrSvg: '<svg viewBox="0 0 29 29"><rect width="100%" height="100%" fill="#fff"/><path d="M4 4h1v1h-1z" fill="#000"/></svg>',
+      webQrSvg: '<svg viewBox="0 0 29 29"><rect width="100%" height="100%" fill="#fff"/></svg>',
+    },
+  });
+  assert.doesNotThrow(() => sandbox.__api.syncRemoteAccessModalLocale());
+  assert.equal(elsById.get('pt-modal-wt-info').hidden, false);
+  assert.ok(elsById.get('pt-modal-wt-info').textContent.length > 0);
+  assert.equal(elsById.get('pt-modal-remote-pair-url').textContent, 'https://apt.example.ts.net/_r/pair#p=secret-token-xyz');
+  assert.equal(elsById.get('pt-modal-remote-pair-shortcode').textContent, 'A7K9M2QX');
+
+  // 3. P2-14: closePtModal wipes secret URL, short code, and QR SVG DOM completely
+  sandbox.__api.closePtModal(true);
+  assert.equal(elsById.get('pt-modal-remote-pair-box').hidden, true);
+  assert.equal(elsById.get('pt-modal-remote-pair-url').textContent, '');
+  assert.equal(elsById.get('pt-modal-remote-pair-shortcode').textContent, '');
+  assert.equal(elsById.get('pt-modal-remote-pair-svg').textContent, '');
+  assert.equal(elsById.get('pt-modal-remote-pair-svg').children.length, 0);
+
+  // Re-populate & test remote_revoke_all + resetExtraModalBoxes
+  sandbox.__api.setCtx({ mode: 'remote_revoke_all', busy: false });
+  assert.doesNotThrow(() => sandbox.__api.syncRemoteAccessModalLocale());
+  assert.equal(elsById.get('pt-modal-wt-info').hidden, false);
+  sandbox.__api.resetExtraModalBoxes();
+  assert.equal(elsById.get('pt-modal-wt-info').textContent, '');
+  assert.equal(elsById.get('pt-modal-remote-pair-box').hidden, true);
+
+  // 4. P1-ui-5: saveRemoteAccessSettings error displays #remote-access-err ONLY without duplicate toast error
+  await sandbox.__api.saveRemoteAccessSettings();
+  assert.equal(elsById.get('remote-access-err').textContent, 'Simulated full wrapped error text');
+  assert.equal(elsById.get('remote-access-err').hidden, false);
+  assert.equal(toastCalls.some((c) => c.tone === 'err'), false);
+});
+
+test('shell.js runtime fixes (P0-2 authenticated ?? ok & strict revoke-before-redirect logout, P1-ui-3 liveState & WAITING_FOR_USER, P2-16 polling throttle)', async () => {
+  const shellJs = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'remote', 'shell.js'), 'utf8');
+
+  const makeEl = (id) => {
+    const listeners = {};
+    const classes = new Set();
+    return {
+      id,
+      hidden: false,
+      disabled: false,
+      value: '',
+      textContent: '',
+      innerHTML: '',
+      placeholder: '',
+      dataset: {},
+      style: {},
+      children: [],
+      attributes: {},
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : f ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute: function (k, v) { this.attributes[k] = String(v); },
+      getAttribute: function (k) { return this.attributes[k]; },
+      removeAttribute: function (k) { delete this.attributes[k]; },
+      appendChild: function (c) { this.children.push(c); return c; },
+      addEventListener: (t, fn) => { listeners[t] = fn; },
+      focus() {},
+      _listeners: listeners,
+    };
+  };
+
+  const elements = new Map();
+  for (const id of [
+    'shell-host-name', 'shell-ls-pill', 'shell-ls-text', 'shell-readonly-badge',
+    'shell-project-select', 'shell-theme-btn', 'shell-logout-btn', 'shell-unauth-gate',
+    'shell-retry-auth-btn', 'shell-workspace-main', 'shell-chat-pane', 'shell-panel-pane',
+    'apt-panel-frame', 'chat-coord-state', 'chat-refresh-btn', 'chat-banner-ls-offline',
+    'chat-banner-waiting', 'chat-emergency-cancel-btn', 'chat-messages', 'chat-input',
+    'chat-send-form', 'chat-send-btn', 'chat-cancel-btn', 'chat-send-feedback',
+    'shell-mobile-tabs', 'mobile-tab-chat', 'mobile-tab-panel', 'shell-modal-backdrop',
+    'shell-modal-title', 'shell-modal-desc', 'shell-modal-cancel', 'shell-modal-confirm',
+  ]) {
+    elements.set(id, makeEl(id));
+  }
+
+  const fetchLog = [];
+  const replacedUrls = [];
+  const timers = [];
+  let sessionMode = 'authenticated_flag'; // 'authenticated_flag' | 'ok_only'
+  let messagesPayload = {
+    ok: true,
+    lsOnline: true,
+    waitingForUserLocked: false,
+    liveState: { runState: 'RUN_STATE_RUNNING', isRunning: true },
+    items: [],
+  };
+  let revokeShouldFail = true;
+
+  const docMock = {
+    hidden: false,
+    documentElement: {
+      dataset: {},
+      style: { setProperty() {} },
+      classList: { toggle() {} },
+    },
+    getElementById: (id) => elements.get(id) || null,
+    querySelectorAll: () => [],
+    createElement: (tag) => makeEl(tag),
+    addEventListener(t, fn) {
+      this._visListener = t === 'visibilitychange' ? fn : this._visListener;
+    },
+  };
+
+  const winMock = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: {
+      origin: 'https://apt.example.ts.net',
+      replace(url) {
+        replacedUrls.push(url);
+      },
+    },
+    localStorage: {
+      getItem: () => 'dark',
+      setItem: () => {},
+    },
+    matchMedia: () => ({ matches: false }),
+    visualViewport: null,
+    addEventListener() {},
+  };
+  winMock.window = winMock;
+
+  const mockFetch = async (url, init = {}) => {
+    fetchLog.push({ url, method: init.method || 'GET', body: init.body || null });
+    if (url === '/_r/api/v1/auth/session') {
+      const body = sessionMode === 'ok_only'
+        ? { ok: true, role: 'control', csrfToken: 'c-ok', hostName: 'MacA' }
+        : { ok: true, authenticated: true, role: 'control', csrfToken: 'c-auth', hostName: 'MacA' };
+      return { ok: true, status: 200, json: async () => body };
+    }
+    if (url.startsWith('/_r/api/v1/projects')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          lsOnline: true,
+          projects: [{ coordinatorId: 'coord-1', projectName: 'Repo 1', workspacePath: '/repo/1' }],
+        }),
+      };
+    }
+    if (url.startsWith('/_r/api/v1/coordinator/messages')) {
+      return { ok: true, status: 200, json: async () => messagesPayload };
+    }
+    if (url === '/_r/api/v1/auth/revoke') {
+      if (revokeShouldFail) {
+        return { ok: false, status: 500, json: async () => ({ ok: false, error: 'DB locked' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, revoked: true, selfRevoked: true }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, lsOnline: true }) };
+  };
+
+  vm.runInNewContext(shellJs, {
+    window: winMock,
+    document: docMock,
+    fetch: mockFetch,
+    URLSearchParams,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    setTimeout: (fn, delay) => {
+      const h = { fn, delay, cleared: false };
+      timers.push(h);
+      return h;
+    },
+    clearTimeout: (h) => {
+      if (h) h.cleared = true;
+    },
+  });
+
+  const flushAsync = async () => {
+    for (let i = 0; i < 4; i++) {
+      await new Promise((r) => setImmediate(r));
+    }
+  };
+
+  // Drain microtasks for bootstrapSession -> loadProjects -> loadCoordinatorMessages
+  await flushAsync();
+
+  assert.equal(elements.get('shell-workspace-main').hidden, false);
+  assert.equal(elements.get('shell-unauth-gate').hidden, true);
+  assert.equal(elements.get('chat-coord-state').textContent, 'RUNNING');
+  assert.equal(elements.get('chat-coord-state').dataset.state, 'running');
+  // P2-16: bootstrap with active coordinator reuses messages.lsOnline instead of redundant /health
+  assert.equal(fetchLog.some((c) => c.url === '/_r/api/v1/health'), false);
+
+  // Verify waitingForUserLocked fallback -> WAITING_FOR_USER
+  messagesPayload = {
+    ok: true,
+    lsOnline: true,
+    waitingForUserLocked: true,
+    liveState: {},
+    items: [],
+  };
+  await elements.get('chat-refresh-btn')._listeners.click();
+  await flushAsync();
+  assert.equal(elements.get('chat-coord-state').textContent, 'WAITING_FOR_USER');
+  assert.equal(elements.get('chat-coord-state').dataset.state, 'waiting');
+
+  // Verify P2-16: switching to mobile panel tab pauses message polling (no active non-cleared timer)
+  winMock.innerWidth = 393;
+  elements.get('mobile-tab-panel')._listeners.click();
+  const activeTimersInMobilePanel = timers.filter((t) => !t.cleared);
+  assert.equal(activeTimersInMobilePanel.length, 0, 'Polling timer must pause when chat pane is hidden on mobile panel tab');
+
+  // Verify P0-2 logout: failure on /_r/api/v1/auth/revoke MUST NOT redirect or clear session state
+  elements.get('shell-logout-btn')._listeners.click();
+  elements.get('shell-modal-confirm')._listeners.click();
+  await flushAsync();
+  assert.equal(replacedUrls.length, 0);
+  assert.equal(elements.get('chat-send-feedback').dataset.tone, 'error');
+
+  // When revoke succeeds with { self: true }, redirect to /_r/pair
+  revokeShouldFail = false;
+  elements.get('shell-logout-btn')._listeners.click();
+  elements.get('shell-modal-confirm')._listeners.click();
+  await flushAsync();
+  const revokeCall = fetchLog.filter((c) => c.url === '/_r/api/v1/auth/revoke').pop();
+  assert.deepEqual(JSON.parse(revokeCall.body), { self: true });
+  assert.deepEqual(replacedUrls, ['/_r/pair']);
+
+  // Also test fallback data.ok when authenticated field is omitted
+  sessionMode = 'ok_only';
+  elements.get('shell-retry-auth-btn')._listeners.click();
+  await flushAsync();
+  assert.equal(elements.get('shell-workspace-main').hidden, false);
 });

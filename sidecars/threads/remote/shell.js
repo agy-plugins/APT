@@ -82,16 +82,17 @@
     const dark = mode !== 'light';
     return {
       mode: dark ? 'dark' : 'light',
+      scheme: dark ? 'dark' : 'light',
       isDark: dark,
-      background: dark ? '#0b0c10' : '#f8f9fb',
-      foreground: dark ? '#eceef4' : '#111827',
-      card: dark ? '#12151d' : '#ffffff',
-      cardForeground: dark ? '#eceef4' : '#111827',
-      muted: dark ? '#191d28' : '#f1f3f7',
-      mutedForeground: dark ? '#9ca3af' : '#4b5563',
-      border: dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(17, 24, 39, 0.12)',
-      accent: dark ? '#2563eb' : '#1d4ed8',
-      accentForeground: '#ffffff',
+      background: dark ? '#131416' : '#f8f9fb',
+      foreground: dark ? '#eceff4' : '#111827',
+      card: dark ? '#1b1d21' : '#ffffff',
+      cardForeground: dark ? '#eceff4' : '#111827',
+      muted: dark ? '#22252a' : '#f1f3f7',
+      mutedForeground: dark ? '#9aa0a6' : '#4b5563',
+      border: dark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(17, 24, 39, 0.12)',
+      accent: dark ? '#8ab4f8' : '#2563eb',
+      accentForeground: dark ? '#0b1220' : '#ffffff',
     };
   }
 
@@ -144,6 +145,10 @@
     return window.innerWidth < 960;
   }
 
+  function isChatPaneHidden() {
+    return Boolean(document.hidden || (isMobileLayout() && mobileActiveTab !== 'chat'));
+  }
+
   function syncViewportLayout() {
     const mobile = isMobileLayout();
     if (els.mobileTabs) {
@@ -167,6 +172,13 @@
     if (els.mobileTabPanel) {
       els.mobileTabPanel.classList.toggle('is-active', mobileActiveTab === 'panel');
       els.mobileTabPanel.setAttribute('aria-pressed', String(mobileActiveTab === 'panel'));
+    }
+    if (authenticated) {
+      if (isChatPaneHidden()) {
+        stopPolling();
+      } else if (!pollTimer) {
+        startPolling();
+      }
     }
   }
 
@@ -289,7 +301,8 @@
     });
   }
 
-  function selectProjectByCoordinatorId(coordId, notifyFrame) {
+  function selectProjectByCoordinatorId(coordId, notifyFrame, options) {
+    const skipAutoMessages = Boolean(options && options.skipAutoMessages);
     const target = projects.find((p) => p.coordinatorId === coordId) || projects[0] || null;
     if (!target) {
       activeCoordinatorId = '';
@@ -307,7 +320,9 @@
     if (changed) {
       activeClientRequestId = '';
       setSendFeedback('', 'info');
-      void loadCoordinatorMessages();
+      if (!skipAutoMessages) {
+        void loadCoordinatorMessages();
+      }
     }
   }
 
@@ -323,7 +338,8 @@
     }
   }
 
-  async function loadProjects() {
+  async function loadProjects(options) {
+    const skipAutoMessages = Boolean(options && options.skipAutoMessages);
     try {
       const qs = activeCoordinatorId ? `?activeCoordinatorId=${encodeURIComponent(activeCoordinatorId)}` : '';
       const res = await apiFetch(`/_r/api/v1/projects${qs}`);
@@ -334,7 +350,11 @@
       if (typeof data.lsOnline === 'boolean') {
         renderLsStatus(data.lsOnline);
       }
-      selectProjectByCoordinatorId(activeCoordinatorId || (projects[0] && projects[0].coordinatorId) || '', false);
+      selectProjectByCoordinatorId(
+        activeCoordinatorId || (projects[0] && projects[0].coordinatorId) || '',
+        false,
+        { skipAutoMessages },
+      );
     } catch {
       // ignore transient poll error
     }
@@ -407,11 +427,15 @@
       if (typeof data.lsOnline === 'boolean') {
         renderLsStatus(data.lsOnline);
       }
-      waitingForUserLocked = Boolean(data.waitingForUserLocked);
-      coordRunning = Boolean(data.isRunning || String(data.runState || '').includes('RUNNING'));
+      const live = (data && data.liveState) || data || {};
+      waitingForUserLocked = Boolean(data.waitingForUserLocked || live.waitingForUserLocked);
+      coordRunning = Boolean(live.isRunning || String(live.runState || '').includes('RUNNING'));
       if (els.chatCoordState) {
-        const rawState = String(data.runState || (coordRunning ? 'RUNNING' : 'IDLE')).replace('RUN_STATE_', '');
-        els.chatCoordState.textContent = rawState || 'IDLE';
+        const fallbackLabel = waitingForUserLocked
+          ? 'WAITING_FOR_USER'
+          : (coordRunning ? 'RUNNING' : 'IDLE');
+        const rawState = String(live.runState || fallbackLabel).replace(/^RUN_STATE_/, '');
+        els.chatCoordState.textContent = rawState || fallbackLabel;
         els.chatCoordState.dataset.state = waitingForUserLocked ? 'waiting' : coordRunning ? 'running' : 'idle';
       }
       syncComposerAbility();
@@ -533,26 +557,48 @@
   }
 
   async function performLogout() {
+    if (els.logoutBtn) els.logoutBtn.disabled = true;
     try {
-      await apiFetch('/_r/api/v1/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    } catch {
-      // ignore logout transport errors
+      const res = await apiFetch('/_r/api/v1/auth/revoke', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ self: true }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || (data && data.ok === false)) {
+        const errMsg = (data && data.error) || `退出并吊销会话失败（HTTP ${res.status}），请重试。`;
+        setSendFeedback(errMsg, 'error');
+        return;
+      }
+      setAuthenticatedState(false);
+      window.location.replace('/_r/pair');
+    } catch (err) {
+      const errMsg = err && err.message ? `退出并吊销失败: ${err.message}` : '无法连接 APT 网关，退出失败，请重试。';
+      setSendFeedback(errMsg, 'error');
+    } finally {
+      if (els.logoutBtn) els.logoutBtn.disabled = false;
     }
-    setAuthenticatedState(false);
-    window.location.replace('/_r/pair');
   }
 
   function startPolling() {
     stopPolling();
-    const tick = async () => {
-      if (!authenticated) return;
-      if (!document.hidden) {
-        await Promise.all([loadHealth(), loadCoordinatorMessages()]);
-      }
-      const nextDelay = document.hidden ? 4000 : 1200;
-      pollTimer = setTimeout(tick, nextDelay);
+    if (!authenticated || isChatPaneHidden()) return;
+    const scheduleNext = (delayMs) => {
+      if (!authenticated || isChatPaneHidden()) return;
+      pollTimer = setTimeout(tick, delayMs);
     };
-    pollTimer = setTimeout(tick, 1200);
+    const tick = async () => {
+      pollTimer = null;
+      if (!authenticated || isChatPaneHidden()) return;
+      if (activeCoordinatorId) {
+        await loadCoordinatorMessages();
+        scheduleNext(1200);
+      } else {
+        await loadHealth();
+        scheduleNext(10000);
+      }
+    };
+    scheduleNext(activeCoordinatorId ? 1200 : 10000);
   }
 
   function stopPolling() {
@@ -570,14 +616,17 @@
         headers: { 'X-APT-Remote-Client': 'web' },
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data || !data.authenticated) {
+      if (!res.ok || !data || !(data.authenticated ?? data.ok)) {
         setAuthenticatedState(false);
         return;
       }
       setAuthenticatedState(true, data);
-      await loadHealth();
-      await loadProjects();
-      await loadCoordinatorMessages();
+      await loadProjects({ skipAutoMessages: true });
+      if (activeCoordinatorId) {
+        await loadCoordinatorMessages();
+      } else {
+        await loadHealth();
+      }
       syncIframeProject(false);
       startPolling();
     } catch {
@@ -617,7 +666,11 @@
 
   if (els.chatRefreshBtn) {
     els.chatRefreshBtn.addEventListener('click', () => {
-      void Promise.all([loadHealth(), loadProjects(), loadCoordinatorMessages()]);
+      if (activeCoordinatorId) {
+        void Promise.all([loadProjects(), loadCoordinatorMessages()]);
+      } else {
+        void Promise.all([loadHealth(), loadProjects()]);
+      }
     });
   }
 
@@ -675,7 +728,12 @@
     els.mobileTabChat.addEventListener('click', () => {
       mobileActiveTab = 'chat';
       syncViewportLayout();
-      void loadCoordinatorMessages();
+      if (activeCoordinatorId) {
+        void loadCoordinatorMessages();
+      } else {
+        void loadHealth();
+      }
+      startPolling();
     });
   }
 
@@ -748,8 +806,16 @@
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && authenticated) {
-      void Promise.all([loadHealth(), loadCoordinatorMessages()]);
+    if (!authenticated) return;
+    if (isChatPaneHidden()) {
+      stopPolling();
+    } else {
+      if (activeCoordinatorId) {
+        void loadCoordinatorMessages();
+      } else {
+        void loadHealth();
+      }
+      startPolling();
     }
   });
 

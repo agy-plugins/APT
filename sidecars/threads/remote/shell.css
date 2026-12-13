@@ -1,16 +1,16 @@
 :root {
   --shell-vv-height: 100dvh;
-  --bg: #0b0c10;
-  --surface: #12151d;
-  --surface-2: #191d28;
-  --fg: #eceef4;
-  --fg-muted: #9ca3af;
-  --line: rgba(255, 255, 255, 0.12);
-  --accent: #3b82f6;
-  --accent-fg: #ffffff;
-  --ok: #22c55e;
-  --warn: #f59e0b;
-  --danger: #ef4444;
+  --bg: #131416;
+  --surface: #1b1d21;
+  --surface-2: #22252a;
+  --fg: #eceff4;
+  --fg-muted: #9aa0a6;
+  --line: rgba(255, 255, 255, 0.11);
+  --accent: #8ab4f8;
+  --accent-fg: #0b1220;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --danger: #f87171;
   --font-sans: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
 }
@@ -31,6 +31,10 @@
 
 * {
   box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 html,
@@ -80,8 +84,16 @@ body.pt-remote-body {
 .pt-pair-head {
   display: flex;
   align-items: flex-start;
+  justify-content: space-between;
   gap: 12px;
   margin-bottom: 16px;
+}
+
+.pt-pair-head-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
 }
 
 .pt-brand-mark {
@@ -210,8 +222,11 @@ body.pt-remote-body {
   font-size: 12px;
   font-weight: 500;
   text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   border: 1px solid var(--line);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
 }
 
 .pt-btn:disabled {
@@ -251,11 +266,25 @@ body.pt-remote-body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   border-radius: 7px;
   border: 1px solid var(--line);
   background: transparent;
   color: var(--fg);
   cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.pt-btn:focus-visible,
+.pt-icon-btn:focus-visible,
+.pt-input:focus-visible,
+.pt-select:focus-visible,
+.pt-composer-input:focus-visible,
+.pt-seg-btn:focus-visible,
+.pt-slash-pill:focus-visible,
+.pt-mobile-tab:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+  outline-offset: 2px;
 }
 
 /* Shell Layout */
@@ -284,12 +313,22 @@ body.pt-remote-body {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .pt-topbar-center {
-  flex: 1;
+  flex: 1 1 0;
   max-width: 340px;
-  min-width: 120px;
+  min-width: 100px;
+}
+
+.pt-shell-topbar .pt-select {
+  height: 30px;
+  padding: 4px 8px;
+  font-size: 12px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pt-host-pill,
@@ -549,6 +588,10 @@ body.pt-remote-body {
 }
 
 .pt-mobile-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   border: 0;
   background: transparent;
   color: var(--fg-muted);
@@ -556,6 +599,7 @@ body.pt-remote-body {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease;
 }
 
 .pt-mobile-tab.is-active {
@@ -605,6 +649,22 @@ body.pt-remote-body {
 }
 
 @media (max-width: 959px) {
+  .pt-shell-topbar {
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .pt-topbar-left,
+  .pt-topbar-right {
+    gap: 6px;
+  }
+
+  .pt-topbar-center {
+    min-width: 0;
+    flex: 1 1 0;
+    max-width: none;
+  }
+
   .pt-shell-main {
     grid-template-columns: 1fr;
   }
@@ -620,5 +680,21 @@ body.pt-remote-body {
 
   .pt-host-pill {
     display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .pt-shell-topbar .pt-brand-mark {
+    display: none;
+  }
+
+  .pt-ls-pill,
+  .pt-role-badge {
+    padding: 2px 6px;
+    font-size: 10.5px;
+  }
+
+  .pt-shell-topbar #shell-logout-btn {
+    padding: 5px 8px;
   }
 }

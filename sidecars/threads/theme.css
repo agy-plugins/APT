@@ -10074,6 +10074,10 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   gap: 5px;
 }
 
+.pt-modal-wt-info:empty {
+  display: none;
+}
+
 .pt-modal-path {
   display: inline-block;
   max-width: 100%;
@@ -25219,6 +25223,49 @@ button.pt-gantt-src-tag.is-clickable:hover {
 /* ==========================================================================
    Remote Access Gateway Settings & Pairing Modal (Phase 1B, Style 1)
    ========================================================================== */
+.settings-remote-hdr {
+  align-items: flex-start;
+  margin-bottom: 0;
+}
+
+.settings-remote-hdr-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.settings-remote-card .pt-input,
+.settings-remote-card .pt-select {
+  height: 32px;
+  box-sizing: border-box;
+}
+
+.remote-switch-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  z-index: 1;
+}
+
+.pt-switch:has(> .remote-switch-native:checked) .pt-switch-track {
+  background: var(--pt-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-accent) 42%, transparent);
+}
+
+.pt-switch:has(> .remote-switch-native:checked) .pt-switch-thumb {
+  transform: translateX(16px);
+}
+
+.pt-switch:has(> .remote-switch-native:focus-visible) {
+  outline: 2px solid color-mix(in srgb, var(--pt-accent) 76%, transparent);
+  outline-offset: 2px;
+}
+
 .settings-remote-head-controls {
   display: flex;
   align-items: center;
@@ -25226,10 +25273,37 @@ button.pt-gantt-src-tag.is-clickable:hover {
   flex-shrink: 0;
 }
 
-.remote-status-pill {
+.remote-status-pill,
+.remote-device-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--pt-line);
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--pt-surface-2);
+  color: var(--pt-sub);
+}
+
+.remote-device-badge.is-control {
+  border-color: color-mix(in srgb, var(--pt-accent) 42%, var(--pt-line));
+  background: var(--pt-accent-soft);
+  color: var(--pt-accent);
+}
+
+.remote-device-badge.is-readonly {
   border-color: var(--pt-line);
   background: var(--pt-surface-2);
   color: var(--pt-sub);
+}
+
+.remote-device-badge.is-revoked {
+  border-color: color-mix(in srgb, var(--pt-danger) 45%, var(--pt-line));
+  background: var(--pt-danger-soft);
+  color: var(--pt-danger);
 }
 
 .remote-status-pill.is-running {
@@ -25442,6 +25516,14 @@ button.pt-gantt-src-tag.is-clickable:hover {
   border: 1px solid var(--pt-line);
   border-radius: 8px;
   background: var(--pt-surface-1);
+}
+
+.remote-pair-seg .seg-btn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 6px 6px;
 }
 
 .remote-pair-countdown-wrap {

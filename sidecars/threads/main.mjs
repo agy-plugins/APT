@@ -2597,9 +2597,46 @@ async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
       prevEffClaude?.ssh?.mirrorRoot || '',
       prevEffClaude?.ssh?.connectTimeoutSec ?? null,
     ]);
+    const prevRemoteCfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+    const prevRemoteCfgJson = JSON.stringify(prevRemoteCfg);
+    const isResetReq = parseBool(data.reset, false);
+    const resetSec = String(data.section || '').trim().toLowerCase();
+    const hasRemotePatch =
+      Boolean(data && typeof data === 'object' && 'remoteAccess' in data && data.remoteAccess !== undefined);
     const res = await saveSettingsWithFastResponse(data);
     if (res?.ok) {
       watchdogScheduler.reconcile();
+      const nextRemoteCfg = normalizeRemoteAccessConfig((res?.settings || loadSettings())?.remoteAccess);
+      const nextRemoteCfgJson = JSON.stringify(nextRemoteCfg);
+      const touchedRemoteAccess =
+        hasRemotePatch ||
+        (isResetReq &&
+          (!resetSec ||
+            resetSec === 'all' ||
+            resetSec === 'remote_access' ||
+            resetSec === 'remoteaccess')) ||
+        nextRemoteCfgJson !== prevRemoteCfgJson;
+      if (touchedRemoteAccess) {
+        const remoteSyncRes = await startOrSyncRemoteGatewayFromSettings();
+        if (!remoteSyncRes.ok) {
+          const failClosedCfg = normalizeRemoteAccessConfig({ ...nextRemoteCfg, enabled: false });
+          let persistedFailClosed = null;
+          try {
+            persistedFailClosed = saveSettings({ scope: 'global', remoteAccess: failClosedCfg });
+          } catch {
+            // Best-effort fail-closed persistence
+          }
+          return {
+            ok: false,
+            statusCode: remoteSyncRes.statusCode || 400,
+            errorCode: remoteSyncRes.errorCode || 'remote_gateway_start_failed',
+            error: remoteSyncRes.error || '远程网关启动失败，已保持关闭状态。',
+            settings: persistedFailClosed || res.settings || loadSettings(),
+            effective: res.effective,
+            serverInfo: buildServerInfo(),
+          };
+        }
+      }
       const nextProbeCtxRes = await resolveClaudeProbeContextForScope(scopeOnlyData).catch(() => null);
       const nextEffClaude =
         (nextProbeCtxRes?.ok ? nextProbeCtxRes.effectiveClaude : null) ||
@@ -3891,6 +3928,7 @@ async function syncRemoteGatewayFromConfigUnlocked(nextCfg) {
       hostName: resolvedHostName,
     });
   } catch (err) {
+    await stopRemoteGatewayUnlocked();
     lastRemoteGatewayError = String(err?.message || err || '远程网关安全配置校验未通过。');
     return {
       ok: false,
@@ -4015,6 +4053,7 @@ async function handleRemoteAccessSave(data = {}) {
 
     const syncRes = await syncRemoteGatewayFromConfigUnlocked(nextCfg);
     if (!syncRes.ok) {
+      await stopRemoteGatewayUnlocked();
       const failClosedCfg = normalizeRemoteAccessConfig({ ...nextCfg, enabled: false });
       try {
         saveSettings({ scope: 'global', remoteAccess: failClosedCfg });
