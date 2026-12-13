@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { hostname as osHostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -81,10 +82,14 @@ import {
   listScopedWorkspaceFiles,
   listTasksForScope,
   loadSettings,
+  saveSettings,
   markThreadRead,
   migrateProjectMemory,
   normalizeThreadType,
   normalizeUiPrefsConfig,
+  defaultRemoteAccessConfig,
+  normalizeRemoteAccessConfig,
+  validateRemoteAccessPatchInput,
   parseAndValidateRawScopeInputs,
   previewClaudeSshReviewContextForScope,
   probeClaudeEnvironment,
@@ -127,7 +132,7 @@ function resolvePluginRoot() {
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
-const SERVER_API_REVISION = 41;
+const SERVER_API_REVISION = 42;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -180,6 +185,7 @@ const SERVER_CAPABILITIES = [
   'model_fallback_settings',
   'ui_prefs_persistence',
   'task_todos_workbench',
+  'remote_access_gateway',
 ];
 
 export { SERVER_API_REVISION, SERVER_CAPABILITIES };
@@ -243,6 +249,11 @@ const EXPLICIT_API_ROUTE_META = Object.freeze({
   'POST /api/task_todos_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/hot_reload': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /_sidecar/get-conversation-metadata': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/remote_access_status': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/remote_access_save': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/remote_access_pair': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/remote_access_devices': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/remote_access_revoke': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
 });
 
 const EVENT_LOOP_LAG_CHECK_MS = 1000;
@@ -2529,6 +2540,9 @@ function findForbiddenGetSettingsField(data = {}) {
   if (hasForbiddenGetSshFieldInput(data, 'uiPrefs')) {
     return 'uiPrefs';
   }
+  if (hasForbiddenGetSshFieldInput(data, 'remoteAccess')) {
+    return 'remoteAccess';
+  }
   return '';
 }
 
@@ -3768,6 +3782,12 @@ app.api('/api/hot_reload', handleHotReload, 'POST');
     }
   }
 
+  app.api('/api/remote_access_status', handleRemoteAccessStatus, 'GET');
+  app.api('/api/remote_access_save', handleRemoteAccessSave, 'POST');
+  app.api('/api/remote_access_pair', handleRemoteAccessPair, 'POST');
+  app.api('/api/remote_access_devices', handleRemoteAccessDevices, 'GET');
+  app.api('/api/remote_access_revoke', handleRemoteAccessRevoke, 'POST');
+
   return {
     routes,
     pages,
@@ -3778,6 +3798,393 @@ app.api('/api/hot_reload', handleHotReload, 'POST');
     registerHostMetadataOverride,
     registerDualApi,
   };
+}
+
+// ============================================================================
+// Optional Built-in Remote Access Gateway Lazy-Load Lifecycle (Phase 1B)
+// ============================================================================
+// INVARIANT: Never static-import any lib/remote/*.mjs at top-level.
+// Only dynamic await import(...) when remoteAccess.enabled === true or
+// managing persisted auth.db devices while stopped.
+
+let activeRemoteGateway = null;
+let activeRemoteStateDir = '';
+let lastRemoteGatewayError = '';
+let remoteGatewayOpChain = Promise.resolve();
+
+function withRemoteGatewayLock(fn) {
+  const next = remoteGatewayOpChain.then(fn, fn);
+  remoteGatewayOpChain = next.catch(() => {});
+  return next;
+}
+
+function resolveRemoteAuthDbFile(stateDir = getStateDir()) {
+  return join(String(stateDir || getStateDir()), 'apt-remote', 'auth.db');
+}
+
+function buildRemoteAccessRuntimeSnapshot(configInput = null) {
+  const stateDir = getStateDir();
+  const cfg = configInput ? normalizeRemoteAccessConfig(configInput) : normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+  const runningGateway =
+    activeRemoteGateway && activeRemoteStateDir === stateDir ? activeRemoteGateway : null;
+  const gwStatus = runningGateway && typeof runningGateway.getStatus === 'function' ? runningGateway.getStatus() : null;
+  const isRunning = Boolean(gwStatus && gwStatus.running);
+  return {
+    running: isRunning,
+    host: String((isRunning && gwStatus.host) || cfg.host || '127.0.0.1'),
+    port: Number((isRunning && gwStatus.port) || cfg.port || 47821),
+    origin: isRunning ? String(gwStatus.origin || '') : '',
+    publicOrigin: String(cfg.publicOrigin || ''),
+    trustedProxy: String(cfg.trustedProxy || 'none'),
+    hostName: String((isRunning && gwStatus.hostName) || cfg.hostName || osHostname() || 'APT Host'),
+    allowedHosts: isRunning && Array.isArray(gwStatus.allowedHosts) ? gwStatus.allowedHosts : [],
+    startedAt: isRunning ? gwStatus.startedAt || null : null,
+    lastError: String(lastRemoteGatewayError || ''),
+  };
+}
+
+function buildRemoteAccessStatusPayload() {
+  const config = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+  return {
+    config,
+    runtime: buildRemoteAccessRuntimeSnapshot(config),
+    apiRevision: SERVER_API_REVISION,
+  };
+}
+
+async function stopRemoteGatewayUnlocked() {
+  const gw = activeRemoteGateway;
+  activeRemoteGateway = null;
+  activeRemoteStateDir = '';
+  if (gw && typeof gw.stop === 'function') {
+    await gw.stop();
+  }
+}
+
+export async function stopRemoteGateway() {
+  return withRemoteGatewayLock(async () => {
+    await stopRemoteGatewayUnlocked();
+    return { ok: true };
+  });
+}
+
+async function syncRemoteGatewayFromConfigUnlocked(nextCfg) {
+  const stateDir = getStateDir();
+  const normalized = normalizeRemoteAccessConfig(nextCfg);
+  if (!normalized.enabled) {
+    await stopRemoteGatewayUnlocked();
+    lastRemoteGatewayError = '';
+    return { ok: true, config: normalized, runtime: buildRemoteAccessRuntimeSnapshot(normalized) };
+  }
+
+  const { createRemoteGateway, validateRemoteGatewayConfig } = await import('../../lib/remote/gateway.mjs');
+  const resolvedHostName = String(normalized.hostName || osHostname() || 'APT Host').trim();
+  try {
+    validateRemoteGatewayConfig({
+      host: normalized.host,
+      port: normalized.port,
+      publicOrigin: normalized.publicOrigin,
+      trustedProxy: normalized.trustedProxy,
+      allowInsecureLoopbackHttp: normalized.allowInsecureLoopbackHttp,
+      allowRewrittenLocalHost: normalized.allowRewrittenLocalHost,
+      allowUntrustedHttpsProxy: normalized.allowUntrustedHttpsProxy,
+      hostName: resolvedHostName,
+    });
+  } catch (err) {
+    lastRemoteGatewayError = String(err?.message || err || '远程网关安全配置校验未通过。');
+    return {
+      ok: false,
+      statusCode: 400,
+      errorCode: 'remote_gateway_config_invalid',
+      error: lastRemoteGatewayError,
+    };
+  }
+
+  await stopRemoteGatewayUnlocked();
+  const gw = createRemoteGateway({
+    stateDir,
+    host: normalized.host,
+    port: normalized.port,
+    publicOrigin: normalized.publicOrigin,
+    trustedProxy: normalized.trustedProxy,
+    allowInsecureLoopbackHttp: normalized.allowInsecureLoopbackHttp,
+    allowRewrittenLocalHost: normalized.allowRewrittenLocalHost,
+    allowUntrustedHttpsProxy: normalized.allowUntrustedHttpsProxy,
+    hostName: resolvedHostName,
+  });
+
+  try {
+    await gw.start();
+  } catch (err) {
+    try {
+      await gw.stop();
+    } catch {
+      // Ignore cleanup failure after start failure
+    }
+    lastRemoteGatewayError = String(err?.message || err || '远程网关启动失败。');
+    return {
+      ok: false,
+      statusCode: 400,
+      errorCode: 'remote_gateway_start_failed',
+      error: lastRemoteGatewayError,
+    };
+  }
+
+  activeRemoteGateway = gw;
+  activeRemoteStateDir = stateDir;
+  lastRemoteGatewayError = '';
+  return { ok: true, config: normalized, runtime: buildRemoteAccessRuntimeSnapshot(normalized) };
+}
+
+export async function startOrSyncRemoteGatewayFromSettings() {
+  return withRemoteGatewayLock(async () => {
+    const cfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+    return syncRemoteGatewayFromConfigUnlocked(cfg);
+  });
+}
+
+async function withRemoteAuthStoreRead(fn) {
+  const stateDir = getStateDir();
+  if (activeRemoteGateway && activeRemoteStateDir === stateDir && activeRemoteGateway.authStore) {
+    return fn(activeRemoteGateway.authStore);
+  }
+  const authDbPath = resolveRemoteAuthDbFile(stateDir);
+  if (!existsSync(authDbPath)) {
+    return fn(null);
+  }
+  const { createRemoteAuthStore } = await import('../../lib/remote/auth.mjs');
+  const tempStore = createRemoteAuthStore({ authDbPath });
+  try {
+    return await fn(tempStore);
+  } finally {
+    try {
+      tempStore.close();
+    } catch {
+      // Ignore transient authStore close failure
+    }
+  }
+}
+
+async function handleRemoteAccessStatus() {
+  return {
+    ok: true,
+    ...buildRemoteAccessStatusPayload(),
+  };
+}
+
+async function handleRemoteAccessSave(data = {}) {
+  let rawPatch = data && Object.prototype.hasOwnProperty.call(data, 'remoteAccess') ? data.remoteAccess : data;
+  if (typeof rawPatch === 'string') {
+    try {
+      rawPatch = JSON.parse(rawPatch);
+    } catch {
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: 'invalid_request',
+        error: 'Invalid JSON in remoteAccess payload.',
+        ...buildRemoteAccessStatusPayload(),
+      };
+    }
+  }
+  const validation = validateRemoteAccessPatchInput(rawPatch, { isProjectOverride: false });
+  if (!validation.ok) {
+    return {
+      ok: false,
+      statusCode: 400,
+      errorCode: validation.errorCode || 'invalid_request',
+      error: validation.error || 'Invalid remoteAccess configuration.',
+      ...buildRemoteAccessStatusPayload(),
+    };
+  }
+
+  return withRemoteGatewayLock(async () => {
+    const prevCfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+    const nextCfg = normalizeRemoteAccessConfig({ ...prevCfg, ...validation.value });
+    if (!nextCfg.enabled) {
+      await stopRemoteGatewayUnlocked();
+      lastRemoteGatewayError = '';
+      const saved = saveSettings({ scope: 'global', remoteAccess: nextCfg });
+      const finalCfg = normalizeRemoteAccessConfig(saved.remoteAccess);
+      return {
+        ok: true,
+        config: finalCfg,
+        runtime: buildRemoteAccessRuntimeSnapshot(finalCfg),
+      };
+    }
+
+    const syncRes = await syncRemoteGatewayFromConfigUnlocked(nextCfg);
+    if (!syncRes.ok) {
+      const failClosedCfg = normalizeRemoteAccessConfig({ ...nextCfg, enabled: false });
+      try {
+        saveSettings({ scope: 'global', remoteAccess: failClosedCfg });
+      } catch {
+        // Best-effort fail-closed persistence
+      }
+      return {
+        ok: false,
+        statusCode: syncRes.statusCode || 400,
+        errorCode: syncRes.errorCode || 'remote_gateway_start_failed',
+        error: syncRes.error || '远程网关启动失败，已保持关闭状态。',
+        config: failClosedCfg,
+        runtime: buildRemoteAccessRuntimeSnapshot(failClosedCfg),
+      };
+    }
+
+    const saved = saveSettings({ scope: 'global', remoteAccess: nextCfg });
+    const finalCfg = normalizeRemoteAccessConfig(saved.remoteAccess);
+    return {
+      ok: true,
+      config: finalCfg,
+      runtime: buildRemoteAccessRuntimeSnapshot(finalCfg),
+    };
+  });
+}
+
+async function handleRemoteAccessPair(data = {}) {
+  const rawRole =
+    data?.role === undefined || data?.role === null || data?.role === ''
+      ? 'control'
+      : String(data.role).trim().toLowerCase();
+  if (rawRole !== 'control' && rawRole !== 'readonly') {
+    return {
+      ok: false,
+      statusCode: 400,
+      errorCode: 'invalid_role',
+      error: 'Invalid pairing role: expected "control" or "readonly".',
+    };
+  }
+  const enableShortCode =
+    data?.enableShortCode === undefined
+      ? true
+      : typeof data.enableShortCode === 'string'
+        ? data.enableShortCode.trim().toLowerCase() !== 'false'
+        : Boolean(data.enableShortCode);
+
+  return withRemoteGatewayLock(async () => {
+    const stateDir = getStateDir();
+    const gw = activeRemoteGateway && activeRemoteStateDir === stateDir ? activeRemoteGateway : null;
+    const gwStatus = gw && typeof gw.getStatus === 'function' ? gw.getStatus() : null;
+    if (!gw || !gwStatus?.running || !gw.authStore) {
+      return {
+        ok: false,
+        statusCode: 409,
+        errorCode: 'remote_gateway_not_running',
+        error: '远程访问网关当前未运行，请先启用并保存有效配置后再生成配对二维码。',
+      };
+    }
+
+    const cfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+    const origin = String(gwStatus.origin || cfg.publicOrigin || `http://${gwStatus.host}:${gwStatus.port}`)
+      .trim()
+      .replace(/\/+$/, '');
+    const hostName = String(cfg.hostName || gwStatus.hostName || osHostname() || 'APT Host').trim();
+    const pairing = gw.authStore.createPairingSession({
+      hostName,
+      origin,
+      apiRev: SERVER_API_REVISION,
+      role: rawRole,
+      enableShortCode,
+    });
+    const { renderQrSvg } = await import('../../lib/remote/qr-svg.mjs');
+    const qrPayloadJson =
+      pairing.qrPayloadJson ||
+      JSON.stringify({
+        v: 1,
+        hostName,
+        origin,
+        pairToken: pairing.pairToken,
+        apiRev: SERVER_API_REVISION,
+      });
+    const pairUrl = pairing.pairUrl || `${origin}/_r/pair#p=${encodeURIComponent(pairing.pairToken)}`;
+    return {
+      ok: true,
+      pairingId: pairing.pairingId || pairing.id || '',
+      role: pairing.role || rawRole,
+      hostName: pairing.hostName || hostName,
+      origin: pairing.origin || origin,
+      apiRev: SERVER_API_REVISION,
+      pairUrl,
+      shortCode: pairing.shortCode || null,
+      expiresAt: pairing.expiresAt,
+      qrPayload: pairing.qrPayload || JSON.parse(qrPayloadJson),
+      qrPayloadJson,
+      iosQrSvg: renderQrSvg(qrPayloadJson),
+      webQrSvg: renderQrSvg(pairUrl),
+    };
+  });
+}
+
+async function handleRemoteAccessDevices() {
+  const devices = await withRemoteAuthStoreRead(async (store) => {
+    if (!store) return [];
+    return store.listDevices();
+  });
+  return {
+    ok: true,
+    devices,
+    total: devices.length,
+  };
+}
+
+async function handleRemoteAccessRevoke(data = {}) {
+  const revokeAll =
+    data?.all === true ||
+    (typeof data?.all === 'string' && data.all.trim().toLowerCase() === 'true');
+  const deviceId = String(data?.deviceId || '').trim();
+  if (!revokeAll && !deviceId) {
+    return {
+      ok: false,
+      statusCode: 400,
+      errorCode: 'invalid_request',
+      error: 'deviceId or all=true is required.',
+    };
+  }
+
+  return withRemoteGatewayLock(async () => {
+    return withRemoteAuthStoreRead(async (store) => {
+      if (!store) {
+        if (revokeAll) {
+          return { ok: true, revokedAll: true, revokedCount: 0, devices: [] };
+        }
+        return {
+          ok: false,
+          statusCode: 404,
+          errorCode: 'device_not_found',
+          error: '未找到指定设备或设备库尚未初始化。',
+          devices: [],
+        };
+      }
+      if (revokeAll) {
+        const res = store.revokeAllDevices();
+        const devices = store.listDevices();
+        return {
+          ok: true,
+          revokedAll: true,
+          revokedCount: Number(res?.revokedCount || 0),
+          devices,
+        };
+      }
+      const res = store.revokeDevice(deviceId);
+      const devices = store.listDevices();
+      if (!res || !res.revoked) {
+        return {
+          ok: false,
+          statusCode: 404,
+          errorCode: 'device_not_found',
+          error: '未找到指定设备或无法吊销。',
+          devices,
+        };
+      }
+      return {
+        ok: true,
+        revoked: true,
+        alreadyRevoked: Boolean(res.alreadyRevoked),
+        device: res.device || null,
+        devices,
+      };
+    });
+  });
 }
 
 let activeBackgroundLoopHandle = null;
@@ -3850,6 +4257,7 @@ export function startThreadsBackgroundLoops({
   walCheckpointTimer.unref?.();
 
   const stop = ({ closeDb = true } = {}) => {
+    void stopRemoteGateway().catch(() => {});
     if (stopped) return;
     stopped = true;
     clearInterval(eventLoopLagTimer);
@@ -3912,11 +4320,13 @@ export function registerProcessDiagnostics() {
   if (processDiagnosticsRegistered) return false;
   processDiagnosticsRegistered = true;
   process.once('SIGINT', () => {
+    void stopRemoteGateway().catch(() => {});
     logSidecarStderr('[apt sidecar] received SIGINT; shutting down');
     shutdownBackgroundLoops();
     process.exit(0);
   });
   process.once('SIGTERM', () => {
+    void stopRemoteGateway().catch(() => {});
     logSidecarStderr('[apt sidecar] received SIGTERM; shutting down');
     shutdownBackgroundLoops();
     process.exit(0);
@@ -4167,6 +4577,12 @@ export async function bootstrapDefaultSidecar(sdkModule = null) {
   app.run();
   // Override sidecar_sdk's blocking built-in metadata handler with an async cached LS RPC route after app.run().
   factory.registerHostMetadataOverride(app);
+  if (
+    process.env.APT_SIDECAR_NO_AUTOSTART !== '1' &&
+    normalizeRemoteAccessConfig(loadSettings()?.remoteAccess).enabled
+  ) {
+    void startOrSyncRemoteGatewayFromSettings().catch(() => {});
+  }
   return { app, factory, backgroundLoops };
 }
 

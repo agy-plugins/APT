@@ -247,7 +247,7 @@ function createMockElement(id = '', tag = 'div') {
 
 function createSettingsVmContext({
   capabilities = ['codex_engine', 'claude_engine', 'claude_ssh_transport', 'model_fallback_settings'],
-  apiRevision = 41,
+  apiRevision = 42,
   initialSettings = null,
   selectableModels = null,
   codexModels = null,
@@ -639,17 +639,18 @@ test('Static UI hygiene: rev 40, 50 caps, 41 drift files, symmetric I18N keys (2
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(app), false);
 
   // Contracts: rev 41, 51 capabilities, 41 drift files
-  assert.match(mainMjs, /const SERVER_API_REVISION = 41;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 41;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 42;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 42;/);
   const capsMatch = mainMjs.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 51);
+  assert.equal(capItems.length, 52);
   assert.ok(capItems.includes("'model_fallback_settings'"));
   assert.ok(capItems.includes("'ui_prefs_persistence'"));
-  assert.equal(capItems[capItems.length - 1], "'task_todos_workbench'");
+  assert.ok(capItems.includes("'task_todos_workbench'"));
+  assert.equal(capItems[capItems.length - 1], "'remote_access_gateway'");
 
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 46);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 52);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/fallback.mjs'));
 
   // Trilingual I18N symmetry & 22 new fallback keys

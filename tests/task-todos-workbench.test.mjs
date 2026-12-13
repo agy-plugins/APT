@@ -1036,13 +1036,14 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   const tasksSrc = readStrictLf(TASKS_MJS_PATH);
   const storeSrc = readStrictLf(STORE_MJS_PATH);
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 41;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 41;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 42;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 42;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 51);
-  assert.equal(caps[caps.length - 1], "'task_todos_workbench'");
+  assert.equal(caps.length, 52);
+  assert.ok(caps.includes("'task_todos_workbench'"));
+  assert.equal(caps[caps.length - 1], "'remote_access_gateway'");
 
   assert.equal(mainSrc.includes("registerDualApi('/api/task_todos_action'"), false);
   assert.equal(mainSrc.includes("registerDualApi('/api/task_dossier_action'"), false);
@@ -1540,8 +1541,8 @@ test('HTTP E2E: GET /api/task_todos & POST-only /api/task_todos_action (405/404/
   // 3. GET /api/task_todos returns rev 41 + 51 caps + 2 sources
   const getTodos = await sidecar.request(`/api/task_todos?${qs}`);
   assert.equal(getTodos.status, 200);
-  assert.equal(getTodos.json.serverInfo.apiRevision, 41);
-  assert.equal(getTodos.json.serverInfo.capabilities.length, 51);
+  assert.equal(getTodos.json.serverInfo.apiRevision, 42);
+  assert.equal(getTodos.json.serverInfo.capabilities.length, 52);
   assert.equal(getTodos.json.sources.length, 2);
   const taskSrc = getTodos.json.sources.find((s) => s.kind === 'task');
   const docSrc = getTodos.json.sources.find((s) => s.kind === 'checklist_doc');
@@ -1832,7 +1833,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
             fetchState.heldTodosResolvers.push(() =>
               resolveFn({
                 status: 200,
-                body: { ...samplePayload, serverInfo: { apiRevision: 41, capabilities: fullCaps } },
+                body: { ...samplePayload, serverInfo: { apiRevision: 42, capabilities: fullCaps } },
               }),
             );
           });
@@ -1843,7 +1844,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
             body: { ok: false, statusCode: 500, error: 'Temporary todo failure' },
           };
         }
-        return { ...samplePayload, serverInfo: { apiRevision: 41, capabilities: fullCaps } };
+        return { ...samplePayload, serverInfo: { apiRevision: 42, capabilities: fullCaps } };
       }
       if (url.startsWith('/api/task_todos_action')) {
         const body = JSON.parse(init.body || '{}');
@@ -1852,7 +1853,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
           ok: true,
           action: body.action || 'advance_multi_todos',
           sentCount: 2,
-          serverInfo: { apiRevision: 41, capabilities: fullCaps },
+          serverInfo: { apiRevision: 42, capabilities: fullCaps },
         };
       }
       if (url.startsWith('/api/task_dossier_action')) {
@@ -1871,7 +1872,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
                     statusCode: 409,
                     errorCode: 'dossier_conflict',
                     error: 'Conflict on disk',
-                    serverInfo: { apiRevision: 41, capabilities: fullCaps },
+                    serverInfo: { apiRevision: 42, capabilities: fullCaps },
                   },
                 });
                 return;
@@ -1883,7 +1884,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
                   action: body.action || 'toggle_todo',
                   ...(fetchState.viewDTask ? { task: fetchState.viewDTask } : {}),
                   ...(fetchState.viewDDossier ? { dossier: fetchState.viewDDossier } : {}),
-                  serverInfo: { apiRevision: 41, capabilities: fullCaps },
+                  serverInfo: { apiRevision: 42, capabilities: fullCaps },
                 },
               });
             });
@@ -1898,7 +1899,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
               statusCode: 409,
               errorCode: 'dossier_conflict',
               error: 'Conflict on disk',
-              serverInfo: { apiRevision: 41, capabilities: fullCaps },
+              serverInfo: { apiRevision: 42, capabilities: fullCaps },
             },
           };
         }
@@ -1907,7 +1908,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
           action: body.action || 'toggle_todo',
           ...(fetchState.viewDTask ? { task: fetchState.viewDTask } : {}),
           ...(fetchState.viewDDossier ? { dossier: fetchState.viewDDossier } : {}),
-          serverInfo: { apiRevision: 41, capabilities: fullCaps },
+          serverInfo: { apiRevision: 42, capabilities: fullCaps },
         };
       }
       if (url.startsWith('/api/task_dossier?')) {
@@ -1915,7 +1916,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
           ok: true,
           ...(fetchState.viewDTask ? { task: fetchState.viewDTask } : {}),
           ...(fetchState.viewDDossier ? { dossier: fetchState.viewDDossier } : {}),
-          serverInfo: { apiRevision: 41, capabilities: fullCaps },
+          serverInfo: { apiRevision: 42, capabilities: fullCaps },
         };
       }
       if (url.startsWith('/api/settings_save')) {
@@ -1924,7 +1925,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
         return {
           ok: true,
           uiPrefs: { todoViewMode: 'gantt', todoGanttMode: 'time' },
-          serverInfo: { apiRevision: 41, capabilities: fullCaps },
+          serverInfo: { apiRevision: 42, capabilities: fullCaps },
         };
       }
       if (url.startsWith('/api/state?')) {
@@ -1949,7 +1950,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
               options: [{ id: 'ok', label: 'Yes', action: 'send_coordinator' }],
             },
           ],
-          serverInfo: { apiRevision: 41, capabilities: fullCaps },
+          serverInfo: { apiRevision: 42, capabilities: fullCaps },
         };
       }
       return { ok: true };
@@ -1972,7 +1973,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
     'ui_prefs_persistence',
     'task_todos_workbench',
   ]);
-  harness.api.inspectServerInfo({ serverInfo: { apiRevision: 41, capabilities: [...harness.api.serverCapabilities] } });
+  harness.api.inspectServerInfo({ serverInfo: { apiRevision: 42, capabilities: [...harness.api.serverCapabilities] } });
   assert.equal(harness.getEl('tab-todos').hidden, false);
   const snapStub = {
     scopeKey: 'ws:/repo-todo-wb',
@@ -2556,18 +2557,18 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
       if (url.startsWith('/api/state')) {
         return {
           ...snapStub,
-          serverInfo: { apiRevision: 41, capabilities: fullCaps },
+          serverInfo: { apiRevision: 42, capabilities: fullCaps },
         };
       }
       if (url.startsWith('/api/task_todos?')) {
-        return { ...samplePayload, serverInfo: { apiRevision: 41, capabilities: fullCaps } };
+        return { ...samplePayload, serverInfo: { apiRevision: 42, capabilities: fullCaps } };
       }
-      return { ok: true, serverInfo: { apiRevision: 41, capabilities: fullCaps } };
+      return { ok: true, serverInfo: { apiRevision: 42, capabilities: fullCaps } };
     },
   });
   await persistedGanttHarness.api.startPromise;
   persistedGanttHarness.api.workspace = '/repo-todo-wb';
-  persistedGanttHarness.api.inspectServerInfo({ serverInfo: { apiRevision: 41, capabilities: fullCaps } });
+  persistedGanttHarness.api.inspectServerInfo({ serverInfo: { apiRevision: 42, capabilities: fullCaps } });
   persistedGanttHarness.api.renderBoard(snapStub);
   persistedGanttHarness.docObj.__ganttLayoutSpec = { scrollWidth: 0, clientWidth: 0, leftCellWidth: 138 };
   persistedGanttHarness.api.switchBoardTab('todos');
@@ -3019,12 +3020,12 @@ test('Frontend unified advance confirmation modal & slash autocomplete across Li
                 description: 'Cross-review code inside Work-VM',
               },
             ],
-            serverInfo: { apiRevision: 41, capabilities: fullCaps },
+            serverInfo: { apiRevision: 42, capabilities: fullCaps },
           },
         };
       }
       if (url.startsWith('/api/task_todos?')) {
-        return { ...todosPayload, serverInfo: { apiRevision: 41, capabilities: fullCaps } };
+        return { ...todosPayload, serverInfo: { apiRevision: 42, capabilities: fullCaps } };
       }
       if (url.startsWith('/api/task_todos_action')) {
         const body = JSON.parse(init.body || '{}');
@@ -3036,7 +3037,7 @@ test('Frontend unified advance confirmation modal & slash autocomplete across Li
         }
         return {
           status: 200,
-          body: { ok: true, action: body.action, sentCount: body.items?.length || 1, serverInfo: { apiRevision: 41, capabilities: fullCaps } },
+          body: { ok: true, action: body.action, sentCount: body.items?.length || 1, serverInfo: { apiRevision: 42, capabilities: fullCaps } },
         };
       }
       if (url.startsWith('/api/state?')) {
@@ -3046,15 +3047,15 @@ test('Frontend unified advance confirmation modal & slash autocomplete across Li
           tasks: [],
           threads: [],
           decisions: [],
-          serverInfo: { apiRevision: 41, capabilities: fullCaps },
+          serverInfo: { apiRevision: 42, capabilities: fullCaps },
         };
       }
-      return { ok: true, serverInfo: { apiRevision: 41, capabilities: fullCaps } };
+      return { ok: true, serverInfo: { apiRevision: 42, capabilities: fullCaps } };
     },
   });
 
   harness.api.serverCapabilities = new Set(fullCaps);
-  harness.api.inspectServerInfo({ serverInfo: { apiRevision: 41, capabilities: fullCaps } });
+  harness.api.inspectServerInfo({ serverInfo: { apiRevision: 42, capabilities: fullCaps } });
   harness.api.workspace = '/repo-adv-modal';
   harness.api.switchBoardTab('todos');
   harness.api.setTodoViewMode('list', { persist: false });
@@ -3179,7 +3180,7 @@ test('Frontend unified advance confirmation modal & slash autocomplete across Li
       statusCode: 409,
       errorCode: 'recently_requested',
       error: 'Just requested',
-      serverInfo: { apiRevision: 41, capabilities: fullCaps },
+      serverInfo: { apiRevision: 42, capabilities: fullCaps },
     },
   };
   modalConfirm.click();
@@ -3206,7 +3207,7 @@ test('Frontend unified advance confirmation modal & slash autocomplete across Li
       statusCode: 409,
       errorCode: 'dossier_conflict',
       error: 'Digest changed',
-      serverInfo: { apiRevision: 41, capabilities: fullCaps },
+      serverInfo: { apiRevision: 42, capabilities: fullCaps },
     },
   };
   modalConfirm.click();

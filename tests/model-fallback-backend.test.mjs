@@ -387,7 +387,7 @@ function makeFakeClaudeDeps({
 
 test('Static invariants: version-drift watches lib/fallback.mjs & lib/remote/*.mjs (46 files), zero U+00B7, zero schema bump', () => {
   assert.equal(CURRENT_SCHEMA_VERSION, 2);
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 46);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 52);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/fallback.mjs'));
   const fbSrc = readFileSync(join(REPO_ROOT, 'lib', 'fallback.mjs'), 'utf8');
   assert.equal(fbSrc.includes('\u00b7'), false);
@@ -1323,7 +1323,7 @@ test('Phase 2 Antigravity transcript error via syncThreads & Sidecar HTTP GET 40
 
   // 2. Sidecar HTTP contract: GET /api/settings_save AND /api/settings_save_get with fallbacks -> 405, POST -> 200
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
-  assert.match(mainSrc, /SERVER_API_REVISION\s*=\s*41\s*;/);
+  assert.match(mainSrc, /SERVER_API_REVISION\s*=\s*42\s*;/);
   assert.match(mainSrc, /'model_fallback_settings'/);
   assert.match(mainSrc, /findForbiddenGetSettingsField[\s\S]*fallbacks/);
 

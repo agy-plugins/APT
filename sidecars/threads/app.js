@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 41;
+  const EXPECTED_SERVER_API_REVISION = 42;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -2764,6 +2764,65 @@
       threadRefOpenTip: (id) => (id ? `Open thread ${id} preview` : 'Open thread preview'),
       threadRefNotFound: (id) =>
         id ? `Thread ${id} not found in this project` : 'Thread not found in this project',
+      remoteAccessTitle: 'Remote Access',
+      remoteAccessDesc:
+        'Built-in optional HTTPS/Tunnel gateway for mobile Web & iOS multi-host access (disabled by default).',
+      remoteAccessStateOff: 'Disabled',
+      remoteAccessStateRunning: (addr) => (addr ? `Running (${addr})` : 'Running'),
+      remoteAccessStateError: 'Start Failed',
+      remoteAccessSecurityNote:
+        'Paired Control devices share your local host user privileges. Always put the gateway behind Tailscale Serve, Cloudflare Tunnel, or SSH port forwarding.',
+      remoteAccessPublicOrigin: 'Public Origin (HTTPS or loopback)',
+      remoteAccessTrustedProxy: 'Trusted Proxy',
+      remoteAccessProxyNone: 'None (Direct / SSH)',
+      remoteAccessProxyTailscale: 'Tailscale Serve',
+      remoteAccessProxyCloudflare: 'Cloudflare Tunnel',
+      remoteAccessPort: 'Listen Port',
+      remoteAccessHostName: 'Host Display Name',
+      remoteAccessAdvSummary: 'Advanced Local Forwarding Options',
+      remoteAccessBindHost: 'Bind Host',
+      remoteAccessAllowLoopbackHttp: 'Allow insecure loopback HTTP (allowInsecureLoopbackHttp)',
+      remoteAccessAllowRewrittenHost: 'Allow rewritten local Host header (allowRewrittenLocalHost)',
+      remoteAccessAllowUntrustedProxy: 'Allow untrusted HTTPS proxy (allowUntrustedHttpsProxy)',
+      remoteAccessSaveBtn: 'Save & Apply',
+      remoteAccessSavingBtn: 'Applying...',
+      remoteAccessSavedOnToast: (origin) =>
+        origin ? `Remote gateway started (${origin})` : 'Remote gateway started',
+      remoteAccessSavedOffToast: 'Remote gateway stopped and disabled',
+      remoteAccessSaveErr: 'Failed to save or start remote gateway',
+      remoteAccessRoleControl: 'control (Full)',
+      remoteAccessRoleReadonly: 'readonly',
+      remoteAccessPairShortCode: '8-Char Short Code',
+      remoteAccessPairBtn: 'Generate Pairing QR',
+      remoteAccessPairingBtn: 'Generating...',
+      remoteAccessPairNeedRunningErr: 'Enable and save valid remote access settings before generating a pairing QR.',
+      remoteAccessPairErr: 'Failed to create pairing QR',
+      remoteAccessDevicesTitle: 'Authorized Devices',
+      remoteAccessRefreshBtn: 'Refresh',
+      remoteAccessRevokeAllBtn: 'Revoke All',
+      remoteAccessDevicesEmpty: 'No remote devices authorized yet.',
+      remoteAccessDeviceRevokeBtn: 'Revoke',
+      remoteAccessDeviceRevokedBadge: 'Revoked',
+      remoteAccessDeviceMeta: (platform, lastSeen, expires) =>
+        `Platform: ${platform} | Last Active: ${lastSeen} | Expires: ${expires}`,
+      remoteAccessRevokeDoneToast: 'Remote device access revoked',
+      remoteAccessRevokeAllDoneToast: (count) => `Revoked ${count} remote device session(s)`,
+      remoteAccessRevokeErr: 'Failed to revoke remote device',
+      remoteAccessRevokeAllTitle: 'Revoke All Remote Devices?',
+      remoteAccessRevokeAllDesc:
+        'Every paired browser and iOS client will be immediately signed out and must pair again.',
+      remoteAccessRevokeAllConfirm: 'Revoke All Devices',
+      remotePairModalTitle: 'Pair Remote Device',
+      remotePairModalDesc:
+        'Single-use pairing credentials expire in 5 minutes. Never share the QR or link publicly.',
+      remotePairModalTabIos: 'iOS Client QR',
+      remotePairModalTabWeb: 'Browser QR (#p=)',
+      remotePairModalExpired: 'Expired (close & generate again)',
+      remotePairModalMeta: (role, origin) => `Role: ${role} | Gateway Origin: ${origin}`,
+      remotePairModalCopyCode: 'Copy Code',
+      remotePairModalCopyUrl: 'Copy Link',
+      remotePairModalCopiedToast: 'Copied to clipboard',
+      remotePairModalCloseBtn: 'Close',
     },
 
     'zh-CN': {
@@ -5344,6 +5403,62 @@
       threadRefOpenTip: (id) => (id ? `点击预览线程 ${id}` : '点击预览线程'),
       threadRefNotFound: (id) =>
         id ? `当前项目中未找到线程 ${id}` : '当前项目中未找到该线程',
+      remoteAccessTitle: '远程访问',
+      remoteAccessDesc: '内置可选安全网关，支持手机/平板网页与原生 iOS 多机客户端接入（默认关闭，零后台开销）。',
+      remoteAccessStateOff: '已关闭',
+      remoteAccessStateRunning: (addr) => (addr ? `运行中 (${addr})` : '运行中'),
+      remoteAccessStateError: '启动失败',
+      remoteAccessSecurityNote:
+        '授予 control 权限的远端设备等价于当前本机用户权限；强烈建议配合 Tailscale Serve、Cloudflare Tunnel 或 SSH 端口转发使用。',
+      remoteAccessPublicOrigin: '对外访问地址（HTTPS 或回环）',
+      remoteAccessTrustedProxy: '受信任反代类型',
+      remoteAccessProxyNone: '无（直连 / SSH 隧道）',
+      remoteAccessProxyTailscale: 'Tailscale Serve',
+      remoteAccessProxyCloudflare: 'Cloudflare Tunnel',
+      remoteAccessPort: '监听端口',
+      remoteAccessHostName: '宿主机显示名称',
+      remoteAccessAdvSummary: '高级本地转发选项',
+      remoteAccessBindHost: '监听主机',
+      remoteAccessAllowLoopbackHttp: '允许回环明文 HTTP（allowInsecureLoopbackHttp）',
+      remoteAccessAllowRewrittenHost: '允许本地改写 Host 头（allowRewrittenLocalHost）',
+      remoteAccessAllowUntrustedProxy: '允许非标准 HTTPS 代理（allowUntrustedHttpsProxy）',
+      remoteAccessSaveBtn: '保存并应用',
+      remoteAccessSavingBtn: '正在应用...',
+      remoteAccessSavedOnToast: (origin) =>
+        origin ? `远程网关已启动（${origin}）` : '远程网关已启动',
+      remoteAccessSavedOffToast: '远程访问已关闭并释放端口',
+      remoteAccessSaveErr: '保存或启动远程访问网关失败',
+      remoteAccessRoleControl: 'control（完整总控）',
+      remoteAccessRoleReadonly: 'readonly（仅查看）',
+      remoteAccessPairShortCode: '启用 8 位短码',
+      remoteAccessPairBtn: '生成配对二维码',
+      remoteAccessPairingBtn: '生成中...',
+      remoteAccessPairNeedRunningErr: '请先启用并保存有效远程配置后再生成配对二维码。',
+      remoteAccessPairErr: '生成配对二维码失败',
+      remoteAccessDevicesTitle: '已授权设备',
+      remoteAccessRefreshBtn: '刷新',
+      remoteAccessRevokeAllBtn: '吊销全部',
+      remoteAccessDevicesEmpty: '暂未配对任何远端设备。',
+      remoteAccessDeviceRevokeBtn: '吊销',
+      remoteAccessDeviceRevokedBadge: '已吊销',
+      remoteAccessDeviceMeta: (platform, lastSeen, expires) =>
+        `平台: ${platform} | 最近活跃: ${lastSeen} | 到期: ${expires}`,
+      remoteAccessRevokeDoneToast: '已吊销该远端设备访问权限',
+      remoteAccessRevokeAllDoneToast: (count) => `已吊销全部 ${count} 台远端设备会话`,
+      remoteAccessRevokeErr: '吊销远端设备失败',
+      remoteAccessRevokeAllTitle: '确认吊销全部远端设备？',
+      remoteAccessRevokeAllDesc: '所有已授权浏览器会话与 iOS 客户端令牌将立即失效，需重新扫码配对。',
+      remoteAccessRevokeAllConfirm: '确认吊销全部',
+      remotePairModalTitle: '远程设备配对（5 分钟有效）',
+      remotePairModalDesc: '以下凭证仅一次性有效，请勿将二维码或配对链接发送给无关人员。',
+      remotePairModalTabIos: 'iOS 客户端扫码（多机 JSON）',
+      remotePairModalTabWeb: '浏览器扫码（#p= 链接）',
+      remotePairModalExpired: '已过期（请关闭后重新生成）',
+      remotePairModalMeta: (role, origin) => `权限: ${role} | 网关入口: ${origin}`,
+      remotePairModalCopyCode: '复制短码',
+      remotePairModalCopyUrl: '复制链接',
+      remotePairModalCopiedToast: '已复制到剪贴板',
+      remotePairModalCloseBtn: '关闭',
     },
 
     'zh-TW': {
@@ -7924,6 +8039,62 @@
       threadRefOpenTip: (id) => (id ? `點擊預覽執行緒 ${id}` : '點擊預覽執行緒'),
       threadRefNotFound: (id) =>
         id ? `目前專案中找不到執行緒 ${id}` : '目前專案中找不到該執行緒',
+      remoteAccessTitle: '遠端存取',
+      remoteAccessDesc: '內建可選安全閘道，支援手機/平板網頁與原生 iOS 多機用戶端接入（預設關閉，零背景開銷）。',
+      remoteAccessStateOff: '已關閉',
+      remoteAccessStateRunning: (addr) => (addr ? `執行中 (${addr})` : '執行中'),
+      remoteAccessStateError: '啟動失敗',
+      remoteAccessSecurityNote:
+        '授予 control 權限的遠端裝置等價於目前本機使用者權限；強烈建議搭配 Tailscale Serve、Cloudflare Tunnel 或 SSH 連接埠轉發使用。',
+      remoteAccessPublicOrigin: '對外存取位址（HTTPS 或迴環）',
+      remoteAccessTrustedProxy: '受信任反向代理類型',
+      remoteAccessProxyNone: '無（直連 / SSH 通道）',
+      remoteAccessProxyTailscale: 'Tailscale Serve',
+      remoteAccessProxyCloudflare: 'Cloudflare Tunnel',
+      remoteAccessPort: '監聽連接埠',
+      remoteAccessHostName: '主機顯示名稱',
+      remoteAccessAdvSummary: '進階本機轉發選項',
+      remoteAccessBindHost: '監聽主機',
+      remoteAccessAllowLoopbackHttp: '允許迴環明文 HTTP（allowInsecureLoopbackHttp）',
+      remoteAccessAllowRewrittenHost: '允許本機改寫 Host 標頭（allowRewrittenLocalHost）',
+      remoteAccessAllowUntrustedProxy: '允許非標準 HTTPS 代理（allowUntrustedHttpsProxy）',
+      remoteAccessSaveBtn: '儲存並套用',
+      remoteAccessSavingBtn: '套用中...',
+      remoteAccessSavedOnToast: (origin) =>
+        origin ? `遠端閘道已啟動（${origin}）` : '遠端閘道已啟動',
+      remoteAccessSavedOffToast: '遠端存取已關閉並釋放連接埠',
+      remoteAccessSaveErr: '儲存或啟動遠端存取閘道失敗',
+      remoteAccessRoleControl: 'control（完整總控）',
+      remoteAccessRoleReadonly: 'readonly（僅檢視）',
+      remoteAccessPairShortCode: '啟用 8 位短碼',
+      remoteAccessPairBtn: '產生配對 QR 碼',
+      remoteAccessPairingBtn: '產生中...',
+      remoteAccessPairNeedRunningErr: '請先啟用並儲存有效遠端設定後再產生配對 QR 碼。',
+      remoteAccessPairErr: '產生配對 QR 碼失敗',
+      remoteAccessDevicesTitle: '已授權裝置',
+      remoteAccessRefreshBtn: '重新整理',
+      remoteAccessRevokeAllBtn: '撤銷全部',
+      remoteAccessDevicesEmpty: '尚未配對任何遠端裝置。',
+      remoteAccessDeviceRevokeBtn: '撤銷',
+      remoteAccessDeviceRevokedBadge: '已撤銷',
+      remoteAccessDeviceMeta: (platform, lastSeen, expires) =>
+        `平台: ${platform} | 最近活躍: ${lastSeen} | 到期: ${expires}`,
+      remoteAccessRevokeDoneToast: '已撤銷該遠端裝置存取權限',
+      remoteAccessRevokeAllDoneToast: (count) => `已撤銷全部 ${count} 台遠端裝置工作階段`,
+      remoteAccessRevokeErr: '撤銷遠端裝置失敗',
+      remoteAccessRevokeAllTitle: '確認撤銷全部遠端裝置？',
+      remoteAccessRevokeAllDesc: '所有已授權瀏覽器工作階段與 iOS 用戶端權杖將立即失效，須重新掃碼配對。',
+      remoteAccessRevokeAllConfirm: '確認撤銷全部',
+      remotePairModalTitle: '遠端裝置配對（5 分鐘有效）',
+      remotePairModalDesc: '以下憑證僅一次性有效，請勿將 QR 碼或配對連結分享給他人。',
+      remotePairModalTabIos: 'iOS 用戶端掃碼（多機 JSON）',
+      remotePairModalTabWeb: '瀏覽器掃碼（#p= 連結）',
+      remotePairModalExpired: '已過期（請關閉後重新產生）',
+      remotePairModalMeta: (role, origin) => `權限: ${role} | 閘道入口: ${origin}`,
+      remotePairModalCopyCode: '複製短碼',
+      remotePairModalCopyUrl: '複製連結',
+      remotePairModalCopiedToast: '已複製到剪貼簿',
+      remotePairModalCloseBtn: '關閉',
     },
   };
 
@@ -10466,6 +10637,53 @@
   const elSettingsInheritNote = document.getElementById('settings-inherit-note');
   const elUpdateCard = document.getElementById('settings-update-card');
   const elUpdateBadge = document.getElementById('update-status-badge');
+  const elRemoteAccessCard = document.getElementById('settings-remote-access-card');
+  const elRemoteAccessTitle = document.getElementById('lbl-remote-access-title');
+  const elRemoteAccessDesc = document.getElementById('lbl-remote-access-desc');
+  const elRemoteAccessStatusPill = document.getElementById('remote-access-status-pill');
+  const elRemoteAccessEnabled = document.getElementById('remote-access-enabled');
+  const elRemoteAccessSecurityNote = document.getElementById('lbl-remote-security-note');
+  const elRemoteAccessPublicOrigin = document.getElementById('remote-access-public-origin');
+  const elLblRemotePublicOrigin = document.getElementById('lbl-remote-public-origin');
+  const elRemoteAccessTrustedProxy = document.getElementById('remote-access-trusted-proxy');
+  const elLblRemoteTrustedProxy = document.getElementById('lbl-remote-trusted-proxy');
+  const elRemoteAccessPort = document.getElementById('remote-access-port');
+  const elLblRemotePort = document.getElementById('lbl-remote-port');
+  const elRemoteAccessHostName = document.getElementById('remote-access-host-name');
+  const elLblRemoteHostName = document.getElementById('lbl-remote-host-name');
+  const elLblRemoteAdvSummary = document.getElementById('lbl-remote-advanced-summary');
+  const elRemoteAccessBindHost = document.getElementById('remote-access-bind-host');
+  const elLblRemoteBindHost = document.getElementById('lbl-remote-bind-host');
+  const elRemoteAccessAllowLoopbackHttp = document.getElementById('remote-access-allow-loopback-http');
+  const elLblRemoteAllowLoopbackHttp = document.getElementById('lbl-remote-allow-loopback-http');
+  const elRemoteAccessAllowRewrittenHost = document.getElementById('remote-access-allow-rewritten-host');
+  const elLblRemoteAllowRewrittenHost = document.getElementById('lbl-remote-allow-rewritten-host');
+  const elRemoteAccessAllowUntrustedProxy = document.getElementById('remote-access-allow-untrusted-proxy');
+  const elLblRemoteAllowUntrustedProxy = document.getElementById('lbl-remote-allow-untrusted-proxy');
+  const elRemoteAccessErr = document.getElementById('remote-access-err');
+  const elBtnRemoteAccessSave = document.getElementById('btn-remote-access-save');
+  const elRemoteAccessPairRole = document.getElementById('remote-access-pair-role');
+  const elRemoteAccessPairShortCode = document.getElementById('remote-access-pair-shortcode');
+  const elLblRemotePairShortCode = document.getElementById('lbl-remote-pair-shortcode');
+  const elBtnRemoteAccessPair = document.getElementById('btn-remote-access-pair');
+  const elRemoteAccessStatusMsg = document.getElementById('remote-access-status-msg');
+  const elLblRemoteDevicesTitle = document.getElementById('lbl-remote-devices-title');
+  const elBtnRemoteAccessRefreshDevices = document.getElementById('btn-remote-access-refresh-devices');
+  const elBtnRemoteAccessRevokeAll = document.getElementById('btn-remote-access-revoke-all');
+  const elRemoteAccessDevicesEmpty = document.getElementById('remote-access-devices-empty');
+  const elRemoteAccessDevicesList = document.getElementById('remote-access-devices-list');
+  const elModalRemotePairBox = document.getElementById('pt-modal-remote-pair-box');
+  const elBtnModalPairTabIos = document.getElementById('btn-pt-modal-pair-tab-ios');
+  const elBtnModalPairTabWeb = document.getElementById('btn-pt-modal-pair-tab-web');
+  const elModalRemotePairBar = document.getElementById('pt-modal-remote-pair-bar');
+  const elModalRemotePairCountdown = document.getElementById('pt-modal-remote-pair-countdown');
+  const elModalRemotePairSvg = document.getElementById('pt-modal-remote-pair-svg');
+  const elModalRemotePairMeta = document.getElementById('pt-modal-remote-pair-meta');
+  const elModalRemotePairShortCodeRow = document.getElementById('pt-modal-remote-pair-shortcode-row');
+  const elModalRemotePairShortCode = document.getElementById('pt-modal-remote-pair-shortcode');
+  const elBtnModalRemoteCopyCode = document.getElementById('btn-pt-modal-remote-copy-code');
+  const elModalRemotePairUrl = document.getElementById('pt-modal-remote-pair-url');
+  const elBtnModalRemoteCopyUrl = document.getElementById('btn-pt-modal-remote-copy-url');
   const elBtnChannelStable = document.getElementById('btn-channel-stable');
   const elBtnChannelDev = document.getElementById('btn-channel-dev');
   const elBtnUpdateCheck = document.getElementById('btn-update-check');
@@ -12147,6 +12365,17 @@
     ) {
       syncTodoAdvanceModalLocale();
     }
+    if (typeof syncRemoteAccessCardLocale === 'function') {
+      syncRemoteAccessCardLocale();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      (activeModalCtx?.mode === 'remote_pair' || activeModalCtx?.mode === 'remote_revoke_all') &&
+      !activeModalCtx.busy &&
+      typeof syncRemoteAccessModalLocale === 'function'
+    ) {
+      syncRemoteAccessModalLocale();
+    }
     if (
       typeof todoSlashMenuOpen !== 'undefined' &&
       todoSlashMenuOpen &&
@@ -12709,6 +12938,29 @@
         : typeof document !== 'undefined' && typeof document.getElementById === 'function'
           ? document.getElementById('pt-modal-alt')
           : null;
+    if (typeof elModalRemotePairBox !== 'undefined' && elModalRemotePairBox) {
+      elModalRemotePairBox.hidden = activeModalCtx.mode !== 'remote_pair';
+    }
+    if (activeModalCtx.mode === 'remote_pair') {
+      if (modalAltBtn) modalAltBtn.hidden = true;
+      elModalConfirm.hidden = true;
+      elModalConfirm.disabled = true;
+      elModalCancel.hidden = false;
+      elModalCancel.disabled = Boolean(activeModalCtx.busy);
+      elModalCancel.textContent = L().remotePairModalCloseBtn;
+      return;
+    }
+    if (activeModalCtx.mode === 'remote_revoke_all') {
+      if (modalAltBtn) modalAltBtn.hidden = true;
+      elModalConfirm.hidden = false;
+      elModalConfirm.disabled = Boolean(activeModalCtx.busy);
+      elModalConfirm.textContent = L().remoteAccessRevokeAllConfirm;
+      elModalCancel.hidden = false;
+      elModalCancel.disabled = Boolean(activeModalCtx.busy);
+      elModalCancel.textContent = L().cancel;
+      return;
+    }
+    elModalConfirm.hidden = false;
     if (activeModalCtx.mode !== 'coord_task_archive' && modalAltBtn) {
       modalAltBtn.hidden = true;
       modalAltBtn.textContent = '';
@@ -13216,6 +13468,12 @@
   }
 
   function closePtModal(force = false) {
+    if (typeof clearRemotePairCountdownTimer === 'function') {
+      clearRemotePairCountdownTimer();
+    }
+    if (typeof elModalRemotePairBox !== 'undefined' && elModalRemotePairBox) {
+      elModalRemotePairBox.hidden = true;
+    }
     if (!activeModalCtx) return;
     if (activeModalCtx.busy && !force) return;
     if (activeModalCtx.triggerBtn) {
@@ -30572,6 +30830,596 @@
       typeof serverCapabilities !== 'undefined' &&
       serverCapabilities.has('hot_reload_mcp')
     );
+  }
+
+  function supportsRemoteAccessGateway() {
+    if (typeof window !== 'undefined' && window.sidecar?.__isAptRemoteShim === true) {
+      return false;
+    }
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('remote_access_gateway')
+    );
+  }
+
+  let remoteAccessStatusData = null;
+  let remoteAccessDevicesData = [];
+  let remoteAccessDirtyByUser = false;
+  let remoteAccessSaving = false;
+  let remoteAccessPairingLoading = false;
+  let remoteAccessStatusToastTimer = null;
+  let remotePairCountdownTimer = null;
+  let activeRemotePairTab = 'ios';
+
+  function clearRemotePairCountdownTimer() {
+    if (remotePairCountdownTimer) {
+      clearInterval(remotePairCountdownTimer);
+      remotePairCountdownTimer = null;
+    }
+  }
+
+  function formatRemotePairCountdown(msLeft) {
+    const clamped = Math.max(0, Math.floor(msLeft / 1000));
+    const mm = String(Math.floor(clamped / 60)).padStart(2, '0');
+    const ss = String(clamped % 60).padStart(2, '0');
+    return `${mm}:${ss}`;
+  }
+
+  function renderSafeQrSvgMarkup(container, rawSvg) {
+    if (!container) return;
+    container.textContent = '';
+    const markup = String(rawSvg || '').trim();
+    if (!markup || typeof DOMParser === 'undefined') return;
+    try {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(markup, 'image/svg+xml');
+      const root = doc?.documentElement;
+      if (!root || root.tagName.toLowerCase() !== 'svg') return;
+      if (root.querySelector('script')) return;
+      container.appendChild(document.importNode(root, true));
+    } catch {
+      // Ignore malformed SVG
+    }
+  }
+
+  async function requestRemoteAccessApi(path, { method = 'GET', body = null, timeoutMs = 12000 } = {}) {
+    const doFetch = (typeof window !== 'undefined' && window.sidecar?.fetch) || fetch;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const headers = body !== null && body !== undefined ? { 'Content-Type': 'application/json' } : {};
+      const res = await doFetch(path, {
+        method,
+        headers,
+        body: body !== null && body !== undefined ? JSON.stringify(body) : undefined,
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      });
+      const json = await res.json().catch(() => null);
+      return { ok: res.ok && Boolean(json?.ok), status: res.status, json };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  function setRemoteAccessCardError(msg) {
+    if (!elRemoteAccessErr) return;
+    const text = String(msg || '').trim();
+    elRemoteAccessErr.textContent = text;
+    elRemoteAccessErr.hidden = !text;
+  }
+
+  function flashRemoteAccessCardStatus(msg, tone = 'ok') {
+    if (!elRemoteAccessStatusMsg) return;
+    if (remoteAccessStatusToastTimer) {
+      clearTimeout(remoteAccessStatusToastTimer);
+      remoteAccessStatusToastTimer = null;
+    }
+    const text = String(msg || '').trim();
+    elRemoteAccessStatusMsg.textContent = text;
+    elRemoteAccessStatusMsg.classList.toggle('err', tone === 'err');
+    elRemoteAccessStatusMsg.classList.toggle('show', Boolean(text));
+    if (text) {
+      remoteAccessStatusToastTimer = setTimeout(() => {
+        if (elRemoteAccessStatusMsg) {
+          elRemoteAccessStatusMsg.classList.remove('show');
+          elRemoteAccessStatusMsg.textContent = '';
+        }
+      }, 3200);
+    }
+  }
+
+  function formatRemoteDeviceTime(rawIso) {
+    const raw = String(rawIso || '').trim();
+    if (!raw) return '-';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return raw;
+    return d.toLocaleString();
+  }
+
+  function syncRemoteAccessCardLocale() {
+    const t = L();
+    if (elRemoteAccessTitle) elRemoteAccessTitle.textContent = t.remoteAccessTitle;
+    if (elRemoteAccessDesc) elRemoteAccessDesc.textContent = t.remoteAccessDesc;
+    if (elRemoteAccessSecurityNote) elRemoteAccessSecurityNote.textContent = t.remoteAccessSecurityNote;
+    if (elLblRemotePublicOrigin) elLblRemotePublicOrigin.textContent = t.remoteAccessPublicOrigin;
+    if (elLblRemoteTrustedProxy) elLblRemoteTrustedProxy.textContent = t.remoteAccessTrustedProxy;
+    if (elRemoteAccessTrustedProxy?.options?.length >= 3) {
+      elRemoteAccessTrustedProxy.options[0].textContent = t.remoteAccessProxyNone;
+      elRemoteAccessTrustedProxy.options[1].textContent = t.remoteAccessProxyTailscale;
+      elRemoteAccessTrustedProxy.options[2].textContent = t.remoteAccessProxyCloudflare;
+    }
+    if (elLblRemotePort) elLblRemotePort.textContent = t.remoteAccessPort;
+    if (elLblRemoteHostName) elLblRemoteHostName.textContent = t.remoteAccessHostName;
+    if (elLblRemoteAdvSummary) elLblRemoteAdvSummary.textContent = t.remoteAccessAdvSummary;
+    if (elLblRemoteBindHost) elLblRemoteBindHost.textContent = t.remoteAccessBindHost;
+    if (elLblRemoteAllowLoopbackHttp) elLblRemoteAllowLoopbackHttp.textContent = t.remoteAccessAllowLoopbackHttp;
+    if (elLblRemoteAllowRewrittenHost) elLblRemoteAllowRewrittenHost.textContent = t.remoteAccessAllowRewrittenHost;
+    if (elLblRemoteAllowUntrustedProxy) elLblRemoteAllowUntrustedProxy.textContent = t.remoteAccessAllowUntrustedProxy;
+    if (elBtnRemoteAccessSave) {
+      elBtnRemoteAccessSave.textContent = remoteAccessSaving ? t.remoteAccessSavingBtn : t.remoteAccessSaveBtn;
+    }
+    if (elRemoteAccessPairRole?.options?.length >= 2) {
+      elRemoteAccessPairRole.options[0].textContent = t.remoteAccessRoleControl;
+      elRemoteAccessPairRole.options[1].textContent = t.remoteAccessRoleReadonly;
+    }
+    if (elLblRemotePairShortCode) elLblRemotePairShortCode.textContent = t.remoteAccessPairShortCode;
+    if (elBtnRemoteAccessPair) {
+      elBtnRemoteAccessPair.textContent = remoteAccessPairingLoading ? t.remoteAccessPairingBtn : t.remoteAccessPairBtn;
+    }
+    if (elLblRemoteDevicesTitle) elLblRemoteDevicesTitle.textContent = t.remoteAccessDevicesTitle;
+    if (elBtnRemoteAccessRefreshDevices) elBtnRemoteAccessRefreshDevices.textContent = t.remoteAccessRefreshBtn;
+    if (elBtnRemoteAccessRevokeAll) elBtnRemoteAccessRevokeAll.textContent = t.remoteAccessRevokeAllBtn;
+    if (elRemoteAccessDevicesEmpty) elRemoteAccessDevicesEmpty.textContent = t.remoteAccessDevicesEmpty;
+    renderRemoteAccessStatusBadge();
+    renderRemoteAccessDevicesList();
+  }
+
+  function renderRemoteAccessStatusBadge() {
+    if (!elRemoteAccessStatusPill) return;
+    const t = L();
+    const runtime = remoteAccessStatusData?.runtime || {};
+    const cfg = remoteAccessStatusData?.config || {};
+    const isRunning = Boolean(runtime.running);
+    const hasErr = Boolean(runtime.lastError) && !isRunning;
+    elRemoteAccessStatusPill.classList?.toggle?.('is-running', isRunning);
+    elRemoteAccessStatusPill.classList?.toggle?.('is-error', hasErr);
+    if (isRunning) {
+      const addr = runtime.origin || `${runtime.host || cfg.host || '127.0.0.1'}:${runtime.port || cfg.port || 47821}`;
+      elRemoteAccessStatusPill.textContent = t.remoteAccessStateRunning(addr);
+    } else if (hasErr) {
+      elRemoteAccessStatusPill.textContent = t.remoteAccessStateError;
+    } else {
+      elRemoteAccessStatusPill.textContent = t.remoteAccessStateOff;
+    }
+  }
+
+  function renderRemoteAccessDevicesList() {
+    if (!elRemoteAccessDevicesList || !elRemoteAccessDevicesEmpty) return;
+    const t = L();
+    const list = Array.isArray(remoteAccessDevicesData) ? remoteAccessDevicesData : [];
+    const activeDevices = list.filter((d) => !d.isRevoked && !d.revokedAt);
+    if (elBtnRemoteAccessRevokeAll) {
+      elBtnRemoteAccessRevokeAll.hidden = activeDevices.length === 0;
+    }
+    elRemoteAccessDevicesList.textContent = '';
+    elRemoteAccessDevicesEmpty.hidden = list.length > 0;
+
+    for (const dev of list) {
+      const row = document.createElement('div');
+      row.className = 'remote-device-row';
+
+      const main = document.createElement('div');
+      main.className = 'remote-device-main';
+
+      const head = document.createElement('div');
+      head.className = 'remote-device-head';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'remote-device-name';
+      nameEl.textContent = String(dev.name || dev.id || 'Device');
+      head.appendChild(nameEl);
+
+      const roleBadge = document.createElement('span');
+      roleBadge.className = 'badge';
+      roleBadge.textContent = String(dev.role || 'readonly');
+      head.appendChild(roleBadge);
+
+      if (dev.isRevoked || dev.revokedAt) {
+        const revBadge = document.createElement('span');
+        revBadge.className = 'badge';
+        revBadge.textContent = t.remoteAccessDeviceRevokedBadge;
+        head.appendChild(revBadge);
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'remote-device-meta';
+      meta.textContent = t.remoteAccessDeviceMeta(
+        String(dev.platform || 'web'),
+        formatRemoteDeviceTime(dev.lastSeenAt || dev.createdAt),
+        formatRemoteDeviceTime(dev.expiresAt),
+      );
+
+      main.appendChild(head);
+      main.appendChild(meta);
+      row.appendChild(main);
+
+      if (!dev.isRevoked && !dev.revokedAt) {
+        const revokeBtn = document.createElement('button');
+        revokeBtn.type = 'button';
+        revokeBtn.className = 'row-act danger';
+        revokeBtn.textContent = t.remoteAccessDeviceRevokeBtn;
+        revokeBtn.addEventListener('click', () => {
+          void revokeSingleRemoteDevice(dev.id);
+        });
+        row.appendChild(revokeBtn);
+      }
+
+      elRemoteAccessDevicesList.appendChild(row);
+    }
+  }
+
+  function renderRemoteAccessCard(syncInputs = false) {
+    if (!elRemoteAccessCard) return;
+    const isProjectScope = typeof settingsScope !== 'undefined' && settingsScope === 'project';
+    const supported = supportsRemoteAccessGateway() && !isProjectScope;
+    elRemoteAccessCard.hidden = !supported;
+    if (!supported) return;
+
+    const cfg = remoteAccessStatusData?.config || {
+      enabled: false,
+      host: '127.0.0.1',
+      port: 47821,
+      publicOrigin: '',
+      trustedProxy: 'none',
+      allowInsecureLoopbackHttp: false,
+      allowRewrittenLocalHost: false,
+      allowUntrustedHttpsProxy: false,
+      hostName: '',
+    };
+
+    if (syncInputs && !remoteAccessDirtyByUser) {
+      if (elRemoteAccessEnabled) elRemoteAccessEnabled.checked = Boolean(cfg.enabled);
+      if (elRemoteAccessPublicOrigin) elRemoteAccessPublicOrigin.value = String(cfg.publicOrigin || '');
+      if (elRemoteAccessTrustedProxy) elRemoteAccessTrustedProxy.value = String(cfg.trustedProxy || 'none');
+      if (elRemoteAccessPort) elRemoteAccessPort.value = String(cfg.port || 47821);
+      if (elRemoteAccessHostName) elRemoteAccessHostName.value = String(cfg.hostName || '');
+      if (elRemoteAccessBindHost) elRemoteAccessBindHost.value = String(cfg.host || '127.0.0.1');
+      if (elRemoteAccessAllowLoopbackHttp) {
+        elRemoteAccessAllowLoopbackHttp.checked = Boolean(cfg.allowInsecureLoopbackHttp);
+      }
+      if (elRemoteAccessAllowRewrittenHost) {
+        elRemoteAccessAllowRewrittenHost.checked = Boolean(cfg.allowRewrittenLocalHost);
+      }
+      if (elRemoteAccessAllowUntrustedProxy) {
+        elRemoteAccessAllowUntrustedProxy.checked = Boolean(cfg.allowUntrustedHttpsProxy);
+      }
+    }
+
+    const runtime = remoteAccessStatusData?.runtime || {};
+    if (elBtnRemoteAccessPair) {
+      elBtnRemoteAccessPair.disabled = remoteAccessPairingLoading || !runtime.running;
+    }
+    syncRemoteAccessCardLocale();
+  }
+
+  async function loadRemoteAccessSettingsData({ syncInputs = false } = {}) {
+    if (!supportsRemoteAccessGateway()) {
+      renderRemoteAccessCard(false);
+      return;
+    }
+    try {
+      const [statusRes, devRes] = await Promise.all([
+        requestRemoteAccessApi('/api/remote_access_status', { method: 'GET' }),
+        requestRemoteAccessApi('/api/remote_access_devices', { method: 'GET' }),
+      ]);
+      if (statusRes.ok && statusRes.json) {
+        remoteAccessStatusData = {
+          config: statusRes.json.config || {},
+          runtime: statusRes.json.runtime || {},
+        };
+      }
+      if (devRes.ok && Array.isArray(devRes.json?.devices)) {
+        remoteAccessDevicesData = devRes.json.devices;
+      }
+      renderRemoteAccessCard(syncInputs);
+    } catch {
+      renderRemoteAccessCard(false);
+    }
+  }
+
+  function collectRemoteAccessFormPayload() {
+    const portRaw = Number(elRemoteAccessPort ? elRemoteAccessPort.value : 47821);
+    return {
+      enabled: Boolean(elRemoteAccessEnabled?.checked),
+      host: String(elRemoteAccessBindHost?.value || '127.0.0.1').trim() || '127.0.0.1',
+      port: Number.isInteger(portRaw) && portRaw >= 0 && portRaw <= 65535 ? portRaw : 47821,
+      publicOrigin: String(elRemoteAccessPublicOrigin?.value || '').trim(),
+      trustedProxy: String(elRemoteAccessTrustedProxy?.value || 'none').trim().toLowerCase() || 'none',
+      hostName: String(elRemoteAccessHostName?.value || '').trim(),
+      allowInsecureLoopbackHttp: Boolean(elRemoteAccessAllowLoopbackHttp?.checked),
+      allowRewrittenLocalHost: Boolean(elRemoteAccessAllowRewrittenHost?.checked),
+      allowUntrustedHttpsProxy: Boolean(elRemoteAccessAllowUntrustedProxy?.checked),
+    };
+  }
+
+  async function saveRemoteAccessSettings() {
+    if (remoteAccessSaving || !supportsRemoteAccessGateway()) return;
+    remoteAccessSaving = true;
+    setRemoteAccessCardError('');
+    syncRemoteAccessCardLocale();
+    if (elBtnRemoteAccessSave) elBtnRemoteAccessSave.disabled = true;
+
+    try {
+      const payload = collectRemoteAccessFormPayload();
+      const res = await requestRemoteAccessApi('/api/remote_access_save', {
+        method: 'POST',
+        body: { remoteAccess: payload },
+      });
+      if (res.json?.config || res.json?.runtime) {
+        remoteAccessStatusData = {
+          config: res.json.config || payload,
+          runtime: res.json.runtime || {},
+        };
+      }
+      if (!res.ok) {
+        remoteAccessDirtyByUser = false;
+        renderRemoteAccessCard(true);
+        const errMsg = String(res.json?.error || L().remoteAccessSaveErr);
+        setRemoteAccessCardError(errMsg);
+        flashRemoteAccessCardStatus(errMsg, 'err');
+        return;
+      }
+      remoteAccessDirtyByUser = false;
+      renderRemoteAccessCard(true);
+      const t = L();
+      const msg = res.json?.config?.enabled
+        ? t.remoteAccessSavedOnToast(res.json?.runtime?.origin || res.json?.config?.publicOrigin || '')
+        : t.remoteAccessSavedOffToast;
+      flashRemoteAccessCardStatus(msg, 'ok');
+    } catch (err) {
+      const msg = String(err?.message || L().remoteAccessSaveErr);
+      setRemoteAccessCardError(msg);
+      flashRemoteAccessCardStatus(msg, 'err');
+    } finally {
+      remoteAccessSaving = false;
+      if (elBtnRemoteAccessSave) elBtnRemoteAccessSave.disabled = false;
+      syncRemoteAccessCardLocale();
+    }
+  }
+
+  function renderRemotePairModalContent() {
+    if (!activeModalCtx || activeModalCtx.mode !== 'remote_pair') return;
+    const t = L();
+    const pair = activeModalCtx.pairing || {};
+    const isIos = activeRemotePairTab !== 'web';
+    if (elBtnModalPairTabIos) {
+      elBtnModalPairTabIos.classList.toggle('active', isIos);
+      elBtnModalPairTabIos.setAttribute('aria-selected', String(isIos));
+      elBtnModalPairTabIos.textContent = t.remotePairModalTabIos;
+    }
+    if (elBtnModalPairTabWeb) {
+      elBtnModalPairTabWeb.classList.toggle('active', !isIos);
+      elBtnModalPairTabWeb.setAttribute('aria-selected', String(!isIos));
+      elBtnModalPairTabWeb.textContent = t.remotePairModalTabWeb;
+    }
+    renderSafeQrSvgMarkup(elModalRemotePairSvg, isIos ? pair.iosQrSvg : pair.webQrSvg);
+    if (elModalRemotePairMeta) {
+      elModalRemotePairMeta.textContent = t.remotePairModalMeta(
+        String(pair.role || 'control'),
+        String(pair.origin || ''),
+      );
+    }
+    if (elModalRemotePairShortCodeRow && elModalRemotePairShortCode) {
+      const code = String(pair.shortCode || '').trim();
+      elModalRemotePairShortCodeRow.hidden = !code;
+      elModalRemotePairShortCode.textContent = code;
+    }
+    if (elModalRemotePairUrl) {
+      elModalRemotePairUrl.textContent = String(pair.pairUrl || '');
+    }
+    if (elBtnModalRemoteCopyCode) elBtnModalRemoteCopyCode.textContent = t.remotePairModalCopyCode;
+    if (elBtnModalRemoteCopyUrl) elBtnModalRemoteCopyUrl.textContent = t.remotePairModalCopyUrl;
+  }
+
+  function updateRemotePairModalCountdown() {
+    if (!activeModalCtx || activeModalCtx.mode !== 'remote_pair') {
+      clearRemotePairCountdownTimer();
+      return;
+    }
+    const expiresAtMs = Date.parse(String(activeModalCtx.pairing?.expiresAt || ''));
+    const createdAtMs = Number(activeModalCtx.openedAtMs || Date.now());
+    const totalMs = Math.max(1000, Number.isFinite(expiresAtMs) ? expiresAtMs - createdAtMs : 300_000);
+    const remainMs = Number.isFinite(expiresAtMs) ? Math.max(0, expiresAtMs - Date.now()) : 0;
+    if (elModalRemotePairBar) {
+      const pct = Math.max(0, Math.min(100, (remainMs / totalMs) * 100));
+      elModalRemotePairBar.style.width = `${pct.toFixed(1)}%`;
+    }
+    if (elModalRemotePairCountdown) {
+      elModalRemotePairCountdown.textContent =
+        remainMs > 0 ? formatRemotePairCountdown(remainMs) : L().remotePairModalExpired;
+    }
+    if (remainMs <= 0) {
+      clearRemotePairCountdownTimer();
+    }
+  }
+
+  function syncRemoteAccessModalLocale() {
+    if (!activeModalCtx) return;
+    const t = L();
+    if (activeModalCtx.mode === 'remote_pair') {
+      if (elModalTitle) elModalTitle.textContent = t.remotePairModalTitle;
+      if (elModalDesc) elModalDesc.textContent = t.remotePairModalDesc;
+      renderRemotePairModalContent();
+      updateRemotePairModalCountdown();
+      syncModalConfirmButton();
+    } else if (activeModalCtx.mode === 'remote_revoke_all') {
+      if (elModalTitle) elModalTitle.textContent = t.remoteAccessRevokeAllTitle;
+      if (elModalDesc) elModalDesc.textContent = t.remoteAccessRevokeAllDesc;
+      syncModalConfirmButton();
+    }
+  }
+
+  async function openRemoteAccessPairModal() {
+    if (remoteAccessPairingLoading || !supportsRemoteAccessGateway()) return;
+    if (!remoteAccessStatusData?.runtime?.running) {
+      setRemoteAccessCardError(L().remoteAccessPairNeedRunningErr);
+      return;
+    }
+    remoteAccessPairingLoading = true;
+    setRemoteAccessCardError('');
+    syncRemoteAccessCardLocale();
+    if (elBtnRemoteAccessPair) elBtnRemoteAccessPair.disabled = true;
+
+    try {
+      const role = elRemoteAccessPairRole?.value === 'readonly' ? 'readonly' : 'control';
+      const enableShortCode = Boolean(elRemoteAccessPairShortCode ? elRemoteAccessPairShortCode.checked : true);
+      const res = await requestRemoteAccessApi('/api/remote_access_pair', {
+        method: 'POST',
+        body: { role, enableShortCode },
+      });
+      if (!res.ok || !res.json) {
+        const errMsg = String(res.json?.error || L().remoteAccessPairErr);
+        setRemoteAccessCardError(errMsg);
+        flashRemoteAccessCardStatus(errMsg, 'err');
+        return;
+      }
+
+      if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+      activeRemotePairTab = 'ios';
+      activeModalCtx = {
+        mode: 'remote_pair',
+        pairing: res.json,
+        openedAtMs: Date.now(),
+        busy: false,
+      };
+      if (elModalThread) elModalThread.textContent = '';
+      if (elModalErr) {
+        elModalErr.hidden = true;
+        elModalErr.textContent = '';
+      }
+      if (elModalRemotePairBox) elModalRemotePairBox.hidden = false;
+      syncRemoteAccessModalLocale();
+      elModalBackdrop.hidden = false;
+      clearRemotePairCountdownTimer();
+      remotePairCountdownTimer = setInterval(updateRemotePairModalCountdown, 1000);
+    } catch (err) {
+      const msg = String(err?.message || L().remoteAccessPairErr);
+      setRemoteAccessCardError(msg);
+      flashRemoteAccessCardStatus(msg, 'err');
+    } finally {
+      remoteAccessPairingLoading = false;
+      if (elBtnRemoteAccessPair) {
+        elBtnRemoteAccessPair.disabled = !remoteAccessStatusData?.runtime?.running;
+      }
+      syncRemoteAccessCardLocale();
+    }
+  }
+
+  async function revokeSingleRemoteDevice(deviceId) {
+    if (!deviceId || !supportsRemoteAccessGateway()) return;
+    setRemoteAccessCardError('');
+    try {
+      const res = await requestRemoteAccessApi('/api/remote_access_revoke', {
+        method: 'POST',
+        body: { deviceId },
+      });
+      if (Array.isArray(res.json?.devices)) {
+        remoteAccessDevicesData = res.json.devices;
+        renderRemoteAccessDevicesList();
+      }
+      if (!res.ok) {
+        flashRemoteAccessCardStatus(String(res.json?.error || L().remoteAccessRevokeErr), 'err');
+        return;
+      }
+      flashRemoteAccessCardStatus(L().remoteAccessRevokeDoneToast, 'ok');
+    } catch (err) {
+      flashRemoteAccessCardStatus(String(err?.message || L().remoteAccessRevokeErr), 'err');
+    }
+  }
+
+  function openRevokeAllRemoteDevicesModal() {
+    if (!supportsRemoteAccessGateway()) return;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    activeModalCtx = {
+      mode: 'remote_revoke_all',
+      busy: false,
+    };
+    if (elModalThread) elModalThread.textContent = '';
+    if (elModalErr) {
+      elModalErr.hidden = true;
+      elModalErr.textContent = '';
+    }
+    syncRemoteAccessModalLocale();
+    elModalBackdrop.hidden = false;
+  }
+
+  function initSettingsRemoteAccessDomEvents() {
+    const dirtyInputs = [
+      elRemoteAccessEnabled,
+      elRemoteAccessPublicOrigin,
+      elRemoteAccessTrustedProxy,
+      elRemoteAccessPort,
+      elRemoteAccessHostName,
+      elRemoteAccessBindHost,
+      elRemoteAccessAllowLoopbackHttp,
+      elRemoteAccessAllowRewrittenHost,
+      elRemoteAccessAllowUntrustedProxy,
+    ];
+    for (const el of dirtyInputs) {
+      if (!el) continue;
+      const evtName = el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input';
+      el.addEventListener(evtName, () => {
+        remoteAccessDirtyByUser = true;
+      });
+    }
+    if (elBtnRemoteAccessSave) {
+      elBtnRemoteAccessSave.addEventListener('click', () => {
+        void saveRemoteAccessSettings();
+      });
+    }
+    if (elBtnRemoteAccessPair) {
+      elBtnRemoteAccessPair.addEventListener('click', () => {
+        void openRemoteAccessPairModal();
+      });
+    }
+    if (elBtnRemoteAccessRefreshDevices) {
+      elBtnRemoteAccessRefreshDevices.addEventListener('click', () => {
+        void loadRemoteAccessSettingsData({ syncInputs: false });
+      });
+    }
+    if (elBtnRemoteAccessRevokeAll) {
+      elBtnRemoteAccessRevokeAll.addEventListener('click', () => {
+        openRevokeAllRemoteDevicesModal();
+      });
+    }
+    if (elBtnModalPairTabIos) {
+      elBtnModalPairTabIos.addEventListener('click', () => {
+        activeRemotePairTab = 'ios';
+        renderRemotePairModalContent();
+      });
+    }
+    if (elBtnModalPairTabWeb) {
+      elBtnModalPairTabWeb.addEventListener('click', () => {
+        activeRemotePairTab = 'web';
+        renderRemotePairModalContent();
+      });
+    }
+    if (elBtnModalRemoteCopyCode) {
+      elBtnModalRemoteCopyCode.addEventListener('click', () => {
+        const text = String(activeModalCtx?.pairing?.shortCode || '');
+        if (!text) return;
+        void copyText(text, L().remotePairModalCopyCode);
+        flashToast(L().remotePairModalCopiedToast, 'ok', 2000);
+      });
+    }
+    if (elBtnModalRemoteCopyUrl) {
+      elBtnModalRemoteCopyUrl.addEventListener('click', () => {
+        const text = String(activeModalCtx?.pairing?.pairUrl || '');
+        if (!text) return;
+        void copyText(text, L().remotePairModalCopyUrl);
+        flashToast(L().remotePairModalCopiedToast, 'ok', 2000);
+      });
+    }
   }
 
   function getThreadEngine(th) {
@@ -52351,6 +53199,9 @@
   }
 
   function renderSettingsScreen(syncInputs = false) {
+    if (typeof renderRemoteAccessCard === 'function') {
+      renderRemoteAccessCard(syncInputs);
+    }
     if (!elSettingsScreen) return;
     const t = L();
     const eff = getCurrentEffectiveSettings();
@@ -52861,6 +53712,12 @@
   }
 
   function openSettingsScreen(opts = {}) {
+    if (typeof setRemoteAccessCardError === 'function') {
+      setRemoteAccessCardError('');
+    }
+    if (typeof loadRemoteAccessSettingsData === 'function') {
+      void loadRemoteAccessSettingsData({ syncInputs: true });
+    }
     if (!elSettingsScreen) return;
     if (typeof openThreadId !== 'undefined' && openThreadId) {
       closeThreadDrawer({ refresh: false });
@@ -53039,6 +53896,10 @@
   }
 
   function closeSettingsScreen() {
+    remoteAccessDirtyByUser = false;
+    if (typeof setRemoteAccessCardError === 'function') {
+      setRemoteAccessCardError('');
+    }
     if (!elSettingsScreen) return;
     clearToast({ target: 'settings' });
     if (typeof clearDossierAutoToast === 'function') clearDossierAutoToast();
@@ -72113,6 +72974,24 @@
         flashToast(L().dossierBgAppliedToast, 'ok', 3200);
         return;
       }
+      if (ctx.mode === 'remote_revoke_all') {
+        const res = await requestRemoteAccessApi('/api/remote_access_revoke', {
+          method: 'POST',
+          body: { all: true },
+        });
+        if (Array.isArray(res.json?.devices)) {
+          remoteAccessDevicesData = res.json.devices;
+          renderRemoteAccessDevicesList();
+        }
+        if (!res.ok) {
+          throw new Error(res.json?.error || L().remoteAccessRevokeErr);
+        }
+        if (activeModalCtx === ctx) closePtModal(true);
+        const cnt = Number(res.json?.revokedCount || 0);
+        flashRemoteAccessCardStatus(L().remoteAccessRevokeAllDoneToast(cnt), 'ok');
+        flashToast(L().remoteAccessRevokeAllDoneToast(cnt), 'ok', 2800);
+        return;
+      }
       if (ctx.mode === 'dossier_todo_delete') {
         if (
           typeof supportsTaskDossierTodoEdit !== 'function' ||
@@ -72336,6 +73215,24 @@
           }
           flashToast(err?.message || L().dossierActionFailed, 'err', 4200);
         }
+      }
+      if (ctx.mode === 'remote_revoke_all') {
+        const res = await requestRemoteAccessApi('/api/remote_access_revoke', {
+          method: 'POST',
+          body: { all: true },
+        });
+        if (Array.isArray(res.json?.devices)) {
+          remoteAccessDevicesData = res.json.devices;
+          renderRemoteAccessDevicesList();
+        }
+        if (!res.ok) {
+          throw new Error(res.json?.error || L().remoteAccessRevokeErr);
+        }
+        if (activeModalCtx === ctx) closePtModal(true);
+        const cnt = Number(res.json?.revokedCount || 0);
+        flashRemoteAccessCardStatus(L().remoteAccessRevokeAllDoneToast(cnt), 'ok');
+        flashToast(L().remoteAccessRevokeAllDoneToast(cnt), 'ok', 2800);
+        return;
       }
       if (ctx.mode === 'dossier_todo_delete') {
         const errPayload = err?.data && typeof err.data === 'object' ? err.data : null;
@@ -72823,6 +73720,9 @@
     elBtnSettingsReset.addEventListener('click', () => {
       submitSettingsSave(true);
     });
+  }
+  if (typeof initSettingsRemoteAccessDomEvents === 'function') {
+    initSettingsRemoteAccessDomEvents();
   }
 
   document.getElementById('btn-bind').addEventListener('click', async () => {

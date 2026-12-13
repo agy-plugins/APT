@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>APT 远程配对</title>
+  <link rel="stylesheet" href="/_r/shell.css" />
+  <script src="/_r/pair.js" defer></script>
+</head>
+<body class="pt-remote-body pt-pair-page">
+  <main class="pt-pair-wrap">
+    <section class="pt-pair-card" aria-labelledby="pair-title">
+      <header class="pt-pair-head">
+        <div class="pt-brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="10" rx="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+        </div>
+        <div>
+          <h1 id="pair-title" class="pt-pair-title">APT 远程访问配对</h1>
+          <p id="pair-subtitle" class="pt-pair-subtitle">仅一次性有效（5 分钟过期），通过加密网关连接宿主机总控。</p>
+        </div>
+      </header>
+
+      <div class="pt-pair-tabs" role="tablist" aria-label="配对方式">
+        <button type="button" id="tab-pair-token" class="pt-seg-btn is-active" role="tab" aria-selected="true">配对链接 / 二维码</button>
+        <button type="button" id="tab-pair-code" class="pt-seg-btn" role="tab" aria-selected="false">8 位短码手输</button>
+      </div>
+
+      <form id="pair-form" class="pt-pair-form" novalidate>
+        <div id="pair-token-panel" class="pt-pair-panel">
+          <div id="pair-token-status" class="pt-callout">正在读取一次性配对凭证…</div>
+          <div id="pair-manual-token-row" class="pt-field" hidden>
+            <label for="pair-token-input" class="pt-label">一次性配对令牌</label>
+            <input id="pair-token-input" type="password" class="pt-input" autocomplete="off" spellcheck="false" placeholder="粘贴或通过二维码打开 #p= 链接" />
+          </div>
+        </div>
+
+        <div id="pair-code-panel" class="pt-pair-panel" hidden>
+          <div class="pt-field">
+            <label for="pair-short-code" class="pt-label">8 位一次性配对短码</label>
+            <input id="pair-short-code" type="text" class="pt-input pt-input-code" maxlength="12" autocomplete="off" spellcheck="false" placeholder="例如：A7K9M2QX" />
+          </div>
+        </div>
+
+        <div class="pt-field">
+          <label for="pair-device-name" class="pt-label">设备名称（用于宿主机设备管理识别）</label>
+          <input id="pair-device-name" type="text" class="pt-input" maxlength="64" autocomplete="off" placeholder="例如：MacBook Safari / Office Chrome" />
+        </div>
+
+        <div id="pair-error" class="pt-error-box" role="alert" hidden></div>
+
+        <div class="pt-pair-actions">
+          <button type="submit" id="pair-submit-btn" class="pt-btn pt-btn-solid">配对并进入远程工作台</button>
+          <a href="/_r/shell" class="pt-btn pt-btn-ghost">已授权设备？进入工作台</a>
+        </div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

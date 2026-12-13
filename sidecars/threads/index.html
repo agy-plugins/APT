@@ -1506,6 +1506,106 @@
           <span id="update-status-msg" class="toast update-toast" role="status" aria-live="polite"></span>
         </div>
       </div>
+
+      <div id="settings-remote-access-card" class="settings-card settings-remote-card" hidden>
+        <div class="settings-card-head">
+          <div>
+            <h3 id="lbl-remote-access-title">Remote Access</h3>
+            <p id="lbl-remote-access-desc" class="settings-desc">Built-in optional HTTPS/Tunnel gateway for mobile Web &amp; iOS multi-host access (disabled by default).</p>
+          </div>
+          <div class="settings-remote-head-controls">
+            <span id="remote-access-status-pill" class="badge remote-status-pill">Disabled</span>
+            <label class="pt-switch" title="Enable Remote Access">
+              <input type="checkbox" id="remote-access-enabled" />
+              <span class="pt-switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div id="remote-access-security-note" class="remote-security-note">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          </svg>
+          <span id="lbl-remote-security-note">Devices paired with Control role share local user privileges. Tailscale Serve, Cloudflare Tunnel, or SSH forwarding is strongly recommended.</span>
+        </div>
+
+        <div class="remote-form-grid">
+          <label class="remote-field">
+            <span id="lbl-remote-public-origin" class="remote-field-label">Public Origin (HTTPS or loopback)</span>
+            <input type="text" id="remote-access-public-origin" class="pt-input" placeholder="https://apt.example.ts.net" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="remote-field">
+            <span id="lbl-remote-trusted-proxy" class="remote-field-label">Trusted Proxy</span>
+            <select id="remote-access-trusted-proxy" class="pt-select">
+              <option value="none">None (Direct / SSH)</option>
+              <option value="tailscale">Tailscale Serve</option>
+              <option value="cloudflare">Cloudflare Tunnel</option>
+            </select>
+          </label>
+          <label class="remote-field">
+            <span id="lbl-remote-port" class="remote-field-label">Port</span>
+            <input type="number" id="remote-access-port" class="pt-input" min="1" max="65535" step="1" value="47821" />
+          </label>
+          <label class="remote-field">
+            <span id="lbl-remote-host-name" class="remote-field-label">Host Display Name</span>
+            <input type="text" id="remote-access-host-name" class="pt-input" maxlength="64" placeholder="Workstation" autocomplete="off" />
+          </label>
+        </div>
+
+        <details id="remote-access-advanced-details" class="remote-adv-details">
+          <summary id="lbl-remote-advanced-summary">Advanced Local Forwarding Options</summary>
+          <div class="remote-adv-body">
+            <label class="remote-field">
+              <span id="lbl-remote-bind-host" class="remote-field-label">Bind Host</span>
+              <input type="text" id="remote-access-bind-host" class="pt-input" value="127.0.0.1" autocomplete="off" spellcheck="false" />
+            </label>
+            <div class="remote-adv-toggles">
+              <label class="remote-toggle-row">
+                <input type="checkbox" id="remote-access-allow-loopback-http" />
+                <span id="lbl-remote-allow-loopback-http">Allow insecure loopback HTTP (allowInsecureLoopbackHttp)</span>
+              </label>
+              <label class="remote-toggle-row">
+                <input type="checkbox" id="remote-access-allow-rewritten-host" />
+                <span id="lbl-remote-allow-rewritten-host">Allow rewritten local Host header (allowRewrittenLocalHost)</span>
+              </label>
+              <label class="remote-toggle-row">
+                <input type="checkbox" id="remote-access-allow-untrusted-proxy" />
+                <span id="lbl-remote-allow-untrusted-proxy">Allow untrusted HTTPS proxy (allowUntrustedHttpsProxy)</span>
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <div id="remote-access-err" class="err remote-err" hidden></div>
+
+        <div class="remote-actions-row">
+          <button type="button" id="btn-remote-access-save" class="btn-solid">Save &amp; Apply</button>
+          <div class="remote-pair-controls">
+            <select id="remote-access-pair-role" class="pt-select remote-role-select" aria-label="Pairing Role">
+              <option value="control">control</option>
+              <option value="readonly">readonly</option>
+            </select>
+            <label class="remote-shortcode-check">
+              <input type="checkbox" id="remote-access-pair-shortcode" checked />
+              <span id="lbl-remote-pair-shortcode">8-Char Short Code</span>
+            </label>
+            <button type="button" id="btn-remote-access-pair" class="btn-secondary">Generate Pairing QR</button>
+          </div>
+          <span id="remote-access-status-msg" class="toast" role="status" aria-live="polite"></span>
+        </div>
+
+        <div id="remote-access-devices-section" class="remote-devices-section">
+          <div class="remote-devices-head">
+            <span id="lbl-remote-devices-title" class="remote-devices-title">Authorized Devices</span>
+            <div class="remote-devices-actions">
+              <button type="button" id="btn-remote-access-refresh-devices" class="row-act">Refresh</button>
+              <button type="button" id="btn-remote-access-revoke-all" class="row-act danger" hidden>Revoke All</button>
+            </div>
+          </div>
+          <div id="remote-access-devices-empty" class="remote-devices-empty">No remote devices authorized yet.</div>
+          <div id="remote-access-devices-list" class="remote-devices-list"></div>
+        </div>
+      </div>
       </div>
     </div>
   </section>
@@ -1738,6 +1838,26 @@
           <input id="pt-modal-force-wt" type="checkbox">
           <span id="lbl-modal-force-wt"></span>
         </label>
+        <div id="pt-modal-remote-pair-box" class="remote-pair-modal-box" hidden>
+          <div class="remote-pair-seg" role="tablist">
+            <button type="button" id="btn-pt-modal-pair-tab-ios" class="seg-btn active" role="tab" aria-selected="true">iOS Client QR</button>
+            <button type="button" id="btn-pt-modal-pair-tab-web" class="seg-btn" role="tab" aria-selected="false">Browser QR (#p=)</button>
+          </div>
+          <div class="remote-pair-countdown-wrap">
+            <div class="remote-pair-countdown-track"><div id="pt-modal-remote-pair-bar" class="remote-pair-countdown-bar"></div></div>
+            <span id="pt-modal-remote-pair-countdown" class="remote-pair-countdown-text">05:00</span>
+          </div>
+          <div id="pt-modal-remote-pair-svg" class="remote-pair-svg-wrap"></div>
+          <div id="pt-modal-remote-pair-meta" class="remote-pair-meta"></div>
+          <div id="pt-modal-remote-pair-shortcode-row" class="remote-pair-copy-row" hidden>
+            <code id="pt-modal-remote-pair-shortcode" class="remote-pair-code"></code>
+            <button type="button" id="btn-pt-modal-remote-copy-code" class="row-act">Copy</button>
+          </div>
+          <div class="remote-pair-copy-row">
+            <code id="pt-modal-remote-pair-url" class="remote-pair-url"></code>
+            <button type="button" id="btn-pt-modal-remote-copy-url" class="row-act">Copy Link</button>
+          </div>
+        </div>
         <div id="pt-modal-err" class="err" hidden></div>
         <div id="pt-modal-codex-copy-row" class="codex-login-hint-row" hidden>
           <code id="pt-modal-codex-cmd" class="codex-login-cmd">npm install -g @openai/codex</code>

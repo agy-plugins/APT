@@ -25215,3 +25215,318 @@ button.pt-gantt-src-tag.is-clickable:hover {
     padding-left: 14px;
   }
 }
+
+/* ==========================================================================
+   Remote Access Gateway Settings & Pairing Modal (Phase 1B, Style 1)
+   ========================================================================== */
+.settings-remote-head-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.remote-status-pill {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-2);
+  color: var(--pt-sub);
+}
+
+.remote-status-pill.is-running {
+  border-color: color-mix(in srgb, var(--pt-ok) 45%, var(--pt-line));
+  background: var(--pt-ok-soft);
+  color: var(--pt-ok);
+}
+
+.remote-status-pill.is-error {
+  border-color: color-mix(in srgb, var(--pt-danger) 45%, var(--pt-line));
+  background: var(--pt-danger-soft);
+  color: var(--pt-danger);
+}
+
+.remote-security-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--pt-line);
+  border-radius: 8px;
+  background: var(--pt-surface-1);
+  color: var(--pt-sub);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.remote-security-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--pt-warn);
+}
+
+.remote-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.remote-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.remote-field-label {
+  font-size: 11px;
+  color: var(--pt-sub);
+}
+
+.remote-adv-details {
+  margin-top: 12px;
+  border: 1px solid var(--pt-line);
+  border-radius: 8px;
+  background: var(--pt-surface-1);
+  padding: 8px 10px;
+}
+
+.remote-adv-details summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--pt-sub);
+}
+
+.remote-adv-body {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.remote-adv-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.remote-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--pt-fg);
+  cursor: pointer;
+}
+
+.remote-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.remote-pair-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.remote-role-select {
+  width: auto;
+  min-width: 96px;
+}
+
+.remote-shortcode-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--pt-sub);
+  cursor: pointer;
+}
+
+.remote-err {
+  margin-top: 10px;
+}
+
+.remote-devices-section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--pt-line);
+}
+
+.remote-devices-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.remote-devices-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pt-fg);
+}
+
+.remote-devices-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.remote-devices-empty {
+  font-size: 11.5px;
+  color: var(--pt-dim);
+  padding: 6px 0;
+}
+
+.remote-devices-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.remote-device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--pt-line);
+  border-radius: 8px;
+  background: var(--pt-surface-1);
+}
+
+.remote-device-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.remote-device-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.remote-device-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pt-fg);
+}
+
+.remote-device-meta {
+  font-size: 11px;
+  color: var(--pt-dim);
+}
+
+.remote-pair-modal-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.remote-pair-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 3px;
+  border: 1px solid var(--pt-line);
+  border-radius: 8px;
+  background: var(--pt-surface-1);
+}
+
+.remote-pair-countdown-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.remote-pair-countdown-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--pt-surface-2);
+  overflow: hidden;
+}
+
+.remote-pair-countdown-bar {
+  height: 100%;
+  width: 100%;
+  background: var(--pt-accent);
+  transition: width 250ms linear;
+}
+
+.remote-pair-countdown-text {
+  font-family: var(--pt-mono);
+  font-size: 11.5px;
+  color: var(--pt-sub);
+  min-width: 42px;
+  text-align: right;
+}
+
+.remote-pair-svg-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border: 1px solid var(--pt-line);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.remote-pair-svg-wrap svg {
+  width: 196px;
+  height: 196px;
+  display: block;
+}
+
+.remote-pair-meta {
+  font-size: 11px;
+  color: var(--pt-dim);
+  word-break: break-all;
+}
+
+.remote-pair-copy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--pt-line);
+  border-radius: 7px;
+  background: var(--pt-surface-1);
+}
+
+.remote-pair-code {
+  flex: 1;
+  font-family: var(--pt-mono);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--pt-fg);
+}
+
+.remote-pair-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--pt-mono);
+  font-size: 11px;
+  color: var(--pt-sub);
+}
+
+@media (max-width: 620px) {
+  .remote-form-grid {
+    grid-template-columns: 1fr;
+  }
+}

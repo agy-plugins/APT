@@ -1035,14 +1035,14 @@ test('Static contracts: rev 38, 48 capabilities, 3-locale I18N symmetry, CSS lig
     assert.equal(UNICODE_TRIANGLE_RE.test(src), false, `${name} must not contain Unicode triangles`);
   }
 
-  assert.match(main, /const\s+SERVER_API_REVISION\s*=\s*41\s*;/);
-  assert.match(app, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*41\s*;/);
+  assert.match(main, /const\s+SERVER_API_REVISION\s*=\s*42\s*;/);
+  assert.match(app, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*42\s*;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   const capsMatch = main.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 51, `Expected 51 capabilities, got ${capItems.length}`);
+  assert.equal(capItems.length, 52, `Expected 52 capabilities, got ${capItems.length}`);
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_edit')"));
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_advance')"));
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_reorder')"));
@@ -3893,7 +3893,7 @@ test('View D Focus Next advance modal, slash chips/menu & 409 conflict recovery 
   let nextAdvanceOutcome = 'ok'; // 'ok' | 'conflict_409'
   const postedActions = [];
   const serverInfo = {
-    apiRevision: 41,
+    apiRevision: 42,
     capabilities: [
       'coordinator_tasks',
       'coordinator_task_dossier',
