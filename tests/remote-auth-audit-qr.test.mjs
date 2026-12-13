@@ -913,4 +913,61 @@ test('R2 fixes: P2-b legacy expires_at backfill, P2-c atomic fsync .pepper write
       }),
     /Unsafe .* ancestor/i,
   );
+
+  // R3 hygiene: future-skewed legacy created_at clamped to nowMs + EINVAL/ENOSYS fallback + isExpired consistency
+  const skewDir = join(tempRoot, 'future-skew-mig');
+  mkdirSync(skewDir, { recursive: true });
+  const skewDbPath = join(skewDir, 'auth.db');
+  const baseNow = 1_780_000_000_000;
+  const skewTtl = 60_000;
+  const skewSeed = new DatabaseSync(skewDbPath);
+  skewSeed.exec(`
+    CREATE TABLE auth_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE devices (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      platform TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL CHECK (role IN ('control', 'readonly')),
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      expires_at INTEGER NOT NULL DEFAULT 0,
+      last_seen_at TEXT NOT NULL DEFAULT '',
+      last_ip TEXT NOT NULL DEFAULT '',
+      revoked_at TEXT,
+      user_agent TEXT NOT NULL DEFAULT ''
+    );
+  `);
+  skewSeed.prepare(
+    'INSERT INTO devices (id, name, platform, role, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 0)',
+  ).run('dev_future_1', 'FutureClock', 'ios', 'control', 'aa'.repeat(32), new Date(baseNow + 365 * 86400_000).toISOString());
+  skewSeed.close();
+
+  const skewStore = createRemoteAuthStore({
+    authDbPath: skewDbPath,
+    deviceTokenTtlMs: skewTtl,
+    nowFn: () => baseNow,
+  });
+  t.after(() => skewStore.close());
+  const skewDevices = skewStore.listDevices();
+  assert.equal(skewDevices.length, 1);
+  assert.equal(
+    skewDevices[0].expiresAtMs,
+    baseNow + skewTtl,
+    'Future created_at must be clamped to current nowFn() during backfill',
+  );
+
+  // EINVAL / ENOSYS linkSync fallback via renameSync
+  const fuseTarget = join(atomicDir, 'fuse.db.pepper');
+  const fuseRes = writeSecretFileAtomicNoFollow(fuseTarget, `${'12'.repeat(32)}\n`, {
+    linkSync() {
+      const err = new Error('ENOSYS');
+      err.code = 'ENOSYS';
+      throw err;
+    },
+    renameSync(from, to) {
+      return renameSync(from, to);
+    },
+  });
+  assert.equal(fuseRes.created, true);
+  assert.equal(readFileSync(fuseTarget, 'utf8').trim(), '12'.repeat(32));
 });

@@ -13,6 +13,8 @@ import { normalizeKey, resetStorePerfCaches } from '../lib/store.mjs';
 import {
   computeBootScriptSha256FromHtml,
   createRemoteGateway,
+  normalizeRateLimitIp,
+  normalizeRemoteThreadIdsInput,
   REDEEM_MAX_BODY_BYTES,
   REMOTE_BLOCKED_ROUTES,
   validateRemoteGatewayConfig,
@@ -1302,34 +1304,38 @@ test('Red-team hardening: P0-1 scope alias bypass, P1-1 auth-before-body & unaut
   const auditCountBeforePreAuthFlood = readFileSync(floodAuditPath, 'utf8').trim().split('\n').filter(Boolean).length;
   const preAuthRequests = [
     // round 1 (all 3 written up to preAuthAuditRateLimitMax=3)
-    { method: 'GET', path: '/api/../secret', headers: { Host: `127.0.0.1:${floodAddr.port}` }, expectStatus: 400 },
-    { method: 'GET', path: '/_r/api/v1/health', headers: { Host: 'evil-flood.attacker.com' }, expectStatus: 403 },
+    { method: 'GET', path: '/api/../secret', headers: { Host: `127.0.0.1:${floodAddr.port}` }, expectStatus: 400, expectCode: 'invalid_url' },
+    { method: 'GET', path: '/_r/api/v1/health', headers: { Host: 'evil-flood.attacker.com' }, expectStatus: 403, expectCode: 'forbidden_host' },
     {
       method: 'POST',
       path: '/api/settings_save',
       headers: { Host: `127.0.0.1:${floodAddr.port}`, Origin: 'https://evil-flood.attacker.com' },
       expectStatus: 403,
+      expectCode: 'forbidden_origin',
     },
-    // round 2+ (must still return exact 400/403 status codes while skipping sync writeAudit)
+    // round 2+ (must still return exact 400/403 + errorCode while skipping sync writeAudit)
     {
       method: 'POST',
       path: '/api/settings_save?x=1',
       headers: { Host: `127.0.0.1:${floodAddr.port}` },
       expectStatus: 400,
+      expectCode: 'query_override_forbidden',
     },
-    { method: 'GET', path: '/api/../secret2', headers: { Host: `127.0.0.1:${floodAddr.port}` }, expectStatus: 400 },
-    { method: 'GET', path: '/_r/api/v1/health', headers: { Host: 'evil2.attacker.com' }, expectStatus: 403 },
+    { method: 'GET', path: '/api/../secret2', headers: { Host: `127.0.0.1:${floodAddr.port}` }, expectStatus: 400, expectCode: 'invalid_url' },
+    { method: 'GET', path: '/_r/api/v1/health', headers: { Host: 'evil2.attacker.com' }, expectStatus: 403, expectCode: 'forbidden_host' },
     {
       method: 'POST',
       path: '/api/settings_save',
       headers: { Host: `127.0.0.1:${floodAddr.port}`, Origin: 'https://evil2.attacker.com' },
       expectStatus: 403,
+      expectCode: 'forbidden_origin',
     },
     {
       method: 'POST',
       path: '/api/settings_save?y=2',
       headers: { Host: `127.0.0.1:${floodAddr.port}` },
       expectStatus: 400,
+      expectCode: 'query_override_forbidden',
     },
   ];
   for (const spec of preAuthRequests) {
@@ -1340,6 +1346,7 @@ test('Red-team hardening: P0-1 scope alias bypass, P1-1 auth-before-body & unaut
       headers: spec.headers,
     });
     assert.equal(r.status, spec.expectStatus);
+    assert.equal(r.json?.errorCode, spec.expectCode);
   }
   const auditCountAfterPreAuthFlood = readFileSync(floodAuditPath, 'utf8').trim().split('\n').filter(Boolean).length;
   assert.equal(
@@ -1350,4 +1357,200 @@ test('Red-team hardening: P0-1 scope alias bypass, P1-1 auth-before-body & unaut
   void auditBeforeFlood;
   void coordId;
   void thrConvId;
+});
+
+test('R3 P2-NEW-1: IPv6 /64 prefix aggregation, global pre-auth/unauth audit budgets, and suppression rollup', async (t) => {
+  // 1. Unit assertions for module-level exported helpers normalizeRateLimitIp & normalizeRemoteThreadIdsInput
+  assert.equal(normalizeRateLimitIp('2001:db8:1:2::1'), '2001:0db8:0001:0002::/64');
+  assert.equal(normalizeRateLimitIp('2001:db8:1:2::ffff'), '2001:0db8:0001:0002::/64');
+  assert.equal(normalizeRateLimitIp('[2001:db8:1:2:abcd::42]'), '2001:0db8:0001:0002::/64');
+  assert.equal(normalizeRateLimitIp('2001:db8:1:2::1%eth0'), '2001:0db8:0001:0002::/64');
+  assert.equal(normalizeRateLimitIp('2001:db8:1:3::1'), '2001:0db8:0001:0003::/64');
+  assert.equal(normalizeRateLimitIp('::ffff:192.168.1.5'), '192.168.1.5');
+  assert.equal(normalizeRateLimitIp('::ffff:c0a8:0105'), '192.168.1.5');
+  assert.equal(normalizeRateLimitIp('10.0.0.42'), '10.0.0.42');
+
+  const normThreadIds = normalizeRemoteThreadIdsInput(' thr-001 , thr-002, thr-001 ');
+  assert.equal(normThreadIds.ok, true);
+  assert.deepEqual(normThreadIds.items, ['thr-001', 'thr-002']);
+
+  // 2. HTTP integration over Cloudflare IPv6 /64 rotation + global audit budgets
+  const { stateDir } = setupGatewayEnv(t, 'pt-gw-r3-ipv6-');
+  const publicOrigin = 'https://edge.example.com';
+  let nowMs = 1_780_000_000_000;
+
+  const gateway = createRemoteGateway({
+    stateDir,
+    pluginRoot: REPO_ROOT,
+    host: '127.0.0.1',
+    port: 0,
+    publicOrigin,
+    trustedProxy: 'cloudflare',
+    redeemRateLimitMax: 2,
+    unauthRateLimitMax: 50,
+    preAuthAuditRateLimitMax: 10,
+    globalPreAuthAuditMax: 3,
+    globalUnauthAuditMax: 4,
+    rateLimitWindowMs: 60_000,
+    nowFn: () => nowMs,
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+  const auditPath = gateway.auditLogger.getPath();
+
+  // Pair one valid Bearer device before flood tests
+  const pairCtrl = gateway.authStore.createPairingSession({
+    hostName: 'EdgeHost',
+    origin: publicOrigin,
+    apiRev: 41,
+    role: 'control',
+  });
+  const validCtrl = gateway.authStore.redeemPairing({ pairToken: pairCtrl.pairToken, deviceName: 'iPhone' });
+
+  // Same /64 IPv6 interface-ID rotation shares /auth/redeem bucket (max=2) -> 3rd hit with ::cafe gets 429
+  for (const ip of ['2001:db8:aa:bb::1', '2001:db8:aa:bb::2']) {
+    const r = await rawHttpRequest({
+      port: addr.port,
+      method: 'POST',
+      path: '/_r/api/v1/auth/redeem',
+      headers: {
+        Host: 'edge.example.com',
+        Origin: publicOrigin,
+        'Content-Type': 'application/json',
+        'X-APT-Remote-Client': 'ios',
+        'Cf-Connecting-Ip': ip,
+      },
+      body: { pairToken: 'invalid_pair_token_abcdefghijklmnopqrstuvwxyz' },
+    });
+    assert.equal(r.status, 401);
+  }
+  const sameSlash64Third = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/auth/redeem',
+    headers: {
+      Host: 'edge.example.com',
+      Origin: publicOrigin,
+      'Content-Type': 'application/json',
+      'X-APT-Remote-Client': 'ios',
+      'Cf-Connecting-Ip': '2001:db8:aa:bb::cafe',
+    },
+    body: { pairToken: 'invalid_pair_token_abcdefghijklmnopqrstuvwxyz' },
+  });
+  assert.equal(sameSlash64Third.status, 429, 'Different interface ID in same /64 must share rate limit bucket');
+
+  // Different /64 remains independent -> not 429
+  const diffSlash64 = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/auth/redeem',
+    headers: {
+      Host: 'edge.example.com',
+      Origin: publicOrigin,
+      'Content-Type': 'application/json',
+      'X-APT-Remote-Client': 'ios',
+      'Cf-Connecting-Ip': '2001:db8:aa:bc::1',
+    },
+    body: { pairToken: 'invalid_pair_token_abcdefghijklmnopqrstuvwxyz' },
+  });
+  assert.equal(diffSlash64.status, 401);
+
+  // Move to fresh window to test pure pre-auth & unauth global audit budgets across rotated /64 prefixes
+  nowMs += 65_000;
+  // Trigger window flush on one valid authenticated request first
+  const seedOk = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/summary',
+    headers: { Host: 'edge.example.com', Authorization: `Bearer ${validCtrl.token}` },
+  });
+  assert.equal(seedOk.status, 200);
+  const baseAuditCount = readFileSync(auditPath, 'utf8').trim().split('\n').filter(Boolean).length;
+
+  // Fire 10 pre-auth rejections across 10 DISTINCT /64 IPv6 subnets covering all 4 reject errorCodes
+  const preAuthScenarios = [
+    { method: 'GET', path: '/api/../bad', headers: { Host: 'edge.example.com' }, status: 400, code: 'invalid_url' },
+    { method: 'GET', path: '/_r/api/v1/health', headers: { Host: 'rebinding.evil.com' }, status: 403, code: 'forbidden_host' },
+    { method: 'POST', path: '/api/settings_save', headers: { Host: 'edge.example.com', Origin: 'https://evil.com' }, status: 403, code: 'forbidden_origin' },
+    { method: 'POST', path: '/api/settings_save?x=1', headers: { Host: 'edge.example.com' }, status: 400, code: 'query_override_forbidden' },
+  ];
+  for (let i = 0; i < 10; i++) {
+    const sc = preAuthScenarios[i % preAuthScenarios.length];
+    const res = await rawHttpRequest({
+      port: addr.port,
+      method: sc.method,
+      path: sc.path,
+      headers: {
+        ...sc.headers,
+        'Cf-Connecting-Ip': `2001:db8:1:${(100 + i).toString(16)}::1`,
+      },
+    });
+    assert.equal(res.status, sc.status);
+    assert.equal(res.json?.errorCode, sc.code);
+  }
+  const afterPreAuthLines = readFileSync(auditPath, 'utf8').trim().split('\n').filter(Boolean).length;
+  assert.equal(
+    afterPreAuthLines - baseAuditCount,
+    3,
+    'Rotated /64 pre-auth flood must be capped strictly at globalPreAuthAuditMax=3',
+  );
+
+  // Fire 10 unauthenticated requests across 10 DISTINCT /64 IPv6 subnets
+  for (let i = 0; i < 10; i++) {
+    const res = await rawHttpRequest({
+      port: addr.port,
+      path: '/_r/api/v1/summary',
+      headers: {
+        Host: 'edge.example.com',
+        'Cf-Connecting-Ip': `2001:db8:2:${(200 + i).toString(16)}::1`,
+      },
+    });
+    assert.equal(res.status, 401);
+  }
+  const afterUnauthLines = readFileSync(auditPath, 'utf8').trim().split('\n').filter(Boolean).length;
+  assert.equal(
+    afterUnauthLines - afterPreAuthLines,
+    4,
+    'Rotated /64 unauth flood must be capped strictly at globalUnauthAuditMax=4',
+  );
+
+  // Valid authenticated request is NEVER suppressed by unauth global budget saturation
+  const authWhileSaturated = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/summary',
+    headers: {
+      Host: 'edge.example.com',
+      Authorization: `Bearer ${validCtrl.token}`,
+      'Cf-Connecting-Ip': '2001:db8:9:9::1',
+    },
+  });
+  assert.equal(authWhileSaturated.status, 200);
+
+  // Advance window and send 1 pre-auth reject + 1 unauth request -> emits suppressed rollup summaries & resumes
+  nowMs += 65_000;
+  await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/health',
+    headers: { Host: 'evil-next-win.com', 'Cf-Connecting-Ip': '2001:db8:3:1::1' },
+  });
+  await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/summary',
+    headers: { Host: 'edge.example.com', 'Cf-Connecting-Ip': '2001:db8:3:2::1' },
+  });
+
+  const allAuditEntries = readFileSync(auditPath, 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  const preAuthSup = allAuditEntries.find(
+    (e) => e.action === 'audit_suppressed' && e.scopeId === 'preauth',
+  );
+  const unauthSup = allAuditEntries.find(
+    (e) => e.action === 'audit_suppressed' && e.scopeId === 'unauth',
+  );
+  assert.ok(preAuthSup, 'Window rollover must emit preauth audit_suppressed summary');
+  assert.equal(preAuthSup.reason, 'suppressed_7');
+  assert.ok(unauthSup, 'Window rollover must emit unauth audit_suppressed summary');
+  assert.equal(unauthSup.reason, 'suppressed_6');
 });
