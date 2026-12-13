@@ -1769,3 +1769,33 @@ test('Issue #41 review regressions: Windows extended/UNC/file URI normalization,
   api.renderUpdateCard();
   assert.match(getEl('val-update-current').innerHTML, /update-pill warn.*需重载插件/);
 });
+
+test('tsk-083 Phase 1A: DEFAULT_DRIFT_WATCH_FILES includes all lib/remote/*.mjs modules and detects remote module drift', (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-remote-drift-');
+  const remoteModules = [
+    'lib/remote/auth.mjs',
+    'lib/remote/audit.mjs',
+    'lib/remote/qr-svg.mjs',
+    'lib/remote/gateway.mjs',
+    'lib/remote/api-v1.mjs',
+  ];
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 46);
+  for (const rel of remoteModules) {
+    assert.equal(
+      DEFAULT_DRIFT_WATCH_FILES.includes(rel),
+      true,
+      `DEFAULT_DRIFT_WATCH_FILES must include ${rel}`,
+    );
+  }
+
+  const pluginDir = join(tempRoot, 'plugin');
+  createFakePluginTree(pluginDir, '3.0.0');
+  const monitor = createDriftMonitor({ pluginRoot: pluginDir, throttleMs: 0 });
+  assert.equal(monitor.check().drifted, false);
+
+  writeFileSync(join(pluginDir, 'lib/remote/gateway.mjs'), '// updated remote gateway\n', 'utf8');
+  const afterEdit = monitor.check({ force: true });
+  assert.equal(afterEdit.drifted, true);
+  assert.equal(afterEdit.driftReason, 'modules_changed');
+  assert.ok(afterEdit.changedFiles.includes('lib/remote/gateway.mjs'));
+});

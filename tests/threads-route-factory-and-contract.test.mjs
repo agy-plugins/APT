@@ -1587,6 +1587,6 @@ test('Static hygiene: strict LF, zero BOM, zero U+00B7, zero execFileSync, and 4
   }
   const mainSrc = mainRaw.toString('utf8');
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'sidecars/threads/main.mjs must not use execFileSync');
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 41);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 46);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('sidecars/threads/main.mjs'));
 });

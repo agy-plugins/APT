@@ -649,7 +649,7 @@ test('Static UI hygiene: rev 40, 50 caps, 41 drift files, symmetric I18N keys (2
   assert.ok(capItems.includes("'ui_prefs_persistence'"));
   assert.equal(capItems[capItems.length - 1], "'task_todos_workbench'");
 
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 41);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 46);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/fallback.mjs'));
 
   // Trilingual I18N symmetry & 22 new fallback keys

@@ -385,9 +385,9 @@ function makeFakeClaudeDeps({
   };
 }
 
-test('Static invariants: version-drift watches lib/fallback.mjs (41 files), zero U+00B7, zero schema bump', () => {
+test('Static invariants: version-drift watches lib/fallback.mjs & lib/remote/*.mjs (46 files), zero U+00B7, zero schema bump', () => {
   assert.equal(CURRENT_SCHEMA_VERSION, 2);
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 41);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 46);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/fallback.mjs'));
   const fbSrc = readFileSync(join(REPO_ROOT, 'lib', 'fallback.mjs'), 'utf8');
   assert.equal(fbSrc.includes('\u00b7'), false);

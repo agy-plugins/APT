@@ -1240,8 +1240,8 @@ test('Issue #73 Phase 2 static & hygiene contracts: rev 38, 48 capabilities, ext
     assert.equal(cssSrc.includes(needle), true, `Missing CSS rule ${needle} in theme.css`);
   }
 
-  // 10 localized READMEs synchronized to rev 38, 48 capabilities, external_sessions_hub, 39 drift files, #73
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 41);
+  // 10 localized READMEs synchronized to rev 41, 51 capabilities, external_sessions_hub, 46 drift files
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 46);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-external-sessions.mjs'), true);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror.mjs'), true);
   for (const name of README_FILES) {

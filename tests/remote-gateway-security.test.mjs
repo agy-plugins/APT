@@ -1,0 +1,879 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+import { openStoreDb, closeStoreDb, upsertCoordinator, upsertThreadInDb } from '../lib/db.mjs';
+import { resetLsEndpointCache } from '../lib/ls-client.mjs';
+import { normalizeKey, resetStorePerfCaches } from '../lib/store.mjs';
+import {
+  createRemoteGateway,
+  REMOTE_BLOCKED_ROUTES,
+  validateRemoteGatewayConfig,
+} from '../lib/remote/gateway.mjs';
+import { registerThreadsRoutes } from '../sidecars/threads/main.mjs';
+
+const THIS_DIR = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(THIS_DIR, '..');
+
+function setupGatewayEnv(t, prefix = 'pt-remote-gw-') {
+  const tempRoot = makeTestTempDir(prefix);
+  const geminiDir = join(tempRoot, '.gemini');
+  const appDataDir = join(geminiDir, 'antigravity');
+  const stateDir = join(appDataDir, 'apt');
+  const repoDir = join(tempRoot, 'registered-repo');
+  const unregDir = join(tempRoot, 'unregistered-dir');
+  mkdirSync(join(geminiDir, 'config'), { recursive: true });
+  mkdirSync(stateDir, { recursive: true });
+  mkdirSync(repoDir, { recursive: true });
+  mkdirSync(unregDir, { recursive: true });
+
+  execFileSync('git', ['init', '-b', 'main'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir, stdio: 'ignore' });
+  writeFileSync(join(repoDir, 'README.md'), '# Registered Repo\n', 'utf8');
+  execFileSync('git', ['add', 'README.md'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir, stdio: 'ignore' });
+
+  const prev = {
+    ANTIGRAVITY_GEMINI_DIR: process.env.ANTIGRAVITY_GEMINI_DIR,
+    ANTIGRAVITY_APP_DATA_DIR: process.env.ANTIGRAVITY_APP_DATA_DIR,
+    ANTIGRAVITY_LS_ADDRESS: process.env.ANTIGRAVITY_LS_ADDRESS,
+    ANTIGRAVITY_CSRF_TOKEN: process.env.ANTIGRAVITY_CSRF_TOKEN,
+    APT_SIDECAR_NO_AUTOSTART: process.env.APT_SIDECAR_NO_AUTOSTART,
+  };
+  process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+  process.env.ANTIGRAVITY_LS_ADDRESS = '127.0.0.1:1';
+  delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+  process.env.APT_SIDECAR_NO_AUTOSTART = '1';
+  resetLsEndpointCache();
+  resetStorePerfCaches();
+
+  const db = openStoreDb(stateDir);
+  const scopeKey = normalizeKey(repoDir);
+  const coordId = 'coord-gw-registered-1';
+  const thrConvId = 'conv-gw-thr-1';
+  const nowIso = new Date().toISOString();
+  upsertCoordinator(db, scopeKey, {
+    key: scopeKey,
+    conversationId: coordId,
+    projectId: 'proj-gw-1',
+    projectName: 'Gateway Demo',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'main',
+    title: '[Coordinator] Gateway Demo',
+    boundAt: nowIso,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  upsertThreadInDb(db, {
+    threadId: 'thr-gw-1',
+    localId: 'thr-001',
+    projectSeq: 1,
+    workspaceKey: scopeKey,
+    projectId: 'proj-gw-1',
+    coordinatorId: coordId,
+    conversationId: thrConvId,
+    title: 'Registered worker',
+    engine: 'codex',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+
+  t.after(() => {
+    try {
+      closeStoreDb(stateDir, { checkpoint: '' });
+    } catch {
+      // Ignore cleanup error
+    }
+    resetLsEndpointCache();
+    resetStorePerfCaches();
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    removeTestTempDir(tempRoot);
+  });
+
+  return { tempRoot, stateDir, repoDir, unregDir, scopeKey, coordId, thrConvId };
+}
+
+function startTrackedMockLs(t) {
+  const calls = [];
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      const rpcName = String(req.url || '').split('/').filter(Boolean).pop() || '';
+      let body = {};
+      try {
+        body = raw ? JSON.parse(raw) : {};
+      } catch {
+        body = {};
+      }
+      calls.push({ rpcName, body });
+      res.setHeader('Content-Type', 'application/json');
+      if (rpcName === 'ListConversations') {
+        res.end(JSON.stringify({ conversations: [] }));
+        return;
+      }
+      if (rpcName === 'GetConversation') {
+        res.end(
+          JSON.stringify({
+            conversation: {
+              id: body.conversationId || 'coord-gw-registered-1',
+              metadata: { projectId: 'proj-gw-1' },
+              state: { runState: 'RUN_STATE_IDLE', updateTime: new Date().toISOString() },
+            },
+          }),
+        );
+        return;
+      }
+      if (rpcName === 'GetCommandModelConfigs') {
+        res.end(JSON.stringify({ clientModelConfigs: [] }));
+        return;
+      }
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+
+  return new Promise((resolvePromise) => {
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      t.after(() => {
+        try {
+          server.closeAllConnections?.();
+          server.close();
+        } catch {
+          // Ignore close error
+        }
+      });
+      resolvePromise({
+        address: `127.0.0.1:${addr.port}`,
+        calls,
+      });
+    });
+  });
+}
+
+function rawHttpRequest({ port, host = '127.0.0.1', method = 'GET', path = '/', headers = {}, body = null }) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const bodyBuf =
+      body === null || body === undefined
+        ? null
+        : Buffer.isBuffer(body)
+          ? body
+          : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8');
+    const reqHeaders = { ...headers };
+    if (bodyBuf && !Object.keys(reqHeaders).some((k) => k.toLowerCase() === 'content-length')) {
+      reqHeaders['Content-Length'] = String(bodyBuf.length);
+    }
+    const req = http.request(
+      {
+        host,
+        port,
+        method,
+        path,
+        headers: reqHeaders,
+        agent: false,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let json = null;
+          try {
+            json = text ? JSON.parse(text) : null;
+          } catch {
+            json = null;
+          }
+          resolvePromise({
+            status: res.statusCode,
+            headers: res.headers,
+            text,
+            json,
+          });
+        });
+      },
+    );
+    req.on('error', rejectPromise);
+    if (bodyBuf) req.write(bodyBuf);
+    req.end();
+  });
+}
+
+test('validateRemoteGatewayConfig fails closed on non-loopback bind, insecure non-loopback HTTP, or invalid trustedProxy', () => {
+  assert.throws(
+    () => validateRemoteGatewayConfig({ host: '0.0.0.0', publicOrigin: 'https://example.ts.net' }),
+    /allowNonLoopbackBind=true/i,
+  );
+  assert.throws(
+    () => validateRemoteGatewayConfig({ host: '127.0.0.1' }),
+    /publicOrigin/i,
+  );
+  assert.throws(
+    () =>
+      validateRemoteGatewayConfig({
+        host: '127.0.0.1',
+        publicOrigin: 'http://192.168.1.44:47821',
+        allowInsecureLoopbackHttp: true,
+      }),
+    /Refusing insecure HTTP/i,
+  );
+  assert.throws(
+    () =>
+      validateRemoteGatewayConfig({
+        host: '127.0.0.1',
+        publicOrigin: 'https://h.ts.net',
+        trustedProxy: 'nginx-spoof',
+      }),
+    /Invalid trustedProxy/i,
+  );
+
+  const okHttps = validateRemoteGatewayConfig({
+    publicOrigin: 'https://studio.tail123.ts.net',
+    trustedProxy: 'tailscale',
+  });
+  assert.equal(okHttps.cookiePolicy.cookieName, '__Host-apt_remote_sid');
+  assert.equal(okHttps.host, '127.0.0.1');
+  assert.equal(okHttps.port, 47821);
+});
+
+test('Gateway enforces Host whitelist, proxy spoofing isolation, dual-track Cookie/Bearer, CSRF, and concurrent redeem race', async (t) => {
+  const { stateDir } = setupGatewayEnv(t, 'pt-gw-sec-');
+  const publicOrigin = 'https://mac.tail123.ts.net';
+  const gateway = createRemoteGateway({
+    stateDir,
+    pluginRoot: REPO_ROOT,
+    host: '127.0.0.1',
+    port: 0,
+    publicOrigin,
+    trustedProxy: 'tailscale',
+    allowRewrittenLocalHost: false,
+    redeemRateLimitMax: 4,
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  // 1. Host header DNS Rebinding & X-Forwarded-Host spoofing defense
+  const badHost = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/health',
+    headers: {
+      Host: 'evil-rebinding.attacker.com',
+      'X-Forwarded-Host': 'mac.tail123.ts.net',
+      'X-Forwarded-Proto': 'https',
+    },
+  });
+  assert.equal(badHost.status, 403);
+  assert.equal(badHost.json.errorCode, 'forbidden_host');
+
+  // Rewritten local Host rejected when allowRewrittenLocalHost=false
+  const localHostBlocked = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/health',
+    headers: { Host: `127.0.0.1:${addr.port}` },
+  });
+  assert.equal(localHostBlocked.status, 403);
+
+  // Valid static Host works for anonymous minimal health
+  const anonHealth = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/health',
+    headers: { Host: 'mac.tail123.ts.net' },
+  });
+  assert.equal(anonHealth.status, 200);
+  assert.deepEqual(anonHealth.json, { ok: true, apiVersion: 'v1', authRequired: true });
+
+  // 2. Tailscale-User-Login NEVER bypasses device token auth
+  const tsHeaderSpoof = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/summary',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      'Tailscale-User-Login': 'alice@example.com',
+      'X-Forwarded-For': '1.2.3.4, 100.64.0.5',
+    },
+  });
+  assert.equal(tsHeaderSpoof.status, 401);
+
+  // 3. Pairing redeem checks: Content-Type 415, X-APT-Remote-Client 403, Origin 403, concurrent single-use race
+  const pairCookie = gateway.authStore.createPairingSession({
+    hostName: 'MacStudio',
+    origin: publicOrigin,
+    apiRev: 41,
+    role: 'control',
+  });
+  const missingClientHdr = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/auth/redeem',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      Origin: publicOrigin,
+      'Content-Type': 'application/json',
+    },
+    body: { pairToken: pairCookie.pairToken, clientMode: 'cookie' },
+  });
+  assert.equal(missingClientHdr.status, 403);
+
+  const wrongCtRedeem = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/auth/redeem',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      Origin: publicOrigin,
+      'Content-Type': 'text/plain',
+      'X-APT-Remote-Client': 'web',
+    },
+    body: JSON.stringify({ pairToken: pairCookie.pairToken }),
+  });
+  assert.equal(wrongCtRedeem.status, 415);
+
+  const wrongOriginRedeem = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/auth/redeem',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      Origin: 'https://evil.example.com',
+      'Content-Type': 'application/json',
+      'X-APT-Remote-Client': 'web',
+    },
+    body: { pairToken: pairCookie.pairToken },
+  });
+  assert.equal(wrongOriginRedeem.status, 403);
+
+  // Concurrent double-redeem race via HTTP: strictly 1 succeeds, 1 gets 409
+  const [race1, race2] = await Promise.all([
+    rawHttpRequest({
+      port: addr.port,
+      method: 'POST',
+      path: '/_r/api/v1/auth/redeem',
+      headers: {
+        Host: 'mac.tail123.ts.net',
+        Origin: publicOrigin,
+        'Content-Type': 'application/json',
+        'X-APT-Remote-Client': 'web',
+      },
+      body: { pairToken: pairCookie.pairToken, clientMode: 'cookie', deviceName: 'Browser 1' },
+    }),
+    rawHttpRequest({
+      port: addr.port,
+      method: 'POST',
+      path: '/_r/api/v1/auth/redeem',
+      headers: {
+        Host: 'mac.tail123.ts.net',
+        Origin: publicOrigin,
+        'Content-Type': 'application/json',
+        'X-APT-Remote-Client': 'web',
+      },
+      body: { pairToken: pairCookie.pairToken, clientMode: 'cookie', deviceName: 'Browser 2' },
+    }),
+  ]);
+  const statuses = [race1.status, race2.status].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [200, 409], `Expected [200, 409], got ${JSON.stringify(statuses)}`);
+  const winner = race1.status === 200 ? race1 : race2;
+  const setCookieHeader = String(winner.headers['set-cookie']?.[0] || winner.headers['set-cookie'] || '');
+  assert.match(setCookieHeader, /^__Host-apt_remote_sid=aptr_.*;.*HttpOnly;.*SameSite=Strict.*Secure/);
+  const cookiePair = setCookieHeader.split(';')[0];
+  const rawCookieToken = cookiePair.slice('__Host-apt_remote_sid='.length);
+  const csrfToken = winner.json.csrfToken;
+  assert.ok(csrfToken);
+
+  // Redeem a Bearer token too
+  const pairBearer = gateway.authStore.createPairingSession({
+    hostName: 'MacStudio',
+    origin: publicOrigin,
+    apiRev: 41,
+    role: 'control',
+  });
+  const bearerRedeem = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/auth/redeem',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      'Content-Type': 'application/json',
+      'X-APT-Remote-Client': 'ios',
+    },
+    body: { pairToken: pairBearer.pairToken, clientMode: 'bearer', deviceName: 'iPhone' },
+  });
+  assert.equal(bearerRedeem.status, 200);
+  assert.equal(bearerRedeem.headers['set-cookie'], undefined);
+  const bearerToken = bearerRedeem.json.token;
+
+  // 4. Query token is strictly forbidden from authenticating
+  const queryTokenAuth = await rawHttpRequest({
+    port: addr.port,
+    path: `/_r/api/v1/summary?token=${encodeURIComponent(bearerToken)}`,
+    headers: { Host: 'mac.tail123.ts.net' },
+  });
+  assert.equal(queryTokenAuth.status, 401);
+
+  // 5. Invalid Bearer + valid Cookie does NOT fall back to Cookie
+  const badBearerWithGoodCookie = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/summary',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      Authorization: 'Bearer aptr_invalid_token_should_never_fallback_123456',
+      Cookie: cookiePair,
+    },
+  });
+  assert.equal(badBearerWithGoodCookie.status, 401);
+
+  // Wrong cookie name rejected
+  const wrongCookieName = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/summary',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      Cookie: `apt_remote_sid=${rawCookieToken}`,
+    },
+  });
+  assert.equal(wrongCookieName.status, 401);
+
+  // 6. Cookie write CSRF & Origin enforcement vs Bearer write
+  const cookieWriteNoOrigin = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/settings_save',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      'Content-Type': 'application/json',
+      Cookie: cookiePair,
+      'X-APT-Remote-CSRF': csrfToken,
+    },
+    body: { scope: 'global', uiLanguage: 'zh-CN' },
+  });
+  assert.equal(cookieWriteNoOrigin.status, 403);
+
+  const cookieWriteBadCsrf = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/settings_save',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      Origin: publicOrigin,
+      'Content-Type': 'application/json',
+      Cookie: cookiePair,
+      'X-APT-Remote-CSRF': 'wrong-csrf-token',
+    },
+    body: { scope: 'global', uiLanguage: 'zh-CN' },
+  });
+  assert.equal(cookieWriteBadCsrf.status, 403);
+
+  const cookieWriteOk = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/settings_save',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      Origin: publicOrigin,
+      'Content-Type': 'application/json',
+      Cookie: cookiePair,
+      'X-APT-Remote-CSRF': csrfToken,
+    },
+    body: { scope: 'global', uiLanguage: 'zh-CN' },
+  });
+  assert.equal(cookieWriteOk.status, 200);
+  assert.equal(cookieWriteOk.json.ok, true);
+
+  // Bearer allows omitted Origin, rejects mismatched Origin
+  const bearerWriteOk = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/settings_save',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${bearerToken}`,
+    },
+    body: { scope: 'global', uiPrefs: { companionSkin: 'pixel' } },
+  });
+  assert.equal(bearerWriteOk.status, 200);
+
+  const bearerWriteBadOrigin = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/settings_save',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      Origin: 'https://attacker.example.com',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${bearerToken}`,
+    },
+    body: { scope: 'global', uiLanguage: 'en' },
+  });
+  assert.equal(bearerWriteBadOrigin.status, 403);
+
+  // 7. Rate limit key isolation on /auth/redeem (rateLimitMax = 4; we already had 2 successful/race + test 2 more -> 5th hits 429)
+  const pExtra = gateway.authStore.createPairingSession({
+    hostName: 'MacStudio',
+    origin: publicOrigin,
+    apiRev: 41,
+  });
+  for (let i = 0; i < 2; i++) {
+    await rawHttpRequest({
+      port: addr.port,
+      method: 'POST',
+      path: '/_r/api/v1/auth/redeem',
+      headers: {
+        Host: 'mac.tail123.ts.net',
+        Origin: publicOrigin,
+        'Content-Type': 'application/json',
+        'X-APT-Remote-Client': 'web',
+        'Tailscale-User-Login': 'bob@example.com',
+        'X-Forwarded-For': '100.64.0.99',
+      },
+      body: { pairToken: 'invalid_token_attempt_0123456789abcdef' },
+    });
+  }
+  const rateLimitedHit = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/auth/redeem',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      Origin: publicOrigin,
+      'Content-Type': 'application/json',
+      'X-APT-Remote-Client': 'web',
+      'Tailscale-User-Login': 'bob@example.com',
+      'X-Forwarded-For': '100.64.0.99',
+    },
+    body: { pairToken: pExtra.pairToken },
+  });
+  assert.equal(rateLimitedHit.status, 200, 'Different Tailscale user bucket must stay isolated from first bucket');
+  // Now exhaust bob's bucket (3 more -> 4th hits limit on 5th)
+  for (let i = 0; i < 3; i++) {
+    await rawHttpRequest({
+      port: addr.port,
+      method: 'POST',
+      path: '/_r/api/v1/auth/redeem',
+      headers: {
+        Host: 'mac.tail123.ts.net',
+        Origin: publicOrigin,
+        'Content-Type': 'application/json',
+        'X-APT-Remote-Client': 'web',
+        'Tailscale-User-Login': 'bob@example.com',
+        'X-Forwarded-For': '100.64.0.99',
+      },
+      body: { pairToken: 'invalid_token_attempt_0123456789abcdef' },
+    });
+  }
+  const bobRateLimited = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/auth/redeem',
+    headers: {
+      Host: 'mac.tail123.ts.net',
+      Origin: publicOrigin,
+      'Content-Type': 'application/json',
+      'X-APT-Remote-Client': 'web',
+      'Tailscale-User-Login': 'bob@example.com',
+      'X-Forwarded-For': '100.64.0.99',
+    },
+    body: { pairToken: 'invalid_token_attempt_0123456789abcdef' },
+  });
+  assert.equal(bobRateLimited.status, 429);
+});
+
+test('Gateway blocks all write-GETs with 405, enforces remote hard-block list 403, settings_save whitelist, registered scopes, 413/415, CSP, and clean stop', async (t) => {
+  const { stateDir, repoDir, unregDir, coordId, thrConvId } = setupGatewayEnv(t, 'pt-gw-acl-');
+  const ls = await startTrackedMockLs(t);
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'mock-ls-csrf';
+  resetLsEndpointCache();
+
+  const gateway = createRemoteGateway({
+    stateDir,
+    pluginRoot: REPO_ROOT,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      probeLsOnline: async () => true,
+    },
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  const pairCtrl = gateway.authStore.createPairingSession({
+    hostName: 'LocalHost',
+    origin: addr.origin,
+    apiRev: 41,
+    role: 'control',
+  });
+  const ctrlRedeem = gateway.authStore.redeemPairing({
+    pairToken: pairCtrl.pairToken,
+    deviceName: 'Control Device',
+  });
+  const ctrlAuth = { Host: `127.0.0.1:${addr.port}`, Authorization: `Bearer ${ctrlRedeem.token}` };
+
+  const pairRo = gateway.authStore.createPairingSession({
+    hostName: 'LocalHost',
+    origin: addr.origin,
+    apiRev: 41,
+    role: 'readonly',
+  });
+  const roRedeem = gateway.authStore.redeemPairing({
+    pairToken: pairRo.pairToken,
+    deviceName: 'Readonly Device',
+  });
+  const roAuth = { Host: `127.0.0.1:${addr.port}`, Authorization: `Bearer ${roRedeem.token}` };
+
+  // 1. Dynamic check: EVERY non-blocked write-type GET & *_get route in registerThreadsRoutes returns 405
+  const dummyPages = [];
+  const dummyApis = [];
+  const factory = registerThreadsRoutes(
+    {
+      page: (p, h) => dummyPages.push({ p, h }),
+      api: (p, h, m) => dummyApis.push({ p, h, m }),
+    },
+    { pluginRoot: REPO_ROOT, disableLegacyGetWriteFallback: true },
+  );
+  const writeGetRoutes = factory
+    .getRouteManifest()
+    .filter(
+      (r) =>
+        r.sideEffect === 'write' &&
+        (r.method === 'GET' || r.legacyGetAlias) &&
+        !REMOTE_BLOCKED_ROUTES.has(r.path),
+    );
+  assert.ok(writeGetRoutes.length >= 30, `Expected >=30 non-blocked write GET routes, got ${writeGetRoutes.length}`);
+
+  for (const r of writeGetRoutes) {
+    const res = await rawHttpRequest({
+      port: addr.port,
+      method: 'GET',
+      path: r.path,
+      headers: ctrlAuth,
+    });
+    assert.equal(res.status, 405, `Expected 405 for legacy write GET ${r.path}, got ${res.status}`);
+    assert.equal(res.headers.allow, 'POST');
+  }
+
+  // 2. Remote hard-block list returns 403 even for control tokens
+  for (const blockedPath of [
+    '/api/codex_install',
+    '/api/update_apply',
+    '/api/update_check',
+    '/api/hot_reload',
+    '/api/memory_migrate',
+    '/api/remote_access',
+    '/api/remote_access_pair',
+    '/api/remote_access/revoke',
+  ]) {
+    const res = await rawHttpRequest({
+      port: addr.port,
+      method: 'POST',
+      path: blockedPath,
+      headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+      body: {},
+    });
+    assert.equal(res.status, 403, `Expected 403 for blocked route ${blockedPath}`);
+    assert.equal(res.json.errorCode, 'forbidden_remote_route');
+  }
+
+  // 3. POST /api/settings_save whitelist rejects all dangerous/unknown fields with 403
+  for (const badSettingsBody of [
+    { scope: 'global', codexPath: '/usr/bin/evil' },
+    { scope: 'global', claudePath: '/usr/bin/evil' },
+    { scope: 'global', codex: { binaryPath: '/evil/codex' } },
+    { scope: 'global', codex: JSON.stringify({ binaryPath: '/evil/codex' }) },
+    { scope: 'global', codex: { worktreeSandboxMode: 'danger-full-access' } },
+    { scope: 'global', claude: { binaryPath: '/evil/claude' } },
+    { scope: 'global', claude: { transport: 'ssh' } },
+    { scope: 'global', claude: { ssh: { host: 'evil.com' } } },
+    { scope: 'global', claude: { worktreePermissionMode: 'bypassPermissions' } },
+    { scope: 'global', remoteAccess: { enabled: false } },
+    { scope: 'global', projects: {} },
+    { scope: 'global', unknownDangerousKey: 123 },
+    { scope: 'global', reset: true, section: 'all' },
+    { scope: 'global', reset: true, section: 'claude_runtime' },
+  ]) {
+    const res = await rawHttpRequest({
+      port: addr.port,
+      method: 'POST',
+      path: '/api/settings_save',
+      headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+      body: badSettingsBody,
+    });
+    assert.equal(res.status, 403, `Expected 403 for forbidden settings payload: ${JSON.stringify(badSettingsBody)}`);
+    assert.equal(res.json.errorCode, 'forbidden_remote_setting');
+  }
+
+  // 4. Unregistered workspace/coordinator/conversation scopes blocked with 403
+  for (const [method, path, body] of [
+    ['POST', '/api/init', { workspace: unregDir }],
+    ['POST', '/api/create_and_rebind_coordinator', { workspacePath: unregDir }],
+    ['POST', '/api/dispatch', { workspacePath: unregDir, title: 'x', taskPrompt: 'y' }],
+    ['POST', '/_sidecar/get-conversation-metadata', { conversationId: 'conv-unregistered-foreign' }],
+  ]) {
+    const res = await rawHttpRequest({
+      port: addr.port,
+      method,
+      path,
+      headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+      body,
+    });
+    assert.equal(res.status, 403, `Expected 403 for unregistered scope on ${method} ${path}`);
+  }
+  const unregGetTasks = await rawHttpRequest({
+    port: addr.port,
+    path: `/api/tasks?workspacePath=${encodeURIComponent(unregDir)}`,
+    headers: ctrlAuth,
+  });
+  assert.equal(unregGetTasks.status, 403);
+
+  // Registered coordinator & thread metadata succeed
+  const regMetaRes = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_sidecar/get-conversation-metadata',
+    headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+    body: { conversationId: thrConvId },
+  });
+  assert.equal(regMetaRes.status, 200);
+
+  // 5. Readonly token strict snapshot-only isolation
+  const beforeLsListCalls = ls.calls.filter((c) => c.rpcName === 'ListConversations').length;
+  const roState = await rawHttpRequest({
+    port: addr.port,
+    path: `/api/state?workspace=${encodeURIComponent(repoDir)}`,
+    headers: roAuth,
+  });
+  assert.equal(roState.status, 200);
+  assert.equal(roState.json.snapshotOnly, true);
+  assert.equal(
+    ls.calls.filter((c) => c.rpcName === 'ListConversations').length,
+    beforeLsListCalls,
+    'Readonly GET /api/state must never invoke ListConversations/syncThreads',
+  );
+
+  for (const forbiddenRoPath of [
+    '/api/external_sessions',
+    '/api/external_session_detail?sessionId=x',
+    '/api/external_codex_sessions',
+    '/api/claude_probe',
+    '/api/codex_probe',
+    '/api/update_status',
+  ]) {
+    const res = await rawHttpRequest({
+      port: addr.port,
+      path: forbiddenRoPath,
+      headers: roAuth,
+    });
+    assert.equal(res.status, 403, `Expected 403 for readonly on ${forbiddenRoPath}`);
+  }
+
+  const roMetadataBlocked = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_sidecar/get-conversation-metadata',
+    headers: { ...roAuth, 'Content-Type': 'application/json' },
+    body: { conversationId: coordId },
+  });
+  assert.equal(roMetadataBlocked.status, 403);
+
+  // Readonly self-revoke succeeds; revoking another device fails 403
+  const roRevokeOther = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/auth/revoke',
+    headers: { ...roAuth, 'Content-Type': 'application/json' },
+    body: { deviceId: ctrlRedeem.device.id },
+  });
+  assert.equal(roRevokeOther.status, 403);
+
+  // 6. Anti-query-override (400), 413 body limit (256KB vs 12MB attachment), 415 Content-Type, CSP headers
+  const queryOverride = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/settings_save?uiLanguage=en',
+    headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+    body: { scope: 'global', uiLanguage: 'zh-CN' },
+  });
+  assert.equal(queryOverride.status, 400);
+  assert.equal(queryOverride.json.errorCode, 'query_override_forbidden');
+
+  const oversizedJson = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/settings_save',
+    headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope: 'global', uiLanguage: 'en', pad: 'x'.repeat(270 * 1024) }),
+  });
+  assert.equal(oversizedJson.status, 413);
+
+  const oversizedAttach = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/thread_send',
+    headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+    body: Buffer.alloc(12 * 1024 * 1024 + 512, 0x61),
+  });
+  assert.equal(oversizedAttach.status, 413);
+
+  // Security headers & dynamic boot script SHA-256 CSP on `/`
+  const htmlIndex = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'index.html'), 'utf8');
+  const scriptMatch = htmlIndex.match(/<script\s+id=["']pt-client-boot["'][^>]*>([\s\S]*?)<\/script>/i);
+  const expectedBootHash = createHash('sha256').update(scriptMatch[1], 'utf8').digest('base64');
+
+  const rootPage = await rawHttpRequest({
+    port: addr.port,
+    path: '/',
+    headers: ctrlAuth,
+  });
+  assert.equal(rootPage.status, 200);
+  assert.equal(rootPage.headers['x-content-options'] ?? rootPage.headers['x-content-type-options'], 'nosniff');
+  assert.equal(rootPage.headers['referrer-policy'], 'no-referrer');
+  assert.equal(rootPage.headers['x-frame-options'], 'SAMEORIGIN');
+  assert.equal(rootPage.headers['cache-control'], 'no-store');
+  assert.ok(
+    String(rootPage.headers['content-security-policy'] || '').includes(`'sha256-${expectedBootHash}'`),
+    'CSP must include dynamic SHA-256 hash of pt-client-boot inline script',
+  );
+
+  // 7. Clean shutdown with an open keep-alive socket (zero handle leaks)
+  const keepAliveSock = await new Promise((resolveSock) => {
+    const client = http.request({
+      host: '127.0.0.1',
+      port: addr.port,
+      path: '/_r/api/v1/health',
+      headers: { Host: `127.0.0.1:${addr.port}`, Connection: 'keep-alive' },
+    });
+    client.on('error', () => {
+      // Expected once gateway.stop() forcibly tears down active sockets
+    });
+    client.on('response', (r) => {
+      const sock = client.socket;
+      sock?.on('error', () => {
+        // Expected on forced server stop
+      });
+      r.resume();
+      r.on('end', () => resolveSock(sock));
+    });
+    client.end();
+  });
+  assert.ok(keepAliveSock);
+  const closedPromise = keepAliveSock.destroyed
+    ? Promise.resolve()
+    : new Promise((r) => keepAliveSock.once('close', r));
+  await gateway.stop();
+  await closedPromise;
+  assert.equal(gateway.isRunning(), false);
+  assert.equal(keepAliveSock.destroyed, true);
+});

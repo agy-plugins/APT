@@ -540,7 +540,7 @@ test('Issue #86 static contracts & hygiene: API rev 38, 48 capabilities (thread_
   assert.ok(caps.includes("'thread_unarchive'"), 'SERVER_CAPABILITIES must include thread_unarchive');
 
   // Drift files & DB schema & Directive invariants preserved
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 41, 'DEFAULT_DRIFT_WATCH_FILES must stay 41');
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 46, 'DEFAULT_DRIFT_WATCH_FILES must stay 46');
   assert.equal(CURRENT_SCHEMA_VERSION, 2, 'SQLite schema must stay v2');
   assert.match(hookSrc, /const\s+DIRECTIVE_VERSION\s*=\s*25\s*;/);
 
