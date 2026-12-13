@@ -13459,6 +13459,34 @@
         typeof L === 'function' ? L()?.fCancel || 'Cancel' : 'Cancel';
       modalCancelBtn.textContent = fallbackCancelLabel;
     }
+    const modalCloseBtn = getModalNode(
+      typeof elModalClose !== 'undefined' ? elModalClose : undefined,
+      'pt-modal-close',
+    );
+    if (modalCloseBtn) modalCloseBtn.disabled = false;
+    const modalWarnNode = getModalNode(
+      typeof elModalWarn !== 'undefined' ? elModalWarn : undefined,
+      'pt-modal-warn',
+    );
+    if (modalWarnNode) {
+      modalWarnNode.hidden = true;
+      modalWarnNode.textContent = '';
+    }
+    const modalRemoveRowNode = getModalNode(
+      typeof elModalRemoveRow !== 'undefined' ? elModalRemoveRow : undefined,
+      'pt-modal-remove-row',
+    );
+    if (modalRemoveRowNode) modalRemoveRowNode.hidden = true;
+    const modalBranchRowNode = getModalNode(
+      typeof elModalBranchRow !== 'undefined' ? elModalBranchRow : undefined,
+      'pt-modal-branch-row',
+    );
+    if (modalBranchRowNode) modalBranchRowNode.hidden = true;
+    const modalForceRowNode = getModalNode(
+      typeof elModalForceRow !== 'undefined' ? elModalForceRow : undefined,
+      'pt-modal-force-row',
+    );
+    if (modalForceRowNode) modalForceRowNode.hidden = true;
     const modalWtInfoNode = getModalNode(
       typeof elModalWtInfo !== 'undefined' ? elModalWtInfo : undefined,
       'pt-modal-wt-info',
@@ -31379,6 +31407,25 @@
     }
   }
 
+  function resetSharedRemoteAccessModalNodes() {
+    if (typeof elModalClose !== 'undefined' && elModalClose) {
+      elModalClose.disabled = false;
+    }
+    if (typeof elModalWarn !== 'undefined' && elModalWarn) {
+      elModalWarn.hidden = true;
+      elModalWarn.textContent = '';
+    }
+    if (typeof elModalRemoveRow !== 'undefined' && elModalRemoveRow) {
+      elModalRemoveRow.hidden = true;
+    }
+    if (typeof elModalBranchRow !== 'undefined' && elModalBranchRow) {
+      elModalBranchRow.hidden = true;
+    }
+    if (typeof elModalForceRow !== 'undefined' && elModalForceRow) {
+      elModalForceRow.hidden = true;
+    }
+  }
+
   async function openRemoteAccessPairModal() {
     if (remoteAccessPairingLoading || !supportsRemoteAccessGateway()) return;
     if (!remoteAccessStatusData?.runtime?.running) {
@@ -31405,6 +31452,7 @@
       }
 
       if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+      resetSharedRemoteAccessModalNodes();
       activeRemotePairTab = 'ios';
       activeModalCtx = {
         mode: 'remote_pair',
@@ -31460,6 +31508,7 @@
   function openRevokeAllRemoteDevicesModal() {
     if (!supportsRemoteAccessGateway()) return;
     if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    resetSharedRemoteAccessModalNodes();
     activeModalCtx = {
       mode: 'remote_revoke_all',
       busy: false,
@@ -73348,6 +73397,9 @@
         if (modalStillActive && elModalErr) {
           elModalErr.textContent = errMsg;
           elModalErr.hidden = false;
+        }
+        if (modalStillActive && typeof elModalClose !== 'undefined' && elModalClose) {
+          elModalClose.disabled = false;
         }
         syncModalConfirmButton();
         return;

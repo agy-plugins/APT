@@ -1747,7 +1747,13 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
   const elsById = new Map([
     ['pt-modal-backdrop', makeMockNode('div')],
     ['pt-modal-title', makeMockNode('span')],
+    ['pt-modal-close', makeMockNode('button')],
+    ['pt-modal-thread', makeMockNode('div')],
     ['pt-modal-wt-info', makeMockNode('div')],
+    ['pt-modal-warn', makeMockNode('div')],
+    ['pt-modal-remove-row', makeMockNode('label')],
+    ['pt-modal-branch-row', makeMockNode('label')],
+    ['pt-modal-force-row', makeMockNode('label')],
     ['pt-modal-confirm', makeMockNode('button')],
     ['pt-modal-cancel', makeMockNode('button')],
     ['pt-modal-err', makeMockNode('div')],
@@ -1808,6 +1814,22 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
           if (path === '/api/remote_access_devices') {
             return { ok: true, status: 200, json: async () => ({ ok: true, devices: [] }) };
           }
+          if (path === '/api/remote_access_pair') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                ok: true,
+                role: 'control',
+                origin: 'https://apt.example.ts.net',
+                pairUrl: 'https://apt.example.ts.net/_r/pair#p=tok',
+                shortCode: 'ABCD1234',
+                expiresAt: new Date(Date.now() + 300_000).toISOString(),
+                iosQrSvg: '<svg viewBox="0 0 29 29"><rect width="100%" height="100%" fill="#fff"/></svg>',
+                webQrSvg: '<svg viewBox="0 0 29 29"><rect width="100%" height="100%" fill="#fff"/></svg>',
+              }),
+            };
+          }
           return { ok: true, status: 200, json: async () => ({ ok: true, config: { enabled: false }, runtime: {} }) };
         },
       },
@@ -1833,7 +1855,13 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
     const L = () => I18N[curLocale] || I18N.en;
     const elModalBackdrop = document.getElementById('pt-modal-backdrop');
     const elModalTitle = document.getElementById('pt-modal-title');
+    const elModalClose = document.getElementById('pt-modal-close');
+    const elModalThread = document.getElementById('pt-modal-thread');
     const elModalWtInfo = document.getElementById('pt-modal-wt-info');
+    const elModalWarn = document.getElementById('pt-modal-warn');
+    const elModalRemoveRow = document.getElementById('pt-modal-remove-row');
+    const elModalBranchRow = document.getElementById('pt-modal-branch-row');
+    const elModalForceRow = document.getElementById('pt-modal-force-row');
     const elModalConfirm = document.getElementById('pt-modal-confirm');
     const elModalCancel = document.getElementById('pt-modal-cancel');
     const elModalErr = document.getElementById('pt-modal-err');
@@ -1861,6 +1889,8 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
     let elRemoteAccessAllowLoopbackHttp = null;
     let elRemoteAccessAllowRewrittenHost = null;
     let elRemoteAccessAllowUntrustedProxy = null;
+    let elRemoteAccessPairRole = null;
+    let elRemoteAccessPairShortCode = null;
     let elBtnRemoteAccessSave = null;
     let elBtnRemoteAccessPair = null;
     let activeModalCtx = null;
@@ -1869,7 +1899,7 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
     let remoteAccessSaving = false;
     let remoteAccessPairingLoading = false;
     let remoteAccessDirtyByUser = false;
-    let remoteAccessStatusData = { config: { enabled: false }, runtime: {} };
+    let remoteAccessStatusData = { config: { enabled: false }, runtime: { running: true } };
     const supportsRemoteAccessGateway = () => true;
     const renderRemoteAccessCard = () => {};
     const syncRemoteAccessCardLocale = () => {};
@@ -1885,6 +1915,9 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
     ${extractFn('updateRemotePairModalCountdown')}
     ${extractFn('syncModalConfirmButton')}
     ${extractFn('syncRemoteAccessModalLocale')}
+    ${extractFn('resetSharedRemoteAccessModalNodes')}
+    ${extractFn('openRemoteAccessPairModal')}
+    ${extractFn('openRevokeAllRemoteDevicesModal')}
     ${extractFn('resetExtraModalBoxes')}
     ${extractFn('clearRemotePairModalDom')}
     ${extractFn('closePtModal')}
@@ -1893,6 +1926,8 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
       getCtx: () => activeModalCtx,
       renderSafeQrSvgMarkup,
       syncRemoteAccessModalLocale,
+      openRemoteAccessPairModal,
+      openRevokeAllRemoteDevicesModal,
       resetExtraModalBoxes,
       closePtModal,
       saveRemoteAccessSettings,
@@ -1980,7 +2015,7 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
     `(async function runRevokeConfirm(apiCtx, errCtx, fnDeps) {
       const ctx = apiCtx;
       const modalStillActive = true;
-      const { requestRemoteAccessApi, L, renderRemoteAccessDevicesList, closePtModal, loadRemoteAccessSettingsData, flashRemoteAccessCardStatus, flashToast, setRemoteAccessCardError, elModalErr, syncModalConfirmButton, setRemoteAccessDevicesData, getActiveModalCtx } = fnDeps;
+      const { requestRemoteAccessApi, L, renderRemoteAccessDevicesList, closePtModal, loadRemoteAccessSettingsData, flashRemoteAccessCardStatus, flashToast, setRemoteAccessCardError, elModalErr, elModalClose, syncModalConfirmButton, setRemoteAccessDevicesData, getActiveModalCtx } = fnDeps;
       const activeModalCtx = getActiveModalCtx();
       try {
         ${tryRevokeBranch}
@@ -2008,6 +2043,7 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
       flashToast: (m, tone) => appToasts.push({ m, tone }),
       setRemoteAccessCardError: () => {},
       elModalErr: elsById.get('pt-modal-err'),
+      elModalClose: elsById.get('pt-modal-close'),
       syncModalConfirmButton: () => {},
       setRemoteAccessDevicesData: (d) => { mockRemoteDevices = d; },
       getActiveModalCtx: sandbox.__api.getCtx,
@@ -2020,11 +2056,12 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
   assert.equal(elsById.get('pt-modal-backdrop').hidden, true);
   assert.ok(appToasts.some((t) => t.m === 'ok-2' && t.tone === 'ok'));
 
-  // Failure path in confirmRunner displays error safely in catch without throwing ReferenceError
+  // Failure path in confirmRunner displays error safely in catch and restores elModalClose.disabled = false
   revokeMockFail = true;
   const failCtx = { mode: 'remote_revoke_all', busy: true };
   sandbox.__api.setCtx(failCtx);
   elsById.get('pt-modal-backdrop').hidden = false;
+  elsById.get('pt-modal-close').disabled = true;
   await confirmRunner(
     failCtx,
     null,
@@ -2038,6 +2075,7 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
       flashToast: () => {},
       setRemoteAccessCardError: (m) => { elsById.get('remote-access-err').textContent = m; },
       elModalErr: elsById.get('pt-modal-err'),
+      elModalClose: elsById.get('pt-modal-close'),
       syncModalConfirmButton: () => { failCtx.busy = false; },
       setRemoteAccessDevicesData: () => {},
       getActiveModalCtx: sandbox.__api.getCtx,
@@ -2045,6 +2083,35 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
   );
   assert.equal(elsById.get('pt-modal-err').textContent, 'Revoke boom');
   assert.equal(elsById.get('pt-modal-err').hidden, false);
+  assert.equal(elsById.get('pt-modal-close').disabled, false, 'P2-1: catch must restore elModalClose.disabled = false');
+
+  // thr-987 P2-1 & P2-2: Dirty modal close/warn/checkbox rows from prior worktree archive modal are wiped on openRemoteAccessPairModal & openRevokeAllRemoteDevicesModal
+  const seedDirtyWorktreeModalState = () => {
+    elsById.get('pt-modal-close').disabled = true;
+    elsById.get('pt-modal-warn').hidden = false;
+    elsById.get('pt-modal-warn').textContent = 'Dirty worktree warning leaked!';
+    elsById.get('pt-modal-remove-row').hidden = false;
+    elsById.get('pt-modal-branch-row').hidden = false;
+    elsById.get('pt-modal-force-row').hidden = false;
+  };
+  seedDirtyWorktreeModalState();
+  await sandbox.__api.openRemoteAccessPairModal();
+  assert.equal(elsById.get('pt-modal-close').disabled, false);
+  assert.equal(elsById.get('pt-modal-warn').hidden, true);
+  assert.equal(elsById.get('pt-modal-warn').textContent, '');
+  assert.equal(elsById.get('pt-modal-remove-row').hidden, true);
+  assert.equal(elsById.get('pt-modal-branch-row').hidden, true);
+  assert.equal(elsById.get('pt-modal-force-row').hidden, true);
+  sandbox.__api.closePtModal(true);
+
+  seedDirtyWorktreeModalState();
+  sandbox.__api.openRevokeAllRemoteDevicesModal();
+  assert.equal(elsById.get('pt-modal-close').disabled, false);
+  assert.equal(elsById.get('pt-modal-warn').hidden, true);
+  assert.equal(elsById.get('pt-modal-warn').textContent, '');
+  assert.equal(elsById.get('pt-modal-remove-row').hidden, true);
+  assert.equal(elsById.get('pt-modal-branch-row').hidden, true);
+  assert.equal(elsById.get('pt-modal-force-row').hidden, true);
 
   sandbox.__api.resetExtraModalBoxes();
   assert.equal(elsById.get('pt-modal-wt-info').textContent, '');
