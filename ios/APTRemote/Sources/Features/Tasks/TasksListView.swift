@@ -120,15 +120,30 @@ public struct TasksListView: View {
                     lsOnline: ctx.item.lsOnline
                 ) { command, note in
                     let msgNote = TaskDossierViewModel.composeAdvanceNote(command: command, note: note)
-                    let req = TaskDossierActionRequest(
-                        action: .advanceTodos,
-                        workspaceKey: ctx.item.task.scopeKey,
+                    let dossierResp = try await store.client.fetchTaskDossier(
+                        host: host,
+                        scopeKey: ctx.item.task.scopeKey,
                         coordinatorId: ctx.item.task.coordinatorId,
+                        taskId: ctx.item.task.taskKey
+                    )
+                    let unchecked = dossierResp.dossier.todos.filter { !$0.checked }
+                    guard let targetTodo = unchecked.first(where: { $0.text == ctx.todoText }) ?? unchecked.first else {
+                        throw APTRemoteError.serverError(
+                            statusCode: 404,
+                            code: "todo_not_found",
+                            message: "未找到对应的未完成待办条目，请刷新后重试。",
+                            envelope: nil
+                        )
+                    }
+                    let req = TodoAdvanceRequest(
+                        coordinatorId: ctx.item.task.coordinatorId,
+                        workspaceKey: ctx.item.task.scopeKey,
                         taskId: ctx.item.task.taskKey,
-                        todoIndices: [0],
+                        todoIndices: [targetTodo.index],
+                        todoLineHashes: targetTodo.lineHash.map { [$0] },
                         note: msgNote.isEmpty ? nil : msgNote
                     )
-                    _ = try await store.client.performTaskDossierAction(host: host, request: req)
+                    _ = try await store.client.advanceTodos(host: host, request: req)
                     await store.refreshSingleHost(host)
                 }
             }

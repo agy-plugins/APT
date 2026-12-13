@@ -186,4 +186,69 @@ final class CoordinatorStateMachineTests: XCTestCase {
         XCTAssertFalse(vm.canComposeAndSend)
         XCTAssertEqual(vm.composerText, "Draft stays safe")
     }
+
+    func testRejectsOver64KBAndMapsTransportAndTimeoutToUncertainStateAndRespectsExecutable() async {
+        let client = MockAPTRemoteClient()
+        let (vm, dir) = makeViewModel(client: client)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // 超过 64 KB（65536 字节）前置阻断，不触发网络请求
+        vm.composerText = String(repeating: "a", count: 65_537)
+        let tooLargeOk = await vm.sendDraft()
+        XCTAssertFalse(tooLargeOk)
+        XCTAssertEqual(client.recordedSendRequests.count, 0)
+        XCTAssertTrue((vm.errorMessage ?? "").contains("64 KB"))
+
+        // .timeout(35s) 进入未确认送达态，手工重试复用同一 clientRequestId
+        let timeoutAttempt = LockedBox(0)
+        client.sendHandler = { _, req in
+            let idx = timeoutAttempt.mutate { val -> Int in
+                val += 1
+                return val
+            }
+            if idx == 1 {
+                throw APTRemoteError.timeout(seconds: 35)
+            }
+            let json = """
+            {"ok":true,"sent":true,"deduplicated":true,"idempotentReplay":true,"clientRequestId":"\(req.clientRequestId)","coordinatorId":"coord-1","sentAt":"2026-12-14T00:00:00Z"}
+            """.data(using: .utf8)!
+            return try JSONDecoder().decode(CoordinatorSendResponse.self, from: json)
+        }
+        vm.composerText = "Verify timeout path"
+        let firstTimeout = await vm.sendDraft()
+        XCTAssertFalse(firstTimeout)
+        XCTAssertNotNil(vm.uncertainSendState)
+        XCTAssertEqual(client.recordedSendRequests.count, 1)
+
+        let retriedTimeout = await vm.retryUncertainSendSafely()
+        XCTAssertTrue(retriedTimeout)
+        XCTAssertNil(vm.uncertainSendState)
+        XCTAssertEqual(client.recordedSendRequests.count, 2)
+        XCTAssertEqual(client.recordedSendRequests[0].clientRequestId, client.recordedSendRequests[1].clientRequestId)
+
+        // .transport 同样进入未确认态供手动安全重试
+        client.sendHandler = { _, _ in
+            throw APTRemoteError.transport("Network connection lost")
+        }
+        vm.composerText = "Verify transport path"
+        let transportOk = await vm.sendDraft()
+        XCTAssertFalse(transportOk)
+        XCTAssertNotNil(vm.uncertainSendState)
+
+        // 决策选项尊重 executable=false
+        let decision = RemoteDecisionDTO(
+            id: "dec-1",
+            title: "Confirm",
+            summary: "Pick",
+            scopeKey: "/repo/a",
+            coordinatorId: "coord-1",
+            projectName: "RepoA",
+            lsOnline: true,
+            canMutate: true
+        )
+        let disabledOpt = DecisionOptionDTO(id: "o1", label: "Disabled", requiresLsOnline: false, executable: false)
+        let enabledOpt = DecisionOptionDTO(id: "o2", label: "Enabled", requiresLsOnline: false, executable: true)
+        XCTAssertFalse(DecisionTriageCardView.isOptionEnabled(disabledOpt, decision: decision))
+        XCTAssertTrue(DecisionTriageCardView.isOptionEnabled(enabledOpt, decision: decision))
+    }
 }

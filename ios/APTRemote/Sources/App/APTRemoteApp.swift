@@ -21,9 +21,10 @@ public struct APTRemoteApp: App {
                     store.hydrateFromSWR()
                     await store.refreshAllHosts(reason: .coldStart)
                     if router.isSceneActive {
+                        let routerRef = router
                         store.startAdaptivePolling(
-                            destinationProvider: { router.selectedDestination },
-                            isActiveProvider: { router.isSceneActive }
+                            destinationProvider: { routerRef.selectedDestination },
+                            isActiveProvider: { routerRef.isSceneActive }
                         )
                     }
                 }
@@ -31,11 +32,13 @@ public struct APTRemoteApp: App {
                     router.isSceneActive = (newPhase == .active)
                     switch newPhase {
                     case .active:
+                        let routerRef = router
+                        let storeRef = store
                         Task {
-                            await store.refreshAllHosts(reason: .foreground)
-                            store.startAdaptivePolling(
-                                destinationProvider: { router.selectedDestination },
-                                isActiveProvider: { router.isSceneActive }
+                            await storeRef.refreshAllHosts(reason: .foreground)
+                            storeRef.startAdaptivePolling(
+                                destinationProvider: { routerRef.selectedDestination },
+                                isActiveProvider: { routerRef.isSceneActive }
                             )
                         }
                     case .inactive, .background:

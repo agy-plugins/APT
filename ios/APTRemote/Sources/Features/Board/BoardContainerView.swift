@@ -120,10 +120,16 @@ public struct BoardContainerView: View {
                                 isReady = true
                             }
                         },
+                        onNavigationFinished: {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                isReady = true
+                            }
+                        },
                         onAuxFileCopied: { path in
                             copiedFileNotice = path
                         },
                         onLoadError: { err in
+                            isReady = false
                             loadErrorMessage = err
                         }
                     )
@@ -139,6 +145,10 @@ public struct BoardContainerView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(theme.canvas.opacity(0.88))
                     }
+                }
+                .onChange(of: host.id) { _, _ in
+                    isReady = false
+                    loadErrorMessage = nil
                 }
             } else {
                 APTSectionCard(padding: 20) {

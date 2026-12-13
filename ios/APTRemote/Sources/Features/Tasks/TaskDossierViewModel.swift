@@ -206,29 +206,45 @@ public final class TaskDossierViewModel {
             errorMessage = "桌面端 Antigravity 未运行（503 LS_OFFLINE），无法推进待办至总控。"
             return false
         }
+        guard !todos.isEmpty else {
+            errorMessage = "未选中可推进的待办条目。"
+            return false
+        }
         let combinedNote = Self.composeAdvanceNote(command: command, note: note)
         let indices = todos.map(\.index)
         let hashes = todos.compactMap(\.lineHash)
 
-        let succeeded = await performDossierMutation(
-            action: .advanceTodos,
-            buildRequest: { sha in
-                TaskDossierActionRequest(
-                    action: .advanceTodos,
-                    workspaceKey: scopeKey,
-                    coordinatorId: coordinatorId,
-                    taskId: taskId,
-                    expectedBaseSha256: sha.isEmpty ? nil : sha,
-                    todoIndices: indices,
-                    todoLineHashes: hashes.isEmpty ? nil : hashes,
-                    note: combinedNote.isEmpty ? nil : combinedNote
-                )
-            }
+        isMutating = true
+        errorMessage = nil
+        statusBannerMessage = nil
+        defer { isMutating = false }
+
+        let req = TodoAdvanceRequest(
+            coordinatorId: coordinatorId,
+            workspaceKey: scopeKey,
+            taskId: taskId,
+            todoIndices: indices,
+            todoLineHashes: hashes.isEmpty ? nil : hashes,
+            note: combinedNote.isEmpty ? nil : combinedNote
         )
-        if succeeded {
+
+        do {
+            _ = try await client.advanceTodos(host: host, request: req)
             statusBannerMessage = "已投递 \(todos.count) 项待办至总控继续推进。"
+            await loadDossier()
+            return true
+        } catch let err as APTRemoteError {
+            if case .lsOffline(let msg, _) = err {
+                self.lsOnline = false
+                self.errorMessage = msg
+            } else {
+                self.errorMessage = err.localizedDescription
+            }
+            return false
+        } catch {
+            self.errorMessage = error.localizedDescription
+            return false
         }
-        return succeeded
     }
 
     public static func composeAdvanceNote(command: LeadingSlashCommand, note: String) -> String {

@@ -21,6 +21,9 @@ jobs:
     name: Generate, Test & Package Unsigned IPA
     runs-on: macos-15
     timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
     env:
       PROJECT_DIR: ios/APTRemote
       SCHEME: APTRemote
@@ -29,22 +32,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select latest installed Xcode
+      - name: Select latest stable Xcode 16
         run: |
+          set -euo pipefail
           LATEST_XCODE=$(python3 - <<'PY'
           import glob, os, re
 
-          candidates = []
-          for p in glob.glob('/Applications/Xcode*.app'):
+          stable_16 = []
+          for p in glob.glob('/Applications/Xcode_16*.app'):
+              base = os.path.basename(p)
+              if 'beta' in base.lower():
+                  continue
               dev_dir = os.path.join(p, 'Contents', 'Developer')
               if not os.path.isdir(dev_dir):
                   continue
-              nums = [int(n) for n in re.findall(r'\d+', os.path.basename(p))]
-              # Give versioned Xcode_X.Y.app priority when versions tie, fallback Xcode.app
-              candidates.append((nums if nums else [0], p))
-          if candidates:
-              candidates.sort(key=lambda item: item[0])
-              print(candidates[-1][1])
+              m = re.match(r'^Xcode_(16(?:\.\d+)*)\.app$', base)
+              if not m:
+                  continue
+              nums = [int(n) for n in m.group(1).split('.')]
+              stable_16.append((nums, p))
+
+          if stable_16:
+              stable_16.sort(key=lambda item: item[0])
+              print(stable_16[-1][1])
+          elif os.path.isdir('/Applications/Xcode.app/Contents/Developer'):
+              print('/Applications/Xcode.app')
           PY
           )
           if [ -n "${LATEST_XCODE}" ] && [ -d "${LATEST_XCODE}/Contents/Developer" ]; then
@@ -63,6 +75,7 @@ jobs:
       - name: Run Swift Unit Tests on iOS Simulator
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
+          set -euo pipefail
           SIM_ID=$(python3 - <<'PY'
           import json, subprocess
 
@@ -70,7 +83,6 @@ jobs:
           data = json.loads(raw)
           devices_map = data.get('devices', {})
 
-          # Prefer newest iOS runtime
           ios_runtimes = sorted(
               [rt for rt in devices_map.keys() if 'iOS' in rt],
               reverse=True,
@@ -105,6 +117,7 @@ jobs:
       - name: Build Unsigned Release Device App (arm64)
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
+          set -euo pipefail
           xcodebuild build \
             -project APTRemote.xcodeproj \
             -scheme "${SCHEME}" \
@@ -121,6 +134,7 @@ jobs:
       - name: Package Unsigned APTRemote.ipa for SideStore / AltStore
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
+          set -euo pipefail
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/APTRemote.app"
           test -d "${APP_PATH}"
           test -f "${APP_PATH}/APTRemote"
@@ -132,7 +146,8 @@ jobs:
           (cd build && zip -qry APTRemote-unsigned.ipa Payload)
           unzip -l build/APTRemote-unsigned.ipa | grep -q "Payload/APTRemote.app/APTRemote"
           unzip -l build/APTRemote-unsigned.ipa | grep -q "Payload/APTRemote.app/Info.plist"
-          shasum -a 256 build/APTRemote-unsigned.ipa > build/APTRemote-unsigned.ipa.sha256
+          (cd build && shasum -a 256 APTRemote-unsigned.ipa > APTRemote-unsigned.ipa.sha256)
+          (cd build && shasum -a 256 -c APTRemote-unsigned.ipa.sha256)
           ls -lh build/APTRemote-unsigned.ipa
           cat build/APTRemote-unsigned.ipa.sha256
 

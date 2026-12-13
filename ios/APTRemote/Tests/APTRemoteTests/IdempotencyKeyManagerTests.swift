@@ -63,4 +63,23 @@ final class IdempotencyKeyManagerTests: XCTestCase {
         let recordAfterDone = await mgrReloaded.currentRecord(hostId: hostId, coordinatorId: coordId)
         XCTAssertNil(recordAfterDone)
     }
+
+    func testDefault60SecondCooldownWindowReusesWithin59sAndRotatesAfter61s() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("apt-idem-ttl-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let mgr = IdempotencyKeyManager(storageURL: tempDir.appendingPathComponent("pending.json"))
+        let hostId = UUID()
+        let coordId = "coord-ttl-1"
+        let now = Date()
+
+        let key0 = await mgr.resolveClientRequestId(hostId: hostId, coordinatorId: coordId, message: "Deploy check", now: now)
+        let key59 = await mgr.resolveClientRequestId(hostId: hostId, coordinatorId: coordId, message: "Deploy check", now: now.addingTimeInterval(59))
+        XCTAssertEqual(key0, key59)
+
+        // 超过服务端 60 秒默认去重冷却窗后自动签发新键
+        let key61 = await mgr.resolveClientRequestId(hostId: hostId, coordinatorId: coordId, message: "Deploy check", now: now.addingTimeInterval(61))
+        XCTAssertNotEqual(key0, key61)
+    }
 }

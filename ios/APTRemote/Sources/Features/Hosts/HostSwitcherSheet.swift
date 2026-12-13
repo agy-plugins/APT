@@ -136,8 +136,8 @@ public struct HostSwitcherSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        router.pendingPairAfterSwitcherDismiss = .newHost
                         dismiss()
-                        router.presentPairSheet()
                     } label: {
                         Label("配对主机", systemImage: "qrcode.viewfinder")
                     }

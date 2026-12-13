@@ -17,7 +17,7 @@ configFiles:
 
 settings:
   base:
-    SWIFT_VERSION: "5.10"
+    SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: complete
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     TARGETED_DEVICE_FAMILY: "1"
@@ -35,20 +35,8 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-    info:
-      path: Sources/Resources/Info.plist
-      properties:
-        CFBundleDisplayName: APT Remote
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        LSRequiresIPhoneOS: true
-        UILaunchScreen: {}
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
-        NSCameraUsageDescription: "用于扫描宿主机 APT 设置页生成的一次性配对二维码。"
-        NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: false
-          NSAllowsLocalNetworking: false
+        excludes:
+          - "Resources/Info.plist"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.apt.remote
@@ -57,9 +45,11 @@ targets:
       configs:
         Debug:
           ENABLE_TESTABILITY: YES
+          INFOPLIST_FILE: Config/Info-Debug.plist
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG APT_ALLOW_LOOPBACK_HTTP"
         Release:
           ENABLE_TESTABILITY: NO
+          INFOPLIST_FILE: Sources/Resources/Info.plist
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: ""
     scheme:
       testTargets:

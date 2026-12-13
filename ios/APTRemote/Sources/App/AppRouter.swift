@@ -52,6 +52,11 @@ public struct DispatchSheetContext: Identifiable, Sendable, Equatable {
     }
 }
 
+public enum PendingPairRequest: Equatable, Sendable {
+    case newHost
+    case replace(UUID)
+}
+
 @MainActor
 @Observable
 public final class AppRouter {
@@ -64,6 +69,7 @@ public final class AppRouter {
     public var hostDetailTarget: HostProfile?
     public var isPairHostPresented: Bool = false
     public var pairReplacingHostId: UUID?
+    public var pendingPairAfterSwitcherDismiss: PendingPairRequest?
     public var isBoardInspectorPresented: Bool = false
     public var boardFocusContext: BoardFocusContext?
     public var dispatchSheetContext: DispatchSheetContext?
@@ -132,6 +138,17 @@ public final class AppRouter {
     public func presentPairSheet(replacingHostId: UUID? = nil) {
         pairReplacingHostId = replacingHostId
         isPairHostPresented = true
+    }
+
+    public func flushPendingPairAfterSwitcherDismiss() {
+        guard let pending = pendingPairAfterSwitcherDismiss else { return }
+        pendingPairAfterSwitcherDismiss = nil
+        switch pending {
+        case .newHost:
+            presentPairSheet(replacingHostId: nil)
+        case .replace(let hostId):
+            presentPairSheet(replacingHostId: hostId)
+        }
     }
 
     public func presentDispatchSheet(context: DispatchSheetContext) {

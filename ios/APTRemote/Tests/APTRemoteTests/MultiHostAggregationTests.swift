@@ -113,4 +113,51 @@ final class MultiHostAggregationTests: XCTestCase {
         XCTAssertFalse(store.isHostInCooldown(hostB.id))
         XCTAssertEqual(store.snapshotsByHostId[hostB.id]?.status, .online)
     }
+
+    func testResolveDecisionPreservesOptionSemanticsFields() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("apt-decision-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let host = HostProfile(id: UUID(), name: "Home", origin: "https://home.ts.net", role: .control, deviceId: "d1")
+        let cache = NonSensitiveSWRStore(directoryURL: tempDir)
+        cache.saveHosts([host])
+
+        let client = MockAPTRemoteClient()
+        let store = MultiHostStore(client: client, tokenVault: InMemoryTokenVault(), cacheStore: cache)
+        store.hydrateFromSWR()
+
+        let option = DecisionOptionDTO(
+            id: "merge_and_archive",
+            label: "合入 dev 并归档",
+            action: "send_to_coordinator",
+            message: "请将 thr-971 提交合入 dev 并归档线程",
+            style: "primary"
+        )
+        let decision = RemoteDecisionDTO(
+            id: "auto:thr-971",
+            source: "auto",
+            autoKind: "unmerged_worktree",
+            lastCommit: "3ec07da",
+            threadId: "thr-971",
+            title: "合入隔离分支改动",
+            summary: "等待用户确认合入与验收归档",
+            scopeKey: "/repo/apt",
+            coordinatorId: "coord-1",
+            projectName: "APT",
+            options: [option]
+        )
+
+        try await store.resolveDecision(host: host, decision: decision, option: option)
+
+        let req = try XCTUnwrap(client.recordedResolveDecisionRequests.first)
+        XCTAssertNil(req.decisionId)
+        XCTAssertEqual(req.optionId, "merge_and_archive")
+        XCTAssertEqual(req.action, "send_to_coordinator")
+        XCTAssertEqual(req.message, "请将 thr-971 提交合入 dev 并归档线程")
+        XCTAssertEqual(req.label, "合入 dev 并归档")
+        XCTAssertEqual(req.title, "合入隔离分支改动")
+        XCTAssertEqual(req.summary, "等待用户确认合入与验收归档")
+        XCTAssertEqual(req.autoKind, "unmerged_worktree")
+        XCTAssertEqual(req.lastCommit, "3ec07da")
+    }
 }

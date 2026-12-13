@@ -61,8 +61,31 @@ public protocol APTRemoteClientProtocol: Sendable {
     ) async throws -> RawHTTPBridgeResponse
 }
 
+public final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    public override init() {
+        super.init()
+    }
+
+    public func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        nil
+    }
+}
+
 public actor APTRemoteClient: APTRemoteClientProtocol {
+    private static let bridgeAllowedRequestHeaders: Set<String> = [
+        "accept",
+        "content-type",
+        "if-none-match",
+    ]
+    private static let coordinatorSendMaxBytes = 65_536
+
     private let session: URLSession
+    private let sessionDelegate: NoRedirectSessionDelegate
     private let tokenVault: TokenVaultProtocol
     private let requestTimeoutSec: TimeInterval
 
@@ -73,6 +96,8 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
     ) {
         self.tokenVault = tokenVault
         self.requestTimeoutSec = requestTimeoutSec
+        let noRedirectDelegate = NoRedirectSessionDelegate()
+        self.sessionDelegate = noRedirectDelegate
         if let session {
             self.session = session
         } else {
@@ -82,19 +107,22 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
             config.requestCachePolicy = .reloadIgnoringLocalCacheData
             config.urlCache = nil
             config.timeoutIntervalForRequest = requestTimeoutSec
-            config.timeoutIntervalForResource = max(15, requestTimeoutSec * 2)
-            self.session = URLSession(configuration: config)
+            config.timeoutIntervalForResource = max(35, requestTimeoutSec * 3)
+            self.session = URLSession(configuration: config, delegate: noRedirectDelegate, delegateQueue: nil)
         }
     }
 
     // MARK: - 1. GET /_r/api/v1/health
     public func health(origin: URL, hostId: UUID?) async throws -> HealthResponse {
+        let validOrigin = try OriginSecurityPolicy.validateOrigin(
+            OriginSecurityPolicy.canonicalOriginString(origin)
+        )
         var token: String?
         if let hostId {
             token = try? tokenVault.loadToken(for: hostId)
         }
         return try await sendJSON(
-            originURL: origin,
+            originURL: validOrigin,
             path: "/_r/api/v1/health",
             method: "GET",
             queryItems: nil,
@@ -217,7 +245,20 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
 
     // MARK: - 14. POST /_r/api/v1/coordinator/send
     public func sendCoordinatorMessage(host: HostProfile, request: CoordinatorSendRequest) async throws -> CoordinatorSendResponse {
-        try await authenticatedPost(host: host, path: "/_r/api/v1/coordinator/send", body: request)
+        guard request.message.utf8.count <= Self.coordinatorSendMaxBytes else {
+            throw APTRemoteError.serverError(
+                statusCode: 400,
+                code: "message_too_large",
+                message: "消息体积超过 64 KB（65536 字节）限制，请精简后发送。",
+                envelope: nil
+            )
+        }
+        return try await authenticatedPost(
+            host: host,
+            path: "/_r/api/v1/coordinator/send",
+            body: request,
+            timeoutOverride: max(35, requestTimeoutSec)
+        )
     }
 
     // MARK: - 15. POST /_r/api/v1/coordinator/cancel
@@ -279,15 +320,15 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
 
         var req = URLRequest(url: url, timeoutInterval: requestTimeoutSec)
         req.httpMethod = upperMethod
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("ios", forHTTPHeaderField: "X-APT-Remote-Client")
         for (k, v) in headers {
-            let lower = k.lowercased()
-            if lower == "origin" || lower == "cookie" || lower == "authorization" || lower == "host" {
+            let lower = k.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard Self.bridgeAllowedRequestHeaders.contains(lower) else {
                 continue
             }
-            req.setValue(v, forHTTPHeaderField: k)
+            req.setValue(v, forHTTPHeaderField: lower == "content-type" ? "Content-Type" : (lower == "if-none-match" ? "If-None-Match" : "Accept"))
         }
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("ios", forHTTPHeaderField: "X-APT-Remote-Client")
         if upperMethod != "GET" && upperMethod != "HEAD" {
             if req.value(forHTTPHeaderField: "Content-Type") == nil {
                 req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
@@ -295,14 +336,21 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
             req.httpBody = bodyData ?? Data("{}".utf8)
         }
 
-        let (data, response) = try await performDataRequest(req)
-        let httpResp = response as? HTTPURLResponse
-        let status = httpResp?.statusCode ?? 200
+        let (data, response) = try await performDataRequest(req, timeoutSeconds: requestTimeoutSec)
+        guard let httpResp = response as? HTTPURLResponse else {
+            throw APTRemoteError.transport("非 HTTP 响应")
+        }
+        let status = httpResp.statusCode
+        if (300...399).contains(status) {
+            throw APTRemoteError.forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截")
+        }
         var respHeaders: [String: String] = [:]
-        if let allHdrs = httpResp?.allHeaderFields {
-            for (k, v) in allHdrs {
-                respHeaders[String(describing: k).lowercased()] = String(describing: v)
+        for (k, v) in httpResp.allHeaderFields {
+            let lowerKey = String(describing: k).lowercased()
+            if lowerKey == "set-cookie" || lowerKey == "set-cookie2" {
+                continue
             }
+            respHeaders[lowerKey] = String(describing: v)
         }
         let statusText = HTTPURLResponse.localizedString(forStatusCode: status)
         return RawHTTPBridgeResponse(status: status, statusText: statusText, headers: respHeaders, bodyData: data)
@@ -343,7 +391,8 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
     private func authenticatedPost<Request: Encodable & Sendable, Response: Decodable & Sendable>(
         host: HostProfile,
         path: String,
-        body: Request
+        body: Request,
+        timeoutOverride: TimeInterval? = nil
     ) async throws -> Response {
         let originURL = try OriginSecurityPolicy.validateOrigin(host.origin)
         guard let token = try tokenVault.loadToken(for: host.id) else {
@@ -356,7 +405,8 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
             method: "POST",
             queryItems: nil,
             bearerToken: token,
-            bodyData: bodyData
+            bodyData: bodyData,
+            timeoutOverride: timeoutOverride
         )
     }
 
@@ -372,7 +422,8 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
         method: String,
         queryItems: [URLQueryItem]?,
         bearerToken: String?,
-        bodyData: Data?
+        bodyData: Data?,
+        timeoutOverride: TimeInterval? = nil
     ) async throws -> Response {
         var comps = URLComponents(url: originURL, resolvingAgainstBaseURL: false)!
         comps.path = path
@@ -388,7 +439,8 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
             throw APTRemoteError.invalidOrigin("无法构造请求路径 \(path)")
         }
 
-        var request = URLRequest(url: requestURL, timeoutInterval: requestTimeoutSec)
+        let effectiveTimeout = timeoutOverride ?? requestTimeoutSec
+        var request = URLRequest(url: requestURL, timeoutInterval: effectiveTimeout)
         request.httpMethod = method
         request.setValue("ios", forHTTPHeaderField: "X-APT-Remote-Client")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -400,9 +452,13 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
             request.httpBody = bodyData ?? Data("{}".utf8)
         }
 
-        let (data, response) = try await performDataRequest(request)
+        let (data, response) = try await performDataRequest(request, timeoutSeconds: effectiveTimeout)
         guard let http = response as? HTTPURLResponse else {
             throw APTRemoteError.transport("非 HTTP 响应")
+        }
+
+        if (300...399).contains(http.statusCode) {
+            throw APTRemoteError.forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截")
         }
 
         if (200...299).contains(http.statusCode) {
@@ -416,12 +472,12 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
         throw mapErrorResponse(statusCode: http.statusCode, headers: http.allHeaderFields, data: data)
     }
 
-    private func performDataRequest(_ request: URLRequest) async throws -> (Data, URLResponse) {
+    private func performDataRequest(_ request: URLRequest, timeoutSeconds: TimeInterval) async throws -> (Data, URLResponse) {
         do {
             return try await session.data(for: request)
         } catch let urlErr as URLError {
             if urlErr.code == .timedOut {
-                throw APTRemoteError.timeout(seconds: Int(requestTimeoutSec))
+                throw APTRemoteError.timeout(seconds: Int(timeoutSeconds))
             }
             throw APTRemoteError.transport(urlErr.localizedDescription)
         } catch {

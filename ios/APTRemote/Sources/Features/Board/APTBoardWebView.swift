@@ -15,6 +15,7 @@ public struct APTBoardWebView: UIViewRepresentable {
     public let store: MultiHostStore
     public let router: AppRouter
     public let onBoardReady: @MainActor () -> Void
+    public let onNavigationFinished: @MainActor () -> Void
     public let onAuxFileCopied: @MainActor (String) -> Void
     public let onLoadError: @MainActor (String) -> Void
 
@@ -29,6 +30,7 @@ public struct APTBoardWebView: UIViewRepresentable {
         store: MultiHostStore,
         router: AppRouter,
         onBoardReady: @escaping @MainActor () -> Void,
+        onNavigationFinished: @escaping @MainActor () -> Void = {},
         onAuxFileCopied: @escaping @MainActor (String) -> Void,
         onLoadError: @escaping @MainActor (String) -> Void
     ) {
@@ -42,6 +44,7 @@ public struct APTBoardWebView: UIViewRepresentable {
         self.store = store
         self.router = router
         self.onBoardReady = onBoardReady
+        self.onNavigationFinished = onNavigationFinished
         self.onAuxFileCopied = onAuxFileCopied
         self.onLoadError = onLoadError
     }
@@ -99,6 +102,7 @@ public struct APTBoardWebView: UIViewRepresentable {
                 router?.externalSafariURL = extURL
             },
             onBoardReady: onBoardReady,
+            onNavigationFinished: onNavigationFinished,
             onNavigationFailure: onLoadError
         )
         contentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "aptBridge")
@@ -185,19 +189,9 @@ public struct APTBoardWebView: UIViewRepresentable {
             return
         }
 
-        let cookieSpec = OriginSecurityPolicy.cookieSecurityParameters(for: originURL)
-        let hostString = originURL.host ?? ""
-        var props: [HTTPCookiePropertyKey: Any] = [
-            .name: cookieSpec.cookieName,
-            .value: token,
-            .domain: hostString,
-            .path: "/",
-            .originURL: originURL,
-            HTTPCookiePropertyKey("HttpOnly"): "TRUE",
-            HTTPCookiePropertyKey("SameSite"): "Strict",
-        ]
-        if cookieSpec.isSecure {
-            props[.secure] = "TRUE"
+        guard let cookie = BoardSecurityPolicy.makeSessionCookie(token: token, originURL: originURL) else {
+            onLoadError("无法构造满足 HttpOnly 安全策略的看板会话 Cookie，已阻止加载。")
+            return
         }
 
         var comps = URLComponents(url: originURL, resolvingAgainstBaseURL: false)!
@@ -214,12 +208,8 @@ public struct APTBoardWebView: UIViewRepresentable {
         guard let targetURL = comps.url else { return }
         let request = URLRequest(url: targetURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
 
-        if let cookie = HTTPCookie(properties: props) {
-            Task { @MainActor in
-                await dataStore.httpCookieStore.setCookie(cookie)
-                webView.load(request)
-            }
-        } else {
+        Task { @MainActor in
+            await dataStore.httpCookieStore.setCookie(cookie)
             webView.load(request)
         }
     }

@@ -130,7 +130,7 @@ public final class InMemoryTokenVault: TokenVaultProtocol, @unchecked Sendable {
     }
 
     public func deleteToken(for hostId: UUID) throws {
-        lock.withLock {
+        _ = lock.withLock {
             storage.removeValue(forKey: hostId)
         }
     }

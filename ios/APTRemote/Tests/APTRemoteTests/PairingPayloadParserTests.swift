@@ -51,4 +51,22 @@ final class PairingPayloadParserTests: XCTestCase {
         // 错误路径
         XCTAssertThrowsError(try PairingPayloadParser.parse("https://a.ts.net/evil#p=PairToken_12345678901234567890abcd"))
     }
+
+    func testHandlesPercentEncodedAndMalformedFragmentSafelyWithoutCrashing() throws {
+        // #foo=bar%ZZ 不应引起 NSInvalidArgumentException 崩溃，仍可提取合法 p 参数
+        let mixedURL = "https://workstation.example.com:8443/_r/pair#foo=bar%ZZ&p=TokenValue_12345678901234567890xyz"
+        let parsed = try PairingPayloadParser.parse(mixedURL, allowLoopbackHTTP: false, compileAllowsLoopback: false)
+        guard case .pairURL(_, let token) = parsed else {
+            return XCTFail("Expected pairURL")
+        }
+        XCTAssertEqual(token, "TokenValue_12345678901234567890xyz")
+
+        // 包含编码空白或空 token 的畸形 fragment 必须抛出结构化错误而非崩溃
+        XCTAssertThrowsError(try PairingPayloadParser.parse("https://workstation.example.com/_r/pair#p=Bad%20Token")) { err in
+            XCTAssertTrue(err is APTRemoteError)
+        }
+        XCTAssertThrowsError(try PairingPayloadParser.parse("https://workstation.example.com/_r/pair#%FF%FE")) { err in
+            XCTAssertTrue(err is APTRemoteError)
+        }
+    }
 }

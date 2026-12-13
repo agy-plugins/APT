@@ -13,6 +13,8 @@ public struct HostDetailSheet: View {
     @State private var errorMessage: String?
     @State private var renameText: String = ""
     @State private var confirmRevokeAll = false
+    @State private var revokeFailureForceLocalAlert = false
+    @State private var revokeFailureMessage = ""
     @State private var isWorking = false
 
     public init(host: HostProfile, store: MultiHostStore, router: AppRouter) {
@@ -56,8 +58,10 @@ public struct HostDetailSheet: View {
                 if snapshot?.status == .unauthorized || store.unauthorizedHostIds.contains(host.id) {
                     Section {
                         Button {
+                            router.pendingPairAfterSwitcherDismiss = .replace(host.id)
+                            router.hostDetailTarget = nil
+                            router.isHostSwitcherPresented = false
                             dismiss()
-                            router.presentPairSheet(replacingHostId: host.id)
                         } label: {
                             Label("重新扫码配对覆盖令牌", systemImage: "qrcode.viewfinder")
                                 .foregroundStyle(theme.warn)
@@ -166,6 +170,15 @@ public struct HostDetailSheet: View {
             } message: {
                 Text("宿主机上的所有远程设备（包括当前 iPhone）都会立即失去访问权限，需重新扫码配对。")
             }
+            .alert("远端吊销失败", isPresented: $revokeFailureForceLocalAlert) {
+                Button("仍仅移除本地记录", role: .destructive) {
+                    store.removeHostLocally(host.id)
+                    dismiss()
+                }
+                Button("保留并取消", role: .cancel) {}
+            } message: {
+                Text("\(revokeFailureMessage)\n\n是否忽略远端失败并仅从本机移除该宿主机记录？")
+            }
         }
     }
 
@@ -209,9 +222,15 @@ public struct HostDetailSheet: View {
     private func revokeSelf() async {
         isWorking = true
         defer { isWorking = false }
-        _ = try? await store.client.revokeDevice(host: host, request: RevokeDeviceRequest(selfRevoke: true))
-        store.removeHostLocally(host.id)
-        dismiss()
+        do {
+            _ = try await store.client.revokeDevice(host: host, request: RevokeDeviceRequest(selfRevoke: true))
+            store.removeHostLocally(host.id)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+            revokeFailureMessage = error.localizedDescription
+            revokeFailureForceLocalAlert = true
+        }
     }
 
     private func revokeOthers() async {
@@ -228,8 +247,14 @@ public struct HostDetailSheet: View {
     private func revokeAll() async {
         isWorking = true
         defer { isWorking = false }
-        _ = try? await store.client.revokeDevice(host: host, request: RevokeDeviceRequest(all: true, exceptCurrent: false))
-        store.removeHostLocally(host.id)
-        dismiss()
+        do {
+            _ = try await store.client.revokeDevice(host: host, request: RevokeDeviceRequest(all: true, exceptCurrent: false))
+            store.removeHostLocally(host.id)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+            revokeFailureMessage = error.localizedDescription
+            revokeFailureForceLocalAlert = true
+        }
     }
 }

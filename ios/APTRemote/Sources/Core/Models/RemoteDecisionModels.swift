@@ -205,7 +205,11 @@ public struct DecisionResolveRequest: Encodable, Sendable, Equatable {
     public let decisionId: String?
     public let optionId: String?
     public let action: String?
+    public let message: String?
     public let customMessage: String?
+    public let label: String?
+    public let title: String?
+    public let summary: String?
     public let threadId: String?
     public let autoKind: String?
     public let lastCommit: String?
@@ -216,7 +220,11 @@ public struct DecisionResolveRequest: Encodable, Sendable, Equatable {
         decisionId: String? = nil,
         optionId: String? = nil,
         action: String? = nil,
+        message: String? = nil,
         customMessage: String? = nil,
+        label: String? = nil,
+        title: String? = nil,
+        summary: String? = nil,
         threadId: String? = nil,
         autoKind: String? = nil,
         lastCommit: String? = nil,
@@ -226,7 +234,11 @@ public struct DecisionResolveRequest: Encodable, Sendable, Equatable {
         self.decisionId = decisionId
         self.optionId = optionId
         self.action = action
+        self.message = message
         self.customMessage = customMessage
+        self.label = label
+        self.title = title
+        self.summary = summary
         self.threadId = threadId
         self.autoKind = autoKind
         self.lastCommit = lastCommit

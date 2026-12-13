@@ -28,7 +28,7 @@ public actor IdempotencyKeyManager {
     private let ttlSeconds: TimeInterval
     private var records: [String: PendingSendRecord]
 
-    public init(storageURL: URL? = nil, ttlSeconds: TimeInterval = 300) {
+    public init(storageURL: URL? = nil, ttlSeconds: TimeInterval = 60) {
         let resolvedURL: URL
         if let storageURL {
             resolvedURL = storageURL

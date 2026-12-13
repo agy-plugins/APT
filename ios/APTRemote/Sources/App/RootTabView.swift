@@ -51,7 +51,9 @@ public struct RootTabView: View {
         .sheet(isPresented: Binding(
             get: { router.isHostSwitcherPresented },
             set: { router.isHostSwitcherPresented = $0 }
-        )) {
+        ), onDismiss: {
+            router.flushPendingPairAfterSwitcherDismiss()
+        }) {
             HostSwitcherSheet(store: store, router: router, themeStore: themeStore)
         }
         .sheet(isPresented: Binding(
@@ -152,6 +154,7 @@ public struct RootTabView: View {
                     router: router,
                     showsFloatingDockInset: true
                 )
+                .id("\(host.id.uuidString)::\(proj.coordinatorId)")
             } else {
                 VStack(spacing: 12) {
                     APTSectionCard(padding: 20) {

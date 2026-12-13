@@ -161,4 +161,85 @@ final class WebViewBridgeSecurityTests: XCTestCase {
         XCTAssertTrue(script.contains("window.__APT_NATIVE_BRIDGE__"))
         XCTAssertTrue(script.contains("ios-wkwebview"))
     }
+
+    func testHostOnlyHttpOnlyCookieCopyLimitQueryDotsAnd401NavigationResponse() async throws {
+        let origin = URL(string: "https://home.example.ts.net")!
+
+        // 1. __Host- 会话 Cookie 必须 host-only（无前导 dot）、HttpOnly、Secure 且 SameSite=Strict
+        let cookie = try XCTUnwrap(
+            BoardSecurityPolicy.makeSessionCookie(
+                token: "aptr_secret_123456789012345678901234",
+                originURL: origin
+            )
+        )
+        XCTAssertEqual(cookie.name, "__Host-apt_remote_sid")
+        XCTAssertTrue(cookie.isHTTPOnly)
+        XCTAssertTrue(cookie.isSecure)
+        XCTAssertEqual(cookie.path, "/")
+        XCTAssertEqual(cookie.domain, "home.example.ts.net")
+        XCTAssertFalse(cookie.domain.hasPrefix("."))
+        XCTAssertEqual(cookie.sameSitePolicy, .sameSiteStrict)
+
+        // 2. query string 中的 .. 不得误伤合法同源导航，仅 path 段拦截 .. / %2e
+        XCTAssertEqual(
+            BoardSecurityPolicy.decideNavigationPolicy(
+                url: URL(string: "https://home.example.ts.net/?q=..%2fnotes")!,
+                targetOrigin: origin
+            ),
+            .allow
+        )
+        XCTAssertEqual(
+            BoardSecurityPolicy.decideNavigationPolicy(
+                url: URL(string: "https://home.example.ts.net/foo/%2e%2e/secret")!,
+                targetOrigin: origin
+            ),
+            .cancel
+        )
+
+        // 3. copyText 超 64 KB 拒收 + navigationResponse 401 吊销并 cancel
+        var unauthorizedIds: [UUID] = []
+        var pastedTexts: [String] = []
+        let host = HostProfile(id: UUID(), name: "Home", origin: origin.absoluteString, role: .control, deviceId: "dev_ctrl")
+        let bridge = BoardWebViewBridge(
+            host: host,
+            expectedOrigin: origin,
+            client: MockAPTRemoteClient(),
+            projectsProvider: { [] },
+            onUnauthorized: { id in unauthorizedIds.append(id) },
+            onToggleConversation: { _, _ in },
+            onAuxFileCopied: { _ in },
+            onOpenExternalURL: { _ in },
+            onBoardReady: {},
+            pasteboardWriter: { txt in pastedTexts.append(txt) },
+            hapticEmitter: { _ in }
+        )
+
+        let oversizedCopy = await bridge.handleRawMessage(
+            body: ["type": "copyText", "payload": ["text": String(repeating: "z", count: 65_537)]],
+            isMainFrame: true,
+            frameScheme: "https",
+            frameHost: "home.example.ts.net",
+            framePort: 0
+        )
+        XCTAssertNil(oversizedCopy.0)
+        XCTAssertEqual(oversizedCopy.1, "copy_text_too_large")
+        XCTAssertTrue(pastedTexts.isEmpty)
+
+        let validCopy = await bridge.handleRawMessage(
+            body: ["type": "copyText", "payload": ["text": "apt-copy-ok"]],
+            isMainFrame: true,
+            frameScheme: "https",
+            frameHost: "home.example.ts.net",
+            framePort: 0
+        )
+        XCTAssertNil(validCopy.1)
+        XCTAssertEqual(pastedTexts, ["apt-copy-ok"])
+
+        XCTAssertEqual(bridge.handleNavigationResponse(isMainFrame: false, statusCode: 401), .allow)
+        XCTAssertEqual(bridge.handleNavigationResponse(isMainFrame: true, statusCode: 200), .allow)
+        XCTAssertTrue(unauthorizedIds.isEmpty)
+
+        XCTAssertEqual(bridge.handleNavigationResponse(isMainFrame: true, statusCode: 401), .cancel)
+        XCTAssertEqual(unauthorizedIds, [host.id])
+    }
 }

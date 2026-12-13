@@ -48,11 +48,13 @@ public enum BoardSecurityPolicy {
         }
 
         if OriginSecurityPolicy.sameOrigin(url, targetOrigin) {
-            let raw = url.absoluteString.lowercased()
-            let path = url.path
-            if raw.contains("%2e") || raw.contains("..") || path.contains("..") {
+            let encodedPath = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath.lowercased()
+                ?? url.path.lowercased()
+            let pathSegments = url.path.split(separator: "/").map(String.init)
+            if encodedPath.contains("%2e") || encodedPath.contains("..") || pathSegments.contains("..") {
                 return .cancel
             }
+            let path = url.path
             if path == "/_r/shell" || path == "/_r/shell.html" {
                 return .cancel
             }
@@ -60,6 +62,29 @@ public enum BoardSecurityPolicy {
         }
 
         return .openInSafari(url)
+    }
+
+    /// 构造符合 RFC 6265bis 规范的会话 Cookie：
+    /// - 仅传 `.originURL` 不设 `.domain`（严格 host-only `__Host-` 合规）
+    /// - 使用 `.sameSitePolicy: HTTPCookieStringPolicy.sameSiteStrict`
+    /// - 强制校验 `cookie.isHTTPOnly == true` Fail-Closed
+    public static func makeSessionCookie(token: String, originURL: URL) -> HTTPCookie? {
+        let spec = OriginSecurityPolicy.cookieSecurityParameters(for: originURL)
+        var props: [HTTPCookiePropertyKey: Any] = [
+            .name: spec.cookieName,
+            .value: token,
+            .path: "/",
+            .originURL: originURL,
+            .sameSitePolicy: HTTPCookieStringPolicy.sameSiteStrict,
+            HTTPCookiePropertyKey("HttpOnly"): "TRUE",
+        ]
+        if spec.isSecure {
+            props[.secure] = "TRUE"
+        }
+        guard let cookie = HTTPCookie(properties: props), cookie.isHTTPOnly else {
+            return nil
+        }
+        return cookie
     }
 
     public static func normalizeDisplayPath(from rawTarget: String) -> String {
@@ -164,6 +189,8 @@ public struct BridgeMessageEnvelope: Sendable {
 
 @MainActor
 public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate {
+    private static let maxCopyTextBytes = 65_536
+
     public let host: HostProfile
     public let expectedOrigin: URL
     private let client: APTRemoteClientProtocol
@@ -173,6 +200,7 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
     private let onAuxFileCopied: @MainActor (String) -> Void
     private let onOpenExternalURL: @MainActor (URL) -> Void
     private let onBoardReady: @MainActor () -> Void
+    private let onNavigationFinished: @MainActor () -> Void
     private let onNavigationFailure: @MainActor (String) -> Void
     private let pasteboardWriter: @MainActor (String) -> Void
     private let hapticEmitter: @MainActor (String) -> Void
@@ -187,6 +215,7 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
         onAuxFileCopied: @escaping @MainActor (String) -> Void,
         onOpenExternalURL: @escaping @MainActor (URL) -> Void,
         onBoardReady: @escaping @MainActor () -> Void,
+        onNavigationFinished: @escaping @MainActor () -> Void = {},
         onNavigationFailure: @escaping @MainActor (String) -> Void = { _ in },
         pasteboardWriter: @escaping @MainActor (String) -> Void = { UIPasteboard.general.string = $0 },
         hapticEmitter: @escaping @MainActor (String) -> Void = { style in
@@ -202,6 +231,7 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
         self.onAuxFileCopied = onAuxFileCopied
         self.onOpenExternalURL = onOpenExternalURL
         self.onBoardReady = onBoardReady
+        self.onNavigationFinished = onNavigationFinished
         self.onNavigationFailure = onNavigationFailure
         self.pasteboardWriter = pasteboardWriter
         self.hapticEmitter = hapticEmitter
@@ -292,6 +322,9 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
             }
             return (["ok": !displayPath.isEmpty, "path": displayPath], nil)
         case "copyText":
+            guard env.text.utf8.count <= Self.maxCopyTextBytes else {
+                return (nil, "copy_text_too_large")
+            }
             if !env.text.isEmpty {
                 pasteboardWriter(env.text)
             }
@@ -393,20 +426,24 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
 
     // MARK: - WKNavigationDelegate & WKUIDelegate
 
+    public func handleNavigationResponse(isMainFrame: Bool, statusCode: Int) -> WKNavigationResponsePolicy {
+        if isMainFrame && statusCode == 401 {
+            onUnauthorized(host.id)
+            return .cancel
+        }
+        return .allow
+    }
+
     public func webView(
         _ webView: WKWebView,
-        decidePolicyFor navigationAction: WKNavigationAction,
-        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
-    ) {
+        decidePolicyFor navigationAction: WKNavigationAction
+    ) async -> WKNavigationActionPolicy {
         if let targetFrame = navigationAction.targetFrame, !targetFrame.isMainFrame {
-            // 子 frame 也只放行同源或安全空页，不打开外链
             let url = navigationAction.request.url
             if let url, OriginSecurityPolicy.sameOrigin(url, expectedOrigin) {
-                decisionHandler(.allow)
-            } else {
-                decisionHandler(.cancel)
+                return .allow
             }
-            return
+            return .cancel
         }
 
         switch BoardSecurityPolicy.decideNavigationPolicy(
@@ -414,13 +451,23 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
             targetOrigin: expectedOrigin
         ) {
         case .allow:
-            decisionHandler(.allow)
+            return .allow
         case .openInSafari(let externalURL):
-            onOpenExternalURL(externalURL)
-            decisionHandler(.cancel)
+            if navigationAction.navigationType == .linkActivated {
+                onOpenExternalURL(externalURL)
+            }
+            return .cancel
         case .cancel:
-            decisionHandler(.cancel)
+            return .cancel
         }
+    }
+
+    public func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse
+    ) async -> WKNavigationResponsePolicy {
+        let statusCode = (navigationResponse.response as? HTTPURLResponse)?.statusCode ?? 200
+        return handleNavigationResponse(isMainFrame: navigationResponse.isForMainFrame, statusCode: statusCode)
     }
 
     public func webView(
@@ -436,11 +483,17 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
         case .allow:
             webView.load(navigationAction.request)
         case .openInSafari(let externalURL):
-            onOpenExternalURL(externalURL)
+            if navigationAction.navigationType == .linkActivated {
+                onOpenExternalURL(externalURL)
+            }
         case .cancel:
             break
         }
         return nil
+    }
+
+    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        onNavigationFinished()
     }
 
     public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -459,7 +512,11 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
         onNavigationFailure(error.localizedDescription)
     }
 
-    private static func triggerSystemHaptic(style: String) {
+    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        onNavigationFailure("看板渲染进程意外终止，请点击重试。")
+    }
+
+    public static func triggerSystemHaptic(style: String) {
         switch style {
         case "success":
             UINotificationFeedbackGenerator().notificationOccurred(.success)

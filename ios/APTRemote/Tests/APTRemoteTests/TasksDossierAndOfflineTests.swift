@@ -71,6 +71,7 @@ final class TasksDossierAndOfflineTests: XCTestCase {
         )
         XCTAssertFalse(advancedOffline)
         XCTAssertEqual(client.recordedDossierActions.count, 2)
+        XCTAssertEqual(client.recordedAdvanceTodoRequests.count, 0)
     }
 
     func testDossier409ConflictRefreshesSha256AndAllowsCleanRetry() async {
@@ -138,5 +139,31 @@ final class TasksDossierAndOfflineTests: XCTestCase {
         await vm.performTaskLifecycle(action: .complete)
         XCTAssertEqual(client.recordedDossierActions.count, 0)
         XCTAssertEqual(client.recordedTaskActions.count, 0)
+    }
+
+    func testOnlineAdvanceTodosSendsRealIndicesAndLineHashesViaAdvanceTodosEndpoint() async throws {
+        let client = MockAPTRemoteClient()
+        let host = HostProfile(id: UUID(), name: "Home", origin: "https://home.ts.net", role: .control, deviceId: "d1")
+        let vm = TaskDossierViewModel(
+            host: host,
+            scopeKey: "/repo/apt",
+            coordinatorId: "coord-1",
+            taskId: "tsk-083",
+            initialLsOnline: true,
+            client: client
+        )
+
+        let targetTodo = TaskTodoItemDTO(index: 3, lineHash: "lh_real_3", text: "Complete CI pipeline", checked: false)
+        let ok = await vm.advanceTodos(todos: [targetTodo], command: .goal, note: "加速完成")
+        XCTAssertTrue(ok)
+        XCTAssertEqual(client.recordedDossierActions.count, 0)
+
+        let recorded = try XCTUnwrap(client.recordedAdvanceTodoRequests.first)
+        XCTAssertEqual(recorded.coordinatorId, "coord-1")
+        XCTAssertEqual(recorded.workspaceKey, "/repo/apt")
+        XCTAssertEqual(recorded.taskId, "tsk-083")
+        XCTAssertEqual(recorded.todoIndices, [3])
+        XCTAssertEqual(recorded.todoLineHashes, ["lh_real_3"])
+        XCTAssertEqual(recorded.note, "/goal 加速完成")
     }
 }

@@ -98,13 +98,15 @@ public enum PairingPayloadParser {
             )
 
             var extractedToken = ""
-            if let fragment = comps.fragment, !fragment.isEmpty {
-                var fragQuery = URLComponents()
-                fragQuery.percentEncodedQuery = fragment
-                if let pItem = fragQuery.queryItems?.first(where: { $0.name == "p" }), let val = pItem.value {
-                    extractedToken = val
-                } else if fragment.hasPrefix("p=") {
-                    extractedToken = String(fragment.dropFirst(2))
+            if let rawFragment = comps.percentEncodedFragment, !rawFragment.isEmpty {
+                for pair in rawFragment.split(separator: "&", omittingEmptySubsequences: true) {
+                    let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                    let rawKey = String(parts[0]).removingPercentEncoding ?? String(parts[0])
+                    if rawKey == "p", parts.count == 2 {
+                        let rawVal = String(parts[1])
+                        extractedToken = rawVal.removingPercentEncoding ?? rawVal
+                        break
+                    }
                 }
             }
             if extractedToken.isEmpty, let qItem = comps.queryItems?.first(where: { $0.name == "p" }), let val = qItem.value {

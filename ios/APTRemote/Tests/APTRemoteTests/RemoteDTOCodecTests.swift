@@ -203,5 +203,152 @@ final class RemoteDTOCodecTests: XCTestCase {
         XCTAssertEqual(req.value(forHTTPHeaderField: "Content-Type"), "application/json; charset=utf-8")
         XCTAssertEqual(req.value(forHTTPHeaderField: "X-APT-Remote-Client"), "ios")
         XCTAssertNil(req.value(forHTTPHeaderField: "Origin"))
+        XCTAssertGreaterThanOrEqual(req.timeoutInterval, 35)
     }
+
+    func testNoRedirectDelegateProxyHeaderFilteringAndOriginGuards() async throws {
+        // 1. NoRedirectSessionDelegate 必须拦截全部 3xx 自动重定向
+        let delegate = NoRedirectSessionDelegate()
+        let baseSession = URLSession(configuration: .ephemeral)
+        let originURL = URL(string: "https://home.tailnet.ts.net")!
+        let redirectResp = try XCTUnwrap(
+            HTTPURLResponse(
+                url: originURL,
+                statusCode: 302,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Location": "https://evil.example.com/steal"]
+            )
+        )
+        let redirectReq = URLRequest(url: URL(string: "https://evil.example.com/steal")!)
+        let followed = await delegate.urlSession(
+            baseSession,
+            task: baseSession.dataTask(with: originURL),
+            willPerformHTTPRedirection: redirectResp,
+            newRequest: redirectReq
+        )
+        XCTAssertNil(followed)
+
+        // 2. APTRemoteClient 拒绝 302 响应与非回环明文 HTTP Origin
+        let hostId = UUID()
+        let vault = InMemoryTokenVault(initialTokens: [hostId: "aptr_valid_token_123456789012345678901234"])
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        let client = APTRemoteClient(tokenVault: vault, session: session)
+        let host = HostProfile(id: hostId, name: "Home", origin: "https://home.tailnet.ts.net", role: .control, deviceId: "dev_1")
+
+        StubURLProtocol.handlerBox.set { req in
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 302, httpVersion: nil, headerFields: ["Location": "https://evil.example.com"])!
+            return (resp, Data())
+        }
+        defer { StubURLProtocol.handlerBox.set(nil) }
+
+        do {
+            _ = try await client.health(origin: originURL, hostId: hostId)
+            XCTFail("Expected 302 redirect_forbidden error")
+        } catch let err as APTRemoteError {
+            XCTAssertEqual(err, .forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截"))
+        }
+
+        // 非合法 Origin 在发起 health 请求前即被阻断
+        do {
+            _ = try await client.health(origin: URL(string: "http://192.168.1.25:47821")!, hostId: hostId)
+            XCTFail("Expected invalidOrigin error")
+        } catch let err as APTRemoteError {
+            guard case .invalidOrigin = err else {
+                return XCTFail("Expected .invalidOrigin, got \(err)")
+            }
+        }
+
+        // 3. Bridge 代发请求仅放行头白名单，且从响应中剥离 Set-Cookie
+        let capturedProxyReq = LockedBox<URLRequest?>(nil)
+        StubURLProtocol.handlerBox.set { req in
+            capturedProxyReq.set(req)
+            let resp = HTTPURLResponse(
+                url: req.url!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: [
+                    "Content-Type": "application/json",
+                    "Set-Cookie": "secret_sid=abc; HttpOnly",
+                    "X-Custom-Safe": "1",
+                ]
+            )!
+            return (resp, Data(#"{"ok":true}"#.utf8))
+        }
+
+        let proxyResp = try await client.proxyRawRequest(
+            host: host,
+            relativePathAndQuery: "/api/state",
+            method: "GET",
+            headers: [
+                "Accept": "application/json",
+                "If-None-Match": "etag-1",
+                "X-Forwarded-For": "1.2.3.4",
+                "X-APT-Remote-Client": "spoofed",
+                "Content-Length": "999",
+            ],
+            bodyData: nil
+        )
+        let sentProxy = try XCTUnwrap(capturedProxyReq.get())
+        XCTAssertEqual(sentProxy.value(forHTTPHeaderField: "Accept"), "application/json")
+        XCTAssertEqual(sentProxy.value(forHTTPHeaderField: "If-None-Match"), "etag-1")
+        XCTAssertEqual(sentProxy.value(forHTTPHeaderField: "X-APT-Remote-Client"), "ios")
+        XCTAssertNil(sentProxy.value(forHTTPHeaderField: "X-Forwarded-For"))
+        XCTAssertNil(sentProxy.value(forHTTPHeaderField: "Content-Length"))
+        XCTAssertNil(proxyResp.headers["set-cookie"])
+        XCTAssertNil(proxyResp.headers["set-cookie2"])
+        XCTAssertEqual(proxyResp.headers["x-custom-safe"], "1")
+
+        // 4. 非 HTTPURLResponse 必须失败，绝不假装 200
+        let nonHttpConfig = URLSessionConfiguration.ephemeral
+        nonHttpConfig.protocolClasses = [NonHTTPResponseURLProtocol.self]
+        let nonHttpClient = APTRemoteClient(tokenVault: vault, session: URLSession(configuration: nonHttpConfig))
+        do {
+            _ = try await nonHttpClient.health(origin: originURL, hostId: hostId)
+            XCTFail("Expected transport error for non-HTTP response")
+        } catch let err as APTRemoteError {
+            guard case .transport = err else {
+                return XCTFail("Expected .transport, got \(err)")
+            }
+        }
+
+        // 5. >64 KB 消息在客户端即阻断，不触发网络请求
+        do {
+            _ = try await client.sendCoordinatorMessage(
+                host: host,
+                request: CoordinatorSendRequest(
+                    coordinatorId: "c1",
+                    workspaceKey: "k1",
+                    clientRequestId: "req-over",
+                    message: String(repeating: "x", count: 65_537)
+                )
+            )
+            XCTFail("Expected 400 message_too_large")
+        } catch let err as APTRemoteError {
+            guard case .serverError(let status, let code, _, _) = err else {
+                return XCTFail("Expected .serverError, got \(err)")
+            }
+            XCTAssertEqual(status, 400)
+            XCTAssertEqual(code, "message_too_large")
+        }
+    }
+}
+
+private final class NonHTTPResponseURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let resp = URLResponse(url: url, mimeType: "text/plain", expectedContentLength: 0, textEncodingName: nil)
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data())
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

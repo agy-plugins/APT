@@ -161,11 +161,15 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
     private var _recordedSendRequests: [CoordinatorSendRequest] = []
     private var _recordedDossierActions: [TaskDossierActionRequest] = []
     private var _recordedTaskActions: [TaskActionRequest] = []
+    private var _recordedAdvanceTodoRequests: [TodoAdvanceRequest] = []
+    private var _recordedResolveDecisionRequests: [DecisionResolveRequest] = []
 
     var recordedProxyPaths: [String] { lock.withLock { _recordedProxyPaths } }
     var recordedSendRequests: [CoordinatorSendRequest] { lock.withLock { _recordedSendRequests } }
     var recordedDossierActions: [TaskDossierActionRequest] { lock.withLock { _recordedDossierActions } }
     var recordedTaskActions: [TaskActionRequest] { lock.withLock { _recordedTaskActions } }
+    var recordedAdvanceTodoRequests: [TodoAdvanceRequest] { lock.withLock { _recordedAdvanceTodoRequests } }
+    var recordedResolveDecisionRequests: [DecisionResolveRequest] { lock.withLock { _recordedResolveDecisionRequests } }
 
     func recordProxyPath(_ path: String) {
         lock.withLock { _recordedProxyPaths.append(path) }
@@ -221,6 +225,7 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
     }
 
     func resolveDecision(host: HostProfile, request: DecisionResolveRequest) async throws -> DecisionResolveResponse {
+        lock.withLock { _recordedResolveDecisionRequests.append(request) }
         let json = #"{"ok":true,"action":"dismiss"}"#.data(using: .utf8)!
         return try JSONDecoder().decode(DecisionResolveResponse.self, from: json)
     }
@@ -245,7 +250,8 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
     }
 
     func advanceTodos(host: HostProfile, request: TodoAdvanceRequest) async throws -> TodoAdvanceResponse {
-        let json = #"{"ok":true,"sentCount":1}"#.data(using: .utf8)!
+        lock.withLock { _recordedAdvanceTodoRequests.append(request) }
+        let json = #"{"ok":true,"sentCount":\#(max(1, request.todoIndices.count))}"#.data(using: .utf8)!
         return try JSONDecoder().decode(TodoAdvanceResponse.self, from: json)
     }
 

@@ -23,6 +23,10 @@ public struct DecisionTriageCardView: View {
         self.onInspectChat = onInspectChat
     }
 
+    public static func isOptionEnabled(_ opt: DecisionOptionDTO, decision: RemoteDecisionDTO) -> Bool {
+        opt.executable && (!opt.requiresLsOnline || decision.lsOnline)
+    }
+
     private var decision: RemoteDecisionDTO { item.decision }
 
     private var badgeLabel: String {
@@ -92,7 +96,7 @@ public struct DecisionTriageCardView: View {
                 } else {
                     HStack(spacing: 8) {
                         ForEach(Array(decision.options.prefix(3))) { opt in
-                            let disabledByLs = opt.requiresLsOnline && !decision.lsOnline
+                            let isDisabled = !Self.isOptionEnabled(opt, decision: decision)
                             Button {
                                 Task { await triggerResolve(option: opt, customMessage: nil) }
                             } label: {
@@ -103,16 +107,16 @@ public struct DecisionTriageCardView: View {
                                     .padding(.vertical, 7)
                                     .background(
                                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                            .fill(optionFill(opt, disabled: disabledByLs))
+                                            .fill(optionFill(opt, disabled: isDisabled))
                                     )
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                                             .strokeBorder(theme.border, lineWidth: 1)
                                     )
-                                    .foregroundStyle(optionForeground(opt, disabled: disabledByLs))
+                                    .foregroundStyle(optionForeground(opt, disabled: isDisabled))
                             }
                             .buttonStyle(.plain)
-                            .disabled(isResolving || disabledByLs)
+                            .disabled(isResolving || isDisabled)
                         }
 
                         if decision.canSendToCoordinator {

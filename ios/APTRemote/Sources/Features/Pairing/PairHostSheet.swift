@@ -1,5 +1,13 @@
+import Observation
 import SwiftUI
 import UIKit
+
+@MainActor
+@Observable
+final class PairScannerBridgeModel {
+    var scannedPayload: String?
+    var unavailableNotice: String?
+}
 
 @MainActor
 public struct PairHostSheet: View {
@@ -21,6 +29,7 @@ public struct PairHostSheet: View {
     @State private var shortCodeInput: String = ""
     @State private var deviceNameInput: String = ""
     @State private var scannerNotice: String?
+    @State private var scannerModel = PairScannerBridgeModel()
     @State private var errorMessage: String?
     @State private var shortCodeLockedNotice: Bool = false
     @State private var isRedeeming: Bool = false
@@ -100,6 +109,18 @@ public struct PairHostSheet: View {
                     deviceNameInput = UIDevice.current.name
                 }
             }
+            .onChange(of: scannerModel.scannedPayload) { _, newValue in
+                if let payload = newValue, !payload.isEmpty {
+                    qrRawInput = payload
+                    scannerModel.scannedPayload = nil
+                    Task { await redeemQRInput(payload) }
+                }
+            }
+            .onChange(of: scannerModel.unavailableNotice) { _, msg in
+                if let msg {
+                    scannerNotice = msg
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("取消") { dismiss() }
@@ -111,13 +132,13 @@ public struct PairHostSheet: View {
     private var qrPairingSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             if QRScannerRepresentable.isCameraScannerSupported {
+                let model = scannerModel
                 QRScannerRepresentable(
                     onScanned: { payload in
-                        qrRawInput = payload
-                        Task { await redeemQRInput(payload) }
+                        model.scannedPayload = payload
                     },
                     onUnavailable: { msg in
-                        scannerNotice = msg
+                        model.unavailableNotice = msg
                     }
                 )
                 .frame(height: 220)

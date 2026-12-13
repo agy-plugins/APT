@@ -247,6 +247,11 @@ public final class CoordinatorChatViewModel {
             return false
         }
 
+        guard message.utf8.count <= 65_536 else {
+            errorMessage = "消息体积超过 64 KB（65536 字节）限制，请精简后发送。"
+            return false
+        }
+
         isSending = true
         errorMessage = nil
         statusMessage = nil
@@ -314,6 +319,22 @@ public final class CoordinatorChatViewModel {
                     clientRequestId: clientRequestId,
                     message: message,
                     errorMessage: msg
+                )
+
+            case .timeout(let seconds):
+                self.busyConfirmation = nil
+                self.uncertainSendState = UncertainSendState(
+                    clientRequestId: clientRequestId,
+                    message: message,
+                    errorMessage: "发送请求超时（\(seconds) 秒），送达状态未确认"
+                )
+
+            case .transport(let detail):
+                self.busyConfirmation = nil
+                self.uncertainSendState = UncertainSendState(
+                    clientRequestId: clientRequestId,
+                    message: message,
+                    errorMessage: "网络连接中断（\(detail)），送达状态未确认"
                 )
 
             default:
