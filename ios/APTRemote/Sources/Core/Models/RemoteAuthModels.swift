@@ -116,8 +116,9 @@ public struct RemoteDeviceDTO: Codable, Sendable, Identifiable, Equatable {
         self.isExpired = try c.decodeIfPresent(Bool.self, forKey: .isExpired) ?? false
         self.lastSeenAt = try c.decodeIfPresent(String.self, forKey: .lastSeenAt) ?? ""
         self.lastIp = try c.decodeIfPresent(String.self, forKey: .lastIp) ?? ""
-        self.revokedAt = try c.decodeIfPresent(String.self, forKey: .revokedAt)
-        self.isRevoked = try c.decodeIfPresent(Bool.self, forKey: .isRevoked) ?? (revokedAt != nil)
+        let decodedRevokedAt = try c.decodeIfPresent(String.self, forKey: .revokedAt)
+        self.revokedAt = decodedRevokedAt
+        self.isRevoked = try c.decodeIfPresent(Bool.self, forKey: .isRevoked) ?? (decodedRevokedAt != nil)
         self.userAgent = try c.decodeIfPresent(String.self, forKey: .userAgent) ?? ""
     }
 }

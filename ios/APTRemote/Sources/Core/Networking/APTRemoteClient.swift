@@ -106,7 +106,8 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
             config.httpCookieAcceptPolicy = .never
             config.requestCachePolicy = .reloadIgnoringLocalCacheData
             config.urlCache = nil
-            config.timeoutIntervalForRequest = requestTimeoutSec
+            // Session 基线请求超时覆盖最坏 /coordinator/send 35s 窗口，普通请求由单次 URLRequest.timeoutInterval(12s) 约束
+            config.timeoutIntervalForRequest = max(35, requestTimeoutSec)
             config.timeoutIntervalForResource = max(35, requestTimeoutSec * 3)
             self.session = URLSession(configuration: config, delegate: noRedirectDelegate, delegateQueue: nil)
         }

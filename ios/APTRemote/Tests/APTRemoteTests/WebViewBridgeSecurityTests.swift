@@ -242,4 +242,56 @@ final class WebViewBridgeSecurityTests: XCTestCase {
         XCTAssertEqual(bridge.handleNavigationResponse(isMainFrame: true, statusCode: 401), .cancel)
         XCTAssertEqual(unauthorizedIds, [host.id])
     }
+
+    func testSubframeNavigationBlocksShellTraversalAndExternalSafariPopups() {
+        let origin = URL(string: "https://home.example.ts.net")!
+        var openedExternal: [URL] = []
+        let host = HostProfile(id: UUID(), name: "Home", origin: origin.absoluteString, role: .control, deviceId: "dev_ctrl")
+        let bridge = BoardWebViewBridge(
+            host: host,
+            expectedOrigin: origin,
+            client: MockAPTRemoteClient(),
+            projectsProvider: { [] },
+            onUnauthorized: { _ in },
+            onToggleConversation: { _, _ in },
+            onAuxFileCopied: { _ in },
+            onOpenExternalURL: { url in openedExternal.append(url) },
+            onBoardReady: {},
+            pasteboardWriter: { _ in },
+            hapticEmitter: { _ in }
+        )
+
+        // 子 frame 仅允许同源安全路径，严禁 /_r/shell、路径穿越及外链弹窗
+        XCTAssertEqual(
+            bridge.resolveNavigationActionPolicy(url: URL(string: "https://home.example.ts.net/sub"), isMainFrame: false, navigationType: .linkActivated),
+            .allow
+        )
+        XCTAssertEqual(
+            bridge.resolveNavigationActionPolicy(url: URL(string: "https://home.example.ts.net/_r/shell"), isMainFrame: false, navigationType: .other),
+            .cancel
+        )
+        XCTAssertEqual(
+            bridge.resolveNavigationActionPolicy(url: URL(string: "https://home.example.ts.net/%2e%2e/secret"), isMainFrame: false, navigationType: .other),
+            .cancel
+        )
+        let ext = URL(string: "https://github.com/agy-plugins/APT")!
+        XCTAssertEqual(
+            bridge.resolveNavigationActionPolicy(url: ext, isMainFrame: false, navigationType: .linkActivated),
+            .cancel
+        )
+        XCTAssertTrue(openedExternal.isEmpty)
+
+        // 主 frame 非 linkActivated 跨域导航直接取消，仅 linkActivated 呼起 Safari
+        XCTAssertEqual(
+            bridge.resolveNavigationActionPolicy(url: ext, isMainFrame: true, navigationType: .other),
+            .cancel
+        )
+        XCTAssertTrue(openedExternal.isEmpty)
+
+        XCTAssertEqual(
+            bridge.resolveNavigationActionPolicy(url: ext, isMainFrame: true, navigationType: .linkActivated),
+            .cancel
+        )
+        XCTAssertEqual(openedExternal, [ext])
+    }
 }

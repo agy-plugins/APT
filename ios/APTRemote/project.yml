@@ -66,6 +66,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ""
         PRODUCT_BUNDLE_IDENTIFIER: dev.apt.remote.tests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/APTRemote.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/APTRemote"
         BUNDLE_LOADER: "$(TEST_HOST)"

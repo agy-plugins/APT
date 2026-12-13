@@ -6,7 +6,7 @@ public struct AdvanceTodoSheet: View {
 
     public let todoTitle: String
     public let lsOnline: Bool
-    public let onConfirm: (LeadingSlashCommand, String) async throws -> Void
+    public let onConfirm: @MainActor (LeadingSlashCommand, String) async throws -> Void
 
     @State private var selectedCommand: LeadingSlashCommand = .plan
     @State private var note: String = ""
@@ -16,7 +16,7 @@ public struct AdvanceTodoSheet: View {
     public init(
         todoTitle: String,
         lsOnline: Bool,
-        onConfirm: @escaping (LeadingSlashCommand, String) async throws -> Void
+        onConfirm: @escaping @MainActor (LeadingSlashCommand, String) async throws -> Void
     ) {
         self.todoTitle = todoTitle
         self.lsOnline = lsOnline

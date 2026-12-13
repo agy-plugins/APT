@@ -183,14 +183,19 @@ public struct APTBoardWebView: UIViewRepresentable {
     }
 
     private func loadInitialPage(in webView: WKWebView, dataStore: WKWebsiteDataStore) {
+        let reportError = onLoadError
         guard let token = try? store.tokenVault.loadToken(for: host.id),
               !token.isEmpty else {
-            onLoadError("未找到该宿主机的访问令牌，请重新配对。")
+            Task { @MainActor in
+                reportError("未找到该宿主机的访问令牌，请重新配对。")
+            }
             return
         }
 
         guard let cookie = BoardSecurityPolicy.makeSessionCookie(token: token, originURL: originURL) else {
-            onLoadError("无法构造满足 HttpOnly 安全策略的看板会话 Cookie，已阻止加载。")
+            Task { @MainActor in
+                reportError("无法构造满足 HttpOnly 安全策略的看板会话 Cookie，已阻止加载。")
+            }
             return
         }
 

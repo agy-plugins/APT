@@ -127,7 +127,7 @@ public struct TasksListView: View {
                         taskId: ctx.item.task.taskKey
                     )
                     let unchecked = dossierResp.dossier.todos.filter { !$0.checked }
-                    guard let targetTodo = unchecked.first(where: { $0.text == ctx.todoText }) ?? unchecked.first else {
+                    guard let targetTodo = unchecked.first(where: { $0.text == ctx.todoText }) else {
                         throw APTRemoteError.serverError(
                             statusCode: 404,
                             code: "todo_not_found",

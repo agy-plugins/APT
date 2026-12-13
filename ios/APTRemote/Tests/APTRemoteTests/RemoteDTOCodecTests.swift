@@ -333,6 +333,50 @@ final class RemoteDTOCodecTests: XCTestCase {
             XCTAssertEqual(code, "message_too_large")
         }
     }
+
+    func testMinimalDecoderFallbacksStandardTimeoutAndOptionalTodoIndices() async throws {
+        // 1. 验证全部 init(from:) 在省略 fallback 对应字段时安全解码且不触发 autoclosure 提前捕获 self
+        let opt = try decoder.decode(DecisionOptionDTO.self, from: Data(#"{"id":"opt_1"}"#.utf8))
+        XCTAssertEqual(opt.label, "opt_1")
+
+        let dec = try decoder.decode(RemoteDecisionDTO.self, from: Data(#"{"id":"dec_fallback"}"#.utf8))
+        XCTAssertEqual(dec.title, "dec_fallback")
+
+        let task = try decoder.decode(RemoteTaskDTO.self, from: Data(#"{"localId":"tsk-099"}"#.utf8))
+        XCTAssertEqual(task.title, "tsk-099")
+
+        let revokedDevice = try decoder.decode(
+            RemoteDeviceDTO.self,
+            from: Data(#"{"id":"dev_r","revokedAt":"2026-12-14T00:00:00Z"}"#.utf8)
+        )
+        XCTAssertTrue(revokedDevice.isRevoked)
+
+        // 2. 普通 GET 请求保持 12s 超时（不继承 Session 的 35s 长窗）
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let client = APTRemoteClient(tokenVault: InMemoryTokenVault(), session: URLSession(configuration: config))
+        let capturedHealth = LockedBox<URLRequest?>(nil)
+        StubURLProtocol.handlerBox.set { req in
+            capturedHealth.set(req)
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (resp, Data(#"{"ok":true,"apiVersion":"v1","authRequired":false}"#.utf8))
+        }
+        defer { StubURLProtocol.handlerBox.set(nil) }
+
+        _ = try await client.health(origin: URL(string: "https://home.tailnet.ts.net")!, hostId: nil)
+        let healthReq = try XCTUnwrap(capturedHealth.get())
+        XCTAssertEqual(healthReq.timeoutInterval, 12)
+
+        // 3. MockAPTRemoteClient 兼容 nil todoIndices
+        let mockClient = MockAPTRemoteClient()
+        let host = HostProfile(id: UUID(), name: "Home", origin: "https://home.tailnet.ts.net", role: .control, deviceId: "d1")
+        let advResp = try await mockClient.advanceTodos(
+            host: host,
+            request: TodoAdvanceRequest(coordinatorId: "c1", workspaceKey: "k1", taskId: "tsk-083", todoIndices: nil, todoLineHashes: nil, note: "continue")
+        )
+        XCTAssertTrue(advResp.ok)
+        XCTAssertEqual(advResp.sentCount, 1)
+    }
 }
 
 private final class NonHTTPResponseURLProtocol: URLProtocol {

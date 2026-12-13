@@ -391,13 +391,14 @@ public struct RemoteTaskDTO: Codable, Sendable, Identifiable, Equatable {
         let lid = try c.decodeIfPresent(String.self, forKey: .localId)
         let rawId = try c.decodeIfPresent(String.self, forKey: .id)
         self.taskKey = key ?? lid ?? rawId ?? ""
-        self.localId = lid ?? rawId ?? key ?? ""
+        let resolvedLocalId = lid ?? rawId ?? key ?? ""
+        self.localId = resolvedLocalId
         let sk = try c.decodeIfPresent(String.self, forKey: .scopeKey)
         let wk = try c.decodeIfPresent(String.self, forKey: .workspaceKey)
         self.scopeKey = sk ?? wk ?? ""
         self.coordinatorId = try c.decodeIfPresent(String.self, forKey: .coordinatorId) ?? ""
         self.projectName = try c.decodeIfPresent(String.self, forKey: .projectName) ?? "Project"
-        self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? self.localId
+        self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? resolvedLocalId
         self.status = try c.decodeIfPresent(RemoteTaskStatus.self, forKey: .status) ?? .active
         self.issueRef = try c.decodeIfPresent(String.self, forKey: .issueRef) ?? ""
         self.labels = try c.decodeIfPresent([String].self, forKey: .labels) ?? []

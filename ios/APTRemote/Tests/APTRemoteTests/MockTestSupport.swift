@@ -251,7 +251,7 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
 
     func advanceTodos(host: HostProfile, request: TodoAdvanceRequest) async throws -> TodoAdvanceResponse {
         lock.withLock { _recordedAdvanceTodoRequests.append(request) }
-        let json = #"{"ok":true,"sentCount":\#(max(1, request.todoIndices.count))}"#.data(using: .utf8)!
+        let json = #"{"ok":true,"sentCount":\#(max(1, request.todoIndices?.count ?? 0))}"#.data(using: .utf8)!
         return try JSONDecoder().decode(TodoAdvanceResponse.self, from: json)
     }
 

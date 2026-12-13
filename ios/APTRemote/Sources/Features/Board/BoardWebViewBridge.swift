@@ -434,32 +434,43 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
         return .allow
     }
 
-    public func webView(
-        _ webView: WKWebView,
-        decidePolicyFor navigationAction: WKNavigationAction
-    ) async -> WKNavigationActionPolicy {
-        if let targetFrame = navigationAction.targetFrame, !targetFrame.isMainFrame {
-            let url = navigationAction.request.url
-            if let url, OriginSecurityPolicy.sameOrigin(url, expectedOrigin) {
+    public func resolveNavigationActionPolicy(
+        url: URL?,
+        isMainFrame: Bool,
+        navigationType: WKNavigationType
+    ) -> WKNavigationActionPolicy {
+        let decision = BoardSecurityPolicy.decideNavigationPolicy(url: url, targetOrigin: expectedOrigin)
+        if !isMainFrame {
+            switch decision {
+            case .allow:
                 return .allow
+            case .openInSafari, .cancel:
+                return .cancel
             }
-            return .cancel
         }
 
-        switch BoardSecurityPolicy.decideNavigationPolicy(
-            url: navigationAction.request.url,
-            targetOrigin: expectedOrigin
-        ) {
+        switch decision {
         case .allow:
             return .allow
         case .openInSafari(let externalURL):
-            if navigationAction.navigationType == .linkActivated {
+            if navigationType == .linkActivated {
                 onOpenExternalURL(externalURL)
             }
             return .cancel
         case .cancel:
             return .cancel
         }
+    }
+
+    public func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction
+    ) async -> WKNavigationActionPolicy {
+        resolveNavigationActionPolicy(
+            url: navigationAction.request.url,
+            isMainFrame: navigationAction.targetFrame?.isMainFrame ?? true,
+            navigationType: navigationAction.navigationType
+        )
     }
 
     public func webView(

@@ -33,8 +33,9 @@ public struct DecisionOptionDTO: Codable, Sendable, Identifiable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = try c.decode(String.self, forKey: .id)
-        self.label = try c.decodeIfPresent(String.self, forKey: .label) ?? id
+        let decodedId = try c.decode(String.self, forKey: .id)
+        self.id = decodedId
+        self.label = try c.decodeIfPresent(String.self, forKey: .label) ?? decodedId
         let act = try c.decodeIfPresent(String.self, forKey: .action)
         self.action = act
         self.message = try c.decodeIfPresent(String.self, forKey: .message)
@@ -126,7 +127,8 @@ public struct RemoteDecisionDTO: Codable, Sendable, Identifiable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = try c.decode(String.self, forKey: .id)
+        let decodedId = try c.decode(String.self, forKey: .id)
+        self.id = decodedId
         self.source = try c.decodeIfPresent(String.self, forKey: .source)
         self.autoKind = try c.decodeIfPresent(String.self, forKey: .autoKind)
         self.lastCommit = try c.decodeIfPresent(String.self, forKey: .lastCommit)
@@ -135,7 +137,7 @@ public struct RemoteDecisionDTO: Codable, Sendable, Identifiable, Equatable {
         self.threadTitle = try c.decodeIfPresent(String.self, forKey: .threadTitle)
         self.branch = try c.decodeIfPresent(String.self, forKey: .branch)
         self.aheadCount = try c.decodeIfPresent(Int.self, forKey: .aheadCount)
-        self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? id
+        self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? decodedId
         self.summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
         self.status = try c.decodeIfPresent(String.self, forKey: .status)
         self.createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
