@@ -3,6 +3,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import {
   mkdirSync,
   readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -950,6 +953,610 @@ test('Group 4 (tsk-085): unrelated directories (unboundDir / repoB) and forged w
       );
     }
   }
+});
+
+test('Security R1-A (P2-3 & P2-5): project metadata disk cache hardening rejects path traversal, malformed/array/non-string/oversized JSON, directory/symlink files, and clears cache on delete or reset', async (t) => {
+  const env = createIsolatedEnv(t, 'pt-r1-diskcache-');
+  const validFolder = join(env.tempRoot, 'valid-folder');
+  const outsideSecret = join(env.tempRoot, 'outside-secret');
+  mkdirSync(validFolder, { recursive: true });
+  mkdirSync(outsideSecret, { recursive: true });
+  writeFileSync(
+    join(env.tempRoot, 'gemini', 'config', 'escape.json'),
+    JSON.stringify({ id: '../escape', name: 'EscapedSecret' }),
+    'utf8',
+  );
+  mkdirSync(join(env.projectsDir, 'a'), { recursive: true });
+  writeFileSync(
+    join(env.projectsDir, 'a', 'b.json'),
+    JSON.stringify({ id: 'a/b', name: 'NestedSlash' }),
+    'utf8',
+  );
+
+  const { lsMod, restore } = await importIsolatedModules(env);
+  t.after(restore);
+
+  // 1. Illegal projectId traversal must be rejected synchronously & asynchronously
+  for (const badId of ['../escape', '..\\escape', 'a/b', 'a\\b', '.hidden']) {
+    const syncBad = lsMod.getProjectMetadataSync(badId, { projectsDir: env.projectsDir });
+    assert.equal(syncBad.found, false, `Sync must reject illegal projectId ${badId}`);
+    assert.equal(syncBad.name, '');
+    assert.deepEqual(syncBad.folderUris, []);
+
+    const asyncBad = await lsMod.getProjectMetadata(badId, { projectsDir: env.projectsDir });
+    assert.equal(asyncBad.found, false, `Async must reject illegal projectId ${badId}`);
+    assert.equal(asyncBad.name, '');
+  }
+
+  // 2. Cache hit -> corrupt malformed JSON -> array JSON -> non-string folderUris -> delete -> resetProjectMetadataCache
+  const pid = 'pid-disk-harden-001';
+  const cfgPath = join(env.projectsDir, `${pid}.json`);
+  const validUri = toAgyFolderUri(validFolder);
+  writeFileSync(
+    cfgPath,
+    JSON.stringify({
+      id: pid,
+      name: 'InitialName',
+      folderUris: [123, null, { uri: 'bad' }, validUri, '   '],
+    }),
+    'utf8',
+  );
+  const meta1 = lsMod.getProjectMetadataSync(pid, { projectsDir: env.projectsDir });
+  assert.equal(meta1.found, true);
+  assert.equal(meta1.name, 'InitialName');
+  assert.deepEqual(meta1.folderUris, [validUri], 'extractProjectFolderUris must keep string URIs only');
+
+  // Populate memory cache via async path as well
+  const metaAsync1 = await lsMod.getProjectMetadata(pid, { projectsDir: env.projectsDir });
+  assert.equal(metaAsync1.found, true);
+  assert.equal(metaAsync1.name, 'InitialName');
+
+  // Corrupt into malformed JSON -> cached slot must be purged and return found: false
+  writeFileSync(cfgPath, '{ malformed json :::', 'utf8');
+  const t1 = new Date(Date.now() + 2000);
+  utimesSync(cfgPath, t1, t1);
+  const corruptSync = lsMod.getProjectMetadataSync(pid, { projectsDir: env.projectsDir });
+  assert.equal(corruptSync.found, false);
+  assert.equal(corruptSync.name, '');
+  const corruptAsync = await lsMod.getProjectMetadata(pid, { projectsDir: env.projectsDir });
+  assert.equal(corruptAsync.found, false);
+
+  // Restore valid, verify read, then overwrite with JSON Array -> rejected
+  writeFileSync(cfgPath, JSON.stringify({ id: pid, name: 'BeforeArray', folderUris: [validUri] }), 'utf8');
+  const t2 = new Date(Date.now() + 4000);
+  utimesSync(cfgPath, t2, t2);
+  assert.equal(lsMod.getProjectMetadataSync(pid, { projectsDir: env.projectsDir }).name, 'BeforeArray');
+
+  writeFileSync(cfgPath, JSON.stringify([{ id: pid, name: 'ArrayBad' }]), 'utf8');
+  const t3 = new Date(Date.now() + 6000);
+  utimesSync(cfgPath, t3, t3);
+  assert.equal(lsMod.getProjectMetadataSync(pid, { projectsDir: env.projectsDir }).found, false);
+
+  // Restore valid, cache in both sync & async caches, then DELETE file -> stale cache MUST invalidate
+  writeFileSync(cfgPath, JSON.stringify({ id: pid, name: 'BeforeDelete', folderUris: [validUri] }), 'utf8');
+  const t4 = new Date(Date.now() + 8000);
+  utimesSync(cfgPath, t4, t4);
+  assert.equal((await lsMod.getProjectMetadata(pid, { projectsDir: env.projectsDir })).name, 'BeforeDelete');
+  assert.equal(lsMod.getProjectMetadataSync(pid, { projectsDir: env.projectsDir }).name, 'BeforeDelete');
+
+  unlinkSync(cfgPath);
+  const afterDeleteSync = lsMod.getProjectMetadataSync(pid, { projectsDir: env.projectsDir });
+  assert.equal(afterDeleteSync.found, false, 'Deleted project config must invalidate sync disk cache');
+  const afterDeleteAsync = await lsMod.getProjectMetadata(pid, { projectsDir: env.projectsDir });
+  assert.equal(afterDeleteAsync.found, false, 'Deleted project config must invalidate async cache');
+
+  // Oversized (> 1 MB) JSON file must be rejected
+  writeFileSync(
+    cfgPath,
+    JSON.stringify({ id: pid, name: 'TooBig', pad: 'x'.repeat(1024 * 1024 + 128) }),
+    'utf8',
+  );
+  const t5 = new Date(Date.now() + 10000);
+  utimesSync(cfgPath, t5, t5);
+  assert.equal(lsMod.getProjectMetadataSync(pid, { projectsDir: env.projectsDir }).found, false);
+  unlinkSync(cfgPath);
+
+  // Directory at <pid>.json path rejected via !st.isFile()
+  mkdirSync(cfgPath, { recursive: true });
+  assert.equal(lsMod.getProjectMetadataSync(pid, { projectsDir: env.projectsDir }).found, false);
+  rmSync(cfgPath, { recursive: true, force: true });
+
+  // File symlink at <pid>.json rejected via lstatSync().isSymbolicLink() when OS allows creating file symlinks
+  const targetExternalJson = join(outsideSecret, 'ext-proj.json');
+  writeFileSync(targetExternalJson, JSON.stringify({ id: pid, name: 'SymlinkSecret' }), 'utf8');
+  let createdFileSym = false;
+  try {
+    symlinkSync(targetExternalJson, cfgPath, 'file');
+    createdFileSym = true;
+  } catch {
+    // Windows without Developer Mode may return EPERM for file symlinks
+  }
+  if (createdFileSym) {
+    assert.equal(
+      lsMod.getProjectMetadataSync(pid, { projectsDir: env.projectsDir }).found,
+      false,
+      'File symlink project config must be rejected by sync metadata reader',
+    );
+    assert.equal(
+      (await lsMod.getProjectMetadata(pid, { projectsDir: env.projectsDir })).found,
+      false,
+      'File symlink project config must be rejected by async metadata reader',
+    );
+    unlinkSync(cfgPath);
+  }
+
+  // resetProjectMetadataCache() clears all cached state even while disk file still exists
+  writeFileSync(cfgPath, JSON.stringify({ id: pid, name: 'ResetCheck', folderUris: [validUri] }), 'utf8');
+  assert.equal(lsMod.getProjectMetadataSync(pid, { projectsDir: env.projectsDir }).name, 'ResetCheck');
+  assert.equal(
+    lsMod.getProjectMetadataSync(pid, { projectsDir: env.projectsDir, allowCachedOnly: true }).found,
+    true,
+  );
+  lsMod.resetProjectMetadataCache();
+  assert.equal(
+    lsMod.getProjectMetadataSync(pid, { projectsDir: env.projectsDir, allowCachedOnly: true }).found,
+    false,
+  );
+  unlinkSync(cfgPath);
+});
+
+test('Security R1-B (P1-1, P1-3, P2-1, P2-4, P2-5): symlink escape/symmetry, foreign unregistered conv projectId, linked worktree claim guard, and non-path baseDir invariant', async (t) => {
+  const env = createIsolatedEnv(t, 'pt-r1-isolation-');
+  const picturesDir = join(env.tempRoot, 'Pictures');
+  const outsideDir = join(env.tempRoot, 'outside-escape');
+  const extPicturesLink = join(env.tempRoot, 'ext-pictures-link');
+  const mainMountedRepo = join(env.tempRoot, 'mounted-main-repo');
+  const nestedSubRepo = join(picturesDir, 'nested-repo');
+  const sharedDir = join(env.tempRoot, 'shared-r1');
+  const staleThreadDir = join(env.tempRoot, 'stale-historical-dir');
+  mkdirSync(picturesDir, { recursive: true });
+  mkdirSync(outsideDir, { recursive: true });
+  mkdirSync(sharedDir, { recursive: true });
+  mkdirSync(staleThreadDir, { recursive: true });
+  initGitRepo(mainMountedRepo);
+  initGitRepo(nestedSubRepo);
+
+  const picturesEscapeLink = join(picturesDir, 'link-escape');
+  let createdInternalEscape = false;
+  let createdExtLink = false;
+  const dirLinkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    symlinkSync(outsideDir, picturesEscapeLink, dirLinkType);
+    createdInternalEscape = true;
+  } catch {
+    // Ignore if OS forbids junction/dir symlink
+  }
+  try {
+    symlinkSync(picturesDir, extPicturesLink, dirLinkType);
+    createdExtLink = true;
+  } catch {
+    // Ignore if OS forbids junction/dir symlink
+  }
+
+  const mlbPid = 'pid-mlb-r1-001';
+  const mlbKey = `project:${mlbPid}`;
+  const otherUnregPid = 'pid-foreign-unreg-999';
+  const p21Pid = 'pid-p21-nonpath-002';
+  const p21Key = `project:${p21Pid}`;
+  const convOnlyKey = 'conv:conv-coord-convonly-003';
+  const sharedPidA = 'pid-shared-r1-a';
+  const sharedPidB = 'pid-shared-r1-b';
+
+  writeAgyProjectConfig(env.projectsDir, mlbPid, {
+    name: 'mlb',
+    folders: [picturesDir, { path: mainMountedRepo, git: true }],
+  });
+  writeAgyProjectConfig(env.projectsDir, sharedPidA, { name: 'SharedA', folders: [sharedDir] });
+  writeAgyProjectConfig(env.projectsDir, sharedPidB, { name: 'SharedB', folders: [sharedDir] });
+
+  const mockLs = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      let body = {};
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      } catch {
+        body = {};
+      }
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url?.endsWith('/GetConversation')) {
+        const cid = String(body.conversationId || '').trim();
+        if (cid === 'conv-unreg-foreign') {
+          res.end(
+            JSON.stringify({
+              conversation: {
+                id: cid,
+                metadata: { projectId: otherUnregPid },
+                annotations: { title: 'Unregistered Foreign Chat' },
+              },
+            }),
+          );
+          return;
+        }
+      }
+      res.statusCode = 404;
+      res.end(JSON.stringify({ error: 'not found' }));
+    });
+  });
+  await new Promise((r) => mockLs.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    try {
+      mockLs.closeAllConnections?.();
+    } catch {
+      // Ignore close errors
+    }
+    return new Promise((r) => mockLs.close(() => r()));
+  });
+  const mockLsAddr = `127.0.0.1:${mockLs.address().port}`;
+
+  const { storeMod, restore } = await importIsolatedModules(env, { lsAddress: mockLsAddr });
+  t.after(restore);
+
+  const normMainRepo = storeMod.normalizeKey(mainMountedRepo);
+  const reg = storeMod.loadRegistry({ bypassCache: true });
+  reg.coordinators[mlbKey] = {
+    key: mlbKey,
+    conversationId: 'conv-coord-mlb-r1',
+    projectId: mlbPid,
+    projectName: 'mlb',
+    workspacePath: '',
+    repoRoot: '',
+    title: '[Coordinator] mlb',
+  };
+  // P1-3: independent path claim (thread) on mainMountedRepo without a coordinator
+  reg.threads['pt-indep-main'] = {
+    threadId: 'pt-indep-main',
+    localId: 'thr-001',
+    projectSeq: 1,
+    workspaceKey: normMainRepo,
+    workspacePath: mainMountedRepo,
+    repoRoot: mainMountedRepo,
+    title: 'Standalone thread claiming mainRepo',
+    status: 'IDLE',
+    archived: false,
+  };
+  // P2-1: project:* & conv:* coordinators (workspacePath='') with stale workspacePath on historical threads
+  reg.coordinators[p21Key] = {
+    key: p21Key,
+    conversationId: 'conv-coord-p21',
+    projectId: p21Pid,
+    projectName: 'P21Proj',
+    workspacePath: '',
+    repoRoot: '',
+    title: '[Coordinator] P21Proj',
+  };
+  reg.threads['pt-p21-stale'] = {
+    threadId: 'pt-p21-stale',
+    localId: 'thr-001',
+    projectSeq: 1,
+    workspaceKey: p21Key,
+    workspacePath: staleThreadDir,
+    repoRoot: staleThreadDir,
+    projectId: p21Pid,
+    title: 'Historical thread with stale dir',
+    status: 'IDLE',
+    archived: false,
+  };
+  reg.coordinators[convOnlyKey] = {
+    key: convOnlyKey,
+    conversationId: 'conv-coord-convonly-003',
+    projectId: 'pid-convonly-p21',
+    projectName: 'ConvOnly',
+    workspacePath: '',
+    repoRoot: '',
+    title: '[Coordinator] ConvOnly',
+  };
+  reg.threads['pt-convonly-stale'] = {
+    threadId: 'pt-convonly-stale',
+    localId: 'thr-001',
+    projectSeq: 1,
+    workspaceKey: convOnlyKey,
+    workspacePath: staleThreadDir,
+    repoRoot: staleThreadDir,
+    projectId: 'pid-convonly-p21',
+    title: 'Historical conv thread with stale dir',
+    status: 'IDLE',
+    archived: false,
+  };
+  storeMod.saveRegistry(reg);
+
+  // Also test P2-1 when knownCoord omits projectId while scopeThreads has it
+  const regNoCoordPidKey = 'project:pid-thread-only-004';
+  const reg2 = storeMod.loadRegistry({ bypassCache: true });
+  reg2.threads['pt-thread-only-pid'] = {
+    threadId: 'pt-thread-only-pid',
+    localId: 'thr-001',
+    projectSeq: 1,
+    workspaceKey: regNoCoordPidKey,
+    workspacePath: staleThreadDir,
+    repoRoot: staleThreadDir,
+    projectId: 'pid-thread-only-004',
+    title: 'Thread only projectId',
+    status: 'IDLE',
+    archived: false,
+  };
+  // Shared coordinators
+  reg2.coordinators[`project:${sharedPidA}`] = {
+    key: `project:${sharedPidA}`,
+    conversationId: 'conv-coord-shared-r1-a',
+    projectId: sharedPidA,
+    projectName: 'SharedA',
+    workspacePath: '',
+    repoRoot: '',
+    title: '[Coordinator] SharedA',
+  };
+  reg2.coordinators[`project:${sharedPidB}`] = {
+    key: `project:${sharedPidB}`,
+    conversationId: 'conv-coord-shared-r1-b',
+    projectId: sharedPidB,
+    projectName: 'SharedB',
+    workspacePath: '',
+    repoRoot: '',
+    title: '[Coordinator] SharedB',
+  };
+  storeMod.saveRegistry(reg2);
+
+  // P2-4 symlink escape inside Pictures MUST be blocked across full, fast, and snapshot paths
+  if (createdInternalEscape) {
+    const escScope = await storeMod.resolveProjectScope({ workspacePath: picturesEscapeLink });
+    assert.notEqual(escScope.scopeKey, mlbKey, 'Pictures/link -> outsideDir must NOT resolve into mlb');
+    assert.equal(
+      storeMod.resolveFastKnownDecisionScopeSync({ workspacePath: picturesEscapeLink }),
+      null,
+      'Fast path must reject Pictures/link -> outsideDir',
+    );
+    assert.equal(
+      storeMod.resolveFastKnownDecisionScopeSync({
+        workspaceKey: mlbKey,
+        workspacePath: picturesEscapeLink,
+      }),
+      null,
+      'Explicit workspaceKey + Pictures/link -> outsideDir must fail closed',
+    );
+    const escSnap = storeMod.buildCachedStateSnapshot({ workspacePath: picturesEscapeLink });
+    assert.notEqual(escSnap.scopeKey, mlbKey);
+    assert.equal(escSnap.coordinator, null);
+  }
+
+  // P2-4 symmetry: external symlink pointing INTO mounted Pictures resolves identically across full & fast paths
+  if (createdExtLink) {
+    const extFull = await storeMod.resolveProjectScope({ workspacePath: extPicturesLink });
+    assert.equal(extFull.scopeKey, mlbKey);
+    const extFastDirect = storeMod.resolveFastKnownDecisionScopeSync({
+      workspaceKey: mlbKey,
+      workspacePath: extPicturesLink,
+    });
+    assert.equal(extFastDirect?.scopeKey, mlbKey, 'tryFastResolveKnownScopeFromKey must support external symlink into mounted folderUris');
+    const extFast = storeMod.resolveFastKnownDecisionScopeSync({ workspacePath: extPicturesLink });
+    assert.equal(extFast?.scopeKey, mlbKey);
+  }
+
+  // Also nested .git inside mounted folder stays rejected by fast path + full path
+  assert.equal(
+    storeMod.resolveFastKnownDecisionScopeSync({ workspaceKey: mlbKey, workspacePath: nestedSubRepo }),
+    null,
+  );
+
+  // P1-1: unregistered conversation belonging to another projectId MUST NOT fall back to realCoords (mlb)
+  const unregForeignScope = await storeMod.resolveProjectScope({
+    workspacePath: picturesDir,
+    conversationId: 'conv-unreg-foreign',
+  });
+  assert.notEqual(
+    unregForeignScope.scopeKey,
+    mlbKey,
+    'P1-1: unregistered conv with foreign convMeta.projectId must NOT fall back to mlb',
+  );
+  assert.equal(unregForeignScope.scopeKey, storeMod.normalizeKey(picturesDir));
+
+  // P1-3: external linked worktree of mainMountedRepo (which has an independent claim in reg.threads) must NOT hijack mainMountedRepo into mlb
+  const extWt = join(env.tempRoot, 'ext-linked-wt');
+  execFileSync('git', ['worktree', 'add', '-b', 'wt/independent-claim', extWt], {
+    cwd: mainMountedRepo,
+    stdio: 'ignore',
+  });
+  const wtScope = await storeMod.resolveProjectScope({ workspacePath: extWt });
+  assert.notEqual(wtScope.scopeKey, mlbKey, 'P1-3: linked worktree must NOT hijack main repo with independent thread claim');
+  assert.equal(
+    storeMod.resolveFastKnownDecisionScopeSync({ workspaceKey: mlbKey, workspacePath: extWt }),
+    null,
+    'P1-3: tryFastResolveKnownScopeFromKey must reject linked worktree when mainRepo has independent claim',
+  );
+  const wtSnap = storeMod.buildCachedStateSnapshot({ workspacePath: extWt });
+  assert.notEqual(wtSnap.scopeKey, mlbKey);
+
+  // P2-1: project:* & conv:* scopes NEVER inherit baseDir from historical scopeThreads
+  for (const k of [p21Key, convOnlyKey, regNoCoordPidKey]) {
+    const fastNonPath = storeMod.resolveFastKnownDecisionScopeSync({ workspaceKey: k });
+    assert.ok(fastNonPath, `Non-path key ${k} should fast resolve`);
+    assert.equal(fastNonPath.baseDir, '', `P2-1: ${k} fast baseDir must stay empty despite stale thread paths`);
+  }
+  for (const snapInput of [
+    { expectedKey: p21Key, args: { projectId: p21Pid } },
+    { expectedKey: convOnlyKey, args: { coordinatorId: 'conv-coord-convonly-003' } },
+    { expectedKey: regNoCoordPidKey, args: { projectId: 'pid-thread-only-004' } },
+  ]) {
+    const snapNonPath = storeMod.buildCachedStateSnapshot(snapInput.args);
+    assert.equal(snapNonPath.scopeKey, snapInput.expectedKey);
+    assert.equal(snapNonPath.hasWorkspace, false, `P2-1: ${snapInput.expectedKey} snapshot hasWorkspace must be false`);
+    assert.equal(snapNonPath.workspacePath, '', `P2-1: ${snapInput.expectedKey} snapshot workspacePath must be empty`);
+  }
+  const fastThreadOnlyPid = storeMod.resolveFastKnownDecisionScopeSync({
+    workspaceKey: regNoCoordPidKey,
+  });
+  assert.equal(fastThreadOnlyPid?.projectId, 'pid-thread-only-004', 'P2-1: fast scope must recover scopeProjId when knownCoord is absent');
+});
+
+test('Security R1-C (P1-2 & P2-5): saveSettingsWithFastResponse refuses conflicting projectId and ignores ambient host conversationId as shared-folder write anchor', async (t) => {
+  const env = createIsolatedEnv(t, 'pt-r1-settings-');
+  const picturesDir = join(env.tempRoot, 'Pictures');
+  const sharedDir = join(env.tempRoot, 'SharedSettings');
+  const repoA = join(env.tempRoot, 'repo-a-settings');
+  mkdirSync(picturesDir, { recursive: true });
+  mkdirSync(sharedDir, { recursive: true });
+  initGitRepo(repoA);
+
+  const mlbPid = 'pid-mlb-settings-001';
+  const mlbKey = `project:${mlbPid}`;
+  const repoAPid = 'pid-repo-a-settings-002';
+  const sharedPidA = 'pid-shared-set-a';
+  const sharedPidB = 'pid-shared-set-b';
+  const sharedKeyB = `project:${sharedPidB}`;
+
+  writeAgyProjectConfig(env.projectsDir, mlbPid, { name: 'mlb', folders: [picturesDir] });
+  writeAgyProjectConfig(env.projectsDir, sharedPidA, { name: 'SharedA', folders: [sharedDir] });
+  writeAgyProjectConfig(env.projectsDir, sharedPidB, { name: 'SharedB', folders: [sharedDir] });
+
+  const { lsMod, storeMod, restore } = await importIsolatedModules(env);
+  t.after(restore);
+
+  const normRepoA = storeMod.normalizeKey(repoA);
+  const reg = storeMod.loadRegistry({ bypassCache: true });
+  reg.coordinators[mlbKey] = {
+    key: mlbKey,
+    conversationId: 'conv-coord-mlb-set',
+    projectId: mlbPid,
+    projectName: 'mlb',
+    workspacePath: '',
+    repoRoot: '',
+    title: '[Coordinator] mlb',
+  };
+  reg.coordinators[normRepoA] = {
+    key: normRepoA,
+    conversationId: 'conv-coord-repo-a-set',
+    projectId: repoAPid,
+    projectName: 'RepoA',
+    workspacePath: repoA,
+    repoRoot: repoA,
+    title: '[Coordinator] RepoA',
+  };
+  reg.coordinators[`project:${sharedPidA}`] = {
+    key: `project:${sharedPidA}`,
+    conversationId: 'conv-coord-shared-set-a',
+    projectId: sharedPidA,
+    projectName: 'SharedA',
+    workspacePath: '',
+    repoRoot: '',
+    title: '[Coordinator] SharedA',
+  };
+  reg.coordinators[sharedKeyB] = {
+    key: sharedKeyB,
+    conversationId: 'conv-coord-shared-set-b',
+    projectId: sharedPidB,
+    projectName: 'SharedB',
+    workspacePath: '',
+    repoRoot: '',
+    title: '[Coordinator] SharedB',
+  };
+  storeMod.saveRegistry(reg);
+
+  // 1. Conflicting explicit projectId on mounted Pictures MUST fail closed (never strip projectId to merge into mlb!)
+  const conflictMounted = await storeMod.saveSettingsWithFastResponse({
+    scope: 'project',
+    workspacePath: picturesDir,
+    projectId: 'pid-wrong-project-999',
+    worktreeModel: 'must-not-write-mlb',
+  });
+  assert.equal(conflictMounted.ok, false);
+  assert.equal(conflictMounted.statusCode, 403);
+  assert.equal(conflictMounted.errorCode, 'forbidden_cross_project');
+
+  // 2. Conflicting explicit projectId on bound repoA MUST fail closed
+  const conflictBoundRepo = await storeMod.saveSettingsWithFastResponse({
+    scope: 'project',
+    workspacePath: repoA,
+    projectId: 'pid-wrong-project-999',
+    worktreeModel: 'must-not-write-repoa',
+  });
+  assert.equal(conflictBoundRepo.ok, false);
+  assert.equal(conflictBoundRepo.statusCode, 403);
+  assert.equal(conflictBoundRepo.errorCode, 'forbidden_cross_project');
+
+  // 3. Shared folder with ONLY ambient host conversationId (no workspaceKey/coordinatorId/projectId) MUST NOT hijack SharedB
+  const sharedAmbientHostRes = await storeMod.saveSettingsWithFastResponse({
+    scope: 'project',
+    workspacePath: sharedDir,
+    conversationId: 'conv-coord-shared-set-b',
+    worktreeModel: 'must-not-hijack-shared-b',
+  });
+  assert.notEqual(sharedAmbientHostRes.scopeKey, sharedKeyB);
+
+  // 4. Shared folder with consistent explicit coordinatorId + projectId succeeds on SharedB
+  const sharedExplicitRes = await storeMod.saveSettingsWithFastResponse({
+    scope: 'project',
+    workspacePath: sharedDir,
+    coordinatorId: 'conv-coord-shared-set-b',
+    projectId: sharedPidB,
+    worktreeModel: 'allowed-shared-b',
+  });
+  assert.equal(sharedExplicitRes.ok, true);
+  assert.equal(sharedExplicitRes.scopeKey, sharedKeyB);
+
+  // 5. No-workspace + unregistered conversationId forwards custom projectsDir cleanly through resolveProjectScope (L6634) & getEffectiveSettings
+  const customProjectsDir = join(env.tempRoot, 'custom-set-projects');
+  const customOnlyPid = 'pid-custom-only-nows';
+  const customOnlyKey = `project:${customOnlyPid}`;
+  writeAgyProjectConfig(customProjectsDir, customOnlyPid, {
+    name: 'mlb-custom-dir',
+    folders: [picturesDir],
+  });
+  const customLs = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      let body = {};
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      } catch {
+        body = {};
+      }
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url?.endsWith('/GetConversation') && body.conversationId === 'conv-unreg-custom-dir') {
+        res.end(
+          JSON.stringify({
+            conversation: {
+              id: 'conv-unreg-custom-dir',
+              metadata: { projectId: customOnlyPid },
+              annotations: { title: 'Custom Dir Session' },
+            },
+          }),
+        );
+        return;
+      }
+      res.statusCode = 404;
+      res.end(JSON.stringify({ error: 'not found' }));
+    });
+  });
+  await new Promise((r) => customLs.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    try {
+      customLs.closeAllConnections?.();
+    } catch {
+      // Ignore close errors
+    }
+    return new Promise((r) => customLs.close(() => r()));
+  });
+  process.env.ANTIGRAVITY_LS_ADDRESS = `127.0.0.1:${customLs.address().port}`;
+  lsMod.resetLsEndpointCache();
+
+  const noWsSave = await storeMod.saveSettingsWithFastResponse(
+    {
+      scope: 'project',
+      conversationId: 'conv-unreg-custom-dir',
+      worktreeModel: 'mlb-custom-model',
+    },
+    { projectsDir: customProjectsDir },
+  );
+  assert.equal(noWsSave.ok, true);
+  assert.equal(noWsSave.scopeKey, customOnlyKey);
+  assert.equal(noWsSave.projectName, 'mlb-custom-dir');
+
+  const finalSettings = storeMod.loadSettings();
+  assert.equal(finalSettings.projects[customOnlyKey]?.worktreeModel, 'mlb-custom-model');
+  assert.equal(finalSettings.projects[sharedKeyB]?.worktreeModel, 'allowed-shared-b');
+  assert.equal(finalSettings.projects[normRepoA]?.worktreeModel, undefined);
+  assert.equal(finalSettings.projects[storeMod.normalizeKey(picturesDir)], undefined);
 });
 
 test('Static hygiene (tsk-085): modified .mjs files have strict LF, zero BOM, zero U+00B7, zero U+25C6', () => {
