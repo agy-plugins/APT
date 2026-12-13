@@ -972,20 +972,35 @@ test('Security R1-A (P2-3 & P2-5): project metadata disk cache hardening rejects
     JSON.stringify({ id: 'a/b', name: 'NestedSlash' }),
     'utf8',
   );
+  // Real on-disk .hidden.json fixture ensures whitelist rejects leading dot rather than passing via ENOENT
+  writeFileSync(
+    join(env.projectsDir, '.hidden.json'),
+    JSON.stringify({
+      id: '.hidden',
+      name: 'HiddenSecret',
+      folderUris: [toAgyFolderUri(validFolder)],
+    }),
+    'utf8',
+  );
 
   const { lsMod, restore } = await importIsolatedModules(env);
   t.after(restore);
 
-  // 1. Illegal projectId traversal must be rejected synchronously & asynchronously
-  for (const badId of ['../escape', '..\\escape', 'a/b', 'a\\b', '.hidden']) {
+  // 1. Illegal projectId traversal and leading-dot IDs must be rejected synchronously & asynchronously
+  for (const badId of ['../escape', '..\\escape', 'a/b', 'a\\b', '.hidden', '.']) {
     const syncBad = lsMod.getProjectMetadataSync(badId, { projectsDir: env.projectsDir });
     assert.equal(syncBad.found, false, `Sync must reject illegal projectId ${badId}`);
+    assert.equal(syncBad.ok, false);
     assert.equal(syncBad.name, '');
+    assert.equal(syncBad.source, '');
     assert.deepEqual(syncBad.folderUris, []);
 
     const asyncBad = await lsMod.getProjectMetadata(badId, { projectsDir: env.projectsDir });
     assert.equal(asyncBad.found, false, `Async must reject illegal projectId ${badId}`);
+    assert.equal(asyncBad.ok, false);
     assert.equal(asyncBad.name, '');
+    assert.equal(asyncBad.source, '');
+    assert.deepEqual(asyncBad.folderUris, []);
   }
 
   // 2. Cache hit -> corrupt malformed JSON -> array JSON -> non-string folderUris -> delete -> resetProjectMetadataCache
@@ -1493,6 +1508,41 @@ test('Security R1-C (P1-2 & P2-5): saveSettingsWithFastResponse refuses conflict
   assert.equal(sharedExplicitRes.ok, true);
   assert.equal(sharedExplicitRes.scopeKey, sharedKeyB);
 
+  const unboundFallbackDir = join(env.tempRoot, 'unbound-settings-fallback');
+  mkdirSync(unboundFallbackDir, { recursive: true });
+
+  // 4b. hasExplicitWs async fallback (L6612-L6620) MUST reject foreign coordinatorId via 403
+  const conflictAsyncFallback = await storeMod.saveSettingsWithFastResponse({
+    scope: 'project',
+    workspacePath: unboundFallbackDir,
+    coordinatorId: 'conv-coord-shared-set-b',
+    worktreeModel: 'must-not-write-unbound-foreign-coord',
+  });
+  assert.equal(conflictAsyncFallback.ok, false);
+  assert.equal(conflictAsyncFallback.statusCode, 403);
+  assert.equal(conflictAsyncFallback.errorCode, 'forbidden_cross_project');
+
+  // 4c. !hasExplicitWs branch (L6628-L6644 & exit guard) MUST reject conflicting projectId on repo & project:* scopes via 403
+  const conflictNoWsRepo = await storeMod.saveSettingsWithFastResponse({
+    scope: 'project',
+    coordinatorId: 'conv-coord-repo-a-set',
+    projectId: 'pid-wrong-project-999',
+    worktreeModel: 'must-not-write-nows-repo',
+  });
+  assert.equal(conflictNoWsRepo.ok, false);
+  assert.equal(conflictNoWsRepo.statusCode, 403);
+  assert.equal(conflictNoWsRepo.errorCode, 'forbidden_cross_project');
+
+  const conflictNoWsProj = await storeMod.saveSettingsWithFastResponse({
+    scope: 'project',
+    coordinatorId: 'conv-coord-shared-set-b',
+    projectId: 'pid-wrong-project-999',
+    worktreeModel: 'must-not-write-nows-sharedb',
+  });
+  assert.equal(conflictNoWsProj.ok, false);
+  assert.equal(conflictNoWsProj.statusCode, 403);
+  assert.equal(conflictNoWsProj.errorCode, 'forbidden_cross_project');
+
   // 5. No-workspace + unregistered conversationId forwards custom projectsDir cleanly through resolveProjectScope (L6634) & getEffectiveSettings
   const customProjectsDir = join(env.tempRoot, 'custom-set-projects');
   const customOnlyPid = 'pid-custom-only-nows';
@@ -1557,6 +1607,7 @@ test('Security R1-C (P1-2 & P2-5): saveSettingsWithFastResponse refuses conflict
   assert.equal(finalSettings.projects[sharedKeyB]?.worktreeModel, 'allowed-shared-b');
   assert.equal(finalSettings.projects[normRepoA]?.worktreeModel, undefined);
   assert.equal(finalSettings.projects[storeMod.normalizeKey(picturesDir)], undefined);
+  assert.equal(finalSettings.projects[storeMod.normalizeKey(unboundFallbackDir)], undefined);
 });
 
 test('Static hygiene (tsk-085): modified .mjs files have strict LF, zero BOM, zero U+00B7, zero U+25C6', () => {
