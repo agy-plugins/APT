@@ -747,3 +747,583 @@ test('Remote HTML/JS/CSS & APT Settings static hygiene, zero inline scripts, I18
   assert.ok(enKeys.includes('remoteAccessTitle'));
   assert.ok(enKeys.includes('remotePairModalTitle'));
 });
+
+test('dec-405 native iOS WKWebView bridge (aptBridge), readonly getConversationMetadata fallback, and zero token-in-JS', async () => {
+  const shimCode = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'remote', 'preload-shim.js'), 'utf8');
+
+  const nativeInvokes = [];
+  const postMessages = [];
+  const listeners = new Map();
+  const domCssProps = [];
+  const domClasses = [];
+
+  const iosBridgeWin = {
+    location: {
+      origin: 'https://home.example.ts.net',
+      href: 'https://home.example.ts.net/',
+      search: '',
+      pathname: '/',
+    },
+    history: {
+      replaceState(_s, _t, u) {
+        iosBridgeWin.location.href = `https://home.example.ts.net${u}`;
+      },
+    },
+    webkit: {
+      messageHandlers: {
+        aptBridge: {
+          async postMessage(msg) {
+            nativeInvokes.push(msg);
+            if (msg.type === 'fetch') {
+              const payload = { ok: true, isBase64Decoded: true };
+              return {
+                status: 200,
+                statusText: 'OK',
+                headers: { 'content-type': 'application/json' },
+                body: Buffer.from(JSON.stringify(payload), 'utf8').toString('base64'),
+                isBase64: true,
+              };
+            }
+            if (msg.type === 'getConversationMetadata') {
+              return { conversationId: msg.payload.conversationId, workspaceUris: ['/repo/ios'], title: 'Host Coord', readonlyFallback: true };
+            }
+            if (msg.type === 'copyText') {
+              return { ok: true };
+            }
+            return { ok: true };
+          },
+        },
+      },
+    },
+    postMessage(data, origin) {
+      postMessages.push({ data, origin });
+    },
+    addEventListener() {},
+    fetch: async () => {
+      throw new Error('Browser fetch must NOT execute when dec-405 iOS native bridge is active');
+    },
+  };
+  iosBridgeWin.window = iosBridgeWin;
+
+  const nativeBridgeObj = Object.freeze({
+    version: 1,
+    platform: 'ios-wkwebview',
+    hostId: 'host-uuid-1',
+    hostName: 'Home-PC',
+    role: 'readonly',
+    initialWorkspace: '/repo/init',
+    initialConversationId: 'coord-init',
+    theme: { scheme: 'dark', background: '#16161A', foreground: '#ECEEF4' },
+    invoke(type, payload) {
+      return iosBridgeWin.webkit.messageHandlers.aptBridge.postMessage({
+        v: 1,
+        type: String(type || ''),
+        payload: payload && typeof payload === 'object' ? payload : {},
+      });
+    },
+    on(eventName, fn) {
+      let set = listeners.get(eventName);
+      if (!set) {
+        set = new Set();
+        listeners.set(eventName, set);
+      }
+      set.add(fn);
+      return () => set.delete(fn);
+    },
+    _dispatchFromNative(eventName, detail) {
+      const set = listeners.get(eventName);
+      if (!set) return;
+      for (const fn of [...set]) fn(detail);
+    },
+  });
+  Object.defineProperty(iosBridgeWin, '__APT_NATIVE_BRIDGE__', {
+    value: nativeBridgeObj,
+    writable: false,
+    configurable: false,
+  });
+
+  const docEvents = [];
+  const docMock = {
+    documentElement: {
+      dataset: {},
+      style: { setProperty: (k, v) => domCssProps.push([k, v]) },
+      classList: { toggle: (k, v) => domClasses.push([k, v]) },
+    },
+    body: { appendChild() {} },
+    getElementById() { return null; },
+    createElement() { return { style: {}, setAttribute() {}, select() {}, remove() {} }; },
+    addEventListener() {},
+    dispatchEvent(evt) { docEvents.push(evt.type); },
+  };
+
+  vm.runInNewContext(shimCode, {
+    window: iosBridgeWin,
+    document: docMock,
+    navigator: {},
+    fetch: iosBridgeWin.fetch,
+    Headers,
+    Response,
+    Request,
+    URL,
+    URLSearchParams,
+    Set,
+    Event: class MockEvent { constructor(type) { this.type = type; } },
+    CustomEvent: class MockCustomEvent { constructor(type, opts) { this.type = type; this.detail = opts?.detail; } },
+    atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
+    setTimeout,
+    clearTimeout,
+  });
+
+  assert.deepEqual([...iosBridgeWin.sidecar.getWorkspaceUris()], ['/repo/init']);
+  assert.equal(iosBridgeWin.sidecar.conversationId, 'coord-init');
+  assert.ok(domCssProps.some(([k, v]) => k === '--background' && v === '#16161A'));
+
+  // 1. invoke('fetch') decodes base64 JSON cleanly and zero aptr_ tokens exist on window/sidecar
+  const fRes = await iosBridgeWin.sidecar.fetch('/api/state', { method: 'GET' });
+  assert.equal(fRes.status, 200);
+  assert.equal((await fRes.json()).isBase64Decoded, true);
+  assert.equal(JSON.stringify(iosBridgeWin.sidecar.remote.getSessionMeta()).includes('aptr_'), false);
+
+  // 2. invoke('getConversationMetadata'), invoke('openAuxFile') + copyText + haptic, invoke('toggleConversation'), invoke('boardReady')
+  const meta = await iosBridgeWin.sidecar.agent.getConversationMetadata('coord-init');
+  assert.equal(meta.readonlyFallback, true);
+  assert.equal(meta.title, 'Host Coord');
+  await iosBridgeWin.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri: 'file:///repo/init/a.md' });
+  iosBridgeWin.sidecar.ui.toggleConversation('coord-init');
+  iosBridgeWin.sidecar.ui.boardReady({ apiRevision: 42, activeTab: 'board' });
+  iosBridgeWin.sidecar.ui.haptic('success');
+
+  const invokedTypes = nativeInvokes.map((m) => m.type);
+  for (const reqType of ['fetch', 'getConversationMetadata', 'openAuxFile', 'copyText', 'toggleConversation', 'boardReady', 'haptic']) {
+    assert.ok(invokedTypes.includes(reqType), `Expected dec-405 bridge.invoke("${reqType}")`);
+  }
+
+  // 3. _dispatchFromNative for workspaceChange, conversationChange, themeChange (wakes theme-change postMessage), visibilityChange
+  const wsObserved = [];
+  const convObserved = [];
+  const visObserved = [];
+  iosBridgeWin.sidecar.onWorkspaceChange((uris) => wsObserved.push([...uris]));
+  iosBridgeWin.sidecar.onConversationChange((cid) => convObserved.push(cid));
+  iosBridgeWin.sidecar.onVisibilityChange((v) => visObserved.push(v));
+
+  iosBridgeWin.__APT_NATIVE_BRIDGE__._dispatchFromNative('workspaceChange', {
+    uris: ['/repo/next'],
+    scopeKey: 'next-key',
+    coordinatorId: 'coord-next',
+  });
+  iosBridgeWin.__APT_NATIVE_BRIDGE__._dispatchFromNative('conversationChange', { conversationId: 'coord-final' });
+  iosBridgeWin.__APT_NATIVE_BRIDGE__._dispatchFromNative('themeChange', {
+    scheme: 'light',
+    background: '#FFFFFF',
+    foreground: '#111827',
+  });
+  iosBridgeWin.__APT_NATIVE_BRIDGE__._dispatchFromNative('visibilityChange', { visible: false });
+
+  assert.deepEqual(wsObserved, [['/repo/next']]);
+  assert.deepEqual(convObserved, ['coord-next', 'coord-final']);
+  assert.ok(domCssProps.some(([k, v]) => k === '--background' && v === '#FFFFFF'));
+  assert.ok(postMessages.some((p) => p.origin === 'https://home.example.ts.net' && p.data?.type === 'theme-change'));
+  assert.deepEqual(JSON.parse(JSON.stringify(visObserved)), [{ visible: false }]);
+  assert.ok(docEvents.includes('apt-remote:visibility-change'));
+
+  // 4. Browser-mode readonly role avoids POST /_sidecar/get-conversation-metadata and falls back to /_r/api/v1/projects
+  const roBrowserCalls = [];
+  const roWin = {
+    location: { origin: 'https://apt.example.ts.net', href: 'https://apt.example.ts.net/', search: '', pathname: '/' },
+    history: { replaceState() {} },
+    addEventListener() {},
+    fetch: async (url) => {
+      roBrowserCalls.push(url);
+      if (url === '/_r/api/v1/auth/session') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({ ok: true, authenticated: true, role: 'readonly', csrfToken: 'c-ro', hostName: 'H' }),
+          clone() { return this; },
+        };
+      }
+      if (url === '/_r/api/v1/projects') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({
+            ok: true,
+            projects: [{ coordinatorId: 'coord-ro-1', workspacePath: '/repo/ro', projectName: 'Readonly Project' }],
+          }),
+          clone() { return this; },
+        };
+      }
+      throw new Error(`Unexpected call in readonly fallback: ${url}`);
+    },
+  };
+  roWin.window = roWin;
+  vm.runInNewContext(shimCode, {
+    window: roWin,
+    document: docMock,
+    navigator: {},
+    fetch: roWin.fetch,
+    Headers,
+    Response,
+    Request,
+    URL,
+    URLSearchParams,
+    Set,
+    setTimeout,
+    clearTimeout,
+  });
+  const roMeta = await roWin.sidecar.agent.getConversationMetadata('coord-ro-1');
+  assert.equal(roMeta.readonlyFallback, true);
+  assert.equal(roMeta.title, 'Readonly Project');
+  assert.deepEqual(JSON.parse(JSON.stringify(roMeta.workspaceUris)), ['/repo/ro']);
+  assert.equal(roBrowserCalls.includes('/_sidecar/get-conversation-metadata'), false);
+});
+
+test('Remote API v1 tasks/dossier, tasks/action, and tasks/dossier/action enforce readonly guards, LS offline matrix, 409 sha256 conflicts, and cross-project rejection', async (t) => {
+  const { tempRoot, stateDir } = setupPhase1BEnv(t);
+  const { openStoreDb, upsertCoordinator, upsertThreadInDb } = await import('../lib/db.mjs');
+  const { createRemoteGateway } = await import('../lib/remote/gateway.mjs');
+  const { normalizeKey, executeTaskDossierAction: realExecuteTaskDossierAction } = await import('../lib/store.mjs');
+
+  const db = openStoreDb(stateDir);
+  const repoA = join(tempRoot, 'repo-task-a');
+  const repoB = join(tempRoot, 'repo-task-b');
+  for (const dir of [repoA, repoB]) {
+    mkdirSync(dir, { recursive: true });
+    execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' });
+    writeFileSync(join(dir, 'README.md'), '# Repo\n', 'utf8');
+    execFileSync('git', ['add', 'README.md'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+  }
+  const keyA = normalizeKey(repoA);
+  const keyB = normalizeKey(repoB);
+  const coordA = 'coord-v1-task-a';
+  const coordB = 'coord-v1-task-b';
+  const nowIso = new Date().toISOString();
+  upsertCoordinator(db, keyA, {
+    key: keyA,
+    conversationId: coordA,
+    projectId: 'proj-a',
+    projectName: 'Repo A',
+    workspacePath: repoA,
+    repoRoot: repoA,
+    defaultBranch: 'main',
+    title: '[Coordinator] Repo A',
+    boundAt: nowIso,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  upsertCoordinator(db, keyB, {
+    key: keyB,
+    conversationId: coordB,
+    projectId: 'proj-b',
+    projectName: 'Repo B',
+    workspacePath: repoB,
+    repoRoot: repoB,
+    defaultBranch: 'main',
+    title: '[Coordinator] Repo B',
+    boundAt: nowIso,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  const insertForeign = upsertThreadInDb(db, {
+    threadId: 'thr-foreign-uuid-1',
+    localId: 'thr-001',
+    workspaceKey: keyB,
+    projectId: 'proj-b',
+    coordinatorId: coordB,
+    title: 'Foreign Thread',
+    runState: 'RUN_STATE_IDLE',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  assert.equal(insertForeign.ok, true);
+
+  let lsOnline = false;
+  const coordinatorActionCalls = [];
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      probeLsOnline: async () => lsOnline,
+      sendUserCascadeMessage: async () => ({ ok: true }),
+      probeCoordinatorLiveState: async (cid) => ({
+        conversationId: cid,
+        runState: 'RUN_STATE_IDLE',
+        isRunning: false,
+      }),
+      executeTaskDossierAction: async (opts) => {
+        if (opts.action === 'advance_todos' || opts.action === 'refresh_by_coordinator') {
+          coordinatorActionCalls.push(opts);
+          return {
+            ok: true,
+            action: opts.action,
+            scopeKey: opts.workspaceKey,
+            coordinatorId: opts.coordinatorId,
+            sentCount: Array.isArray(opts.todoIndices) ? opts.todoIndices.length : 1,
+          };
+        }
+        return realExecuteTaskDossierAction(opts);
+      },
+    },
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  const pairCtrl = gateway.authStore.createPairingSession({
+    hostName: 'Task-Host',
+    origin: addr.origin,
+    apiRev: 42,
+    role: 'control',
+  });
+  const ctrlAuth = gateway.authStore.redeemPairing({ pairToken: pairCtrl.pairToken, deviceName: 'iOS Control' });
+  const ctrlHeaders = {
+    Authorization: `Bearer ${ctrlAuth.token}`,
+    'X-APT-Remote-Client': 'ios',
+  };
+
+  const pairRo = gateway.authStore.createPairingSession({
+    hostName: 'Task-Host',
+    origin: addr.origin,
+    apiRev: 42,
+    role: 'readonly',
+  });
+  const roAuth = gateway.authStore.redeemPairing({ pairToken: pairRo.pairToken, deviceName: 'iOS Readonly' });
+  const roHeaders = {
+    Authorization: `Bearer ${roAuth.token}`,
+    'X-APT-Remote-Client': 'ios',
+  };
+
+  // Readonly can load /preload.js
+  const roPreload = await httpRequest({ port: addr.port, path: '/preload.js', headers: roHeaders });
+  assert.equal(roPreload.status, 200);
+
+  // 1. Offline POST /_r/api/v1/tasks/action create & update & reopen & complete work with lsOnline === false
+  const createRes = await httpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/tasks/action',
+    headers: { ...ctrlHeaders, 'Content-Type': 'application/json' },
+    body: {
+      action: 'create',
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+      title: 'Offline Task 1',
+      issueRef: '#95',
+      labels: ['v3.x'],
+      summary: 'Test task summary',
+    },
+  });
+  assert.equal(createRes.status, 200);
+  assert.equal(createRes.json.ok, true);
+  assert.equal(createRes.json.task.localId, 'tsk-001');
+  assert.equal(createRes.json.task.scopeKey, keyA);
+
+  // Readonly cannot mutate tasks or dossiers
+  const roTaskAction = await httpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/tasks/action',
+    headers: { ...roHeaders, 'Content-Type': 'application/json' },
+    body: { action: 'complete', workspaceKey: keyA, coordinatorId: coordA, taskId: 'tsk-001' },
+  });
+  assert.equal(roTaskAction.status, 403);
+  assert.equal(roTaskAction.json.errorCode, 'forbidden_readonly');
+
+  const roDossierAction = await httpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/tasks/dossier/action',
+    headers: { ...roHeaders, 'Content-Type': 'application/json' },
+    body: { action: 'add_todo', workspaceKey: keyA, coordinatorId: coordA, taskId: 'tsk-001', text: 'Hack' },
+  });
+  assert.equal(roDossierAction.status, 403);
+  assert.equal(roDossierAction.json.errorCode, 'forbidden_readonly');
+
+  // Cross-project threadId & worktreePath blocked 403
+  const crossThread = await httpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/tasks/action',
+    headers: { ...ctrlHeaders, 'Content-Type': 'application/json' },
+    body: {
+      action: 'link_thread',
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+      taskId: 'tsk-001',
+      threadId: 'thr-foreign-uuid-1',
+    },
+  });
+  assert.equal(crossThread.status, 403);
+  assert.equal(crossThread.json.code, 'forbidden_cross_project');
+
+  const worktreeForbidden = await httpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/tasks/action',
+    headers: { ...ctrlHeaders, 'Content-Type': 'application/json' },
+    body: {
+      action: 'update',
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+      worktreePath: join(tempRoot, 'wt-fake'),
+      taskId: 'tsk-001',
+      title: 'Bad',
+    },
+  });
+  assert.equal(worktreeForbidden.status, 403);
+
+  // 2. GET /_r/api/v1/tasks/dossier works for readonly & control offline, and NEVER creates missing dossier
+  const roDossier = await httpRequest({
+    port: addr.port,
+    path: `/_r/api/v1/tasks/dossier?workspaceKey=${encodeURIComponent(keyA)}&coordinatorId=${encodeURIComponent(coordA)}&taskId=tsk-001&createIfMissing=1`,
+    headers: roHeaders,
+  });
+  assert.equal(roDossier.status, 200);
+  assert.equal(roDossier.json.ok, true);
+  assert.equal(roDossier.json.lsOnline, false);
+  assert.equal(roDossier.json.task.localId, 'tsk-001');
+  assert.equal(roDossier.json.dossier.exists, false, 'createIfMissing must stay forced false');
+
+  // 3. Offline FS/DB dossier actions (init -> upsert_brief -> add_todo -> toggle_todo -> attach_doc -> conflict 409)
+  const initDossierRes = await httpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/tasks/dossier/action',
+    headers: { ...ctrlHeaders, 'Content-Type': 'application/json' },
+    body: { action: 'init', workspaceKey: keyA, coordinatorId: coordA, taskId: 'tsk-001' },
+  });
+  assert.equal(initDossierRes.status, 200);
+  assert.equal(initDossierRes.json.dossier.exists, true);
+
+  const briefRes = await httpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/tasks/dossier/action',
+    headers: { ...ctrlHeaders, 'Content-Type': 'application/json' },
+    body: {
+      action: 'upsert_brief',
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+      taskId: 'tsk-001',
+      content: 'Updated background notes offline',
+    },
+  });
+  assert.equal(briefRes.status, 200);
+
+  const addTodoRes = await httpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/tasks/dossier/action',
+    headers: { ...ctrlHeaders, 'Content-Type': 'application/json' },
+    body: {
+      action: 'add_todo',
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+      taskId: 'tsk-001',
+      text: 'Verify offline todo creation',
+    },
+  });
+  assert.equal(addTodoRes.status, 200);
+  assert.ok(addTodoRes.json.dossier.todos.some((td) => td.text === 'Verify offline todo creation'));
+  const curSha = addTodoRes.json.dossier.contentSha256;
+
+  // Stale expectedBaseSha256 must return 409 dossier_conflict with currentSha256
+  const conflictRes = await httpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/tasks/dossier/action',
+    headers: { ...ctrlHeaders, 'Content-Type': 'application/json' },
+    body: {
+      action: 'add_todo',
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+      taskId: 'tsk-001',
+      expectedBaseSha256: '0'.repeat(64),
+      text: 'Conflict todo',
+    },
+  });
+  assert.equal(conflictRes.status, 409);
+  assert.equal(conflictRes.json.code, 'dossier_conflict');
+  assert.equal(conflictRes.json.currentSha256, curSha);
+
+  const attachDocRes = await httpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/tasks/dossier/action',
+    headers: { ...ctrlHeaders, 'Content-Type': 'application/json' },
+    body: {
+      action: 'attach_doc',
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+      taskId: 'tsk-001',
+      target: 'README.md',
+      docKind: 'doc',
+      title: 'Repo Readme',
+    },
+  });
+  assert.equal(attachDocRes.status, 200);
+  assert.ok(attachDocRes.json.dossier.docs.some((d) => d.target === 'README.md' && d.title === 'Repo Readme'));
+
+  // 4. LS-dependent dossier actions return 503 LS_OFFLINE when offline, and succeed when online
+  for (const actPayload of [
+    { action: 'advance_todos', todoIndices: [0], note: '/plan' },
+    { action: 'refresh_by_coordinator' },
+  ]) {
+    const offlineGuard = await httpRequest({
+      port: addr.port,
+      method: 'POST',
+      path: '/_r/api/v1/tasks/dossier/action',
+      headers: { ...ctrlHeaders, 'Content-Type': 'application/json' },
+      body: { workspaceKey: keyA, coordinatorId: coordA, taskId: 'tsk-001', ...actPayload },
+    });
+    assert.equal(offlineGuard.status, 503, `${actPayload.action} must return 503 when LS offline`);
+    assert.equal(offlineGuard.json.code, 'LS_OFFLINE');
+  }
+
+  // archiveThreads: true on offline LS returns 503 LS_OFFLINE; archive without archiveThreads succeeds
+  const archiveThreadsOffline = await httpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/tasks/action',
+    headers: { ...ctrlHeaders, 'Content-Type': 'application/json' },
+    body: {
+      action: 'archive',
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+      taskId: 'tsk-001',
+      archiveThreads: true,
+    },
+  });
+  assert.equal(archiveThreadsOffline.status, 503);
+  assert.equal(archiveThreadsOffline.json.code, 'LS_OFFLINE');
+  assert.equal(coordinatorActionCalls.length, 0);
+
+  lsOnline = true;
+  const advOnline = await httpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/tasks/dossier/action',
+    headers: { ...ctrlHeaders, 'Content-Type': 'application/json' },
+    body: {
+      action: 'advance_todos',
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+      taskId: 'tsk-001',
+      todoIndices: [0],
+      note: '/plan',
+    },
+  });
+  assert.equal(advOnline.status, 200);
+  assert.equal(advOnline.json.ok, true);
+  assert.equal(coordinatorActionCalls.length, 1);
+  assert.equal(coordinatorActionCalls[0].action, 'advance_todos');
+  assert.deepEqual(coordinatorActionCalls[0].todoIndices, [0]);
+  assert.equal(coordinatorActionCalls[0].note, '/plan');
+});

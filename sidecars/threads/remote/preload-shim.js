@@ -1,10 +1,10 @@
 /**
- * Zero-Fork Root Preload Shim for APT Remote Web Shell & iOS WKWebView.
+ * Zero-Fork Root Preload Shim for APT Remote Web Shell & Native iOS WKWebView (dec-405).
  *
  * Served exclusively by the remote gateway at GET /preload.js before app.js runs.
  * Security invariants:
+ * - Zero plaintext `aptr_` bearer tokens in JS window, WebStorage, or closures.
  * - Browser CSRF token stays strictly inside this IIFE closure (never on window).
- * - Plaintext Bearer tokens are never stored on window or WebStorage.
  * - postMessage listeners enforce e.origin === location.origin and e.source === parent/self.
  */
 (function installAptRemotePreloadShim() {
@@ -19,12 +19,58 @@
   const nativeFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
   if (!nativeFetch) return;
 
+  function getNativeBridge() {
+    try {
+      const b = window.__APT_NATIVE_BRIDGE__;
+      if (b && typeof b === 'object') return b;
+    } catch {
+      // ignore getter error
+    }
+    return null;
+  }
+
+  function isDec405IosBridge(bridge) {
+    return Boolean(
+      bridge &&
+        bridge.version === 1 &&
+        bridge.platform === 'ios-wkwebview' &&
+        typeof bridge.invoke === 'function',
+    );
+  }
+
+  function getDirectAptBridgeHandler() {
+    try {
+      const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aptBridge;
+      if (h && typeof h.postMessage === 'function') return h;
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  function getLegacyIosHandler() {
+    try {
+      const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aptRemote;
+      if (h && typeof h.postMessage === 'function') return h;
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  const initialBridge = getNativeBridge();
+  const hasDec405Bridge = isDec405IosBridge(initialBridge);
+
   // Strictly private closure state — NEVER exposed on window.
   let csrfToken = '';
-  let sessionRole = '';
-  let sessionHostName = '';
+  let sessionRole = hasDec405Bridge ? String(initialBridge.role || '').trim().toLowerCase() : '';
+  let sessionHostName = hasDec405Bridge ? String(initialBridge.hostName || '').trim() : '';
   let csrfPromise = null;
+  let cachedProjects = null;
   let toastTimer = null;
+  let handlingSelfThemePostMessage = false;
+  let boardReadySent = false;
+  let nativeVisible = true;
 
   const searchParams = (() => {
     try {
@@ -36,42 +82,50 @@
 
   let currentWorkspaceUris = (() => {
     const ws = String(searchParams.get('workspace') || '').trim();
-    return ws ? [ws] : [];
+    if (ws) return [ws];
+    const nativeWs = hasDec405Bridge ? String(initialBridge.initialWorkspace || '').trim() : '';
+    return nativeWs ? [nativeWs] : [];
   })();
 
-  let currentConversationId = String(searchParams.get('conversationId') || '').trim();
+  let currentConversationId = (() => {
+    const cid = String(searchParams.get('conversationId') || '').trim();
+    if (cid) return cid;
+    return hasDec405Bridge ? String(initialBridge.initialConversationId || '').trim() : '';
+  })();
 
   const workspaceListeners = new Set();
   const conversationListeners = new Set();
   const themeListeners = new Set();
-
-  function getNativeBridgeObject() {
-    try {
-      const bridge = window.__APT_NATIVE_BRIDGE__;
-      if (bridge && typeof bridge === 'object') return bridge;
-    } catch {
-      // ignore getter error
-    }
-    return null;
-  }
-
-  function getIosWebkitHandler() {
-    try {
-      const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aptRemote;
-      if (handler && typeof handler.postMessage === 'function') return handler;
-    } catch {
-      // ignore
-    }
-    return null;
-  }
+  const visibilityListeners = new Set();
 
   function isNativeIosClient() {
-    return Boolean(getNativeBridgeObject() || getIosWebkitHandler());
+    return Boolean(hasDec405Bridge || getNativeBridge() || getDirectAptBridgeHandler() || getLegacyIosHandler());
   }
 
   function hasNativeFetchBridge() {
-    const bridge = getNativeBridgeObject();
+    const bridge = getNativeBridge();
+    if (isDec405IosBridge(bridge)) return true;
     return Boolean(bridge && (typeof bridge.fetch === 'function' || typeof bridge.request === 'function'));
+  }
+
+  async function invokeDec405(type, payload) {
+    const bridge = getNativeBridge();
+    const safePayload = payload && typeof payload === 'object' ? payload : {};
+    if (isDec405IosBridge(bridge)) {
+      return bridge.invoke(type, safePayload);
+    }
+    const direct = getDirectAptBridgeHandler();
+    if (direct) {
+      return direct.postMessage({ v: 1, type: String(type || ''), payload: safePayload });
+    }
+    if (bridge && typeof bridge.postMessage === 'function') {
+      return bridge.postMessage(Object.assign({ type: String(type || '') }, safePayload));
+    }
+    const legacy = getLegacyIosHandler();
+    if (legacy) {
+      return legacy.postMessage(Object.assign({ type: String(type || '') }, safePayload));
+    }
+    return null;
   }
 
   function postToParent(payload) {
@@ -82,29 +136,6 @@
     } catch {
       // ignore detached iframe postMessage failures
     }
-  }
-
-  function postToNativeBridge(action, payload) {
-    const message = Object.assign({ type: action }, payload || {});
-    const bridge = getNativeBridgeObject();
-    if (bridge && typeof bridge.postMessage === 'function') {
-      try {
-        bridge.postMessage(message);
-        return true;
-      } catch {
-        // fallback to WKScriptMessageHandler
-      }
-    }
-    const handler = getIosWebkitHandler();
-    if (handler) {
-      try {
-        handler.postMessage(message);
-        return true;
-      } catch {
-        // ignore
-      }
-    }
-    return false;
   }
 
   function showShimToast(text, isError) {
@@ -147,6 +178,15 @@
   async function copyTextSafe(value) {
     const text = String(value || '');
     if (!text) return false;
+    const bridge = getNativeBridge();
+    if (isDec405IosBridge(bridge) || getDirectAptBridgeHandler()) {
+      try {
+        const res = await invokeDec405('copyText', { text });
+        if (!res || res.ok !== false) return true;
+      } catch {
+        // fallback to Web clipboard APIs
+      }
+    }
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText(text);
@@ -215,14 +255,32 @@
     return headers;
   }
 
+  function buildPlainHeadersRecord(headers) {
+    const out = {};
+    headers.forEach((v, k) => {
+      if (k === 'x-apt-remote-client') {
+        out['X-APT-Remote-Client'] = v;
+      } else if (k === 'content-type') {
+        out['Content-Type'] = v;
+      } else {
+        out[k] = v;
+      }
+    });
+    return out;
+  }
+
   function buildResponseFromNativeResult(result) {
     if (result instanceof Response) return result;
     const status = Number(result && result.status) || 200;
     const statusText = String((result && result.statusText) || '');
     const respHeaders = new Headers((result && result.headers) || {});
     let body = '';
-    if (result && typeof result.bodyBase64 === 'string' && result.bodyBase64) {
-      const bin = atob(result.bodyBase64);
+    const b64Payload =
+      result && result.isBase64 === true && typeof result.body === 'string'
+        ? result.body
+        : (result && typeof result.bodyBase64 === 'string' ? result.bodyBase64 : '');
+    if (b64Payload) {
+      const bin = atob(b64Payload);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i += 1) {
         bytes[i] = bin.charCodeAt(i);
@@ -250,8 +308,8 @@
         const data = await res.json().catch(() => null);
         if (data && data.authenticated) {
           csrfToken = String(data.csrfToken || '');
-          sessionRole = String(data.role || '');
-          sessionHostName = String(data.hostName || '');
+          sessionRole = String(data.role || sessionRole || '').toLowerCase();
+          sessionHostName = String(data.hostName || sessionHostName || '');
           return csrfToken;
         }
         return '';
@@ -264,16 +322,34 @@
     return csrfPromise;
   }
 
+  function cacheProjectsFromResponse(relUrl, res) {
+    if (!res || !res.ok) return;
+    if (!relUrl.startsWith('/_r/api/v1/projects') && !relUrl.startsWith('/_r/api/v1/summary')) return;
+    void res
+      .clone()
+      .json()
+      .then((json) => {
+        if (json && Array.isArray(json.projects)) {
+          cachedProjects = json.projects;
+        }
+      })
+      .catch(() => {});
+  }
+
   function notifyResponseSignals(res, relUrl) {
     if (!res) return;
     if (res.status === 401) {
       postToParent({ type: 'apt-remote:auth-required', status: 401, url: relUrl });
-      postToNativeBridge('authRequired', { status: 401, url: relUrl });
+      if (!isDec405IosBridge(getNativeBridge())) {
+        void invokeDec405('authRequired', { status: 401, url: relUrl }).catch(() => {});
+      }
       return;
     }
     if (res.status === 503) {
       postToParent({ type: 'apt-remote:ls-offline', status: 503, url: relUrl });
-      postToNativeBridge('lsOffline', { status: 503, url: relUrl });
+      if (!isDec405IosBridge(getNativeBridge())) {
+        void invokeDec405('lsOffline', { status: 503, url: relUrl }).catch(() => {});
+      }
       return;
     }
     if (res.status === 403) {
@@ -292,24 +368,30 @@
     }
 
     if (hasNativeFetchBridge()) {
-      const bridge = getNativeBridgeObject();
-      const invoker = typeof bridge.fetch === 'function' ? bridge.fetch.bind(bridge) : bridge.request.bind(bridge);
-      const nativeHeaders = {};
-      headers.forEach((v, k) => {
-        if (k === 'x-apt-remote-client') {
-          nativeHeaders['X-APT-Remote-Client'] = v;
-        } else if (k === 'content-type') {
-          nativeHeaders['Content-Type'] = v;
-        } else {
-          nativeHeaders[k] = v;
-        }
-      });
-      const rawReply = await invoker(relUrl, {
-        method,
-        headers: nativeHeaders,
-        body: reqInit.body === undefined ? null : reqInit.body,
-      });
+      const bridge = getNativeBridge();
+      const nativeHeaders = buildPlainHeadersRecord(headers);
+      let rawReply;
+      if (isDec405IosBridge(bridge)) {
+        const bodyArg =
+          reqInit.body === undefined || reqInit.body === null
+            ? undefined
+            : (typeof reqInit.body === 'string' ? reqInit.body : JSON.stringify(reqInit.body));
+        rawReply = await bridge.invoke('fetch', {
+          url: relUrl,
+          method,
+          headers: nativeHeaders,
+          ...(bodyArg !== undefined ? { body: bodyArg } : {}),
+        });
+      } else {
+        const invoker = typeof bridge.fetch === 'function' ? bridge.fetch.bind(bridge) : bridge.request.bind(bridge);
+        rawReply = await invoker(relUrl, {
+          method,
+          headers: nativeHeaders,
+          body: reqInit.body === undefined ? null : reqInit.body,
+        });
+      }
       const response = buildResponseFromNativeResult(rawReply);
+      cacheProjectsFromResponse(relUrl, response);
       notifyResponseSignals(response, relUrl);
       return response;
     }
@@ -355,6 +437,7 @@
       }
     }
 
+    cacheProjectsFromResponse(relUrl, response);
     notifyResponseSignals(response, relUrl);
     return response;
   }
@@ -382,18 +465,58 @@
     return raw;
   }
 
+  function emitHaptic(style) {
+    const valid = ['light', 'medium', 'success', 'warning', 'error'].includes(style) ? style : 'light';
+    const bridge = getNativeBridge();
+    if (isDec405IosBridge(bridge) || getDirectAptBridgeHandler()) {
+      void invokeDec405('haptic', { style: valid }).catch(() => {});
+      return true;
+    }
+    return false;
+  }
+
+  function notifyBoardReady(detail) {
+    if (boardReadySent && !detail) return false;
+    boardReadySent = true;
+    const bridge = getNativeBridge();
+    const payload = detail && typeof detail === 'object' ? detail : {};
+    if (isDec405IosBridge(bridge) || getDirectAptBridgeHandler()) {
+      void invokeDec405('boardReady', payload).catch(() => {});
+      return true;
+    }
+    return false;
+  }
+
   async function handleOpenFileFallback(target) {
+    const rawUri =
+      typeof target === 'string'
+        ? target.trim()
+        : String((target && (target.uri || target.path || target.filePath)) || '').trim();
     const filePath = extractDisplayPath(target);
     if (!filePath) {
       return { isError: true, error: 'Empty file path' };
     }
-    const handledNative = postToNativeBridge('openFile', {
-      uri: typeof target === 'object' && target && target.uri ? String(target.uri) : filePath,
-      path: filePath,
-    });
+    const bridge = getNativeBridge();
+    let handledNative = false;
+    if (isDec405IosBridge(bridge) || getDirectAptBridgeHandler()) {
+      try {
+        await invokeDec405('openAuxFile', { tabType: 'fileView', uri: rawUri || filePath });
+        handledNative = true;
+      } catch {
+        handledNative = false;
+      }
+      emitHaptic('light');
+    } else if (bridge || getLegacyIosHandler()) {
+      try {
+        await invokeDec405('openFile', { uri: rawUri || filePath, path: filePath });
+        handledNative = true;
+      } catch {
+        handledNative = false;
+      }
+    }
     postToParent({
       type: 'apt-remote:open-file',
-      uri: typeof target === 'object' && target && target.uri ? String(target.uri) : filePath,
+      uri: rawUri || filePath,
       path: filePath,
     });
     const copied = await copyTextSafe(filePath);
@@ -405,8 +528,9 @@
     return { isError: false, copied, handledNative, path: filePath };
   }
 
-  function applyThemePayload(themePayload) {
+  function applyThemePayload(themePayload, options) {
     if (!themePayload || typeof themePayload !== 'object' || typeof document === 'undefined') return;
+    const notifySelf = Boolean(options && options.notifySelf);
     const root = document.documentElement;
     const varMap = {
       background: '--background',
@@ -425,11 +549,11 @@
         root.style.setProperty(cssVar, value.trim());
       }
     }
-    const mode = String(themePayload.mode || '').toLowerCase();
+    const rawScheme = String(themePayload.scheme || themePayload.mode || '').toLowerCase();
     const isDark =
       typeof themePayload.isDark === 'boolean'
         ? themePayload.isDark
-        : mode === 'dark' || (mode === 'light' ? false : null);
+        : rawScheme === 'dark' || (rawScheme === 'light' ? false : null);
     if (typeof isDark === 'boolean') {
       root.classList.toggle('dark', isDark);
       root.dataset.theme = isDark ? 'dark' : 'light';
@@ -439,6 +563,26 @@
         listener(themePayload);
       } catch {
         // ignore listener failure
+      }
+    }
+    if (notifySelf && window.location && window.location.origin) {
+      handlingSelfThemePostMessage = true;
+      try {
+        window.postMessage(
+          {
+            type: 'theme-change',
+            theme: Object.assign(
+              {},
+              themePayload,
+              typeof isDark === 'boolean' ? { mode: isDark ? 'dark' : 'light', isDark } : {},
+            ),
+          },
+          window.location.origin,
+        );
+      } catch {
+        // ignore
+      } finally {
+        handlingSelfThemePostMessage = false;
       }
     }
   }
@@ -495,44 +639,141 @@
     }
   }
 
+  function applyVisibilityUpdate(detail) {
+    nativeVisible = !(detail && detail.visible === false);
+    for (const listener of visibilityListeners) {
+      try {
+        listener({ visible: nativeVisible });
+      } catch {
+        // ignore
+      }
+    }
+    if (typeof document !== 'undefined' && typeof document.dispatchEvent === 'function') {
+      try {
+        if (typeof CustomEvent === 'function') {
+          document.dispatchEvent(new CustomEvent('apt-remote:visibility-change', { detail: { visible: nativeVisible } }));
+        }
+        if (typeof Event === 'function') {
+          document.dispatchEvent(new Event('visibilitychange'));
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   function dispatchRemoteHostEvent(payload) {
     if (!payload || typeof payload !== 'object') return false;
     const type = String(payload.type || '');
-    if (type === 'apt-remote:set-workspace' || type === 'setWorkspace' || type === 'workspace-change') {
-      const uris = Array.isArray(payload.workspaceUris)
-        ? payload.workspaceUris
-        : (payload.workspace ? [payload.workspace] : []);
+    if (type === 'apt-remote:set-workspace' || type === 'setWorkspace' || type === 'workspace-change' || type === 'workspaceChange') {
+      const uris = Array.isArray(payload.uris)
+        ? payload.uris
+        : Array.isArray(payload.workspaceUris)
+          ? payload.workspaceUris
+          : (payload.workspace ? [payload.workspace] : []);
       applyWorkspaceUpdate(uris);
+      if (payload.coordinatorId) {
+        applyConversationUpdate(payload.coordinatorId);
+      }
       return true;
     }
-    if (type === 'apt-remote:set-conversation' || type === 'setConversation' || type === 'conversation-change') {
+    if (type === 'apt-remote:set-conversation' || type === 'setConversation' || type === 'conversation-change' || type === 'conversationChange') {
       applyConversationUpdate(payload.conversationId || '');
       return true;
     }
-    if (type === 'apt-remote:set-theme' || type === 'setTheme' || type === 'theme-change') {
-      applyThemePayload(payload.theme || payload);
+    if (type === 'apt-remote:set-theme' || type === 'setTheme' || type === 'theme-change' || type === 'themeChange') {
+      applyThemePayload(payload.theme || payload, { notifySelf: false });
+      return true;
+    }
+    if (type === 'apt-remote:visibility-change' || type === 'visibilityChange') {
+      applyVisibilityUpdate(payload);
       return true;
     }
     return false;
   }
 
+  async function resolveReadonlyConversationMetadataFallback(targetId) {
+    if (!Array.isArray(cachedProjects)) {
+      try {
+        const projRes = await sidecarFetch('/_r/api/v1/projects', { method: 'GET' });
+        if (projRes.ok) {
+          const data = await projRes.json().catch(() => null);
+          if (data && Array.isArray(data.projects)) {
+            cachedProjects = data.projects;
+          }
+        }
+      } catch {
+        // ignore fallback fetch errors
+      }
+    }
+    const list = Array.isArray(cachedProjects) ? cachedProjects : [];
+    const matched =
+      list.find((p) => p && String(p.coordinatorId || '') === targetId) ||
+      list.find((p) => p && currentWorkspaceUris[0] && String(p.workspacePath || '') === currentWorkspaceUris[0]) ||
+      null;
+    const workspaceUris = matched && matched.workspacePath
+      ? [String(matched.workspacePath)]
+      : currentWorkspaceUris.slice();
+    return {
+      conversationId: targetId,
+      workspaceUris,
+      title: matched ? String(matched.projectName || matched.title || '') : '',
+      readonlyFallback: true,
+    };
+  }
+
+  // Subscribe to dec-405 iOS WKWebView Native -> JS events via bridge.on(...)
+  if (hasDec405Bridge && typeof initialBridge.on === 'function') {
+    initialBridge.on('workspaceChange', (detail) => {
+      const obj = detail && typeof detail === 'object' ? detail : {};
+      const uris = Array.isArray(obj.uris)
+        ? obj.uris
+        : Array.isArray(obj.workspaceUris)
+          ? obj.workspaceUris
+          : (obj.workspace ? [obj.workspace] : []);
+      applyWorkspaceUpdate(uris);
+      if (obj.coordinatorId) {
+        applyConversationUpdate(obj.coordinatorId);
+      }
+    });
+    initialBridge.on('conversationChange', (detail) => {
+      const cid = typeof detail === 'string' ? detail : String((detail && detail.conversationId) || '');
+      applyConversationUpdate(cid);
+    });
+    initialBridge.on('themeChange', (detail) => {
+      applyThemePayload(detail, { notifySelf: true });
+    });
+    initialBridge.on('visibilityChange', (detail) => {
+      applyVisibilityUpdate(detail);
+    });
+    if (initialBridge.theme && typeof initialBridge.theme === 'object') {
+      applyThemePayload(initialBridge.theme, { notifySelf: false });
+    }
+  }
+
   window.addEventListener('message', (event) => {
+    if (handlingSelfThemePostMessage) return;
     if (!window.location || event.origin !== window.location.origin) return;
     const hasParent = Boolean(window.parent && window.parent !== window);
     if (hasParent ? event.source !== window.parent : event.source !== window) return;
     const data = event.data;
     if (!data || typeof data !== 'object') return;
     if (data.type === 'theme-change') {
-      // Root shell may forward host-compatible theme-change messages; apply without double-looping.
-      applyThemePayload(data.theme || data);
+      applyThemePayload(data.theme || data, { notifySelf: false });
       return;
     }
     dispatchRemoteHostEvent(data);
   });
 
   if (!hasNativeFetchBridge()) {
-    // Warm up session + CSRF in private closure immediately.
+    // Warm up session + CSRF + role in private closure immediately.
     void ensureSessionCsrf(false);
+  }
+
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('DOMContentLoaded', () => {
+      notifyBoardReady({ activeTab: 'board' });
+    });
   }
 
   const sidecarApi = {
@@ -562,26 +803,52 @@
       themeListeners.add(callback);
       return () => themeListeners.delete(callback);
     },
+    onVisibilityChange(callback) {
+      if (typeof callback !== 'function') return () => {};
+      visibilityListeners.add(callback);
+      return () => visibilityListeners.delete(callback);
+    },
     agent: {
       async getConversationMetadata(convId) {
         const targetId = String(convId || '').trim();
         if (!targetId) return null;
+        const bridge = getNativeBridge();
+        if (isDec405IosBridge(bridge)) {
+          return invokeDec405('getConversationMetadata', { conversationId: targetId });
+        }
+        if (!sessionRole && !hasNativeFetchBridge()) {
+          await ensureSessionCsrf(false);
+        }
+        if (sessionRole === 'readonly') {
+          return resolveReadonlyConversationMetadataFallback(targetId);
+        }
         const res = await sidecarFetch('/_sidecar/get-conversation-metadata', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ conversationId: targetId }),
         });
+        if (res.status === 403) {
+          sessionRole = 'readonly';
+          return resolveReadonlyConversationMetadataFallback(targetId);
+        }
         if (!res.ok) return null;
         return res.json().catch(() => null);
       },
     },
     ui: {
-      toggleConversation(targetConvId) {
+      toggleConversation(targetConvId, opts) {
         const convId = String(targetConvId || '').trim();
         if (convId) {
           applyConversationUpdate(convId);
         }
-        postToNativeBridge('toggleConversation', { conversationId: convId });
+        const payload = {
+          conversationId: convId,
+          ...(opts && typeof opts === 'object' && opts.threadId ? { threadId: String(opts.threadId) } : {}),
+        };
+        const bridge = getNativeBridge();
+        if (isDec405IosBridge(bridge) || getDirectAptBridgeHandler() || bridge || getLegacyIosHandler()) {
+          void invokeDec405('toggleConversation', payload).catch(() => {});
+        }
         postToParent({ type: 'apt-remote:toggle-conversation', conversationId: convId });
         return { isError: false, conversationId: convId };
       },
@@ -591,13 +858,16 @@
       openFile(target) {
         return handleOpenFileFallback(target);
       },
+      copyText: copyTextSafe,
+      haptic: emitHaptic,
+      boardReady: notifyBoardReady,
     },
     remote: {
       getClientMode() {
         return isNativeIosClient() ? 'ios' : 'web';
       },
       getSessionMeta() {
-        return { role: sessionRole, hostName: sessionHostName };
+        return { role: sessionRole, hostName: sessionHostName, visible: nativeVisible };
       },
       dispatchHostEvent: dispatchRemoteHostEvent,
     },
