@@ -36,6 +36,7 @@
     modalBackdrop: document.getElementById('shell-modal-backdrop'),
     modalTitle: document.getElementById('shell-modal-title'),
     modalDesc: document.getElementById('shell-modal-desc'),
+    modalError: document.getElementById('shell-modal-error'),
     modalCancel: document.getElementById('shell-modal-cancel'),
     modalConfirm: document.getElementById('shell-modal-confirm'),
   };
@@ -445,17 +446,34 @@
     }
   }
 
+  function setModalError(message) {
+    if (!els.modalError) return;
+    const msg = String(message || '').trim();
+    els.modalError.textContent = msg;
+    els.modalError.hidden = !msg;
+  }
+
   function openModal(mode, config) {
     modalMode = mode;
+    setModalError('');
     if (els.modalTitle) els.modalTitle.textContent = config.title;
     if (els.modalDesc) els.modalDesc.textContent = config.desc;
-    if (els.modalConfirm) els.modalConfirm.textContent = config.confirmLabel;
-    if (els.modalCancel) els.modalCancel.textContent = config.cancelLabel || '取消';
+    if (els.modalConfirm) {
+      els.modalConfirm.disabled = false;
+      els.modalConfirm.textContent = config.confirmLabel;
+    }
+    if (els.modalCancel) {
+      els.modalCancel.disabled = false;
+      els.modalCancel.textContent = config.cancelLabel || '取消';
+    }
     if (els.modalBackdrop) els.modalBackdrop.hidden = false;
   }
 
   function closeModal() {
     modalMode = 'none';
+    setModalError('');
+    if (els.modalConfirm) els.modalConfirm.disabled = false;
+    if (els.modalCancel) els.modalCancel.disabled = false;
     if (els.modalBackdrop) els.modalBackdrop.hidden = true;
   }
 
@@ -557,7 +575,22 @@
   }
 
   async function performLogout() {
+    setModalError('');
     if (els.logoutBtn) els.logoutBtn.disabled = true;
+    if (els.modalConfirm) els.modalConfirm.disabled = true;
+    if (els.modalCancel) els.modalCancel.disabled = true;
+    const showLogoutFailure = (errMsg) => {
+      setSendFeedback(errMsg, 'error');
+      const modalOpen = Boolean(els.modalBackdrop && !els.modalBackdrop.hidden && modalMode === 'logout_confirm');
+      if (modalOpen && els.modalError) {
+        setModalError(errMsg);
+        return;
+      }
+      if (isMobileLayout() && mobileActiveTab !== 'chat') {
+        mobileActiveTab = 'chat';
+        syncViewportLayout();
+      }
+    };
     try {
       const res = await apiFetch('/_r/api/v1/auth/revoke', {
         method: 'POST',
@@ -567,16 +600,19 @@
       const data = await res.json().catch(() => null);
       if (!res.ok || (data && data.ok === false)) {
         const errMsg = (data && data.error) || `退出并吊销会话失败（HTTP ${res.status}），请重试。`;
-        setSendFeedback(errMsg, 'error');
+        showLogoutFailure(errMsg);
         return;
       }
+      closeModal();
       setAuthenticatedState(false);
       window.location.replace('/_r/pair');
     } catch (err) {
       const errMsg = err && err.message ? `退出并吊销失败: ${err.message}` : '无法连接 APT 网关，退出失败，请重试。';
-      setSendFeedback(errMsg, 'error');
+      showLogoutFailure(errMsg);
     } finally {
       if (els.logoutBtn) els.logoutBtn.disabled = false;
+      if (els.modalConfirm) els.modalConfirm.disabled = false;
+      if (els.modalCancel) els.modalCancel.disabled = false;
     }
   }
 
@@ -756,8 +792,8 @@
   if (els.modalConfirm) {
     els.modalConfirm.addEventListener('click', () => {
       const mode = modalMode;
-      closeModal();
       if (mode === 'busy_send') {
+        closeModal();
         void sendCoordinatorMessage('cancel_and_send');
       } else if (mode === 'logout_confirm') {
         void performLogout();

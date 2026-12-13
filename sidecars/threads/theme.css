@@ -25224,13 +25224,18 @@ button.pt-gantt-src-tag.is-clickable:hover {
    Remote Access Gateway Settings & Pairing Modal (Phase 1B, Style 1)
    ========================================================================== */
 .settings-remote-hdr {
-  align-items: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 0;
 }
 
-.settings-remote-hdr-copy {
+.settings-remote-hdr .settings-card-title {
   min-width: 0;
-  flex: 1 1 auto;
+}
+
+.settings-remote-card > .settings-desc {
+  margin-top: 6px;
 }
 
 .settings-remote-card .pt-input,
@@ -25270,7 +25275,9 @@ button.pt-gantt-src-tag.is-clickable:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
+  margin-left: auto;
 }
 
 .remote-status-pill,
@@ -25284,6 +25291,10 @@ button.pt-gantt-src-tag.is-clickable:hover {
   line-height: 1.35;
   font-weight: 500;
   white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: var(--pt-surface-2);
   color: var(--pt-sub);
 }
@@ -25394,12 +25405,38 @@ button.pt-gantt-src-tag.is-clickable:hover {
   cursor: pointer;
 }
 
+.remote-security-note span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .remote-actions-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 12px;
+}
+
+.remote-actions-row .toast:not(:empty) {
+  flex: 1 0 100%;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  text-overflow: clip;
+  border-radius: 8px;
+  padding: 6px 10px;
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+
+.remote-actions-row .toast:empty {
+  display: none;
 }
 
 .remote-pair-controls {
@@ -25425,6 +25462,9 @@ button.pt-gantt-src-tag.is-clickable:hover {
 
 .remote-err {
   margin-top: 10px;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .remote-devices-section {

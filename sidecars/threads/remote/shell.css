@@ -642,6 +642,11 @@ body.pt-remote-body {
   font-size: 12.5px;
 }
 
+.pt-shell-modal-error {
+  margin-bottom: 12px;
+  word-break: break-word;
+}
+
 .pt-shell-modal-actions {
   display: flex;
   justify-content: flex-end;

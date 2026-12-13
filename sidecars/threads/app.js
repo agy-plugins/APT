@@ -12957,7 +12957,7 @@
       elModalConfirm.textContent = L().remoteAccessRevokeAllConfirm;
       elModalCancel.hidden = false;
       elModalCancel.disabled = Boolean(activeModalCtx.busy);
-      elModalCancel.textContent = L().cancel;
+      elModalCancel.textContent = L().fCancel || 'Cancel';
       return;
     }
     elModalConfirm.hidden = false;
@@ -73098,13 +73098,24 @@
         return;
       }
       if (ctx.mode === 'remote_revoke_all') {
-        const errMsg = err?.message || L().remoteAccessRevokeErr;
-        setRemoteAccessCardError(errMsg);
-        if (modalStillActive && elModalErr) {
-          elModalErr.textContent = errMsg;
-          elModalErr.hidden = false;
+        const res = await requestRemoteAccessApi('/api/remote_access_revoke', {
+          method: 'POST',
+          body: { all: true, revokeAll: true },
+        });
+        if (Array.isArray(res.json?.devices)) {
+          remoteAccessDevicesData = res.json.devices;
+          renderRemoteAccessDevicesList();
         }
-        syncModalConfirmButton();
+        if (!res.ok) {
+          throw new Error(res.json?.error || L().remoteAccessRevokeErr);
+        }
+        if (activeModalCtx === ctx) closePtModal(true);
+        const cnt = Number(res.json?.revokedCount || 0);
+        if (typeof loadRemoteAccessSettingsData === 'function') {
+          void loadRemoteAccessSettingsData({ syncInputs: false });
+        }
+        flashRemoteAccessCardStatus(L().remoteAccessRevokeAllDoneToast(cnt), 'ok');
+        flashToast(L().remoteAccessRevokeAllDoneToast(cnt), 'ok', 2800);
         return;
       }
       if (ctx.mode === 'dossier_todo_delete') {

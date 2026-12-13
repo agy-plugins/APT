@@ -531,7 +531,7 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
   });
   assert.equal(webAfterRevoke.status, 401);
 
-  const revAll = await invoke('POST', '/api/remote_access_revoke', { all: true });
+  const revAll = await invoke('POST', '/api/remote_access_revoke', { revokeAll: true });
   assert.equal(revAll.ok, true);
   assert.equal(revAll.revokedAll, true);
   assert.ok(revAll.revokedCount >= 1);
@@ -575,7 +575,19 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
   assert.equal(restartSave.ok, true);
   assert.equal(restartSave.runtime.running, true);
   const restartPort = restartSave.runtime.port;
+  const restartStartedAt = restartSave.runtime.startedAt;
   assert.ok(restartPort > 0);
+
+  // O-1: Unrelated settings_save (or unchanged normalized remoteAccess) MUST NOT restart running gateway
+  const unrelatedSave = await invoke('POST', '/api/settings_save', {
+    scope: 'global',
+    uiLanguage: 'en',
+  });
+  assert.equal(unrelatedSave.ok, true);
+  const statusAfterUnrelated = await invoke('GET', '/api/remote_access_status');
+  assert.equal(statusAfterUnrelated.runtime.running, true);
+  assert.equal(statusAfterUnrelated.runtime.port, restartPort);
+  assert.equal(statusAfterUnrelated.runtime.startedAt, restartStartedAt);
 
   const resetViaSettings = await invoke('POST', '/api/settings_save', {
     scope: 'global',
@@ -937,8 +949,10 @@ test('Remote HTML/JS/CSS & APT Settings static hygiene, zero inline scripts, I18
   assert.ok(indexHtml.includes('id="settings-remote-access-card"'));
   assert.match(indexHtml, /id="settings-remote-access-card"\s+class="pt-card settings-remote-card"/);
   assert.match(indexHtml, /class="settings-card-hdr settings-remote-hdr"/);
+  assert.match(indexHtml, /<\/div>\s*<p id="lbl-remote-access-desc"/, 'Remote description must span full width below header row');
   assert.match(indexHtml, /id="remote-access-switch-label"\s+class="pt-switch"/);
   assert.ok(indexHtml.includes('id="pt-modal-remote-pair-box"'));
+  assert.match(themeCss, /\.remote-actions-row\s+\.toast:not\(:empty\)\s*\{[^}]*white-space:\s*normal/);
 
   // 3-locale I18N symmetry check for remoteAccess*/remotePair* keys across en, zh-CN, zh-TW
   const i18nMatch = appJs.match(/const I18N\s*=\s*(\{[\s\S]*?\n\s{2}\});\s*\n\s*const LOCALE_KEY_MAP|const I18N\s*=\s*(\{[\s\S]*?\n  \});/);
@@ -956,22 +970,32 @@ test('Remote HTML/JS/CSS & APT Settings static hygiene, zero inline scripts, I18
   assert.ok(enKeys.includes('remoteAccessTitle'));
   assert.ok(enKeys.includes('remotePairModalTitle'));
 
-  // Runtime VM checks for pair.js malformed hash & theme toggle, plus app.js modal & SVG sanitization helpers
+  // Runtime VM checks for pair.js malformed hash & single-listener theme toggle across setMode() switches
   const pairReplacedOrder = [];
+  const makePairEl = (extra = {}) => ({
+    listeners: {},
+    addEventListener(t, fn) {
+      (this.listeners[t] ||= []).push(fn);
+    },
+    trigger(t, evt = {}) {
+      for (const fn of this.listeners[t] || []) fn(evt);
+    },
+    ...extra,
+  });
   const pairEls = {
-    'pair-theme-btn': { listeners: {}, addEventListener(t, fn) { this.listeners[t] = fn; } },
-    'tab-pair-token': { classList: { toggle() {} }, setAttribute() {}, addEventListener() {} },
-    'tab-pair-code': { classList: { toggle() {} }, setAttribute() {}, addEventListener() {} },
-    'pair-token-panel': {},
-    'pair-code-panel': {},
-    'pair-token-status': { classList: { add() {}, remove() {} } },
-    'pair-manual-token-row': {},
-    'pair-token-input': { value: '' },
-    'pair-short-code': { value: '', addEventListener() {} },
-    'pair-device-name': { value: '' },
-    'pair-error': {},
-    'pair-submit-btn': {},
-    'pair-form': { addEventListener() {} },
+    'pair-theme-btn': makePairEl(),
+    'tab-pair-token': makePairEl({ classList: { toggle() {} }, setAttribute() {} }),
+    'tab-pair-code': makePairEl({ classList: { toggle() {} }, setAttribute() {} }),
+    'pair-token-panel': makePairEl(),
+    'pair-code-panel': makePairEl(),
+    'pair-token-status': makePairEl({ classList: { add() {}, remove() {} } }),
+    'pair-manual-token-row': makePairEl(),
+    'pair-token-input': makePairEl({ value: '' }),
+    'pair-short-code': makePairEl({ value: '', focus() {} }),
+    'pair-device-name': makePairEl({ value: '' }),
+    'pair-error': makePairEl(),
+    'pair-submit-btn': makePairEl(),
+    'pair-form': makePairEl(),
   };
   const pairStore = new Map();
   const pairWin = {
@@ -1003,9 +1027,17 @@ test('Remote HTML/JS/CSS & APT Settings static hygiene, zero inline scripts, I18
   });
   assert.deepEqual(pairReplacedOrder, ['/_r/pair']);
   assert.equal(pairDoc.documentElement.dataset.theme, 'light');
-  pairEls['pair-theme-btn'].listeners.click();
+  // Switching pairing mode multiple times MUST NOT stack duplicate listeners on #pair-theme-btn
+  pairEls['tab-pair-code'].trigger('click');
+  pairEls['tab-pair-token'].trigger('click');
+  pairEls['tab-pair-code'].trigger('click');
+  pairEls['tab-pair-token'].trigger('click');
+  assert.equal(pairEls['pair-theme-btn'].listeners.click.length, 1);
+  pairEls['pair-theme-btn'].trigger('click');
   assert.equal(pairDoc.documentElement.dataset.theme, 'dark');
   assert.equal(pairStore.get('apt_remote_shell_theme'), 'dark');
+  pairEls['pair-theme-btn'].trigger('click');
+  assert.equal(pairDoc.documentElement.dataset.theme, 'light');
 });
 
 test('dec-405 native iOS WKWebView bridge (aptBridge), readonly getConversationMetadata fallback, and zero token-in-JS', async () => {
@@ -1744,6 +1776,8 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
     createElement: (tag) => makeMockNode(tag),
   };
 
+  const remoteApiCalls = [];
+  let revokeMockFail = false;
   const sandbox = {
     document: mockDoc,
     DOMParser: class MockDOMParser {
@@ -1753,13 +1787,26 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
     },
     window: {
       sidecar: {
-        fetch: async (path) => {
+        fetch: async (path, init) => {
+          remoteApiCalls.push({ path, method: init?.method, body: init?.body ? JSON.parse(init.body) : null });
           if (path === '/api/remote_access_save' && saveErrorMode) {
             return {
               ok: false,
               status: 400,
               json: async () => ({ ok: false, error: 'Simulated full wrapped error text' }),
             };
+          }
+          if (path === '/api/remote_access_revoke') {
+            if (revokeMockFail) {
+              return { ok: false, status: 500, json: async () => ({ ok: false, error: 'Revoke boom' }) };
+            }
+            return { ok: true, status: 200, json: async () => ({ ok: true, revokedAll: true, revokedCount: 2, devices: [] }) };
+          }
+          if (path === '/api/remote_access_status') {
+            return { ok: true, status: 200, json: async () => ({ ok: true, config: { enabled: true }, runtime: { running: true } }) };
+          }
+          if (path === '/api/remote_access_devices') {
+            return { ok: true, status: 200, json: async () => ({ ok: true, devices: [] }) };
           }
           return { ok: true, status: 200, json: async () => ({ ok: true, config: { enabled: false }, runtime: {} }) };
         },
@@ -1910,15 +1957,101 @@ test('app.js remote modal fixes (P0-1 elModalWtInfo, P2-11 strict QR SVG sanitiz
   assert.equal(elsById.get('pt-modal-remote-pair-svg').textContent, '');
   assert.equal(elsById.get('pt-modal-remote-pair-svg').children.length, 0);
 
-  // Re-populate & test remote_revoke_all + resetExtraModalBoxes
+  // Re-populate & test remote_revoke_all + resetExtraModalBoxes + P1-NEW-2 L().fCancel + P0-NEW-1 confirm handler
   sandbox.__api.setCtx({ mode: 'remote_revoke_all', busy: false });
   assert.doesNotThrow(() => sandbox.__api.syncRemoteAccessModalLocale());
   assert.equal(elsById.get('pt-modal-wt-info').hidden, false);
+  assert.equal(elsById.get('pt-modal-cancel').textContent, '取消');
+  assert.equal(/\bL\s*\(\s*\)\s*\.cancel\b/.test(appJsLf), false, 'app.js must use L().fCancel instead of undefined L().cancel');
+
+  // Static + runtime verification of try/catch around remote_revoke_all confirm handler in app.js
+  const tryIdx = appJsLf.indexOf("if (ctx.mode === 'remote_revoke_all') {\n        const res = await requestRemoteAccessApi('/api/remote_access_revoke'");
+  assert.ok(tryIdx > 0, 'P0-NEW-1: try block for remote_revoke_all must call /api/remote_access_revoke');
+  const catchIdx = appJsLf.indexOf('} catch (err) {', tryIdx);
+  const trySegment = appJsLf.slice(tryIdx, catchIdx);
+  assert.equal(/\berr\b/.test(trySegment.slice(0, 650)), false, 'try branch of remote_revoke_all must not reference catch variable err');
+  const afterCatchIdx = appJsLf.indexOf("if (ctx.mode === 'remote_revoke_all')", catchIdx);
+  assert.ok(afterCatchIdx > catchIdx, 'catch block for remote_revoke_all must also exist after try');
+
+  // Extract confirm try/catch section for remote_revoke_all and execute both success & failure paths
+  const tryRevokeBranch = appJsLf.slice(tryIdx, appJsLf.indexOf("if (ctx.mode === 'dossier_todo_delete')", tryIdx));
+  const catchRevokeBranch = appJsLf.slice(afterCatchIdx, appJsLf.indexOf("if (ctx.mode === 'dossier_todo_delete')", afterCatchIdx));
+  const confirmRunner = vm.runInNewContext(
+    `(async function runRevokeConfirm(apiCtx, errCtx, fnDeps) {
+      const ctx = apiCtx;
+      const modalStillActive = true;
+      const { requestRemoteAccessApi, L, renderRemoteAccessDevicesList, closePtModal, loadRemoteAccessSettingsData, flashRemoteAccessCardStatus, flashToast, setRemoteAccessCardError, elModalErr, syncModalConfirmButton, setRemoteAccessDevicesData, getActiveModalCtx } = fnDeps;
+      const activeModalCtx = getActiveModalCtx();
+      try {
+        ${tryRevokeBranch}
+      } catch (err) {
+        ${catchRevokeBranch}
+      }
+    })`,
+    sandbox,
+  );
+  let mockRemoteDevices = [{ id: 'dev-1' }];
+  const appToasts = [];
+  sandbox.__api.setCtx({ mode: 'remote_revoke_all', busy: false });
+  elsById.get('pt-modal-backdrop').hidden = false;
+  revokeMockFail = false;
+  await confirmRunner(
+    sandbox.__api.getCtx(),
+    null,
+    {
+      requestRemoteAccessApi: (p, o) => sandbox.window.sidecar.fetch(p, { method: o.method, body: JSON.stringify(o.body) }).then(async (r) => ({ ok: r.ok, status: r.status, json: await r.json() })),
+      L: () => ({ remoteAccessRevokeErr: 'err', remoteAccessRevokeAllDoneToast: (c) => `ok-${c}` }),
+      renderRemoteAccessDevicesList: () => {},
+      closePtModal: sandbox.__api.closePtModal,
+      loadRemoteAccessSettingsData: async () => {},
+      flashRemoteAccessCardStatus: (m, tone) => toastCalls.push({ msg: m, tone }),
+      flashToast: (m, tone) => appToasts.push({ m, tone }),
+      setRemoteAccessCardError: () => {},
+      elModalErr: elsById.get('pt-modal-err'),
+      syncModalConfirmButton: () => {},
+      setRemoteAccessDevicesData: (d) => { mockRemoteDevices = d; },
+      getActiveModalCtx: sandbox.__api.getCtx,
+    },
+  );
+  const revokeAllReq = remoteApiCalls.find((c) => c.path === '/api/remote_access_revoke');
+  assert.ok(revokeAllReq);
+  assert.equal(revokeAllReq.body.revokeAll, true);
+  assert.equal(revokeAllReq.body.all, true);
+  assert.equal(elsById.get('pt-modal-backdrop').hidden, true);
+  assert.ok(appToasts.some((t) => t.m === 'ok-2' && t.tone === 'ok'));
+
+  // Failure path in confirmRunner displays error safely in catch without throwing ReferenceError
+  revokeMockFail = true;
+  const failCtx = { mode: 'remote_revoke_all', busy: true };
+  sandbox.__api.setCtx(failCtx);
+  elsById.get('pt-modal-backdrop').hidden = false;
+  await confirmRunner(
+    failCtx,
+    null,
+    {
+      requestRemoteAccessApi: (p, o) => sandbox.window.sidecar.fetch(p, { method: o.method, body: JSON.stringify(o.body) }).then(async (r) => ({ ok: r.ok, status: r.status, json: await r.json() })),
+      L: () => ({ remoteAccessRevokeErr: 'err', remoteAccessRevokeAllDoneToast: (c) => `ok-${c}` }),
+      renderRemoteAccessDevicesList: () => {},
+      closePtModal: sandbox.__api.closePtModal,
+      loadRemoteAccessSettingsData: async () => {},
+      flashRemoteAccessCardStatus: () => {},
+      flashToast: () => {},
+      setRemoteAccessCardError: (m) => { elsById.get('remote-access-err').textContent = m; },
+      elModalErr: elsById.get('pt-modal-err'),
+      syncModalConfirmButton: () => { failCtx.busy = false; },
+      setRemoteAccessDevicesData: () => {},
+      getActiveModalCtx: sandbox.__api.getCtx,
+    },
+  );
+  assert.equal(elsById.get('pt-modal-err').textContent, 'Revoke boom');
+  assert.equal(elsById.get('pt-modal-err').hidden, false);
+
   sandbox.__api.resetExtraModalBoxes();
   assert.equal(elsById.get('pt-modal-wt-info').textContent, '');
   assert.equal(elsById.get('pt-modal-remote-pair-box').hidden, true);
 
   // 4. P1-ui-5: saveRemoteAccessSettings error displays #remote-access-err ONLY without duplicate toast error
+  toastCalls.length = 0;
   await sandbox.__api.saveRemoteAccessSettings();
   assert.equal(elsById.get('remote-access-err').textContent, 'Simulated full wrapped error text');
   assert.equal(elsById.get('remote-access-err').hidden, false);
@@ -1968,7 +2101,7 @@ test('shell.js runtime fixes (P0-2 authenticated ?? ok & strict revoke-before-re
     'chat-banner-waiting', 'chat-emergency-cancel-btn', 'chat-messages', 'chat-input',
     'chat-send-form', 'chat-send-btn', 'chat-cancel-btn', 'chat-send-feedback',
     'shell-mobile-tabs', 'mobile-tab-chat', 'mobile-tab-panel', 'shell-modal-backdrop',
-    'shell-modal-title', 'shell-modal-desc', 'shell-modal-cancel', 'shell-modal-confirm',
+    'shell-modal-title', 'shell-modal-desc', 'shell-modal-error', 'shell-modal-cancel', 'shell-modal-confirm',
   ]) {
     elements.set(id, makeEl(id));
   }
@@ -2108,20 +2241,25 @@ test('shell.js runtime fixes (P0-2 authenticated ?? ok & strict revoke-before-re
   const activeTimersInMobilePanel = timers.filter((t) => !t.cleared);
   assert.equal(activeTimersInMobilePanel.length, 0, 'Polling timer must pause when chat pane is hidden on mobile panel tab');
 
-  // Verify P0-2 logout: failure on /_r/api/v1/auth/revoke MUST NOT redirect or clear session state
+  // Verify P0-2 + P2-1 logout on mobile Panel tab: failure on /_r/api/v1/auth/revoke keeps error visible inside modal & never redirects
   elements.get('shell-logout-btn')._listeners.click();
+  assert.equal(elements.get('shell-modal-backdrop').hidden, false);
   elements.get('shell-modal-confirm')._listeners.click();
   await flushAsync();
   assert.equal(replacedUrls.length, 0);
+  assert.equal(elements.get('shell-modal-backdrop').hidden, false, 'Logout failure must keep modal open with visible error');
+  assert.equal(elements.get('shell-modal-error').hidden, false);
+  assert.match(elements.get('shell-modal-error').textContent, /DB locked/);
+  assert.equal(elements.get('shell-modal-confirm').disabled, false);
   assert.equal(elements.get('chat-send-feedback').dataset.tone, 'error');
 
-  // When revoke succeeds with { self: true }, redirect to /_r/pair
+  // Re-clicking confirm directly while modal remains open succeeds & redirects to /_r/pair
   revokeShouldFail = false;
-  elements.get('shell-logout-btn')._listeners.click();
   elements.get('shell-modal-confirm')._listeners.click();
   await flushAsync();
   const revokeCall = fetchLog.filter((c) => c.url === '/_r/api/v1/auth/revoke').pop();
   assert.deepEqual(JSON.parse(revokeCall.body), { self: true });
+  assert.equal(elements.get('shell-modal-backdrop').hidden, true);
   assert.deepEqual(replacedUrls, ['/_r/pair']);
 
   // Also test fallback data.ok when authenticated field is omitted

@@ -134,12 +134,7 @@
   function setMode(nextMode) {
     activeMode = nextMode === 'code' ? 'code' : 'token';
     setError('');
-    if (els.themeBtn) {
-    els.themeBtn.addEventListener('click', () => {
-      applyPairTheme(currentTheme === 'dark' ? 'light' : 'dark', true);
-    });
-  }
-  if (els.tabToken) {
+    if (els.tabToken) {
       const isTok = activeMode === 'token';
       els.tabToken.classList.toggle('is-active', isTok);
       els.tabToken.setAttribute('aria-selected', String(isTok));

@@ -2599,39 +2599,20 @@ async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
     ]);
     const prevRemoteCfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
     const prevRemoteCfgJson = JSON.stringify(prevRemoteCfg);
-    const isResetReq = parseBool(data.reset, false);
-    const resetSec = String(data.section || '').trim().toLowerCase();
-    const hasRemotePatch =
-      Boolean(data && typeof data === 'object' && 'remoteAccess' in data && data.remoteAccess !== undefined);
     const res = await saveSettingsWithFastResponse(data);
     if (res?.ok) {
       watchdogScheduler.reconcile();
       const nextRemoteCfg = normalizeRemoteAccessConfig((res?.settings || loadSettings())?.remoteAccess);
       const nextRemoteCfgJson = JSON.stringify(nextRemoteCfg);
-      const touchedRemoteAccess =
-        hasRemotePatch ||
-        (isResetReq &&
-          (!resetSec ||
-            resetSec === 'all' ||
-            resetSec === 'remote_access' ||
-            resetSec === 'remoteaccess')) ||
-        nextRemoteCfgJson !== prevRemoteCfgJson;
-      if (touchedRemoteAccess) {
-        const remoteSyncRes = await startOrSyncRemoteGatewayFromSettings();
+      if (nextRemoteCfgJson !== prevRemoteCfgJson) {
+        const remoteSyncRes = await startOrSyncRemoteGatewayFromSettings({ rollbackOnFailure: true });
         if (!remoteSyncRes.ok) {
-          const failClosedCfg = normalizeRemoteAccessConfig({ ...nextRemoteCfg, enabled: false });
-          let persistedFailClosed = null;
-          try {
-            persistedFailClosed = saveSettings({ scope: 'global', remoteAccess: failClosedCfg });
-          } catch {
-            // Best-effort fail-closed persistence
-          }
           return {
             ok: false,
             statusCode: remoteSyncRes.statusCode || 400,
             errorCode: remoteSyncRes.errorCode || 'remote_gateway_start_failed',
             error: remoteSyncRes.error || '远程网关启动失败，已保持关闭状态。',
-            settings: persistedFailClosed || res.settings || loadSettings(),
+            settings: remoteSyncRes.persistedSettings || res.settings || loadSettings(),
             effective: res.effective,
             serverInfo: buildServerInfo(),
           };
@@ -3846,6 +3827,7 @@ app.api('/api/hot_reload', handleHotReload, 'POST');
 
 let activeRemoteGateway = null;
 let activeRemoteStateDir = '';
+let activeRemoteAppliedConfigJson = '';
 let lastRemoteGatewayError = '';
 let remoteGatewayOpChain = Promise.resolve();
 
@@ -3893,6 +3875,7 @@ async function stopRemoteGatewayUnlocked() {
   const gw = activeRemoteGateway;
   activeRemoteGateway = null;
   activeRemoteStateDir = '';
+  activeRemoteAppliedConfigJson = '';
   if (gw && typeof gw.stop === 'function') {
     await gw.stop();
   }
@@ -3905,13 +3888,31 @@ export async function stopRemoteGateway() {
   });
 }
 
-async function syncRemoteGatewayFromConfigUnlocked(nextCfg) {
+async function syncRemoteGatewayFromConfigUnlocked(nextCfg, { forceRestart = false } = {}) {
   const stateDir = getStateDir();
   const normalized = normalizeRemoteAccessConfig(nextCfg);
   if (!normalized.enabled) {
     await stopRemoteGatewayUnlocked();
     lastRemoteGatewayError = '';
     return { ok: true, config: normalized, runtime: buildRemoteAccessRuntimeSnapshot(normalized) };
+  }
+
+  const normalizedJson = JSON.stringify(normalized);
+  if (
+    !forceRestart &&
+    activeRemoteGateway &&
+    activeRemoteStateDir === stateDir &&
+    typeof activeRemoteGateway.getStatus === 'function' &&
+    activeRemoteGateway.getStatus()?.running &&
+    activeRemoteAppliedConfigJson === normalizedJson
+  ) {
+    lastRemoteGatewayError = '';
+    return {
+      ok: true,
+      skippedRestart: true,
+      config: normalized,
+      runtime: buildRemoteAccessRuntimeSnapshot(normalized),
+    };
   }
 
   const { createRemoteGateway, validateRemoteGatewayConfig } = await import('../../lib/remote/gateway.mjs');
@@ -3970,14 +3971,32 @@ async function syncRemoteGatewayFromConfigUnlocked(nextCfg) {
 
   activeRemoteGateway = gw;
   activeRemoteStateDir = stateDir;
+  activeRemoteAppliedConfigJson = normalizedJson;
   lastRemoteGatewayError = '';
   return { ok: true, config: normalized, runtime: buildRemoteAccessRuntimeSnapshot(normalized) };
 }
 
-export async function startOrSyncRemoteGatewayFromSettings() {
+export async function startOrSyncRemoteGatewayFromSettings({ rollbackOnFailure = false, forceRestart = false } = {}) {
   return withRemoteGatewayLock(async () => {
     const cfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
-    return syncRemoteGatewayFromConfigUnlocked(cfg);
+    const syncRes = await syncRemoteGatewayFromConfigUnlocked(cfg, { forceRestart });
+    if (!syncRes.ok && rollbackOnFailure) {
+      await stopRemoteGatewayUnlocked();
+      const failClosedCfg = normalizeRemoteAccessConfig({ ...cfg, enabled: false });
+      let persistedFailClosed = null;
+      try {
+        persistedFailClosed = saveSettings({ scope: 'global', remoteAccess: failClosedCfg });
+      } catch {
+        // Best-effort fail-closed persistence
+      }
+      return {
+        ...syncRes,
+        config: failClosedCfg,
+        runtime: buildRemoteAccessRuntimeSnapshot(failClosedCfg),
+        persistedSettings: persistedFailClosed,
+      };
+    }
+    return syncRes;
   });
 }
 
@@ -4169,7 +4188,9 @@ async function handleRemoteAccessDevices() {
 async function handleRemoteAccessRevoke(data = {}) {
   const revokeAll =
     data?.all === true ||
-    (typeof data?.all === 'string' && data.all.trim().toLowerCase() === 'true');
+    (typeof data?.all === 'string' && data.all.trim().toLowerCase() === 'true') ||
+    data?.revokeAll === true ||
+    (typeof data?.revokeAll === 'string' && data.revokeAll.trim().toLowerCase() === 'true');
   const deviceId = String(data?.deviceId || '').trim();
   if (!revokeAll && !deviceId) {
     return {
