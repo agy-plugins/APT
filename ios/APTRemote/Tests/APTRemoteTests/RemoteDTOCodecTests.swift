@@ -76,7 +76,7 @@ final class RemoteDTOCodecTests: XCTestCase {
         // 10. /tasks & 11. /dispatch & 12. /todos/advance
         let tasks = try decoder.decode(
             TasksListResponse.self,
-            from: Data(#"{"ok":true,"total":1,"tasks":[{"taskKey":"tsk-k1","localId":"tsk-083","scopeKey":"k1","coordinatorId":"c1","projectName":"APT","title":"远程模块","status":"active","issueRef":"#95","labels":["v3.x"],"summary":"实现 Phase 2","briefPath":".agents/tasks/tsk-083.md","roadmapSummary":{"done":3,"total":5,"nextTodo":"编写单测"},"docs":[{"id":"doc-1","kind":"spec","title":"架构蓝图","target":".agents/tasks/tsk-083-remote-architecture.md"}],"threadIds":["thr-1"],"threads":[{"threadId":"thr-1","localId":"thr-971","title":"SwiftUI","engine":"antigravity","runState":"RUN_STATE_RUNNING","branch":"thread/thr-971","updatedAt":"2026-12-14T00:00:00Z"}],"updatedAt":"2026-12-14T00:00:00Z"}]}"#.utf8)
+            from: Data(##"{"ok":true,"total":1,"tasks":[{"taskKey":"tsk-k1","localId":"tsk-083","scopeKey":"k1","coordinatorId":"c1","projectName":"APT","title":"远程模块","status":"active","issueRef":"#95","labels":["v3.x"],"summary":"实现 Phase 2","briefPath":".agents/tasks/tsk-083.md","roadmapSummary":{"done":3,"total":5,"nextTodo":"编写单测"},"docs":[{"id":"doc-1","kind":"spec","title":"架构蓝图","target":".agents/tasks/tsk-083-remote-architecture.md"}],"threadIds":["thr-1"],"threads":[{"threadId":"thr-1","localId":"thr-971","title":"SwiftUI","engine":"antigravity","runState":"RUN_STATE_RUNNING","branch":"thread/thr-971","updatedAt":"2026-12-14T00:00:00Z"}],"updatedAt":"2026-12-14T00:00:00Z"}]}"##.utf8)
         )
         XCTAssertEqual(tasks.tasks.first?.roadmapSummary?.done, 3)
 
