@@ -900,7 +900,7 @@ test('Issue #20 Sidecar API & Frontend UI: rev 9, thread_cancel capability, clic
   // 1. Server API revision 26 & capability wiring
   assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*41\s*;/);
   assert.match(mainMjs, /['"]thread_cancel['"]/);
-  assert.match(mainMjs, /registerDualApi\(['"]\/api\/thread_cancel['"],\s*handleThreadCancel\)/);
+  assert.match(mainMjs, /registerDualApi\(['"]\/api\/thread_cancel['"],\s*handleThreadCancel,\s*\{\s*sideEffect:\s*['"]write['"]\s*\}\)/);
   assert.match(mainMjs, /handleThreadCancel[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*41\s*;/);
   assert.match(appJs, /function\s+supportsThreadCancel\s*\(/);

@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Response, SidecarApp } from 'sidecar_sdk';
 import {
   assertNodeSqliteRuntime,
   checkpointStoreDb,
@@ -128,7 +127,6 @@ function resolvePluginRoot() {
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
-const PLUGIN_ROOT = resolvePluginRoot();
 const SERVER_API_REVISION = 41;
 const SERVER_CAPABILITIES = [
   'settings',
@@ -183,100 +181,86 @@ const SERVER_CAPABILITIES = [
   'ui_prefs_persistence',
   'task_todos_workbench',
 ];
-try {
-  assertNodeSqliteRuntime('sidecar');
-} catch (err) {
-  process.stderr.write(`[apt sidecar] FATAL: ${err?.message || err}\n`);
-  process.exit(1);
+
+export { SERVER_API_REVISION, SERVER_CAPABILITIES };
+
+export class DefaultSidecarResponse {
+  constructor(body = '', init = {}) {
+    this.body = body;
+    this.init = init && typeof init === 'object' ? { ...init } : {};
+    this.status = Number(this.init.status) || 200;
+    this.contentType = String(
+      this.init.contentType ||
+        this.init.headers?.['Content-Type'] ||
+        this.init.headers?.['content-type'] ||
+        '',
+    );
+    this.headers =
+      this.init.headers && typeof this.init.headers === 'object' ? { ...this.init.headers } : {};
+  }
 }
 
-configureStoreDbRuntime({
-  busyTimeoutMs: 750,
-  slowWriteLogMs: 500,
-  onSlowWrite: ({ elapsedMs, async: isAsync, attempts }) => {
-    logSidecarStderr(
-      `[apt sidecar] WARNING: slow SQLite write transaction (${elapsedMs}ms, async=${Boolean(isAsync)}, attempts=${attempts})`,
+export function assertValidRouteSideEffect(sideEffect, routeLabel = 'route') {
+  if (sideEffect !== 'read' && sideEffect !== 'write') {
+    throw new TypeError(
+      `Invalid sideEffect for ${routeLabel}: expected 'read' or 'write', got ${JSON.stringify(sideEffect)}.`,
     );
-  },
+  }
+  return sideEffect;
+}
+
+const EXPLICIT_API_ROUTE_META = Object.freeze({
+  'GET /api/state': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/thread_messages': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/thread_context_detail': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/workspace_files': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/thread_media': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/thread_merge_request': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/create_and_rebind_coordinator': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/thread_unarchive': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/mirror_pullback_detail': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/mirror_pullback_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/memory': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/claude_probe': Object.freeze({ sideEffect: 'write', dualRegistered: true, legacyGetAlias: false }),
+  'GET /api/claude_probe': Object.freeze({ sideEffect: 'read', dualRegistered: true, legacyGetAlias: false }),
+  'GET /api/claude_probe_get': Object.freeze({ sideEffect: 'read', dualRegistered: true, legacyGetAlias: true }),
+  'POST /api/claude_ssh_preview': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/codex_install': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/external_codex_sessions': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/external_codex_session_detail': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/external_codex_archive': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/external_codex_unarchive': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/external_sessions': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/external_session_detail': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/external_session_archive': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/external_session_unarchive': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/tasks': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/task_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/task_dossier': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/task_dossier_doc': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/task_dossier_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/task_todos': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/task_todos_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/hot_reload': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /_sidecar/get-conversation-metadata': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
 });
 
 const EVENT_LOOP_LAG_CHECK_MS = 1000;
 const EVENT_LOOP_LAG_WARN_MS = 500;
-let lastEventLoopTickAt = Date.now();
-const eventLoopLagTimer = setInterval(() => {
-  const now = Date.now();
-  const lagMs = now - lastEventLoopTickAt - EVENT_LOOP_LAG_CHECK_MS;
-  lastEventLoopTickAt = now;
-  if (lagMs > EVENT_LOOP_LAG_WARN_MS) {
-    logSidecarStderr(
-      `[apt sidecar] WARNING: event loop lag ${lagMs}ms (>${EVENT_LOOP_LAG_WARN_MS}ms)`,
-    );
-  }
-}, EVENT_LOOP_LAG_CHECK_MS);
-eventLoopLagTimer.unref?.();
-
-const app = new SidecarApp();
-const watchdogScheduler = createWatchdogScheduler();
-
-resolveLsEndpoint();
-
+const WAL_PASSIVE_CHECKPOINT_INTERVAL_MS = 5 * 60 * 1000;
 const INSTALL_GUARD_THROTTLE_MS = 5000;
-let installGuardCache = { checkedAt: 0, value: null };
+const STATE_SYNC_BUDGET_MS = 7000;
+const STATE_INFLIGHT_STALE_MS = 30_000;
+const SLOW_STATE_LOG_THRESHOLD_MS = 5000;
+const SCOPE_TODO_SUMMARY_CACHE_MAX = 64;
+const defaultScopeTodoSummaryCache = new Map();
 
-function getInstallGuardCached({ force = false } = {}) {
-  const now = Date.now();
-  if (!force && installGuardCache.value && now - installGuardCache.checkedAt < INSTALL_GUARD_THROTTLE_MS) {
-    return installGuardCache.value;
-  }
-  try {
-    const guard = inspectPluginInstallGuard({ pluginRoot: PLUGIN_ROOT });
-    installGuardCache = { checkedAt: now, value: guard };
-    return guard;
-  } catch {
-    return (
-      installGuardCache.value || {
-        status: 'clean',
-        hasConflict: false,
-        severity: 'none',
-        installs: [],
-        conflicts: [],
-        fingerprint: '',
-      }
-    );
-  }
+function resolveDriftThrottleMs() {
+  const raw = String(
+    process.env.APT_DRIFT_THROTTLE_MS ?? process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS ?? '',
+  ).trim();
+  return raw !== '' && Number.isFinite(Number(raw)) ? Math.max(0, Number(raw)) : 1500;
 }
-
-try {
-  const initialGuard = getInstallGuardCached({ force: true });
-  if (initialGuard?.hasConflict) {
-    const conflictSummary = (initialGuard.conflicts || [])
-      .map((c) => `${c.dirPath} (enabled=${c.enabled})`)
-      .join(', ');
-    process.stderr.write(
-      `[apt sidecar] WARNING: Duplicate APT / project-threads plugin install detected (${initialGuard.severity}): ${conflictSummary}\n`,
-    );
-  }
-} catch {
-  // Non-fatal startup guard check
-}
-
-const RAW_DRIFT_THROTTLE = String(
-  process.env.APT_DRIFT_THROTTLE_MS ?? process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS ?? '',
-).trim();
-const DRIFT_THROTTLE_MS =
-  RAW_DRIFT_THROTTLE !== '' && Number.isFinite(Number(RAW_DRIFT_THROTTLE))
-    ? Math.max(0, Number(RAW_DRIFT_THROTTLE))
-    : 1500;
-const driftMonitor = createDriftMonitor({
-  pluginRoot: PLUGIN_ROOT,
-  throttleMs: DRIFT_THROTTLE_MS,
-});
-const STARTED_VERSION = driftMonitor.startedVersion;
-const STARTED_AT = new Date().toISOString();
-const BOOT_TOKEN = randomUUID();
-let startedGitSha = '';
-let appliedPluginUpdate = null;
-let cachedAggregateDrift = null;
 
 function resolvePendingReloadTtlMs() {
   const raw = String(process.env.APT_PENDING_RELOAD_TTL_MS ?? '').trim();
@@ -286,83 +270,32 @@ function resolvePendingReloadTtlMs() {
   return undefined;
 }
 
-execFile(
-  'git',
-  ['rev-parse', '--short', 'HEAD'],
-  { cwd: PLUGIN_ROOT, encoding: 'utf8', timeout: 2000, windowsHide: true },
-  (err, stdout) => {
-    if (!err && stdout) {
-      startedGitSha = String(stdout).trim();
-    }
-  },
-);
-
-function buildServerInfo(opts = {}) {
-  const force = Boolean(opts?.force || opts?.forceDriftCheck);
-  const forceInstallGuard = Boolean(opts?.force || opts?.forceInstallGuard || opts?.forceDriftCheck);
-  const drift = driftMonitor.check({ force });
-  const installGuard = getInstallGuardCached({ force: forceInstallGuard });
-  const migrationError = getLastMigrationError(getAppDataDir());
-  const applied = appliedPluginUpdate ? { ...appliedPluginUpdate } : null;
-
-  let agg = null;
-  if (
-    !force &&
-    DRIFT_THROTTLE_MS > 0 &&
-    cachedAggregateDrift &&
-    cachedAggregateDrift.checkedAt === drift.checkedAt &&
-    cachedAggregateDrift.appliedRef === appliedPluginUpdate
-  ) {
-    agg = cachedAggregateDrift.value;
-  } else {
-    const ttlOverride = resolvePendingReloadTtlMs();
-    agg = evaluatePluginDriftState({
-      pluginRoot: PLUGIN_ROOT,
-      stateDir: getStateDir(),
-      driftMonitor,
-      sidecarDrift: drift,
-      force,
-      appliedUpdate: applied,
-      ...(ttlOverride !== undefined ? { pendingReloadTtlMs: ttlOverride } : {}),
-    });
-    cachedAggregateDrift = {
-      checkedAt: drift.checkedAt,
-      appliedRef: appliedPluginUpdate,
-      value: agg,
-    };
-  }
-
-  const diskFiles = [...(agg.changedFiles || drift.changedFiles || [])];
-  return {
-    startedVersion: agg.startedVersion || drift.startedVersion,
-    sidecarStartedVersion: agg.sidecarStartedVersion || drift.startedVersion,
-    diskVersion: agg.diskVersion || drift.diskVersion || applied?.currentVersion || drift.startedVersion,
-    currentVersion: agg.currentVersion || agg.diskVersion || drift.diskVersion || drift.startedVersion,
-    startedGitSha,
-    startedAt: STARTED_AT,
-    bootToken: BOOT_TOKEN,
-    apiRevision: SERVER_API_REVISION,
-    capabilities: SERVER_CAPABILITIES,
-    versionDrifted: Boolean(agg.versionDrifted),
-    driftSource: agg.driftSource || 'none',
-    driftReason: agg.driftReason || '',
-    changedFiles: diskFiles,
-    driftedFiles: [...diskFiles],
-    driftSummary: agg.driftSummary || '',
-    diskFingerprint: agg.diskFingerprint || drift.diskFingerprint,
-    mcpDrift: agg.mcpDrift || null,
-    pendingReload: agg.pendingReload || null,
-    appliedUpdate: applied,
-    installGuard,
-    migrationError,
-  };
+function logSidecarStderr(message) {
+  const ts = new Date().toISOString();
+  process.stderr.write(`[${ts}] ${message}\n`);
 }
 
-function buildStaticHeaders() {
+function resolvePositiveMs(raw, fallback) {
+  const val = Number(raw);
+  return Number.isFinite(val) && val > 0 ? val : fallback;
+}
+
+function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
+  if (!snap || typeof snap !== 'object' || archivedOnly || snap.error) return snap;
   return {
-    'Cache-Control': 'no-store',
-    'X-PT-Server-Version': STARTED_VERSION || 'unknown',
-    'X-PT-Api-Revision': String(SERVER_API_REVISION),
+    ...snap,
+    tasks: Array.isArray(snap.tasks) ? snap.tasks : [],
+    tasksDigest:
+      typeof snap.tasksDigest === 'string' && snap.tasksDigest ? snap.tasksDigest : '0:0:empty',
+    archivedTasksCount: Number.isFinite(Number(snap.archivedTasksCount))
+      ? Number(snap.archivedTasksCount)
+      : 0,
+    archivedTasksDigest:
+      typeof snap.archivedTasksDigest === 'string' && snap.archivedTasksDigest
+        ? snap.archivedTasksDigest
+        : '0:empty',
+    coordinatorLive:
+      snap.coordinatorLive && typeof snap.coordinatorLive === 'object' ? snap.coordinatorLive : null,
   };
 }
 
@@ -373,24 +306,6 @@ function escapeHtmlAttr(value) {
     .replace(/'/g, '&#39;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
-}
-
-function buildClientBootMetaPayload() {
-  const localeState = resolveAppLocaleState();
-  const uiPrefsMeta = resolveUiPrefsMetaState();
-  return {
-    startedVersion: STARTED_VERSION,
-    startedGitSha,
-    apiRevision: SERVER_API_REVISION,
-    capabilities: SERVER_CAPABILITIES,
-    bootToken: BOOT_TOKEN,
-    locale: localeState.locale,
-    uiLanguage: localeState.uiLanguage,
-    detectedLocale: localeState.detectedLocale,
-    uiPrefs: uiPrefsMeta.uiPrefs,
-    uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
-    uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
-  };
 }
 
 function setHtmlTagAttr(htmlStr, attrName, attrVal) {
@@ -408,30 +323,6 @@ function setHtmlTagAttr(htmlStr, attrName, attrVal) {
   return htmlStr;
 }
 
-function renderIndexHtml() {
-  const rawHtml = readStaticAsset('index.html', '<!doctype html><title>APT</title>');
-  const bootPayload = buildClientBootMetaPayload();
-  const bootJson = JSON.stringify(bootPayload);
-  const metaTag = `<meta name="pt-client-boot" content="${escapeHtmlAttr(bootJson)}">`;
-  let html = rawHtml;
-  const bootLocale = String(bootPayload.locale || 'en').trim() || 'en';
-  const bootPrefs = bootPayload.uiPrefs || {};
-  html = setHtmlTagAttr(html, 'lang', bootLocale);
-  html = setHtmlTagAttr(html, 'data-status-tint', bootPrefs.statusTintMode || 'off');
-  html = setHtmlTagAttr(html, 'data-layout-width', bootPrefs.layoutWidthMode || 'wide');
-  html = setHtmlTagAttr(html, 'data-motion', bootPrefs.motionPreference || 'normal');
-  if (/<script\s+id="pt-client-boot"\b/i.test(html)) {
-    return html.replace(/<script\s+id="pt-client-boot"\b/i, (m) => `${metaTag}\n  ${m}`);
-  }
-  if (/<\/head>/i.test(html)) {
-    return html.replace(/<\/head>/i, () => `  ${metaTag}\n</head>`);
-  }
-  if (/<head[^>]*>/i.test(html)) {
-    return html.replace(/<head[^>]*>/i, (m) => `${m}\n  ${metaTag}`);
-  }
-  return `${metaTag}\n${html}`;
-}
-
 function readStaticAsset(filename, fallback = '') {
   const target = join(HERE, filename);
   if (!existsSync(target)) return fallback;
@@ -442,11 +333,349 @@ function readStaticAsset(filename, fallback = '') {
   }
 }
 
-function registerDualApi(basePath, handler) {
-  app.api(basePath, (data) => handler(data, { method: 'POST' }), 'POST');
-  app.api(basePath, (data) => handler(data, { method: 'GET' }), 'GET');
-  app.api(`${basePath}_get`, (data) => handler(data, { method: 'GET' }), 'GET');
+async function handleThreadSyncCoord(data = {}) {
+  try {
+    const res = await syncCompletionToCoordinator({
+      threadId: data.threadId || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      force: true,
+    });
+    return { ...res, locale: resolveAppLocale() };
+  } catch (err) {
+    return { ok: false, error: err.message, locale: resolveAppLocale() };
+  }
 }
+
+/**
+ * Pure side-effect-free route factory for APT Sidecar & optional Remote Gateway.
+ * Never spawns background timers, binds sockets, or attaches process exit hooks.
+ */
+export function registerThreadsRoutes(appLike, options = {}) {
+  if (!appLike || typeof appLike.page !== 'function' || typeof appLike.api !== 'function') {
+    throw new TypeError(
+      'registerThreadsRoutes(appLike, options) requires appLike with page(path, handler) and api(path, handler, method).',
+    );
+  }
+
+  const Response =
+    typeof options?.ResponseCtor === 'function' ? options.ResponseCtor : DefaultSidecarResponse;
+  const PLUGIN_ROOT = String(options?.pluginRoot || '').trim()
+    ? resolve(String(options.pluginRoot).trim())
+    : resolvePluginRoot();
+  const disableLegacyGetWriteFallback = Boolean(options?.disableLegacyGetWriteFallback);
+  const forceSnapshotOnlyState = Boolean(options?.forceSnapshotOnlyState);
+  const onRouteRegistered =
+    typeof options?.onRouteRegistered === 'function' ? options.onRouteRegistered : null;
+  const deferHostMetadataOverride = Boolean(options?.deferHostMetadataOverride);
+  const watchdogScheduler =
+    options?.watchdogScheduler && typeof options.watchdogScheduler.reconcile === 'function'
+      ? options.watchdogScheduler
+      : { reconcile() {} };
+  const DRIFT_THROTTLE_MS = resolveDriftThrottleMs();
+  const driftMonitor =
+    options?.driftMonitor ||
+    createDriftMonitor({
+      pluginRoot: PLUGIN_ROOT,
+      throttleMs: DRIFT_THROTTLE_MS,
+    });
+  const STARTED_VERSION = driftMonitor.startedVersion;
+  const STARTED_AT = new Date().toISOString();
+  const BOOT_TOKEN = randomUUID();
+  const readStartedGitSha = () =>
+    typeof options?.getStartedGitSha === 'function'
+      ? String(options.getStartedGitSha() || '')
+      : String(options?.startedGitSha || '');
+
+  let installGuardCache = { checkedAt: 0, value: null };
+  let appliedPluginUpdate = null;
+  let cachedAggregateDrift = null;
+
+  function getInstallGuardCached({ force = false } = {}) {
+    const now = Date.now();
+    if (!force && installGuardCache.value && now - installGuardCache.checkedAt < INSTALL_GUARD_THROTTLE_MS) {
+      return installGuardCache.value;
+    }
+    try {
+      const guard = inspectPluginInstallGuard({ pluginRoot: PLUGIN_ROOT });
+      installGuardCache = { checkedAt: now, value: guard };
+      return guard;
+    } catch {
+      return (
+        installGuardCache.value || {
+          status: 'clean',
+          hasConflict: false,
+          severity: 'none',
+          installs: [],
+          conflicts: [],
+          fingerprint: '',
+        }
+      );
+    }
+  }
+
+  function buildServerInfo(opts = {}) {
+    const force = Boolean(opts?.force || opts?.forceDriftCheck);
+    const forceInstallGuard = Boolean(opts?.force || opts?.forceInstallGuard || opts?.forceDriftCheck);
+    const drift = driftMonitor.check({ force });
+    const installGuard = getInstallGuardCached({ force: forceInstallGuard });
+    const migrationError = getLastMigrationError(getAppDataDir());
+    const applied = appliedPluginUpdate ? { ...appliedPluginUpdate } : null;
+
+    let agg = null;
+    if (
+      !force &&
+      DRIFT_THROTTLE_MS > 0 &&
+      cachedAggregateDrift &&
+      cachedAggregateDrift.checkedAt === drift.checkedAt &&
+      cachedAggregateDrift.appliedRef === appliedPluginUpdate
+    ) {
+      agg = cachedAggregateDrift.value;
+    } else {
+      const ttlOverride = resolvePendingReloadTtlMs();
+      agg = evaluatePluginDriftState({
+        pluginRoot: PLUGIN_ROOT,
+        stateDir: getStateDir(),
+        driftMonitor,
+        sidecarDrift: drift,
+        force,
+        appliedUpdate: applied,
+        ...(ttlOverride !== undefined ? { pendingReloadTtlMs: ttlOverride } : {}),
+      });
+      cachedAggregateDrift = {
+        checkedAt: drift.checkedAt,
+        appliedRef: appliedPluginUpdate,
+        value: agg,
+      };
+    }
+
+    const diskFiles = [...(agg.changedFiles || drift.changedFiles || [])];
+    return {
+      startedVersion: agg.startedVersion || drift.startedVersion,
+      sidecarStartedVersion: agg.sidecarStartedVersion || drift.startedVersion,
+      diskVersion: agg.diskVersion || drift.diskVersion || applied?.currentVersion || drift.startedVersion,
+      currentVersion: agg.currentVersion || agg.diskVersion || drift.diskVersion || drift.startedVersion,
+      startedGitSha: readStartedGitSha(),
+      startedAt: STARTED_AT,
+      bootToken: BOOT_TOKEN,
+      apiRevision: SERVER_API_REVISION,
+      capabilities: SERVER_CAPABILITIES,
+      versionDrifted: Boolean(agg.versionDrifted),
+      driftSource: agg.driftSource || 'none',
+      driftReason: agg.driftReason || '',
+      changedFiles: diskFiles,
+      driftedFiles: [...diskFiles],
+      driftSummary: agg.driftSummary || '',
+      diskFingerprint: agg.diskFingerprint || drift.diskFingerprint,
+      mcpDrift: agg.mcpDrift || null,
+      pendingReload: agg.pendingReload || null,
+      appliedUpdate: applied,
+      installGuard,
+      migrationError,
+    };
+  }
+
+  function buildStaticHeaders() {
+    return {
+      'Cache-Control': 'no-store',
+      'X-PT-Server-Version': STARTED_VERSION || 'unknown',
+      'X-PT-Api-Revision': String(SERVER_API_REVISION),
+    };
+  }
+
+  function buildClientBootMetaPayload() {
+    const localeState = resolveAppLocaleState();
+    const uiPrefsMeta = resolveUiPrefsMetaState();
+    return {
+      startedVersion: STARTED_VERSION,
+      startedGitSha: readStartedGitSha(),
+      apiRevision: SERVER_API_REVISION,
+      capabilities: SERVER_CAPABILITIES,
+      bootToken: BOOT_TOKEN,
+      locale: localeState.locale,
+      uiLanguage: localeState.uiLanguage,
+      detectedLocale: localeState.detectedLocale,
+      uiPrefs: uiPrefsMeta.uiPrefs,
+      uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+      uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
+    };
+  }
+
+  function renderIndexHtml() {
+    const rawHtml = readStaticAsset('index.html', '<!doctype html><title>APT</title>');
+    const bootPayload = buildClientBootMetaPayload();
+    const bootJson = JSON.stringify(bootPayload);
+    const metaTag = `<meta name="pt-client-boot" content="${escapeHtmlAttr(bootJson)}">`;
+    let html = rawHtml;
+    const bootLocale = String(bootPayload.locale || 'en').trim() || 'en';
+    const bootPrefs = bootPayload.uiPrefs || {};
+    html = setHtmlTagAttr(html, 'lang', bootLocale);
+    html = setHtmlTagAttr(html, 'data-status-tint', bootPrefs.statusTintMode || 'off');
+    html = setHtmlTagAttr(html, 'data-layout-width', bootPrefs.layoutWidthMode || 'wide');
+    html = setHtmlTagAttr(html, 'data-motion', bootPrefs.motionPreference || 'normal');
+    if (/<script\s+id="pt-client-boot"\b/i.test(html)) {
+      return html.replace(/<script\s+id="pt-client-boot"\b/i, (m) => `${metaTag}\n  ${m}`);
+    }
+    if (/<\/head>/i.test(html)) {
+      return html.replace(/<\/head>/i, () => `  ${metaTag}\n</head>`);
+    }
+    if (/<head[^>]*>/i.test(html)) {
+      return html.replace(/<head[^>]*>/i, (m) => `${m}\n  ${metaTag}`);
+    }
+    return `${metaTag}\n${html}`;
+  }
+
+  const pages = [];
+  const routes = [];
+  const manifest = [];
+
+  function recordManifestEntry({
+    path,
+    method,
+    kind,
+    sideEffect,
+    dualRegistered,
+    legacyGetAlias,
+    handler,
+  }) {
+    const manifestEntry = Object.freeze({
+      path,
+      method,
+      kind,
+      sideEffect,
+      dualRegistered: Boolean(dualRegistered),
+      legacyGetAlias: Boolean(legacyGetAlias),
+    });
+    manifest.push(manifestEntry);
+    if (kind === 'page') {
+      pages.push({ ...manifestEntry, handler });
+    } else {
+      routes.push({ ...manifestEntry, handler });
+    }
+    if (onRouteRegistered) {
+      onRouteRegistered(manifestEntry);
+    }
+    return manifestEntry;
+  }
+
+  function registerPageRoute(path, handler) {
+    const cleanPath = String(path || '').trim();
+    if (!cleanPath) {
+      throw new TypeError('app.page requires a non-empty path.');
+    }
+    if (typeof handler !== 'function') {
+      throw new TypeError(`app.page(${cleanPath}) requires a handler function.`);
+    }
+    appLike.page(cleanPath, handler);
+    recordManifestEntry({
+      path: cleanPath,
+      method: 'GET',
+      kind: 'page',
+      sideEffect: 'read',
+      dualRegistered: false,
+      legacyGetAlias: false,
+      handler,
+    });
+  }
+
+  function registerApiRoute(path, handler, method = 'POST', metaOverride = null) {
+    const cleanPath = String(path || '').trim();
+    const normMethod = String(method || 'POST').trim().toUpperCase();
+    if (!cleanPath) {
+      throw new TypeError('app.api requires a non-empty path.');
+    }
+    if (typeof handler !== 'function') {
+      throw new TypeError(`app.api(${normMethod} ${cleanPath}) requires a handler function.`);
+    }
+    const meta = metaOverride || EXPLICIT_API_ROUTE_META[`${normMethod} ${cleanPath}`];
+    if (!meta || typeof meta !== 'object') {
+      throw new TypeError(
+        `Missing explicit sideEffect metadata for API route ${normMethod} ${cleanPath}.`,
+      );
+    }
+    const sideEffect = assertValidRouteSideEffect(meta.sideEffect, `${normMethod} ${cleanPath}`);
+    const dualRegistered = Boolean(meta.dualRegistered);
+    const legacyGetAlias =
+      meta.legacyGetAlias !== undefined ? Boolean(meta.legacyGetAlias) : cleanPath.endsWith('_get');
+    const shouldBlockLegacyGetWrite =
+      disableLegacyGetWriteFallback &&
+      sideEffect === 'write' &&
+      (normMethod === 'GET' || legacyGetAlias);
+    const finalHandler = shouldBlockLegacyGetWrite
+      ? () => {
+          const localeState = resolveAppLocaleState();
+          const payload = {
+            ok: false,
+            statusCode: 405,
+            errorCode: 'method_not_allowed',
+            error: 'GET write fallback is disabled on this endpoint; use POST.',
+            locale: localeState.locale,
+            uiLanguage: localeState.uiLanguage,
+            detectedLocale: localeState.detectedLocale,
+            serverInfo: buildServerInfo(),
+          };
+          return new Response(JSON.stringify(payload), {
+            status: 405,
+            contentType: 'application/json; charset=utf-8',
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'X-Content-Type-Options': 'nosniff',
+              'Cache-Control': 'no-store',
+              Allow: 'POST',
+            },
+          });
+        }
+      : handler;
+    appLike.api(cleanPath, finalHandler, normMethod);
+    recordManifestEntry({
+      path: cleanPath,
+      method: normMethod,
+      kind: 'api',
+      sideEffect,
+      dualRegistered,
+      legacyGetAlias,
+      handler: finalHandler,
+    });
+  }
+
+  const app = {
+    page: registerPageRoute,
+    api: (path, handler, method = 'POST') => registerApiRoute(path, handler, method),
+  };
+
+  function registerDualApi(basePath, handler, opts) {
+    const cleanPath = String(basePath || '').trim();
+    if (!cleanPath) {
+      throw new TypeError('registerDualApi requires a non-empty basePath.');
+    }
+    if (typeof handler !== 'function') {
+      throw new TypeError(`registerDualApi(${cleanPath}) requires a handler function.`);
+    }
+    if (!opts || typeof opts !== 'object' || Array.isArray(opts)) {
+      throw new TypeError(
+        `registerDualApi(${cleanPath}) requires { sideEffect: 'read' | 'write' }.`,
+      );
+    }
+    const sideEffect = assertValidRouteSideEffect(opts.sideEffect, cleanPath);
+    registerApiRoute(cleanPath, (data) => handler(data, { method: 'POST' }), 'POST', {
+      sideEffect,
+      dualRegistered: true,
+      legacyGetAlias: false,
+    });
+    registerApiRoute(cleanPath, (data) => handler(data, { method: 'GET' }), 'GET', {
+      sideEffect,
+      dualRegistered: true,
+      legacyGetAlias: false,
+    });
+    registerApiRoute(`${cleanPath}_get`, (data) => handler(data, { method: 'GET' }), 'GET', {
+      sideEffect,
+      dualRegistered: true,
+      legacyGetAlias: true,
+    });
+  }
 
 app.page('/', () =>
   new Response(renderIndexHtml(), {
@@ -469,21 +698,8 @@ app.page('/app.js', () =>
   }),
 );
 
-const STATE_SYNC_BUDGET_MS = 7000;
-const STATE_INFLIGHT_STALE_MS = 30_000;
-const SLOW_STATE_LOG_THRESHOLD_MS = 5000;
 const stateApiInFlight = new Map(); // scopeSig -> { promise, startedAt }
 const stateBgSyncInFlight = new Map(); // scopeSig -> { promise, startedAt, settled }
-
-function logSidecarStderr(message) {
-  const ts = new Date().toISOString();
-  process.stderr.write(`[${ts}] ${message}\n`);
-}
-
-function resolvePositiveMs(raw, fallback) {
-  const val = Number(raw);
-  return Number.isFinite(val) && val > 0 ? val : fallback;
-}
 
 function hasActiveBgStateSync() {
   const now = Date.now();
@@ -499,27 +715,16 @@ function hasActiveBgStateSync() {
   return false;
 }
 
-function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
-  if (!snap || typeof snap !== 'object' || archivedOnly || snap.error) return snap;
-  return {
-    ...snap,
-    tasks: Array.isArray(snap.tasks) ? snap.tasks : [],
-    tasksDigest:
-      typeof snap.tasksDigest === 'string' && snap.tasksDigest ? snap.tasksDigest : '0:0:empty',
-    archivedTasksCount: Number.isFinite(Number(snap.archivedTasksCount))
-      ? Number(snap.archivedTasksCount)
-      : 0,
-    archivedTasksDigest:
-      typeof snap.archivedTasksDigest === 'string' && snap.archivedTasksDigest
-        ? snap.archivedTasksDigest
-        : '0:empty',
-    coordinatorLive:
-      snap.coordinatorLive && typeof snap.coordinatorLive === 'object' ? snap.coordinatorLive : null,
-  };
+if (typeof options?.onSyncStateReady === 'function') {
+  options.onSyncStateReady({
+    hasActiveStateSync: () => stateApiInFlight.size > 0 || hasActiveBgStateSync(),
+  });
 }
 
-const SCOPE_TODO_SUMMARY_CACHE_MAX = 64;
-const scopeTodoSummaryCache = new Map();
+const scopeTodoSummaryCache =
+  options?.todoSummaryCache instanceof Map
+    ? options.todoSummaryCache
+    : defaultScopeTodoSummaryCache;
 
 function cacheScopeTodoSummary(scopeKey, summary) {
   const cleanKey = String(scopeKey || '').trim().toLowerCase();
@@ -548,7 +753,7 @@ function getCachedScopeTodoSummary(scopeKey) {
   return { ...hit };
 }
 
-function buildDegradedStateResponse({
+function buildCachedStateResponse({
   workspacePath,
   conversationId,
   coordinatorId,
@@ -558,6 +763,7 @@ function buildDegradedStateResponse({
   compact,
   allWorkspaces,
   degradedReason = 'sync_timeout',
+  snapshotOnly = false,
 }) {
   const fallbackSnap = buildCachedStateSnapshot({
     workspacePath,
@@ -581,8 +787,29 @@ function buildDegradedStateResponse({
   });
   const localeState = resolveAppLocaleState();
   const uiPrefsMeta = resolveUiPrefsMetaState();
+  const basePayload = ensureStateTasksFields(fallbackSnap, { archivedOnly });
+  if (snapshotOnly) {
+    const {
+      degraded: _omitDegraded,
+      degradedReason: _omitDegradedReason,
+      ...cleanSnapshot
+    } = basePayload && typeof basePayload === 'object' ? basePayload : {};
+    return {
+      ...cleanSnapshot,
+      ...(cachedTodoSummary || {}),
+      locale: localeState.locale,
+      uiLanguage: localeState.uiLanguage,
+      detectedLocale: localeState.detectedLocale,
+      uiPrefs: uiPrefsMeta.uiPrefs,
+      uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+      uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
+      snapshotOnly: true,
+      migrationNotice,
+      serverInfo: buildServerInfo(),
+    };
+  }
   return {
-    ...ensureStateTasksFields(fallbackSnap, { archivedOnly }),
+    ...basePayload,
     ...(cachedTodoSummary || {}),
     locale: localeState.locale,
     uiLanguage: localeState.uiLanguage,
@@ -597,11 +824,14 @@ function buildDegradedStateResponse({
   };
 }
 
+function buildDegradedStateResponse(params) {
+  return buildCachedStateResponse({ ...params, snapshotOnly: false });
+}
+
 app.api(
   '/api/state',
   async (data = {}) => {
-    resolveLsEndpoint();
-    const workspacePath = data.workspace || '';
+    const workspacePath = data.workspace || data.workspacePath || '';
     const conversationId = data.conversationId || '';
     const coordinatorId = data.coordinatorId || '';
     const projectId = data.projectId || '';
@@ -615,6 +845,21 @@ app.api(
         : data.compact === '1' || data.compact === 'true' || data.compact === true;
     const allWorkspaces =
       data.allWorkspaces === '1' || data.allWorkspaces === 'true' || data.allWorkspaces === true;
+    const snapshotOnly = Boolean(forceSnapshotOnlyState) || parseBool(data.snapshotOnly, false);
+    if (snapshotOnly) {
+      return buildCachedStateResponse({
+        workspacePath,
+        conversationId,
+        coordinatorId,
+        projectId,
+        includeArchived,
+        archivedOnly,
+        compact,
+        allWorkspaces,
+        snapshotOnly: true,
+      });
+    }
+    resolveLsEndpoint();
     const scopeSig = JSON.stringify([
       String(workspacePath || '').trim().toLowerCase(),
       String(conversationId || '').trim(),
@@ -974,7 +1219,7 @@ async function handleModels(data = {}) {
     };
   }
 }
-registerDualApi('/api/models', handleModels);
+registerDualApi('/api/models', handleModels, { sideEffect: 'read' });
 
 async function handleCommands(data = {}) {
   try {
@@ -1004,7 +1249,7 @@ async function handleCommands(data = {}) {
     };
   }
 }
-registerDualApi('/api/commands', handleCommands);
+registerDualApi('/api/commands', handleCommands, { sideEffect: 'read' });
 
 const THREAD_SEND_MAX_ATTACHMENTS_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const THREAD_SEND_MAX_SEGMENTS_PAYLOAD_BYTES = 2 * 1024 * 1024;
@@ -1178,7 +1423,7 @@ async function handleThreadSend(data = {}) {
     };
   }
 }
-registerDualApi('/api/thread_send', handleThreadSend);
+registerDualApi('/api/thread_send', handleThreadSend, { sideEffect: 'write' });
 
 async function handleThreadCancel(data = {}) {
   try {
@@ -1216,25 +1461,9 @@ async function handleThreadCancel(data = {}) {
     };
   }
 }
-registerDualApi('/api/thread_cancel', handleThreadCancel);
+registerDualApi('/api/thread_cancel', handleThreadCancel, { sideEffect: 'write' });
 
-async function handleThreadSyncCoord(data = {}) {
-  try {
-    const res = await syncCompletionToCoordinator({
-      threadId: data.threadId || '',
-      workspacePath: data.workspacePath || data.workspace || '',
-      workspaceKey: data.workspaceKey || '',
-      coordinatorId: data.coordinatorId || '',
-      conversationId: data.conversationId || '',
-      projectId: data.projectId || '',
-      force: true,
-    });
-    return { ...res, locale: resolveAppLocale() };
-  } catch (err) {
-    return { ok: false, error: err.message, locale: resolveAppLocale() };
-  }
-}
-registerDualApi('/api/thread_sync_coord', handleThreadSyncCoord);
+registerDualApi('/api/thread_sync_coord', handleThreadSyncCoord, { sideEffect: 'write' });
 
 async function handleThreadMarkRead(data = {}) {
   try {
@@ -1250,7 +1479,7 @@ async function handleThreadMarkRead(data = {}) {
     return { ok: false, error: err.message, locale: resolveAppLocale() };
   }
 }
-registerDualApi('/api/thread_mark_read', handleThreadMarkRead);
+registerDualApi('/api/thread_mark_read', handleThreadMarkRead, { sideEffect: 'write' });
 
 async function handleThreadMergeRequest(data = {}) {
   const safeData = data && typeof data === 'object' ? data : {};
@@ -1305,7 +1534,7 @@ async function handleInit(data = {}) {
     return { ok: false, error: err.message, locale: resolveAppLocale() };
   }
 }
-registerDualApi('/api/init', handleInit);
+registerDualApi('/api/init', handleInit, { sideEffect: 'write' });
 
 async function handleRebindCoordinator(data = {}) {
   try {
@@ -1340,7 +1569,7 @@ async function handleRebindCoordinator(data = {}) {
     };
   }
 }
-registerDualApi('/api/rebind_coordinator', handleRebindCoordinator);
+registerDualApi('/api/rebind_coordinator', handleRebindCoordinator, { sideEffect: 'write' });
 
 async function handleCreateAndRebindCoordinator(data = {}) {
   try {
@@ -1395,7 +1624,7 @@ async function handleCoordinatorCandidates(data = {}) {
     };
   }
 }
-registerDualApi('/api/coordinator_candidates', handleCoordinatorCandidates);
+registerDualApi('/api/coordinator_candidates', handleCoordinatorCandidates, { sideEffect: 'read' });
 
 async function handleDispatch(data = {}) {
   try {
@@ -1511,7 +1740,7 @@ async function handleDispatch(data = {}) {
     };
   }
 }
-registerDualApi('/api/dispatch', handleDispatch);
+registerDualApi('/api/dispatch', handleDispatch, { sideEffect: 'write' });
 
 function parseBool(val, defaultVal = false) {
   if (val === undefined || val === null || val === '') return defaultVal;
@@ -1539,7 +1768,7 @@ async function handleArchive(data = {}) {
     return { ok: false, error: err.message, locale: resolveAppLocale() };
   }
 }
-registerDualApi('/api/archive', handleArchive);
+registerDualApi('/api/archive', handleArchive, { sideEffect: 'write' });
 
 async function handleThreadUnarchive(data = {}) {
   const safeData = data && typeof data === 'object' ? data : {};
@@ -1690,7 +1919,7 @@ async function handleCleanupWorktree(data = {}) {
     return { ok: false, error: err.message, locale: resolveAppLocale() };
   }
 }
-registerDualApi('/api/cleanup_worktree', handleCleanupWorktree);
+registerDualApi('/api/cleanup_worktree', handleCleanupWorktree, { sideEffect: 'write' });
 
 async function handleArchiveReadyWorktrees(data = {}) {
   try {
@@ -1720,7 +1949,7 @@ async function handleArchiveReadyWorktrees(data = {}) {
     };
   }
 }
-registerDualApi('/api/archive_ready_worktrees', handleArchiveReadyWorktrees);
+registerDualApi('/api/archive_ready_worktrees', handleArchiveReadyWorktrees, { sideEffect: 'write' });
 
 async function handleDecisionAction(data = {}) {
   try {
@@ -1758,7 +1987,7 @@ async function handleDecisionAction(data = {}) {
     };
   }
 }
-registerDualApi('/api/decision_action', handleDecisionAction);
+registerDualApi('/api/decision_action', handleDecisionAction, { sideEffect: 'write' });
 
 app.api(
   '/api/memory',
@@ -1863,7 +2092,7 @@ async function handleSaveMemory(data = {}) {
     };
   }
 }
-registerDualApi('/api/memory_save', handleSaveMemory);
+registerDualApi('/api/memory_save', handleSaveMemory, { sideEffect: 'write' });
 
 async function handleMigrateMemory(data = {}) {
   const normAction = String(data.action || '').trim().toLowerCase();
@@ -1893,7 +2122,7 @@ async function handleMigrateMemory(data = {}) {
     };
   }
 }
-registerDualApi('/api/memory_migrate', handleMigrateMemory);
+registerDualApi('/api/memory_migrate', handleMigrateMemory, { sideEffect: 'write' });
 
 function buildSettingsScopeOpts(data = {}) {
   return {
@@ -2099,7 +2328,7 @@ async function handleSettings(data = {}) {
     };
   }
 }
-registerDualApi('/api/settings', handleSettings);
+registerDualApi('/api/settings', handleSettings, { sideEffect: 'read' });
 
 async function handleMigrationNoticeDismiss(data = {}) {
   try {
@@ -2153,7 +2382,7 @@ async function handleMigrationNoticeDismiss(data = {}) {
     };
   }
 }
-registerDualApi('/api/migration_notice_dismiss', handleMigrationNoticeDismiss);
+registerDualApi('/api/migration_notice_dismiss', handleMigrationNoticeDismiss, { sideEffect: 'write' });
 
 function pickProbeScopeFields(src = {}) {
   const out = {};
@@ -2419,7 +2648,7 @@ async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
     };
   }
 }
-registerDualApi('/api/settings_save', handleSaveSettings);
+registerDualApi('/api/settings_save', handleSaveSettings, { sideEffect: 'write' });
 
 async function handleClaudeProbe(data = {}, { method = 'POST' } = {}) {
   try {
@@ -2557,7 +2786,7 @@ async function handleCodexProbe(data = {}) {
     };
   }
 }
-registerDualApi('/api/codex_probe', handleCodexProbe);
+registerDualApi('/api/codex_probe', handleCodexProbe, { sideEffect: 'write' });
 
 async function handleCodexInstall(data = {}) {
   try {
@@ -3316,7 +3545,7 @@ async function handleWatchdogStatus(data = {}) {
     };
   }
 }
-registerDualApi('/api/watchdog_status', handleWatchdogStatus);
+registerDualApi('/api/watchdog_status', handleWatchdogStatus, { sideEffect: 'read' });
 
 async function handleWatchdogPatrol(data = {}) {
   try {
@@ -3339,7 +3568,7 @@ async function handleWatchdogPatrol(data = {}) {
     };
   }
 }
-registerDualApi('/api/watchdog_patrol', handleWatchdogPatrol);
+registerDualApi('/api/watchdog_patrol', handleWatchdogPatrol, { sideEffect: 'write' });
 
 async function handleWatchdogSnooze(data = {}) {
   try {
@@ -3363,7 +3592,7 @@ async function handleWatchdogSnooze(data = {}) {
     };
   }
 }
-registerDualApi('/api/watchdog_snooze', handleWatchdogSnooze);
+registerDualApi('/api/watchdog_snooze', handleWatchdogSnooze, { sideEffect: 'write' });
 
 async function handleUpdateStatus(data = {}) {
   try {
@@ -3382,7 +3611,7 @@ async function handleUpdateStatus(data = {}) {
     };
   }
 }
-registerDualApi('/api/update_status', handleUpdateStatus);
+registerDualApi('/api/update_status', handleUpdateStatus, { sideEffect: 'read' });
 
 async function handleUpdateCheck(data = {}) {
   try {
@@ -3402,7 +3631,7 @@ async function handleUpdateCheck(data = {}) {
     };
   }
 }
-registerDualApi('/api/update_check', handleUpdateCheck);
+registerDualApi('/api/update_check', handleUpdateCheck, { sideEffect: 'write' });
 
 async function handleUpdateApply(data = {}) {
   try {
@@ -3439,7 +3668,7 @@ async function handleUpdateApply(data = {}) {
     };
   }
 }
-registerDualApi('/api/update_apply', handleUpdateApply);
+registerDualApi('/api/update_apply', handleUpdateApply, { sideEffect: 'write' });
 
 async function handleHotReload() {
   try {
@@ -3476,62 +3705,162 @@ async function handleHotReload() {
 }
 app.api('/api/hot_reload', handleHotReload, 'POST');
 
-// Background watcher: ensures thread completions sync back to Coordinator even when side panel is collapsed
-let completionSyncInFlight = false;
-const completionSyncTimer = setInterval(() => {
-  if (
-    completionSyncInFlight ||
-    stateApiInFlight.size > 0 ||
-    hasActiveBgStateSync() ||
-    hasActiveSyncThreadsInFlight()
-  ) {
-    return;
+  let hostMetadataRegistered = false;
+  function registerHostMetadataOverride(targetApp = appLike) {
+    if (!targetApp || typeof targetApp.api !== 'function') {
+      throw new TypeError('registerHostMetadataOverride requires targetApp.api().');
+    }
+    const cleanPath = '/_sidecar/get-conversation-metadata';
+    const meta = EXPLICIT_API_ROUTE_META[`POST ${cleanPath}`];
+    const handler = async (data = {}) => getSidecarConversationMetadata(data?.conversationId || '');
+    targetApp.api(cleanPath, handler, 'POST');
+    if (!hostMetadataRegistered) {
+      hostMetadataRegistered = true;
+      recordManifestEntry({
+        path: cleanPath,
+        method: 'POST',
+        kind: 'api',
+        sideEffect: meta.sideEffect,
+        dualRegistered: Boolean(meta.dualRegistered),
+        legacyGetAlias: Boolean(meta.legacyGetAlias),
+        handler,
+      });
+    }
   }
-  completionSyncInFlight = true;
-  syncThreads({
-    allWorkspaces: true,
-    backgroundSideEffects: true,
-    skipGitInspect: true,
-    compact: true,
-    skipSnapshotBuild: true,
-  })
-    .catch((err) => {
+
+  if (!deferHostMetadataOverride) {
+    registerHostMetadataOverride(appLike);
+  }
+
+  function clearLocalCaches() {
+    stateApiInFlight.clear();
+    stateBgSyncInFlight.clear();
+    scopeTodoSummaryCache.clear();
+    installGuardCache = { checkedAt: 0, value: null };
+    cachedAggregateDrift = null;
+    appliedPluginUpdate = null;
+    resetSidecarConversationMetadataCache();
+  }
+
+  return {
+    routes,
+    pages,
+    getRouteManifest: () => Object.freeze(manifest.map((entry) => Object.freeze({ ...entry }))),
+    buildServerInfo,
+    clearLocalCaches,
+    getCachedTodoSummary: (scopeKey) => getCachedScopeTodoSummary(scopeKey),
+    registerHostMetadataOverride,
+    registerDualApi,
+  };
+}
+
+let activeBackgroundLoopHandle = null;
+
+/**
+ * Start background maintenance loops (event-loop lag check, completion sync, watchdog patrol,
+ * and SQLite WAL passive checkpointing) strictly when invoked by the Sidecar runtime entrypoint.
+ */
+export function startThreadsBackgroundLoops({
+  watchdogScheduler = createWatchdogScheduler(),
+  hasActiveForegroundStateSync = () => false,
+  registerExitHook = true,
+} = {}) {
+  let stopped = false;
+  let lastEventLoopTickAt = Date.now();
+  const eventLoopLagTimer = setInterval(() => {
+    const now = Date.now();
+    const lagMs = now - lastEventLoopTickAt - EVENT_LOOP_LAG_CHECK_MS;
+    lastEventLoopTickAt = now;
+    if (lagMs > EVENT_LOOP_LAG_WARN_MS) {
       logSidecarStderr(
-        `[apt sidecar] ERROR: background completion sync failed: ${err?.stack || err?.message || err}`,
+        `[apt sidecar] WARNING: event loop lag ${lagMs}ms (>${EVENT_LOOP_LAG_WARN_MS}ms)`,
       );
+    }
+  }, EVENT_LOOP_LAG_CHECK_MS);
+  eventLoopLagTimer.unref?.();
+
+  // Background watcher: ensures thread completions sync back to Coordinator even when side panel is collapsed
+  let completionSyncInFlight = false;
+  const completionSyncTimer = setInterval(() => {
+    if (
+      completionSyncInFlight ||
+      hasActiveForegroundStateSync() ||
+      hasActiveSyncThreadsInFlight()
+    ) {
+      return;
+    }
+    completionSyncInFlight = true;
+    syncThreads({
+      allWorkspaces: true,
+      backgroundSideEffects: true,
+      skipGitInspect: true,
+      compact: true,
+      skipSnapshotBuild: true,
     })
-    .finally(() => {
-      completionSyncInFlight = false;
-    });
-}, 3500);
-completionSyncTimer.unref?.();
+      .catch((err) => {
+        logSidecarStderr(
+          `[apt sidecar] ERROR: background completion sync failed: ${err?.stack || err?.message || err}`,
+        );
+      })
+      .finally(() => {
+        completionSyncInFlight = false;
+      });
+  }, 3500);
+  completionSyncTimer.unref?.();
 
-// Per-project non-blocking Watchdog patrol scheduler (zero LLM token idle loop)
-watchdogScheduler.start();
-
-// Periodic non-blocking WAL PASSIVE checkpoint (every 5 minutes) to prevent unbounded -wal growth
-const WAL_PASSIVE_CHECKPOINT_INTERVAL_MS = 5 * 60 * 1000;
-const walCheckpointTimer = setInterval(() => {
-  try {
-    checkpointStoreDb('', 'PASSIVE');
-  } catch {
-    // Periodic checkpoint failure is non-fatal
+  // Per-project non-blocking Watchdog patrol scheduler (zero LLM token idle loop)
+  if (watchdogScheduler && typeof watchdogScheduler.start === 'function') {
+    watchdogScheduler.start();
   }
-}, WAL_PASSIVE_CHECKPOINT_INTERVAL_MS);
-walCheckpointTimer.unref?.();
+
+  // Periodic non-blocking WAL PASSIVE checkpoint (every 5 minutes) to prevent unbounded -wal growth
+  const walCheckpointTimer = setInterval(() => {
+    try {
+      checkpointStoreDb('', 'PASSIVE');
+    } catch {
+      // Periodic checkpoint failure is non-fatal
+    }
+  }, WAL_PASSIVE_CHECKPOINT_INTERVAL_MS);
+  walCheckpointTimer.unref?.();
+
+  const stop = ({ closeDb = true } = {}) => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(eventLoopLagTimer);
+    clearInterval(completionSyncTimer);
+    clearInterval(walCheckpointTimer);
+    if (watchdogScheduler && typeof watchdogScheduler.stop === 'function') {
+      watchdogScheduler.stop();
+    }
+    if (closeDb) {
+      try {
+        closeStoreDb('', { checkpoint: 'TRUNCATE' });
+      } catch {
+        // Shutdown checkpoint/close must not throw or affect exit code
+      }
+    }
+  };
+
+  if (registerExitHook) {
+    process.once('exit', () => stop({ closeDb: true }));
+  }
+
+  const handle = { watchdogScheduler, stop };
+  activeBackgroundLoopHandle = handle;
+  return handle;
+}
 
 function shutdownBackgroundLoops() {
-  clearInterval(eventLoopLagTimer);
-  clearInterval(completionSyncTimer);
-  clearInterval(walCheckpointTimer);
-  watchdogScheduler.stop();
+  if (activeBackgroundLoopHandle) {
+    activeBackgroundLoopHandle.stop({ closeDb: true });
+    return;
+  }
   try {
     closeStoreDb('', { checkpoint: 'TRUNCATE' });
   } catch {
     // Shutdown checkpoint/close must not throw or affect exit code
   }
 }
-process.once('exit', shutdownBackgroundLoops);
 
 let processDiagnosticsRegistered = false;
 
@@ -3715,14 +4044,112 @@ export async function getSidecarConversationMetadata(conversationId, options = {
   return flight;
 }
 
-if (isMainModuleEntry()) {
-  registerProcessDiagnostics();
+function isAutostartSuppressed() {
+  return (
+    process.env.APT_SIDECAR_NO_AUTOSTART === '1' ||
+    globalThis.__APT_SIDECAR_NO_AUTOSTART === true
+  );
 }
 
-app.run();
-// Override sidecar_sdk's blocking built-in metadata handler with an async cached LS RPC route after app.run().
-app.api(
-  '/_sidecar/get-conversation-metadata',
-  async (data = {}) => getSidecarConversationMetadata(data?.conversationId || ''),
-  'POST',
-);
+async function tryImportSidecarSdk() {
+  try {
+    return await import('sidecar_sdk');
+  } catch (err) {
+    if (err?.code === 'ERR_MODULE_NOT_FOUND' || err?.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function bootstrapDefaultSidecar(sdkModule = null) {
+  try {
+    assertNodeSqliteRuntime('sidecar');
+  } catch (err) {
+    process.stderr.write(`[apt sidecar] FATAL: ${err?.message || err}\n`);
+    process.exit(1);
+  }
+
+  const sdk = sdkModule || (await import('sidecar_sdk'));
+  const { Response: SdkResponse, SidecarApp } = sdk;
+
+  configureStoreDbRuntime({
+    busyTimeoutMs: 750,
+    slowWriteLogMs: 500,
+    onSlowWrite: ({ elapsedMs, async: isAsync, attempts }) => {
+      logSidecarStderr(
+        `[apt sidecar] WARNING: slow SQLite write transaction (${elapsedMs}ms, async=${Boolean(isAsync)}, attempts=${attempts})`,
+      );
+    },
+  });
+
+  const pluginRoot = resolvePluginRoot();
+  const app = new SidecarApp();
+  const watchdogScheduler = createWatchdogScheduler();
+
+  resolveLsEndpoint();
+
+  try {
+    const initialGuard = inspectPluginInstallGuard({ pluginRoot });
+    if (initialGuard?.hasConflict) {
+      const conflictSummary = (initialGuard.conflicts || [])
+        .map((c) => `${c.dirPath} (enabled=${c.enabled})`)
+        .join(', ');
+      process.stderr.write(
+        `[apt sidecar] WARNING: Duplicate APT / project-threads plugin install detected (${initialGuard.severity}): ${conflictSummary}\n`,
+      );
+    }
+  } catch {
+    // Non-fatal startup guard check
+  }
+
+  let startedGitSha = '';
+  execFile(
+    'git',
+    ['rev-parse', '--short', 'HEAD'],
+    { cwd: pluginRoot, encoding: 'utf8', timeout: 2000, windowsHide: true },
+    (err, stdout) => {
+      if (!err && stdout) {
+        startedGitSha = String(stdout).trim();
+      }
+    },
+  );
+
+  let syncStateProbe = { hasActiveStateSync: () => false };
+  const factory = registerThreadsRoutes(app, {
+    pluginRoot,
+    ResponseCtor: SdkResponse,
+    watchdogScheduler,
+    getStartedGitSha: () => startedGitSha,
+    deferHostMetadataOverride: true,
+    onSyncStateReady: (probe) => {
+      if (probe && typeof probe.hasActiveStateSync === 'function') {
+        syncStateProbe = probe;
+      }
+    },
+  });
+
+  const backgroundLoops = startThreadsBackgroundLoops({
+    watchdogScheduler,
+    hasActiveForegroundStateSync: () => syncStateProbe.hasActiveStateSync(),
+  });
+
+  if (isMainModuleEntry()) {
+    registerProcessDiagnostics();
+  }
+
+  app.run();
+  // Override sidecar_sdk's blocking built-in metadata handler with an async cached LS RPC route after app.run().
+  factory.registerHostMetadataOverride(app);
+  return { app, factory, backgroundLoops };
+}
+
+if (!isAutostartSuppressed()) {
+  const mainEntry = isMainModuleEntry();
+  const sdkMod = await tryImportSidecarSdk();
+  if (sdkMod) {
+    await bootstrapDefaultSidecar(sdkMod);
+  } else if (mainEntry) {
+    await import('sidecar_sdk');
+  }
+}

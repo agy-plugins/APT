@@ -1093,7 +1093,7 @@ test('Issue #10 Sidecar /api/commands, /api/thread_send action/serverInfo harden
   // 1. Static hygiene & API contract checks
   assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*41\s*;/);
   assert.match(mainMjs, /['"]slash_commands['"]/);
-  assert.match(mainMjs, /registerDualApi\(['"]\/api\/commands['"],\s*handleCommands\)/);
+  assert.match(mainMjs, /registerDualApi\(['"]\/api\/commands['"],\s*handleCommands,\s*\{\s*sideEffect:\s*['"]read['"]\s*\}\)/);
   assert.match(mainMjs, /handleThreadSend[\s\S]*?action:\s*res\?\.action\s*\|\|\s*['"]send['"]/);
   assert.match(mainMjs, /handleThreadSend[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*41\s*;/);
