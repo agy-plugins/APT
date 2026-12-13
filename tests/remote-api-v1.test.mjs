@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import test from 'node:test';
 import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 import {
+  acquireScopedOperationLockInDb,
   closeStoreDb,
   openStoreDb,
   upsertCoordinator,
@@ -634,4 +636,255 @@ test('/_r/api/v1/coordinator/send enforces 409 waiting/busy guards, cancel_and_s
   });
   assert.equal(cancelOnline.status, 200);
   assert.equal(cancelOnline.json.canceled, true);
+});
+
+test('Red-team v1 hardening: P1-2 forceMode matrix, P2-3 idempotency sig conflict, P2-4 strict transcript baseline/eq, P2-5 readonly devices, P2-10 client-locked redeem', async (t) => {
+  const { stateDir, convDir, projects } = setupV1Env(t, { projectCount: 1 });
+  const coordId = projects[0].coordId;
+
+  let lsOnline = true;
+  let liveObj = { conversationId: coordId, runState: 'RUN_STATE_WAITING_FOR_USER', isRunning: false };
+  let sendBehavior = 'resolve'; // 'resolve' | 'timeout_substring' | 'timeout_old_continue'
+  let loadTranscriptCall = 0;
+  let throwOnBaselineLoad = false;
+  const sendCalls = [];
+  const cancelCalls = [];
+
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      probeLsOnline: async () => lsOnline,
+      probeCoordinatorLiveState: async () => liveObj,
+      cancelCascadeInvocation: async (cid) => {
+        cancelCalls.push(cid);
+        liveObj = { conversationId: cid, runState: 'RUN_STATE_IDLE', isRunning: false };
+        return { ok: true };
+      },
+      sendUserCascadeMessage: async (cid, msg) => {
+        sendCalls.push({ cid, msg });
+        if (sendBehavior === 'timeout_substring') {
+          const txLogDir = join(convDir, coordId, '.system_generated', 'logs');
+          mkdirSync(txLogDir, { recursive: true });
+          writeFileSync(
+            join(txLogDir, 'transcript.jsonl'),
+            JSON.stringify({
+              step_index: 50,
+              type: 'USER_INPUT',
+              content: `Do NOT ${msg} yet`,
+              created_at: new Date().toISOString(),
+            }) + '\n',
+            { flag: 'a', encoding: 'utf8' },
+          );
+          const err = new Error('RPC timeout');
+          err.isTimeout = true;
+          throw err;
+        }
+        if (sendBehavior === 'timeout_old_continue') {
+          const err = new Error('RPC timeout');
+          err.isTimeout = true;
+          throw err;
+        }
+        return { ok: true };
+      },
+      loadTranscriptSteps: (opts) => {
+        loadTranscriptCall += 1;
+        if (throwOnBaselineLoad && loadTranscriptCall === 1) {
+          throw new Error('EACCES reading baseline transcript');
+        }
+        if (throwOnBaselineLoad && loadTranscriptCall > 1) {
+          return {
+            stamp: 'mock-after',
+            truncatedByTail: false,
+            steps: [
+              {
+                step_index: 5,
+                type: 'USER_INPUT',
+                content: 'Continue',
+                created_at: new Date().toISOString(),
+              },
+            ],
+          };
+        }
+        const txFile = join(convDir, opts.conversationId, '.system_generated', 'logs', 'transcript.jsonl');
+        try {
+          const txt = readFileSync(txFile, 'utf8');
+          const steps = txt.split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+          return { stamp: `s:${steps.length}`, truncatedByTail: false, steps };
+        } catch {
+          return { stamp: '', steps: [] };
+        }
+      },
+    },
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  // P2-10: X-APT-Remote-Client locks clientMode in /auth/redeem
+  const pWebConflict = gateway.authStore.createPairingSession({ hostName: 'H', origin: addr.origin, apiRev: 41, role: 'control' });
+  const webBearerConflict = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/auth/redeem',
+    headers: { 'X-APT-Remote-Client': 'web' },
+    body: { pairToken: pWebConflict.pairToken, clientMode: 'bearer', deviceName: 'EvilWeb' },
+  });
+  assert.equal(webBearerConflict.status, 400);
+  assert.equal(webBearerConflict.json.token, undefined);
+
+  const iosCookieConflict = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/auth/redeem',
+    headers: { 'X-APT-Remote-Client': 'ios' },
+    body: { pairToken: pWebConflict.pairToken, clientMode: 'cookie', deviceName: 'EviliOS' },
+  });
+  assert.equal(iosCookieConflict.status, 400);
+
+  // Pair one control (Bearer) and one readonly (Bearer)
+  const ctrlRedeem = gateway.authStore.redeemPairing({
+    pairToken: pWebConflict.pairToken,
+    deviceName: 'Control iPad',
+    remoteIp: '100.64.0.10',
+    userAgent: 'APT-Control/1.0',
+  });
+  const pRo = gateway.authStore.createPairingSession({ hostName: 'H', origin: addr.origin, apiRev: 41, role: 'readonly' });
+  const roRedeem = gateway.authStore.redeemPairing({
+    pairToken: pRo.pairToken,
+    deviceName: 'Readonly Viewer',
+    remoteIp: '100.64.0.20',
+    userAgent: 'APT-Viewer/1.0',
+  });
+  const ctrlHdrs = { Authorization: `Bearer ${ctrlRedeem.token}` };
+  const roHdrs = { Authorization: `Bearer ${roRedeem.token}` };
+
+  // P2-5: Readonly GET /_r/api/v1/auth/devices returns ONLY self, hiding sibling IPs/UAs
+  const roDevs = await callJson({ port: addr.port, path: '/_r/api/v1/auth/devices', headers: roHdrs });
+  assert.equal(roDevs.status, 200);
+  assert.equal(roDevs.json.devices.length, 1);
+  assert.equal(roDevs.json.devices[0].id, roRedeem.device.id);
+  const ctrlDevs = await callJson({ port: addr.port, path: '/_r/api/v1/auth/devices', headers: ctrlHdrs });
+  assert.equal(ctrlDevs.json.devices.length, 2);
+
+  // P1-2: WAITING_FOR_USER blocks send_anyway & cancel_and_send; RUNNING blocks send_anyway; UNKNOWN allows send_anyway
+  for (const fm of ['none', 'send_anyway', 'cancel_and_send']) {
+    const res = await callJson({
+      port: addr.port,
+      method: 'POST',
+      path: '/_r/api/v1/coordinator/send',
+      headers: ctrlHdrs,
+      body: { coordinatorId: coordId, clientRequestId: `wait-${fm}`, message: 'Hi', forceMode: fm },
+    });
+    assert.equal(res.status, 409, `WAITING_FOR_USER must block forceMode=${fm}`);
+    assert.equal(res.json.code, 'COORDINATOR_WAITING_FOR_USER');
+    assert.equal(res.json.requiresDesktopApproval, true);
+  }
+  assert.equal(cancelCalls.length, 0);
+  assert.equal(sendCalls.length, 0);
+
+  liveObj = { conversationId: coordId, runState: 'RUN_STATE_RUNNING', isRunning: true };
+  const runningSendAnyway = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: ctrlHdrs,
+    body: { coordinatorId: coordId, clientRequestId: 'run-anyway', message: 'Hi', forceMode: 'send_anyway' },
+  });
+  assert.equal(runningSendAnyway.status, 409, 'Known RUNNING state must reject send_anyway');
+  assert.equal(runningSendAnyway.json.code, 'COORDINATOR_BUSY');
+  assert.equal(sendCalls.length, 0);
+
+  liveObj = null; // UNKNOWN live state
+  const unknownSendAnyway = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: ctrlHdrs,
+    body: { coordinatorId: coordId, clientRequestId: 'unk-anyway', message: 'Proceed unknown', forceMode: 'send_anyway' },
+  });
+  assert.equal(unknownSendAnyway.status, 200);
+  assert.equal(unknownSendAnyway.json.sent, true);
+
+  // P2-3: Reusing same clientRequestId with different message during cooldown returns 409 IDEMPOTENCY_KEY_CONFLICT while preserving original cooldown
+  const sigConflict = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: ctrlHdrs,
+    body: { coordinatorId: coordId, clientRequestId: 'unk-anyway', message: 'Mutated different message!' },
+  });
+  assert.equal(sigConflict.status, 409);
+  assert.equal(sigConflict.json.code, 'IDEMPOTENCY_KEY_CONFLICT');
+
+  const sigSameReplay = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: ctrlHdrs,
+    body: { coordinatorId: coordId, clientRequestId: 'unk-anyway', message: 'Proceed unknown' },
+  });
+  assert.equal(sigSameReplay.status, 200);
+  assert.equal(sigSameReplay.json.idempotentReplay, true);
+
+  // P2-4: Substring match rejected + baseline failure fails closed (504)
+  liveObj = { conversationId: coordId, runState: 'RUN_STATE_IDLE', isRunning: false };
+  sendBehavior = 'timeout_substring';
+  const substrRes = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: ctrlHdrs,
+    body: { coordinatorId: coordId, clientRequestId: 'req-substr', message: 'Continue' },
+  });
+  assert.equal(substrRes.status, 504, 'Substring in transcript must NOT be accepted as full-message match');
+  assert.equal(substrRes.json.verifiedDelivered, false);
+
+  loadTranscriptCall = 0;
+  throwOnBaselineLoad = true;
+  sendBehavior = 'timeout_old_continue';
+  const baseFailRes = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: ctrlHdrs,
+    body: { coordinatorId: coordId, clientRequestId: 'req-base-fail', message: 'Continue' },
+  });
+  assert.equal(baseFailRes.status, 504, 'Unavailable baseline must fail closed on timeout');
+  assert.equal(baseFailRes.json.verifiedDelivered, false);
+
+  // P2-3 active in-flight lock signature conflict vs duplicate in-flight check
+  const inflightMsg = 'Original inflight message';
+  const expectedSig = createHash('sha256').update(`${coordId}\0${inflightMsg}`, 'utf8').digest('hex').slice(0, 24);
+  acquireScopedOperationLockInDb(openStoreDb(stateDir), {
+    lockKind: 'remote_coord_send',
+    lockKey: `${coordId}:inflight-1`,
+    ownerPid: process.pid,
+    claimToken: 'active-claim-1',
+    meta: { sig: expectedSig },
+    ttlMs: 30_000,
+    pidGraceMs: 0,
+  });
+
+  const activeDupRes = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: ctrlHdrs,
+    body: { coordinatorId: coordId, clientRequestId: 'inflight-1', message: inflightMsg },
+  });
+  assert.equal(activeDupRes.status, 409);
+  assert.equal(activeDupRes.json.code, 'DUPLICATE_IN_FLIGHT');
+
+  const activeConflictRes = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: ctrlHdrs,
+    body: { coordinatorId: coordId, clientRequestId: 'inflight-1', message: 'Different inflight message' },
+  });
+  assert.equal(activeConflictRes.status, 409);
+  assert.equal(activeConflictRes.json.code, 'IDEMPOTENCY_KEY_CONFLICT');
 });

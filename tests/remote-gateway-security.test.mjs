@@ -11,7 +11,9 @@ import { openStoreDb, closeStoreDb, upsertCoordinator, upsertThreadInDb } from '
 import { resetLsEndpointCache } from '../lib/ls-client.mjs';
 import { normalizeKey, resetStorePerfCaches } from '../lib/store.mjs';
 import {
+  computeBootScriptSha256FromHtml,
   createRemoteGateway,
+  REDEEM_MAX_BODY_BYTES,
   REMOTE_BLOCKED_ROUTES,
   validateRemoteGatewayConfig,
 } from '../lib/remote/gateway.mjs';
@@ -665,13 +667,18 @@ test('Gateway blocks all write-GETs with 405, enforces remote hard-block list 40
     assert.equal(res.headers.allow, 'POST');
   }
 
-  // 2. Remote hard-block list returns 403 even for control tokens
+  // 2. Remote hard-block list returns 403 even for control tokens (including P2-2 draft SSH/CLI probe routes)
   for (const blockedPath of [
     '/api/codex_install',
     '/api/update_apply',
     '/api/update_check',
     '/api/hot_reload',
     '/api/memory_migrate',
+    '/api/claude_probe',
+    '/api/claude_probe_get',
+    '/api/claude_ssh_preview',
+    '/api/codex_probe',
+    '/api/codex_probe_get',
     '/api/remote_access',
     '/api/remote_access_pair',
     '/api/remote_access/revoke',
@@ -769,6 +776,10 @@ test('Gateway blocks all write-GETs with 405, enforces remote hard-block list 40
     '/api/external_codex_sessions',
     '/api/claude_probe',
     '/api/codex_probe',
+    '/api/settings',
+    '/api/settings_get',
+    '/api/coordinator_candidates',
+    '/api/coordinator_candidates_get',
     '/api/update_status',
   ]) {
     const res = await rawHttpRequest({
@@ -827,10 +838,11 @@ test('Gateway blocks all write-GETs with 405, enforces remote hard-block list 40
   });
   assert.equal(oversizedAttach.status, 413);
 
-  // Security headers & dynamic boot script SHA-256 CSP on `/`
+  // Security headers & dynamic boot script SHA-256 CSP on `/` (CRLF-normalized per HTML5 spec)
   const htmlIndex = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'index.html'), 'utf8');
   const scriptMatch = htmlIndex.match(/<script\s+id=["']pt-client-boot["'][^>]*>([\s\S]*?)<\/script>/i);
-  const expectedBootHash = createHash('sha256').update(scriptMatch[1], 'utf8').digest('base64');
+  const normalizedBootScript = scriptMatch[1].replace(/\r\n?/g, '\n');
+  const expectedBootHash = createHash('sha256').update(normalizedBootScript, 'utf8').digest('base64');
 
   const rootPage = await rawHttpRequest({
     port: addr.port,
@@ -876,4 +888,331 @@ test('Gateway blocks all write-GETs with 405, enforces remote hard-block list 40
   await closedPromise;
   assert.equal(gateway.isRunning(), false);
   assert.equal(keepAliveSock.destroyed, true);
+});
+
+test('Red-team hardening: P0-1 scope alias bypass, P1-1 auth-before-body & unauth flood, P1-3 CRLF CSP, P2-1/P2-7/P2-8', async (t) => {
+  const { tempRoot, stateDir, repoDir, unregDir, coordId, thrConvId } = setupGatewayEnv(t, 'pt-gw-r1-');
+  const db = openStoreDb(stateDir);
+  const repo2Dir = join(tempRoot, 'registered-repo-2');
+  mkdirSync(repo2Dir, { recursive: true });
+  execFileSync('git', ['init', '-b', 'main'], { cwd: repo2Dir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo2Dir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo2Dir, stdio: 'ignore' });
+  writeFileSync(join(repo2Dir, 'README.md'), '# Repo 2\n', 'utf8');
+  execFileSync('git', ['add', 'README.md'], { cwd: repo2Dir, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: repo2Dir, stdio: 'ignore' });
+
+  const nowIso = new Date().toISOString();
+  const scopeKey1 = normalizeKey(repoDir);
+  const scopeKey2 = normalizeKey(repo2Dir);
+  upsertCoordinator(db, scopeKey2, {
+    key: scopeKey2,
+    conversationId: 'coord-gw-registered-2',
+    projectId: 'proj-gw-2',
+    projectName: 'Gateway Demo 2',
+    workspacePath: repo2Dir,
+    repoRoot: repo2Dir,
+    defaultBranch: 'main',
+    title: '[Coordinator] Gateway Demo 2',
+    boundAt: nowIso,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  upsertThreadInDb(db, {
+    threadId: 'thr-proj2-1',
+    localId: 'thr-009',
+    projectSeq: 1,
+    workspaceKey: scopeKey2,
+    projectId: 'proj-gw-2',
+    coordinatorId: 'coord-gw-registered-2',
+    conversationId: 'conv-proj2-thr-1',
+    title: 'Project 2 worker',
+    engine: 'codex',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+
+  // Create fake pluginRoot with CRLF index.html to test P1-3 end-to-end
+  const fakePluginRoot = join(tempRoot, 'fake-plugin');
+  mkdirSync(join(fakePluginRoot, 'sidecars', 'threads'), { recursive: true });
+  const lfHtml = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'index.html'), 'utf8').replace(/\r\n?/g, '\n');
+  const crlfHtml = lfHtml.replace(/\n/g, '\r\n');
+  writeFileSync(join(fakePluginRoot, 'sidecars', 'threads', 'index.html'), crlfHtml, 'utf8');
+  assert.equal(
+    computeBootScriptSha256FromHtml(lfHtml),
+    computeBootScriptSha256FromHtml(crlfHtml),
+    'CRLF vs LF index.html must produce identical CSP SHA-256 hash',
+  );
+
+  // Copy real assets so static page routes work cleanly
+  const cssSrc = join(REPO_ROOT, 'sidecars', 'threads', 'theme.css');
+  const appSrc = join(REPO_ROOT, 'sidecars', 'threads', 'app.js');
+  writeFileSync(join(fakePluginRoot, 'sidecars', 'threads', 'theme.css'), readFileSync(cssSrc));
+  writeFileSync(join(fakePluginRoot, 'sidecars', 'threads', 'app.js'), readFileSync(appSrc));
+
+  const ls = await startTrackedMockLs(t);
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'mock-ls-csrf';
+  resetLsEndpointCache();
+
+  const gateway = createRemoteGateway({
+    stateDir,
+    pluginRoot: REPO_ROOT,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    unauthRateLimitMax: 25,
+    apiV1Deps: {
+      probeLsOnline: async () => true,
+    },
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  const statusInfo = gateway.getStatus();
+  assert.equal(statusInfo.headersTimeoutMs, 15_000);
+  assert.equal(statusInfo.requestTimeoutMs, 30_000);
+  assert.equal(statusInfo.keepAliveTimeoutMs, 10_000);
+  assert.equal(statusInfo.maxConnections, 128);
+
+  const pairCtrl = gateway.authStore.createPairingSession({
+    hostName: 'LocalHost',
+    origin: addr.origin,
+    apiRev: 41,
+    role: 'control',
+  });
+  const ctrlRedeem = gateway.authStore.redeemPairing({ pairToken: pairCtrl.pairToken, deviceName: 'Control' });
+  const ctrlAuth = { Host: `127.0.0.1:${addr.port}`, Authorization: `Bearer ${ctrlRedeem.token}` };
+
+  const pairRo = gateway.authStore.createPairingSession({
+    hostName: 'LocalHost',
+    origin: addr.origin,
+    apiRev: 41,
+    role: 'readonly',
+  });
+  const roRedeem = gateway.authStore.redeemPairing({ pairToken: pairRo.pairToken, deviceName: 'Readonly' });
+  const roAuth = { Host: `127.0.0.1:${addr.port}`, Authorization: `Bearer ${roRedeem.token}` };
+
+  // P0-1: Conflicting workspace/workspacePath and workspaceKey/scopeKey rejected on BOTH /api/init & /api/state (control & readonly)
+  for (const [method, path, hdrs, body] of [
+    ['POST', '/api/init', { ...ctrlAuth, 'Content-Type': 'application/json' }, { workspacePath: repoDir, workspace: unregDir }],
+    ['POST', '/api/init', { ...ctrlAuth, 'Content-Type': 'application/json' }, { workspace: repoDir, workspacePath: repo2Dir }],
+    ['POST', '/api/init', { ...ctrlAuth, 'Content-Type': 'application/json' }, { workspaceKey: scopeKey1, scopeKey: scopeKey2 }],
+    ['GET', `/api/state?workspace=${encodeURIComponent(unregDir)}&workspacePath=${encodeURIComponent(repoDir)}`, ctrlAuth, null],
+    ['GET', `/api/state?workspace=${encodeURIComponent(unregDir)}&workspacePath=${encodeURIComponent(repoDir)}`, roAuth, null],
+    ['GET', `/api/state?workspaceKey=${encodeURIComponent(scopeKey1)}&scopeKey=${encodeURIComponent(scopeKey2)}`, roAuth, null],
+  ]) {
+    const res = await rawHttpRequest({ port: addr.port, method, path, headers: hdrs, body });
+    assert.equal(res.status, 403, `Expected 403 alias mismatch for ${method} ${path}`);
+    assert.equal(res.json.errorCode, 'forbidden_scope_alias_mismatch');
+  }
+
+  // P0-1 canonical alias unification: passing workspacePath with empty workspace unifies both cleanly on POST /api/init
+  const unifiedInit = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/init',
+    headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+    body: { workspacePath: repoDir, workspace: '' },
+  });
+  assert.equal(unifiedInit.status, 200);
+  assert.equal(unifiedInit.json.ok, true);
+
+  // P2-1: Cross-project threadId rejected even with valid registered workspacePath, plus remote worktreePath rejected
+  const crossThrSend = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/thread_send',
+    headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+    body: { workspacePath: repoDir, threadId: 'thr-proj2-1', message: 'hi' },
+  });
+  assert.equal(crossThrSend.status, 403);
+  assert.equal(crossThrSend.json.errorCode, 'forbidden_cross_project');
+
+  const crossThrRead = await rawHttpRequest({
+    port: addr.port,
+    path: `/api/thread_messages?workspace=${encodeURIComponent(repoDir)}&threadId=thr-proj2-1`,
+    headers: roAuth,
+  });
+  assert.equal(crossThrRead.status, 403);
+  assert.equal(crossThrRead.json.errorCode, 'forbidden_cross_project');
+
+  const wtPathBlocked = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/dispatch',
+    headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+    body: { workspacePath: repoDir, title: 'x', taskPrompt: 'y', worktreePath: 'C:\\evil\\wt' },
+  });
+  assert.equal(wtPathBlocked.status, 403);
+  assert.equal(wtPathBlocked.json.errorCode, 'forbidden_worktree_path');
+
+  // P2-8: UNC & Windows device paths rejected before any filesystem access
+  for (const unsafePath of [
+    '\\\\192.168.1.99\\share\\repo',
+    '//evil-smb.local/share/repo',
+    '\\\\.\\pipe\\apt-pipe',
+    '\\\\?\\C:\\Windows\\System32',
+    'file://192.168.1.99/share/repo',
+  ]) {
+    const res = await rawHttpRequest({
+      port: addr.port,
+      method: 'POST',
+      path: '/api/init',
+      headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+      body: { workspacePath: unsafePath },
+    });
+    assert.equal(res.status, 403, `Expected 403 for unsafe UNC/device path ${unsafePath}`);
+    assert.equal(res.json.errorCode, 'forbidden_unsafe_path');
+  }
+
+  // P2-7: Pre-normalization traversal / encoded dots / backslashes rejected directly
+  for (const badRawPath of [
+    '/%2e%2e/etc/passwd',
+    '/api/%2E%2E/secret',
+    '/api/%5c../state',
+    '/api/../api/state',
+  ]) {
+    const res = await new Promise((resolvePromise, rejectPromise) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port: addr.port,
+          method: 'GET',
+          path: badRawPath,
+          headers: ctrlAuth,
+          agent: false,
+        },
+        (r) => {
+          const chunks = [];
+          r.on('data', (c) => chunks.push(c));
+          r.on('end', () => resolvePromise({ status: r.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+        },
+      );
+      req.on('error', rejectPromise);
+      req.end();
+    });
+    assert.equal(res.status, 400, `Expected 400 for pre-norm traversal URL ${badRawPath}`);
+  }
+
+  // P1-1: Auth/role/blocked checks reject BEFORE buffering oversized body, and /auth/redeem caps at REDEEM_MAX_BODY_BYTES (16KB)
+  const unauthBig = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/thread_send',
+    headers: { Host: `127.0.0.1:${addr.port}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pad: 'x'.repeat(300 * 1024) }),
+  });
+  assert.equal(unauthBig.status, 401, 'Unauthenticated oversized request must reject 401 before buffering body');
+
+  const roBig = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/thread_send',
+    headers: { ...roAuth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pad: 'x'.repeat(300 * 1024) }),
+  });
+  assert.equal(roBig.status, 403, 'Readonly oversized POST must reject 403 before 12MB attach limit');
+
+  const blockedBig = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/hot_reload',
+    headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pad: 'x'.repeat(300 * 1024) }),
+  });
+  assert.equal(blockedBig.status, 403, 'Hard-blocked route must reject 403 before 256KB body read');
+
+  assert.equal(REDEEM_MAX_BODY_BYTES, 16 * 1024);
+  const bigRedeem = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/auth/redeem',
+    headers: {
+      Host: `127.0.0.1:${addr.port}`,
+      'Content-Type': 'application/json',
+      'X-APT-Remote-Client': 'ios',
+    },
+    body: JSON.stringify({ pairToken: 'x'.repeat(40), pad: 'a'.repeat(20 * 1024) }),
+  });
+  assert.equal(bigRedeem.status, 413);
+
+  // Also test genuine CRLF index.html served from fakePluginRoot passes CSP hash equality
+  const gwCrlf = createRemoteGateway({
+    stateDir,
+    pluginRoot: fakePluginRoot,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+  });
+  const crlfAddr = await gwCrlf.start();
+  t.after(() => gwCrlf.stop());
+  const crlfRoot = await rawHttpRequest({
+    port: crlfAddr.port,
+    path: '/',
+    headers: { Host: `127.0.0.1:${crlfAddr.port}`, Authorization: `Bearer ${ctrlRedeem.token}` },
+  });
+  assert.equal(crlfRoot.status, 200);
+  const expectedNormalizedCspHash = computeBootScriptSha256FromHtml(lfHtml);
+  assert.ok(String(crlfRoot.headers['content-security-policy'] || '').includes(`'sha256-${expectedNormalizedCspHash}'`));
+
+  // P1-1 & P2-9: Unauthenticated flood limiter blocks BEFORE audit disk write & authStore DB lookup
+  const auditPath = gwCrlf.auditLogger.getPath();
+  const auditBeforeFlood = readFileSync(auditPath, 'utf8').trim().split('\n').filter(Boolean).length;
+  let verifyCalls = 0;
+  const origVerify = gwCrlf.authStore.verifyDeviceToken;
+  const spyGateway = createRemoteGateway({
+    stateDir: join(tempRoot, 'flood-state'),
+    pluginRoot: REPO_ROOT,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    unauthRateLimitMax: 2,
+    authStore: Object.assign(Object.create(gwCrlf.authStore), {
+      verifyDeviceToken(...args) {
+        verifyCalls += 1;
+        return origVerify(...args);
+      },
+    }),
+  });
+  mkdirSync(join(tempRoot, 'flood-state'), { recursive: true });
+  const floodAddr = await spyGateway.start();
+  t.after(() => spyGateway.stop());
+  const floodAuditPath = spyGateway.auditLogger.getPath();
+
+  const b1 = await rawHttpRequest({
+    port: floodAddr.port,
+    path: '/_r/api/v1/summary',
+    headers: { Host: `127.0.0.1:${floodAddr.port}`, Authorization: 'Bearer aptr_bad_token_123456789012345678901234' },
+  });
+  const b2 = await rawHttpRequest({
+    port: floodAddr.port,
+    path: '/_r/api/v1/summary',
+    headers: { Host: `127.0.0.1:${floodAddr.port}`, Authorization: 'Bearer aptr_bad_token_123456789012345678901234' },
+  });
+  const b3 = await rawHttpRequest({
+    port: floodAddr.port,
+    path: '/_r/api/v1/summary',
+    headers: { Host: `127.0.0.1:${floodAddr.port}`, Authorization: 'Bearer aptr_bad_token_123456789012345678901234' },
+  });
+  const b4 = await rawHttpRequest({
+    port: floodAddr.port,
+    path: '/_r/api/v1/summary',
+    headers: { Host: `127.0.0.1:${floodAddr.port}` },
+  });
+  assert.equal(b1.status, 401);
+  assert.equal(b2.status, 401);
+  assert.equal(b3.status, 429);
+  assert.equal(b4.status, 429);
+  assert.equal(verifyCalls, 2, 'Blocked 3rd/4th flood requests must skip authStore.verifyDeviceToken');
+  const auditCountAfterFlood = readFileSync(floodAuditPath, 'utf8').trim().split('\n').filter(Boolean).length;
+  assert.equal(auditCountAfterFlood, 2, '429 flood drops must not append lines to audit.jsonl');
+  void auditBeforeFlood;
+  void coordId;
+  void thrConvId;
 });

@@ -18,6 +18,7 @@ import {
   formatClearSessionCookie,
   formatSessionCookie,
   getRemoteAuthDbPath,
+  getRemotePepperFilePath,
   MAX_SHORT_CODE_ATTEMPTS,
   resolveCookiePolicy,
 } from '../lib/remote/auth.mjs';
@@ -244,7 +245,15 @@ function decodeQrMatrixRoundTrip(matrixObj) {
     return v;
   };
   const mode = readBits(4);
-  assert.equal(mode, 0b0100, 'Mode indicator must be Byte (0100)');
+  if (mode === 0b0111) {
+    // ECI 26 (UTF-8): 4-bit mode 0111 + 8-bit designator 26, followed by Byte mode 0100
+    const eciDesignator = readBits(8);
+    assert.equal(eciDesignator, 26, 'Expected ECI designator 26 (UTF-8)');
+    const nextMode = readBits(4);
+    assert.equal(nextMode, 0b0100, 'Byte mode (0100) must follow ECI 26 header');
+  } else {
+    assert.equal(mode, 0b0100, 'Mode indicator must be Byte (0100)');
+  }
   const charCount = readBits(version <= 9 ? 8 : 16);
   const outBytes = Buffer.alloc(charCount);
   for (let i = 0; i < charCount; i++) outBytes[i] = readBits(8);
@@ -310,13 +319,21 @@ test('Auth store enforces anti-symlink guards, 0o600/0o700 permissions, pepper i
   assert.equal(redeemed.ok, true);
   assert.match(redeemed.token, /^aptr_[A-Za-z0-9_-]{40,}$/);
 
+  assert.equal(store.pepperPath, getRemotePepperFilePath(store.dbPath));
+  assert.equal(existsSync(store.pepperPath), true);
+  assert.match(readFileSync(store.pepperPath, 'utf8').trim(), /^[0-9a-f]{64}$/);
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(store.pepperPath).mode & 0o777, 0o600);
+  }
+
   const rawDb = new DatabaseSync(store.dbPath, { readOnly: true });
   t.after(() => rawDb.close());
   const metaRow = rawDb.prepare("SELECT value FROM auth_meta WHERE key = 'pepper'").get();
-  assert.match(metaRow.value, /^[0-9a-f]{64}$/);
+  assert.equal(metaRow, undefined, 'Server pepper must NOT co-locate inside auth.db auth_meta table');
   const devRow = rawDb.prepare('SELECT * FROM devices WHERE id = ?').get(redeemed.device.id);
   assert.notEqual(devRow.token_hash, redeemed.token);
   assert.match(devRow.token_hash, /^[0-9a-f]{64}$/);
+  assert.ok(Number(devRow.expires_at) > Date.now());
 
   const listed = store.listDevices();
   assert.equal(listed.length, 1);
@@ -620,5 +637,87 @@ test('Zero-dependency QR encoder generates ISO/IEC 18004 compliant matrices & SV
       assert.equal(svg.includes('<script'), false);
       assert.equal(/https?:\/\//i.test(svg.replace('http://www.w3.org/2000/svg', '')), false);
     }
+  }
+});
+
+test('P2-6 & P2-10: Ancestor-chain symlink checks, legacy pepper migration, device token expiry, and UTF-8 ECI 26 QR', (t) => {
+  const { tempRoot, stateDir } = setupEnv(t, 'pt-remote-p2-auth-');
+
+  // 1. Multi-level ancestor symlink rejection on authDbPath & auditLogPath
+  const outsideTarget = join(tempRoot, 'outside-ancestor');
+  mkdirSync(join(outsideTarget, 'nested', 'deep'), { recursive: true });
+  const linkAncestor = join(tempRoot, 'ancestor-link');
+  let ancLinkCreated = false;
+  try {
+    symlinkSync(outsideTarget, linkAncestor, process.platform === 'win32' ? 'junction' : 'dir');
+    ancLinkCreated = true;
+  } catch {
+    ancLinkCreated = false;
+  }
+  if (ancLinkCreated) {
+    assert.throws(
+      () => createRemoteAuthStore({ authDbPath: join(linkAncestor, 'nested', 'deep', 'auth.db') }),
+      /Unsafe remote auth ancestor|symbolic link/i,
+    );
+    assert.throws(
+      () => createAuditLogger({ auditLogPath: join(linkAncestor, 'nested', 'deep', 'audit.jsonl') }),
+      /Unsafe remote audit ancestor|symbolic link/i,
+    );
+  }
+
+  // 2. Smooth migration of legacy auth_meta('pepper') out of auth.db into 0o600 .pepper key file
+  const migDir = join(tempRoot, 'legacy-mig');
+  mkdirSync(migDir, { recursive: true });
+  const legacyDbPath = join(migDir, 'auth.db');
+  const legacyPepper = 'ab'.repeat(32);
+  const seedDb = new DatabaseSync(legacyDbPath);
+  seedDb.exec(`
+    CREATE TABLE auth_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    INSERT INTO auth_meta (key, value, created_at, updated_at) VALUES ('pepper', '${legacyPepper}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+  `);
+  seedDb.close();
+
+  const migratedStore = createRemoteAuthStore({ authDbPath: legacyDbPath });
+  t.after(() => migratedStore.close());
+  assert.equal(readFileSync(migratedStore.pepperPath, 'utf8').trim(), legacyPepper);
+  const checkDb = new DatabaseSync(legacyDbPath, { readOnly: true });
+  t.after(() => checkDb.close());
+  assert.equal(checkDb.prepare("SELECT value FROM auth_meta WHERE key = 'pepper'").get(), undefined);
+
+  // 3. Device token expiration (expires_at enforcement)
+  let nowMs = 1_760_000_000_000;
+  const ttlStore = createRemoteAuthStore({
+    stateDir,
+    nowFn: () => nowMs,
+    deviceTokenTtlMs: 30_000,
+  });
+  t.after(() => ttlStore.close());
+  const p = ttlStore.createPairingSession({ hostName: 'Host', origin: 'https://h.ts.net', apiRev: 41 });
+  const r = ttlStore.redeemPairing({ pairToken: p.pairToken, deviceName: 'ExpiringPhone' });
+  assert.ok(r.device.expiresAt);
+  assert.ok(ttlStore.verifyDeviceToken(r.token));
+
+  nowMs += 31_000;
+  assert.equal(ttlStore.verifyDeviceToken(r.token), null, 'Expired device token must fail closed');
+  const authAfterExp = authenticateRequest(
+    { headers: { authorization: `Bearer ${r.token}` } },
+    { authStore: ttlStore, cookiePolicy: resolveCookiePolicy({ publicOrigin: 'https://h.ts.net' }) },
+  );
+  assert.equal(authAfterExp.authenticated, false);
+
+  // 4. Non-ASCII UTF-8 QR payload includes ISO/IEC 18004 ECI 26 header and decodes round-trip cleanly
+  const utf8Json = JSON.stringify({
+    v: 1,
+    hostName: '研发主机-Studio',
+    origin: 'https://dev-host.ts.net:47821',
+    pairToken: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_-',
+    apiRev: 41,
+  });
+  for (const ecc of ['L', 'M']) {
+    const mat = encodeQrMatrix(utf8Json, { ecc });
+    const decoded = decodeQrMatrixRoundTrip(mat);
+    assert.equal(decoded, utf8Json);
+    const svg = renderQrSvg(utf8Json, { ecc });
+    assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
   }
 });
