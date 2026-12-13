@@ -65,7 +65,7 @@ function makeIsolatedEnv(t, prefix = 'pt-inflight-xproc-') {
     removeTestTempDir(root);
   });
 
-  return { root, geminiDir, appDataDir, stateDir, dbPath: join(stateDir, DB_FILENAME) };
+  return { t, root, geminiDir, appDataDir, stateDir, dbPath: join(stateDir, DB_FILENAME) };
 }
 
 function seedSqliteDb(stateDir, reg) {
@@ -226,7 +226,20 @@ function startMockLs(t, handler) {
   });
 }
 
-function spawnStoreCall(env, { fnName, arg, extraEnv = {} }) {
+function withTimeout(promise, ms = 15_000, label = 'async operation') {
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Timed out after ${ms}ms waiting for ${label}`));
+    }, ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+function spawnStoreCall(env, { fnName, arg, extraEnv = {}, t = null, timeoutMs = 15_000 }) {
   const script = `
     const store = await import(${JSON.stringify(STORE_URL)});
     try {
@@ -254,14 +267,16 @@ function spawnStoreCall(env, { fnName, arg, extraEnv = {} }) {
   });
   let stdout = '';
   let stderr = '';
+  let exited = false;
   child.stdout.on('data', (d) => {
     stdout += d;
   });
   child.stderr.on('data', (d) => {
     stderr += d;
   });
-  const done = new Promise((resolveDone) => {
+  const rawDone = new Promise((resolveDone) => {
     child.on('close', (code, signal) => {
+      exited = true;
       let parsed = null;
       try {
         parsed = stdout.trim() ? JSON.parse(stdout.trim()) : null;
@@ -270,6 +285,28 @@ function spawnStoreCall(env, { fnName, arg, extraEnv = {} }) {
       }
       resolveDone({ code, signal, stdout, stderr, parsed, pid: child.pid });
     });
+  });
+  const testCtx = t || env?.t;
+  if (testCtx && typeof testCtx.after === 'function') {
+    testCtx.after(async () => {
+      if (exited || child.exitCode !== null || child.signalCode !== null) return;
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // Already exited
+      }
+      await Promise.race([rawDone, new Promise((r) => setTimeout(r, 1500))]);
+    });
+  }
+  const done = withTimeout(rawDone, timeoutMs, `child ${fnName}`).catch((err) => {
+    if (!exited && child.exitCode === null && child.signalCode === null) {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // Ignore cleanup kill error
+      }
+    }
+    throw err;
   });
   return { child, done };
 }
@@ -472,7 +509,11 @@ test('1. SQLite dual-connection primitives: acquire/cooldown/restore, dead-PID r
   // Kill real holder child and verify immediate dead-PID reclaim
   const deadPid = aliveHolder.pid;
   aliveHolder.kill('SIGKILL');
-  await new Promise((r) => aliveHolder.once('close', r));
+  await withTimeout(
+    new Promise((r) => aliveHolder.once('close', r)),
+    15_000,
+    'aliveHolder exit',
+  );
 
   acquireScopedOperationLockInDb(connA, {
     lockKind: 'create_rebind',
@@ -611,7 +652,7 @@ test('2. Real cross-process createAndRebindCoordinator (create_rebind): concurre
     arg: { workspacePath: repoA, coordinatorId: 'conv-coord-a-0' },
     extraEnv: lsEnv,
   });
-  await heldPromise;
+  await withTimeout(heldPromise, 15_000, 'create_rebind held LS CreateConversation');
 
   const activeLocks = queryLocksByKind(env.dbPath, 'create_rebind');
   assert.equal(activeLocks.length, 1);
@@ -696,7 +737,7 @@ test('2. Real cross-process createAndRebindCoordinator (create_rebind): concurre
     arg: { workspacePath: repoA, coordinatorId: secondAlphaId },
     extraEnv: lsEnv,
   });
-  await heldKillPromise;
+  await withTimeout(heldKillPromise, 15_000, 'create_rebind SIGKILL held LS CreateConversation');
   const lockBeforeKill = queryLocksByKind(env.dbPath, 'create_rebind');
   assert.equal(lockBeforeKill.length, 1);
   assert.equal(lockBeforeKill[0].owner_pid, procKill.child.pid);
@@ -1033,7 +1074,7 @@ test('3. Real cross-process requestWorktreeMergeToCoordinator (worktree_merge_re
     arg: { workspacePath: repoA, threadId: 'thr-001', targetBranch: 'dev' },
     extraEnv: childEnv,
   });
-  await lsHeldPromise;
+  await withTimeout(lsHeldPromise, 15_000, 'worktree_merge_request SIGKILL held LS GetConversation');
   const crashRow = queryLocksByKind(env.dbPath, 'worktree_merge_request').find(
     (r) => r.lock_key === lockKeyA1,
   );
@@ -1335,7 +1376,7 @@ test('4. Real cross-process requestBatchArchiveWorktreesToCoordinator (batch_arc
     arg: { workspacePath: repoA, locale: 'zh-CN' },
     extraEnv: childEnv,
   });
-  await lsHeldPromise;
+  await withTimeout(lsHeldPromise, 15_000, 'batch_archive SIGKILL held LS GetConversation');
   const crashRow = queryLocksByKind(env.dbPath, 'batch_archive').find((r) => r.lock_key === keyA);
   assert.equal(crashRow.owner_pid, procCrash.child.pid);
   assert.equal(crashRow.state, 'sending');
