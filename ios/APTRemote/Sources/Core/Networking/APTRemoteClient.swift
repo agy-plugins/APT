@@ -1,0 +1,497 @@
+import Foundation
+
+public struct RawHTTPBridgeResponse: Sendable, Equatable {
+    public let status: Int
+    public let statusText: String
+    public let headers: [String: String]
+    public let bodyData: Data
+
+    public init(status: Int, statusText: String = "", headers: [String: String] = [:], bodyData: Data) {
+        self.status = status
+        self.statusText = statusText
+        self.headers = headers
+        self.bodyData = bodyData
+    }
+}
+
+public protocol APTRemoteClientProtocol: Sendable {
+    func health(origin: URL, hostId: UUID?) async throws -> HealthResponse
+    func redeemPairing(origin: URL, request: RedeemPairingRequest) async throws -> RedeemPairingResponse
+    func fetchSession(host: HostProfile) async throws -> SessionResponse
+    func fetchDevices(host: HostProfile) async throws -> DevicesResponse
+    func revokeDevice(host: HostProfile, request: RevokeDeviceRequest) async throws -> RevokeDeviceResponse
+    func fetchSummary(host: HostProfile) async throws -> HostSummaryResponse
+    func fetchProjects(host: HostProfile, activeCoordinatorId: String?) async throws -> ProjectsResponse
+    func fetchDecisions(host: HostProfile, scopeKey: String?, coordinatorId: String?) async throws -> DecisionsResponse
+    func resolveDecision(host: HostProfile, request: DecisionResolveRequest) async throws -> DecisionResolveResponse
+    func fetchTasks(
+        host: HostProfile,
+        scopeKey: String?,
+        coordinatorId: String?,
+        status: String?,
+        includeArchived: Bool,
+        includeThreads: Bool,
+        taskId: String?
+    ) async throws -> TasksListResponse
+    func dispatchThread(host: HostProfile, request: DispatchThreadRequest) async throws -> DispatchThreadResponse
+    func advanceTodos(host: HostProfile, request: TodoAdvanceRequest) async throws -> TodoAdvanceResponse
+    func fetchCoordinatorMessages(
+        host: HostProfile,
+        scopeKey: String?,
+        coordinatorId: String,
+        limit: Int,
+        refresh: Bool
+    ) async throws -> CoordinatorMessagesResponse
+    func sendCoordinatorMessage(host: HostProfile, request: CoordinatorSendRequest) async throws -> CoordinatorSendResponse
+    func cancelCoordinator(host: HostProfile, request: CoordinatorCancelRequest) async throws -> CoordinatorCancelResponse
+    func fetchTaskDossier(
+        host: HostProfile,
+        scopeKey: String?,
+        coordinatorId: String?,
+        taskId: String
+    ) async throws -> TaskDossierResponse
+    func performTaskAction(host: HostProfile, request: TaskActionRequest) async throws -> TaskActionResponse
+    func performTaskDossierAction(host: HostProfile, request: TaskDossierActionRequest) async throws -> TaskDossierActionResponse
+    func proxyRawRequest(
+        host: HostProfile,
+        relativePathAndQuery: String,
+        method: String,
+        headers: [String: String],
+        bodyData: Data?
+    ) async throws -> RawHTTPBridgeResponse
+}
+
+public actor APTRemoteClient: APTRemoteClientProtocol {
+    private let session: URLSession
+    private let tokenVault: TokenVaultProtocol
+    private let requestTimeoutSec: TimeInterval
+
+    public init(
+        tokenVault: TokenVaultProtocol = KeychainTokenVault(),
+        session: URLSession? = nil,
+        requestTimeoutSec: TimeInterval = 12
+    ) {
+        self.tokenVault = tokenVault
+        self.requestTimeoutSec = requestTimeoutSec
+        if let session {
+            self.session = session
+        } else {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpShouldSetCookies = false
+            config.httpCookieAcceptPolicy = .never
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            config.urlCache = nil
+            config.timeoutIntervalForRequest = requestTimeoutSec
+            config.timeoutIntervalForResource = max(15, requestTimeoutSec * 2)
+            self.session = URLSession(configuration: config)
+        }
+    }
+
+    // MARK: - 1. GET /_r/api/v1/health
+    public func health(origin: URL, hostId: UUID?) async throws -> HealthResponse {
+        var token: String?
+        if let hostId {
+            token = try? tokenVault.loadToken(for: hostId)
+        }
+        return try await sendJSON(
+            originURL: origin,
+            path: "/_r/api/v1/health",
+            method: "GET",
+            queryItems: nil,
+            bearerToken: token,
+            bodyData: nil
+        )
+    }
+
+    // MARK: - 2. POST /_r/api/v1/auth/redeem
+    public func redeemPairing(origin: URL, request: RedeemPairingRequest) async throws -> RedeemPairingResponse {
+        let validOrigin = try OriginSecurityPolicy.validateOrigin(
+            OriginSecurityPolicy.canonicalOriginString(origin)
+        )
+        let body = try encodeStrictJSON(request)
+        return try await sendJSON(
+            originURL: validOrigin,
+            path: "/_r/api/v1/auth/redeem",
+            method: "POST",
+            queryItems: nil,
+            bearerToken: nil,
+            bodyData: body
+        )
+    }
+
+    // MARK: - 3. GET /_r/api/v1/auth/session
+    public func fetchSession(host: HostProfile) async throws -> SessionResponse {
+        try await authenticatedGet(host: host, path: "/_r/api/v1/auth/session")
+    }
+
+    // MARK: - 4. GET /_r/api/v1/auth/devices
+    public func fetchDevices(host: HostProfile) async throws -> DevicesResponse {
+        try await authenticatedGet(host: host, path: "/_r/api/v1/auth/devices")
+    }
+
+    // MARK: - 5. POST /_r/api/v1/auth/revoke
+    public func revokeDevice(host: HostProfile, request: RevokeDeviceRequest) async throws -> RevokeDeviceResponse {
+        try await authenticatedPost(host: host, path: "/_r/api/v1/auth/revoke", body: request)
+    }
+
+    // MARK: - 6. GET /_r/api/v1/summary
+    public func fetchSummary(host: HostProfile) async throws -> HostSummaryResponse {
+        try await authenticatedGet(host: host, path: "/_r/api/v1/summary")
+    }
+
+    // MARK: - 7. GET /_r/api/v1/projects
+    public func fetchProjects(host: HostProfile, activeCoordinatorId: String?) async throws -> ProjectsResponse {
+        var items: [URLQueryItem] = []
+        if let activeCoordinatorId, !activeCoordinatorId.isEmpty {
+            items.append(URLQueryItem(name: "activeCoordinatorId", value: activeCoordinatorId))
+        }
+        return try await authenticatedGet(
+            host: host,
+            path: "/_r/api/v1/projects",
+            queryItems: items.isEmpty ? nil : items
+        )
+    }
+
+    // MARK: - 8. GET /_r/api/v1/decisions
+    public func fetchDecisions(host: HostProfile, scopeKey: String?, coordinatorId: String?) async throws -> DecisionsResponse {
+        let items = buildScopeQueryItems(scopeKey: scopeKey, coordinatorId: coordinatorId)
+        return try await authenticatedGet(
+            host: host,
+            path: "/_r/api/v1/decisions",
+            queryItems: items.isEmpty ? nil : items
+        )
+    }
+
+    // MARK: - 9. POST /_r/api/v1/decisions/resolve
+    public func resolveDecision(host: HostProfile, request: DecisionResolveRequest) async throws -> DecisionResolveResponse {
+        try await authenticatedPost(host: host, path: "/_r/api/v1/decisions/resolve", body: request)
+    }
+
+    // MARK: - 10. GET /_r/api/v1/tasks
+    public func fetchTasks(
+        host: HostProfile,
+        scopeKey: String?,
+        coordinatorId: String?,
+        status: String?,
+        includeArchived: Bool,
+        includeThreads: Bool,
+        taskId: String?
+    ) async throws -> TasksListResponse {
+        var items = buildScopeQueryItems(scopeKey: scopeKey, coordinatorId: coordinatorId)
+        if let status, !status.isEmpty {
+            items.append(URLQueryItem(name: "status", value: status))
+        }
+        items.append(URLQueryItem(name: "includeArchived", value: includeArchived ? "1" : "0"))
+        items.append(URLQueryItem(name: "includeThreads", value: includeThreads ? "1" : "0"))
+        if let taskId, !taskId.isEmpty {
+            items.append(URLQueryItem(name: "taskId", value: taskId))
+        }
+        return try await authenticatedGet(host: host, path: "/_r/api/v1/tasks", queryItems: items)
+    }
+
+    // MARK: - 11. POST /_r/api/v1/dispatch
+    public func dispatchThread(host: HostProfile, request: DispatchThreadRequest) async throws -> DispatchThreadResponse {
+        try await authenticatedPost(host: host, path: "/_r/api/v1/dispatch", body: request)
+    }
+
+    // MARK: - 12. POST /_r/api/v1/todos/advance
+    public func advanceTodos(host: HostProfile, request: TodoAdvanceRequest) async throws -> TodoAdvanceResponse {
+        try await authenticatedPost(host: host, path: "/_r/api/v1/todos/advance", body: request)
+    }
+
+    // MARK: - 13. GET /_r/api/v1/coordinator/messages
+    public func fetchCoordinatorMessages(
+        host: HostProfile,
+        scopeKey: String?,
+        coordinatorId: String,
+        limit: Int = 50,
+        refresh: Bool = false
+    ) async throws -> CoordinatorMessagesResponse {
+        var items = buildScopeQueryItems(scopeKey: scopeKey, coordinatorId: coordinatorId)
+        items.append(URLQueryItem(name: "limit", value: String(min(200, max(1, limit)))))
+        if refresh {
+            items.append(URLQueryItem(name: "refresh", value: "1"))
+        }
+        return try await authenticatedGet(host: host, path: "/_r/api/v1/coordinator/messages", queryItems: items)
+    }
+
+    // MARK: - 14. POST /_r/api/v1/coordinator/send
+    public func sendCoordinatorMessage(host: HostProfile, request: CoordinatorSendRequest) async throws -> CoordinatorSendResponse {
+        try await authenticatedPost(host: host, path: "/_r/api/v1/coordinator/send", body: request)
+    }
+
+    // MARK: - 15. POST /_r/api/v1/coordinator/cancel
+    public func cancelCoordinator(host: HostProfile, request: CoordinatorCancelRequest) async throws -> CoordinatorCancelResponse {
+        try await authenticatedPost(host: host, path: "/_r/api/v1/coordinator/cancel", body: request)
+    }
+
+    // MARK: - 16. GET /_r/api/v1/tasks/dossier
+    public func fetchTaskDossier(
+        host: HostProfile,
+        scopeKey: String?,
+        coordinatorId: String?,
+        taskId: String
+    ) async throws -> TaskDossierResponse {
+        var items = buildScopeQueryItems(scopeKey: scopeKey, coordinatorId: coordinatorId)
+        items.append(URLQueryItem(name: "taskId", value: taskId))
+        return try await authenticatedGet(host: host, path: "/_r/api/v1/tasks/dossier", queryItems: items)
+    }
+
+    // MARK: - 17. POST /_r/api/v1/tasks/action
+    public func performTaskAction(host: HostProfile, request: TaskActionRequest) async throws -> TaskActionResponse {
+        try await authenticatedPost(host: host, path: "/_r/api/v1/tasks/action", body: request)
+    }
+
+    // MARK: - 18. POST /_r/api/v1/tasks/dossier/action
+    public func performTaskDossierAction(host: HostProfile, request: TaskDossierActionRequest) async throws -> TaskDossierActionResponse {
+        try await authenticatedPost(host: host, path: "/_r/api/v1/tasks/dossier/action", body: request)
+    }
+
+    // MARK: - 19. WKWebView 原生代发桥（零明文令牌入 JS）
+    public func proxyRawRequest(
+        host: HostProfile,
+        relativePathAndQuery: String,
+        method: String,
+        headers: [String: String],
+        bodyData: Data?
+    ) async throws -> RawHTTPBridgeResponse {
+        let originURL = try OriginSecurityPolicy.validateOrigin(host.origin)
+        guard let token = try tokenVault.loadToken(for: host.id) else {
+            throw APTRemoteError.missingToken(host.id)
+        }
+        guard relativePathAndQuery.hasPrefix("/") && !relativePathAndQuery.hasPrefix("//") else {
+            throw APTRemoteError.forbidden(code: "invalid_bridge_path", message: "仅允许同源相对路径请求")
+        }
+        let upperMethod = method.uppercased()
+        guard let url = URL(string: relativePathAndQuery, relativeTo: originURL)?.absoluteURL else {
+            throw APTRemoteError.invalidOrigin("无法构造桥接请求 URL")
+        }
+        guard OriginSecurityPolicy.sameOrigin(url, originURL) else {
+            throw APTRemoteError.forbidden(code: "cross_origin_forbidden", message: "严禁跨源代发请求")
+        }
+        // 写请求禁传 URL Query（遵循 gateway.mjs 护栏）
+        if upperMethod != "GET" && upperMethod != "HEAD" {
+            let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            if let qi = comps?.queryItems, !qi.isEmpty {
+                throw APTRemoteError.forbidden(code: "query_override_forbidden", message: "写请求禁止 URL Query 参数")
+            }
+        }
+
+        var req = URLRequest(url: url, timeoutInterval: requestTimeoutSec)
+        req.httpMethod = upperMethod
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("ios", forHTTPHeaderField: "X-APT-Remote-Client")
+        for (k, v) in headers {
+            let lower = k.lowercased()
+            if lower == "origin" || lower == "cookie" || lower == "authorization" || lower == "host" {
+                continue
+            }
+            req.setValue(v, forHTTPHeaderField: k)
+        }
+        if upperMethod != "GET" && upperMethod != "HEAD" {
+            if req.value(forHTTPHeaderField: "Content-Type") == nil {
+                req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            }
+            req.httpBody = bodyData ?? Data("{}".utf8)
+        }
+
+        let (data, response) = try await performDataRequest(req)
+        let httpResp = response as? HTTPURLResponse
+        let status = httpResp?.statusCode ?? 200
+        var respHeaders: [String: String] = [:]
+        if let allHdrs = httpResp?.allHeaderFields {
+            for (k, v) in allHdrs {
+                respHeaders[String(describing: k).lowercased()] = String(describing: v)
+            }
+        }
+        let statusText = HTTPURLResponse.localizedString(forStatusCode: status)
+        return RawHTTPBridgeResponse(status: status, statusText: statusText, headers: respHeaders, bodyData: data)
+    }
+
+    // MARK: - Internal Transport Helpers
+
+    private func buildScopeQueryItems(scopeKey: String?, coordinatorId: String?) -> [URLQueryItem] {
+        var items: [URLQueryItem] = []
+        if let scopeKey, !scopeKey.isEmpty {
+            items.append(URLQueryItem(name: "workspaceKey", value: scopeKey))
+        }
+        if let coordinatorId, !coordinatorId.isEmpty {
+            items.append(URLQueryItem(name: "coordinatorId", value: coordinatorId))
+        }
+        return items
+    }
+
+    private func authenticatedGet<Response: Decodable & Sendable>(
+        host: HostProfile,
+        path: String,
+        queryItems: [URLQueryItem]? = nil
+    ) async throws -> Response {
+        let originURL = try OriginSecurityPolicy.validateOrigin(host.origin)
+        guard let token = try tokenVault.loadToken(for: host.id) else {
+            throw APTRemoteError.missingToken(host.id)
+        }
+        return try await sendJSON(
+            originURL: originURL,
+            path: path,
+            method: "GET",
+            queryItems: queryItems,
+            bearerToken: token,
+            bodyData: nil
+        )
+    }
+
+    private func authenticatedPost<Request: Encodable & Sendable, Response: Decodable & Sendable>(
+        host: HostProfile,
+        path: String,
+        body: Request
+    ) async throws -> Response {
+        let originURL = try OriginSecurityPolicy.validateOrigin(host.origin)
+        guard let token = try tokenVault.loadToken(for: host.id) else {
+            throw APTRemoteError.missingToken(host.id)
+        }
+        let bodyData = try encodeStrictJSON(body)
+        return try await sendJSON(
+            originURL: originURL,
+            path: path,
+            method: "POST",
+            queryItems: nil,
+            bearerToken: token,
+            bodyData: bodyData
+        )
+    }
+
+    private func encodeStrictJSON<T: Encodable & Sendable>(_ value: T) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(value)
+    }
+
+    private func sendJSON<Response: Decodable & Sendable>(
+        originURL: URL,
+        path: String,
+        method: String,
+        queryItems: [URLQueryItem]?,
+        bearerToken: String?,
+        bodyData: Data?
+    ) async throws -> Response {
+        var comps = URLComponents(url: originURL, resolvingAgainstBaseURL: false)!
+        comps.path = path
+        if method != "GET" && method != "HEAD" {
+            // 静态强制护栏：写请求绝不带任何 URL Query 参数
+            assert(queryItems == nil, "Write requests must never include URL query parameters")
+            comps.queryItems = nil
+        } else {
+            comps.queryItems = queryItems
+        }
+
+        guard let requestURL = comps.url else {
+            throw APTRemoteError.invalidOrigin("无法构造请求路径 \(path)")
+        }
+
+        var request = URLRequest(url: requestURL, timeoutInterval: requestTimeoutSec)
+        request.httpMethod = method
+        request.setValue("ios", forHTTPHeaderField: "X-APT-Remote-Client")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let bearerToken, !bearerToken.isEmpty {
+            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        }
+        if method != "GET" && method != "HEAD" {
+            request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            request.httpBody = bodyData ?? Data("{}".utf8)
+        }
+
+        let (data, response) = try await performDataRequest(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw APTRemoteError.transport("非 HTTP 响应")
+        }
+
+        if (200...299).contains(http.statusCode) {
+            do {
+                return try JSONDecoder().decode(Response.self, from: data)
+            } catch {
+                throw APTRemoteError.decodingFailed("\(path): \(error.localizedDescription)")
+            }
+        }
+
+        throw mapErrorResponse(statusCode: http.statusCode, headers: http.allHeaderFields, data: data)
+    }
+
+    private func performDataRequest(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        do {
+            return try await session.data(for: request)
+        } catch let urlErr as URLError {
+            if urlErr.code == .timedOut {
+                throw APTRemoteError.timeout(seconds: Int(requestTimeoutSec))
+            }
+            throw APTRemoteError.transport(urlErr.localizedDescription)
+        } catch {
+            throw APTRemoteError.transport(error.localizedDescription)
+        }
+    }
+
+    private func mapErrorResponse(
+        statusCode: Int,
+        headers: [AnyHashable: Any],
+        data: Data
+    ) -> APTRemoteError {
+        let envelope = try? JSONDecoder().decode(RemoteAPIErrorEnvelope.self, from: data)
+        let code = envelope?.resolvedCode ?? "http_\(statusCode)"
+        let message = envelope?.error ?? HTTPURLResponse.localizedString(forStatusCode: statusCode)
+
+        switch statusCode {
+        case 401:
+            return .unauthorized(code: code, message: message)
+        case 403:
+            if code == "forbidden_readonly" {
+                return .forbiddenReadonly(message: message)
+            }
+            return .forbidden(code: code, message: message)
+        case 409:
+            switch code {
+            case "COORDINATOR_WAITING_FOR_USER":
+                return .coordinatorWaitingForUser(
+                    envelope: envelope ?? RemoteAPIErrorEnvelope(statusCode: 409, code: code, error: message, requiresDesktopApproval: true)
+                )
+            case "COORDINATOR_BUSY":
+                return .coordinatorBusy(
+                    envelope: envelope ?? RemoteAPIErrorEnvelope(statusCode: 409, code: code, error: message, recommendedAction: "cancel_and_send", runState: "UNKNOWN")
+                )
+            case "DUPLICATE_IN_FLIGHT":
+                return .duplicateInFlight(clientRequestId: envelope?.clientRequestId ?? "", message: message)
+            case "IDEMPOTENCY_KEY_CONFLICT":
+                return .idempotencyConflict(clientRequestId: envelope?.clientRequestId ?? "", message: message)
+            case "dossier_conflict":
+                return .dossierConflict(
+                    currentSha256: envelope?.currentSha256,
+                    dossier: envelope?.dossier,
+                    task: envelope?.task,
+                    message: message
+                )
+            default:
+                return .serverError(statusCode: statusCode, code: code, message: message, envelope: envelope)
+            }
+        case 423:
+            return .shortCodeLocked(message: message)
+        case 429:
+            let retryRaw = headers.first { String(describing: $0.key).lowercased() == "retry-after" }?.value
+            let retryInt = Int(String(describing: retryRaw ?? "10")) ?? 10
+            return .rateLimited(retryAfterSec: max(1, retryInt), message: message)
+        case 503:
+            if code == "LS_OFFLINE" {
+                return .lsOffline(message: message, engine: envelope?.engine)
+            }
+            return .serverError(statusCode: statusCode, code: code, message: message, envelope: envelope)
+        case 502, 504:
+            if code == "COORDINATOR_SEND_FAILED" {
+                return .coordinatorSendUncertain(
+                    statusCode: statusCode,
+                    verifiedDelivered: envelope?.verifiedDelivered ?? false,
+                    message: message
+                )
+            }
+            return .serverError(statusCode: statusCode, code: code, message: message, envelope: envelope)
+        default:
+            return .serverError(statusCode: statusCode, code: code, message: message, envelope: envelope)
+        }
+    }
+}

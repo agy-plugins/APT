@@ -1,0 +1,476 @@
+import Foundation
+import UIKit
+import WebKit
+
+public enum BoardNavigationDecision: Equatable, Sendable {
+    case allow
+    case openInSafari(URL)
+    case cancel
+}
+
+public enum BoardSecurityPolicy {
+    public static func effectivePort(scheme: String, explicitPort: Int?) -> Int {
+        if let explicitPort, explicitPort > 0 {
+            return explicitPort
+        }
+        return scheme.lowercased() == "https" ? 443 : 80
+    }
+
+    public static func validateMessageOrigin(
+        isMainFrame: Bool,
+        protocol scheme: String,
+        host: String,
+        port: Int,
+        expectedOrigin: URL
+    ) -> Bool {
+        guard isMainFrame else { return false }
+        guard let expComps = URLComponents(url: expectedOrigin, resolvingAgainstBaseURL: false),
+              let expScheme = expComps.scheme?.lowercased(),
+              let expHost = expComps.host?.lowercased(),
+              !expHost.isEmpty else {
+            return false
+        }
+        let cleanScheme = scheme.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanHost = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard cleanScheme == expScheme, cleanHost == expHost else {
+            return false
+        }
+        let msgEffectivePort = effectivePort(scheme: cleanScheme, explicitPort: port > 0 ? port : nil)
+        let expEffectivePort = effectivePort(scheme: expScheme, explicitPort: expComps.port)
+        return msgEffectivePort == expEffectivePort
+    }
+
+    public static func decideNavigationPolicy(url: URL?, targetOrigin: URL) -> BoardNavigationDecision {
+        guard let url else { return .cancel }
+        let scheme = (url.scheme ?? "").lowercased()
+        guard scheme == "http" || scheme == "https" else {
+            return .cancel
+        }
+
+        if OriginSecurityPolicy.sameOrigin(url, targetOrigin) {
+            let raw = url.absoluteString.lowercased()
+            let path = url.path
+            if raw.contains("%2e") || raw.contains("..") || path.contains("..") {
+                return .cancel
+            }
+            if path == "/_r/shell" || path == "/_r/shell.html" {
+                return .cancel
+            }
+            return .allow
+        }
+
+        return .openInSafari(url)
+    }
+
+    public static func normalizeDisplayPath(from rawTarget: String) -> String {
+        let trimmed = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if trimmed.hasPrefix("file:///") {
+            let dropped = String(trimmed.dropFirst("file:///".count))
+            let decoded = dropped.removingPercentEncoding ?? dropped
+            if decoded.count >= 2 {
+                let second = decoded[decoded.index(after: decoded.startIndex)]
+                if second == ":" {
+                    return decoded
+                }
+            }
+            return "/\(decoded)"
+        }
+        return trimmed
+    }
+
+    public static func buildBootstrapScriptSource(
+        hostId: UUID,
+        hostName: String,
+        role: RemoteRole,
+        initialWorkspace: String,
+        initialConversationId: String,
+        themePayload: [String: Any]
+    ) -> String {
+        let config: [String: Any] = [
+            "hostId": hostId.uuidString,
+            "hostName": hostName,
+            "role": role.rawValue,
+            "initialWorkspace": initialWorkspace,
+            "initialConversationId": initialConversationId,
+            "theme": themePayload,
+        ]
+        let jsonData = (try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys])) ?? Data("{}".utf8)
+        let jsonLiteral = String(data: jsonData, encoding: .utf8) ?? "{}"
+
+        // 注意：此处注入对象严禁包含任何 aptr_ 令牌或敏感凭据
+        return """
+        (function() {
+          if (window.__APT_NATIVE_BRIDGE__) return;
+          const cfg = \(jsonLiteral);
+          const listeners = new Map();
+          const bridge = {
+            version: 1,
+            platform: 'ios-wkwebview',
+            hostId: String(cfg.hostId || ''),
+            hostName: String(cfg.hostName || ''),
+            role: String(cfg.role || 'readonly'),
+            initialWorkspace: String(cfg.initialWorkspace || ''),
+            initialConversationId: String(cfg.initialConversationId || ''),
+            theme: cfg.theme && typeof cfg.theme === 'object' ? Object.freeze(cfg.theme) : Object.freeze({}),
+            invoke(type, payload) {
+              return window.webkit.messageHandlers.aptBridge.postMessage({
+                v: 1,
+                type: String(type || ''),
+                payload: payload && typeof payload === 'object' ? payload : {}
+              });
+            },
+            on(eventName, fn) {
+              if (typeof fn !== 'function') return () => {};
+              let set = listeners.get(eventName);
+              if (!set) {
+                set = new Set();
+                listeners.set(eventName, set);
+              }
+              set.add(fn);
+              return () => set.delete(fn);
+            },
+            _dispatchFromNative(eventName, detail) {
+              const set = listeners.get(eventName);
+              if (!set) return;
+              for (const fn of [...set]) {
+                try { fn(detail); } catch (_) {}
+              }
+            }
+          };
+          Object.defineProperty(window, '__APT_NATIVE_BRIDGE__', {
+            value: Object.freeze(bridge),
+            writable: false,
+            configurable: false,
+            enumerable: false
+          });
+        })();
+        """
+    }
+}
+
+public struct BridgeMessageEnvelope: Sendable {
+    public let type: String
+    public let fetchURL: String
+    public let fetchMethod: String
+    public let fetchHeaders: [String: String]
+    public let fetchBody: String?
+    public let conversationId: String
+    public let threadId: String?
+    public let uri: String
+    public let text: String
+    public let hapticStyle: String
+}
+
+@MainActor
+public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate {
+    public let host: HostProfile
+    public let expectedOrigin: URL
+    private let client: APTRemoteClientProtocol
+    private let projectsProvider: @MainActor () -> [ProjectSummaryDTO]
+    private let onUnauthorized: @MainActor (UUID) -> Void
+    private let onToggleConversation: @MainActor (String, String?) -> Void
+    private let onAuxFileCopied: @MainActor (String) -> Void
+    private let onOpenExternalURL: @MainActor (URL) -> Void
+    private let onBoardReady: @MainActor () -> Void
+    private let onNavigationFailure: @MainActor (String) -> Void
+    private let pasteboardWriter: @MainActor (String) -> Void
+    private let hapticEmitter: @MainActor (String) -> Void
+
+    public init(
+        host: HostProfile,
+        expectedOrigin: URL,
+        client: APTRemoteClientProtocol,
+        projectsProvider: @escaping @MainActor () -> [ProjectSummaryDTO],
+        onUnauthorized: @escaping @MainActor (UUID) -> Void,
+        onToggleConversation: @escaping @MainActor (String, String?) -> Void,
+        onAuxFileCopied: @escaping @MainActor (String) -> Void,
+        onOpenExternalURL: @escaping @MainActor (URL) -> Void,
+        onBoardReady: @escaping @MainActor () -> Void,
+        onNavigationFailure: @escaping @MainActor (String) -> Void = { _ in },
+        pasteboardWriter: @escaping @MainActor (String) -> Void = { UIPasteboard.general.string = $0 },
+        hapticEmitter: @escaping @MainActor (String) -> Void = { style in
+            BoardWebViewBridge.triggerSystemHaptic(style: style)
+        }
+    ) {
+        self.host = host
+        self.expectedOrigin = expectedOrigin
+        self.client = client
+        self.projectsProvider = projectsProvider
+        self.onUnauthorized = onUnauthorized
+        self.onToggleConversation = onToggleConversation
+        self.onAuxFileCopied = onAuxFileCopied
+        self.onOpenExternalURL = onOpenExternalURL
+        self.onBoardReady = onBoardReady
+        self.onNavigationFailure = onNavigationFailure
+        self.pasteboardWriter = pasteboardWriter
+        self.hapticEmitter = hapticEmitter
+        super.init()
+    }
+
+    // MARK: - WKScriptMessageHandlerWithReply
+
+    public func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) async -> (Any?, String?) {
+        let isMainFrame = message.frameInfo.isMainFrame
+        let secOrigin = message.frameInfo.securityOrigin
+        let frameScheme = secOrigin.protocol
+        let frameHost = secOrigin.host
+        let framePort = secOrigin.port
+        let rawBody = message.body as? [String: Any] ?? [:]
+
+        return await handleRawMessage(
+            body: rawBody,
+            isMainFrame: isMainFrame,
+            frameScheme: frameScheme,
+            frameHost: frameHost,
+            framePort: framePort
+        )
+    }
+
+    public func handleRawMessage(
+        body: [String: Any],
+        isMainFrame: Bool,
+        frameScheme: String,
+        frameHost: String,
+        framePort: Int
+    ) async -> (Any?, String?) {
+        guard BoardSecurityPolicy.validateMessageOrigin(
+            isMainFrame: isMainFrame,
+            protocol: frameScheme,
+            host: frameHost,
+            port: framePort,
+            expectedOrigin: expectedOrigin
+        ) else {
+            return (nil, "forbidden_bridge_origin_or_subframe")
+        }
+
+        let envelope = extractEnvelope(from: body)
+        return await dispatchEnvelope(envelope)
+    }
+
+    private func extractEnvelope(from body: [String: Any]) -> BridgeMessageEnvelope {
+        let msgType = (body["type"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let payload = body["payload"] as? [String: Any] ?? body
+        var hdrs: [String: String] = [:]
+        if let rawHdrs = payload["headers"] as? [String: Any] {
+            for (k, v) in rawHdrs {
+                hdrs[k] = String(describing: v)
+            }
+        }
+        return BridgeMessageEnvelope(
+            type: msgType,
+            fetchURL: payload["url"] as? String ?? "",
+            fetchMethod: payload["method"] as? String ?? "GET",
+            fetchHeaders: hdrs,
+            fetchBody: payload["body"] as? String,
+            conversationId: payload["conversationId"] as? String ?? "",
+            threadId: payload["threadId"] as? String,
+            uri: payload["uri"] as? String ?? (payload["path"] as? String ?? ""),
+            text: payload["text"] as? String ?? "",
+            hapticStyle: payload["style"] as? String ?? "light"
+        )
+    }
+
+    private func dispatchEnvelope(_ env: BridgeMessageEnvelope) async -> (Any?, String?) {
+        switch env.type {
+        case "fetch":
+            return await handleFetch(env)
+        case "getConversationMetadata":
+            return await handleGetConversationMetadata(conversationId: env.conversationId)
+        case "toggleConversation":
+            onToggleConversation(env.conversationId, env.threadId)
+            return (["ok": true], nil)
+        case "openAuxFile", "openFile":
+            let displayPath = BoardSecurityPolicy.normalizeDisplayPath(from: env.uri)
+            if !displayPath.isEmpty {
+                pasteboardWriter(displayPath)
+                hapticEmitter("light")
+                onAuxFileCopied(displayPath)
+            }
+            return (["ok": !displayPath.isEmpty, "path": displayPath], nil)
+        case "copyText":
+            if !env.text.isEmpty {
+                pasteboardWriter(env.text)
+            }
+            return (["ok": true], nil)
+        case "haptic":
+            hapticEmitter(env.hapticStyle)
+            return (["ok": true], nil)
+        case "boardReady":
+            onBoardReady()
+            return (["ok": true], nil)
+        default:
+            return (nil, "unsupported_bridge_action")
+        }
+    }
+
+    private func handleFetch(_ env: BridgeMessageEnvelope) async -> (Any?, String?) {
+        let bodyData = env.fetchBody.flatMap { $0.data(using: .utf8) }
+        do {
+            let resp = try await client.proxyRawRequest(
+                host: host,
+                relativePathAndQuery: env.fetchURL,
+                method: env.fetchMethod,
+                headers: env.fetchHeaders,
+                bodyData: bodyData
+            )
+            if resp.status == 401 {
+                onUnauthorized(host.id)
+            }
+            let reply: [String: Any] = [
+                "status": resp.status,
+                "statusText": resp.statusText,
+                "headers": resp.headers,
+                "body": resp.bodyData.base64EncodedString(),
+                "isBase64": true,
+            ]
+            return (reply, nil)
+        } catch let err as APTRemoteError {
+            if case .unauthorized = err {
+                onUnauthorized(host.id)
+            }
+            let errBody = try? JSONSerialization.data(withJSONObject: [
+                "ok": false,
+                "errorCode": "bridge_fetch_error",
+                "error": err.localizedDescription,
+            ])
+            let b64 = (errBody ?? Data("{}".utf8)).base64EncodedString()
+            return ([
+                "status": 502,
+                "statusText": "Bridge Error",
+                "headers": ["content-type": "application/json"],
+                "body": b64,
+                "isBase64": true,
+            ], nil)
+        } catch {
+            return (nil, error.localizedDescription)
+        }
+    }
+
+    private func handleGetConversationMetadata(conversationId: String) async -> (Any?, String?) {
+        let cleanId = conversationId.trimmingCharacters(in: .whitespacesAndNewlines)
+        // readonly 角色严禁调用 /_sidecar/get-conversation-metadata，直接走本地缓存项目列表回退
+        if host.role == .readonly {
+            return (buildReadonlyMetadataFallback(conversationId: cleanId), nil)
+        }
+
+        let payloadData = (try? JSONSerialization.data(withJSONObject: ["conversationId": cleanId])) ?? Data("{}".utf8)
+        do {
+            let resp = try await client.proxyRawRequest(
+                host: host,
+                relativePathAndQuery: "/_sidecar/get-conversation-metadata",
+                method: "POST",
+                headers: ["Content-Type": "application/json; charset=utf-8"],
+                bodyData: payloadData
+            )
+            if resp.status == 403 {
+                return (buildReadonlyMetadataFallback(conversationId: cleanId), nil)
+            }
+            if (200...299).contains(resp.status),
+               let obj = try? JSONSerialization.jsonObject(with: resp.bodyData) as? [String: Any] {
+                return (obj, nil)
+            }
+            return (buildReadonlyMetadataFallback(conversationId: cleanId), nil)
+        } catch {
+            return (buildReadonlyMetadataFallback(conversationId: cleanId), nil)
+        }
+    }
+
+    private func buildReadonlyMetadataFallback(conversationId: String) -> [String: Any] {
+        let projects = projectsProvider()
+        let matched = projects.first { $0.coordinatorId == conversationId } ?? projects.first
+        let uris = matched.map { $0.workspacePath.isEmpty ? [] : [$0.workspacePath] } ?? []
+        return [
+            "conversationId": conversationId,
+            "workspaceUris": uris,
+            "title": matched?.projectName ?? "",
+            "readonlyFallback": true,
+        ]
+    }
+
+    // MARK: - WKNavigationDelegate & WKUIDelegate
+
+    public func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        if let targetFrame = navigationAction.targetFrame, !targetFrame.isMainFrame {
+            // 子 frame 也只放行同源或安全空页，不打开外链
+            let url = navigationAction.request.url
+            if let url, OriginSecurityPolicy.sameOrigin(url, expectedOrigin) {
+                decisionHandler(.allow)
+            } else {
+                decisionHandler(.cancel)
+            }
+            return
+        }
+
+        switch BoardSecurityPolicy.decideNavigationPolicy(
+            url: navigationAction.request.url,
+            targetOrigin: expectedOrigin
+        ) {
+        case .allow:
+            decisionHandler(.allow)
+        case .openInSafari(let externalURL):
+            onOpenExternalURL(externalURL)
+            decisionHandler(.cancel)
+        case .cancel:
+            decisionHandler(.cancel)
+        }
+    }
+
+    public func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        switch BoardSecurityPolicy.decideNavigationPolicy(
+            url: navigationAction.request.url,
+            targetOrigin: expectedOrigin
+        ) {
+        case .allow:
+            webView.load(navigationAction.request)
+        case .openInSafari(let externalURL):
+            onOpenExternalURL(externalURL)
+        case .cancel:
+            break
+        }
+        return nil
+    }
+
+    public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        let nsErr = error as NSError
+        if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+            return
+        }
+        onNavigationFailure(error.localizedDescription)
+    }
+
+    public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let nsErr = error as NSError
+        if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+            return
+        }
+        onNavigationFailure(error.localizedDescription)
+    }
+
+    private static func triggerSystemHaptic(style: String) {
+        switch style {
+        case "success":
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        case "warning":
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        case "error":
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        case "medium":
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        default:
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+    }
+}

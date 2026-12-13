@@ -1,0 +1,207 @@
+import XCTest
+@testable import APTRemote
+
+final class RemoteDTOCodecTests: XCTestCase {
+    private let decoder = JSONDecoder()
+
+    func testAll18EndpointDTOsDecodeCleanly() throws {
+        // 1. /health (anon + auth)
+        let healthAnon = try decoder.decode(
+            HealthResponse.self,
+            from: Data(#"{"ok":true,"apiVersion":"v1","authRequired":true}"#.utf8)
+        )
+        XCTAssertTrue(healthAnon.authRequired)
+
+        let healthAuth = try decoder.decode(
+            HealthResponse.self,
+            from: Data(#"{"ok":true,"apiVersion":"v1","authRequired":false,"lsOnline":true,"apiRevision":42,"hostName":"Work-PC","capabilities":["remote_access_gateway"],"role":"control","deviceId":"dev_1"}"#.utf8)
+        )
+        XCTAssertEqual(healthAuth.lsOnline, true)
+        XCTAssertEqual(healthAuth.role, .control)
+
+        // 2. /auth/redeem
+        let redeem = try decoder.decode(
+            RedeemPairingResponse.self,
+            from: Data(#"{"ok":true,"token":"aptr_abc123456789012345678901234","device":{"id":"dev_1","name":"iPhone","platform":"ios","role":"control","createdAt":"2026-12-14T00:00:00Z","expiresAt":"2027-03-14T00:00:00Z","expiresAtMs":1800000000000,"isExpired":false,"lastSeenAt":"","lastIp":"100.64.0.2","revokedAt":null,"isRevoked":false,"userAgent":"APTRemote"},"hostName":"Work-PC","apiRev":42,"role":"control"}"#.utf8)
+        )
+        XCTAssertEqual(redeem.apiRev, 42)
+        XCTAssertEqual(redeem.device.id, "dev_1")
+
+        // 3. /auth/session & 4. /auth/devices & 5. /auth/revoke
+        let session = try decoder.decode(
+            SessionResponse.self,
+            from: Data(#"{"ok":true,"device":{"id":"dev_1","name":"iPhone","role":"readonly"},"role":"readonly","authMode":"bearer","hostName":"Work-PC","apiRev":42}"#.utf8)
+        )
+        XCTAssertEqual(session.role, .readonly)
+
+        let devices = try decoder.decode(
+            DevicesResponse.self,
+            from: Data(#"{"ok":true,"devices":[{"id":"dev_1","name":"iPhone","role":"control"}]}"#.utf8)
+        )
+        XCTAssertEqual(devices.devices.count, 1)
+
+        let revoke = try decoder.decode(
+            RevokeDeviceResponse.self,
+            from: Data(#"{"ok":true,"revoked":true,"deviceId":"dev_1","alreadyRevoked":false,"selfRevoked":true}"#.utf8)
+        )
+        XCTAssertEqual(revoke.selfRevoked, true)
+
+        // 6. /summary & 7. /projects
+        let summary = try decoder.decode(
+            HostSummaryResponse.self,
+            from: Data(#"{"ok":true,"hostName":"Home-PC","lsOnline":true,"apiRevision":42,"projectCount":1,"activeThreadCount":2,"runningThreadCount":1,"pendingDecisionCount":1,"openTodoCount":4,"projects":[{"scopeKey":"k1","coordinatorId":"c1","projectId":"p1","projectName":"APT","workspacePath":"/repo","defaultBranch":"dev","updatedAt":"2026-12-14T00:00:00Z","activeThreadCount":2,"runningThreadCount":1,"waitingThreadCount":0,"pendingDecisionCount":1,"activeTaskCount":1,"openTodoCount":4,"coordinatorLive":{"runState":"RUN_STATE_RUNNING","isRunning":true,"waitingForUserLocked":false,"currentStepTitle":"实现 Phase 2"}}]}"#.utf8)
+        )
+        XCTAssertEqual(summary.projects.first?.coordinatorLive?.isRunning, true)
+
+        let projects = try decoder.decode(
+            ProjectsResponse.self,
+            from: Data(#"{"ok":true,"hostName":"Home-PC","lsOnline":true,"apiRevision":42,"probedCoordinatorIds":["c1"],"projects":[]}"#.utf8)
+        )
+        XCTAssertEqual(projects.probedCoordinatorIds, ["c1"])
+
+        // 8. /decisions & 9. /decisions/resolve
+        let decisions = try decoder.decode(
+            DecisionsResponse.self,
+            from: Data(#"{"ok":true,"hostName":"Home-PC","lsOnline":true,"total":1,"decisions":[{"id":"auto:worktree_merge_ready:thr-1","source":"auto","autoKind":"worktree_merge_ready","lastCommit":"abc123","threadId":"thr-1","threadLocalId":"thr-971","title":"分支已就绪，待合入","summary":"Phase 2 (+2 commits)","workspaceKey":"k1","coordinatorId":"c1","projectName":"APT","lsOnline":true,"canMutate":true,"canDismiss":true,"canSendToCoordinator":true,"options":[{"id":"merge_to_target","label":"合入目标分支","action":"send_coordinator","style":"primary","requiresLsOnline":true,"executable":true},{"id":"dismiss","label":"忽略","action":"dismiss","requiresLsOnline":false,"executable":true}]}]}"#.utf8)
+        )
+        XCTAssertEqual(decisions.decisions.first?.scopeKey, "k1")
+        XCTAssertEqual(decisions.decisions.first?.options.last?.requiresLsOnline, false)
+
+        let decResolve = try decoder.decode(
+            DecisionResolveResponse.self,
+            from: Data(#"{"ok":true,"scopeKey":"k1","coordinatorId":"c1","action":"dismiss"}"#.utf8)
+        )
+        XCTAssertTrue(decResolve.ok)
+
+        // 10. /tasks & 11. /dispatch & 12. /todos/advance
+        let tasks = try decoder.decode(
+            TasksListResponse.self,
+            from: Data(#"{"ok":true,"total":1,"tasks":[{"taskKey":"tsk-k1","localId":"tsk-083","scopeKey":"k1","coordinatorId":"c1","projectName":"APT","title":"远程模块","status":"active","issueRef":"#95","labels":["v3.x"],"summary":"实现 Phase 2","briefPath":".agents/tasks/tsk-083.md","roadmapSummary":{"done":3,"total":5,"nextTodo":"编写单测"},"docs":[{"id":"doc-1","kind":"spec","title":"架构蓝图","target":".agents/tasks/tsk-083-remote-architecture.md"}],"threadIds":["thr-1"],"threads":[{"threadId":"thr-1","localId":"thr-971","title":"SwiftUI","engine":"antigravity","runState":"RUN_STATE_RUNNING","branch":"thread/thr-971","updatedAt":"2026-12-14T00:00:00Z"}],"updatedAt":"2026-12-14T00:00:00Z"}]}"#.utf8)
+        )
+        XCTAssertEqual(tasks.tasks.first?.roadmapSummary?.done, 3)
+
+        let dispatch = try decoder.decode(
+            DispatchThreadResponse.self,
+            from: Data(#"{"ok":true,"engine":"codex","scopeKey":"k1","coordinatorId":"c1","thread":{"threadId":"thr-2","localId":"thr-972","title":"Check"}}"#.utf8)
+        )
+        XCTAssertEqual(dispatch.engine, "codex")
+
+        let todoAdv = try decoder.decode(
+            TodoAdvanceResponse.self,
+            from: Data(#"{"ok":true,"scopeKey":"k1","coordinatorId":"c1","sentCount":1}"#.utf8)
+        )
+        XCTAssertEqual(todoAdv.sentCount, 1)
+
+        // 13. /coordinator/messages & 14. /coordinator/send & 15. /coordinator/cancel
+        let messages = try decoder.decode(
+            CoordinatorMessagesResponse.self,
+            from: Data(#"{"ok":true,"scopeKey":"k1","coordinatorId":"c1","projectName":"APT","lsOnline":true,"waitingForUserLocked":false,"liveState":{"runState":"RUN_STATE_IDLE","isRunning":false},"activeActivity":"分析中","stepCount":3,"totalItems":3,"hasMore":false,"items":[{"id":"u1","kind":"user","text":"继续"},{"id":"t1","kind":"trace","activeHeader":"检查网关","durationSec":4,"entries":[{"kind":"tool","toolName":"read_file","label":"api-v1.mjs"}]},{"id":"r1","kind":"task_result","taskId":"thr-971","title":"[thr-971 Completed]","exitCode":0,"output":"Done"}]}"#.utf8)
+        )
+        XCTAssertEqual(messages.items.count, 3)
+        XCTAssertEqual(messages.items[1].activeHeader, "检查网关")
+        XCTAssertEqual(messages.items[2].exitCode, 0)
+
+        let coordSend = try decoder.decode(
+            CoordinatorSendResponse.self,
+            from: Data(#"{"ok":true,"sent":true,"deduplicated":false,"idempotentReplay":false,"verifiedViaTranscript":true,"clientRequestId":"req-1","coordinatorId":"c1","sentAt":"2026-12-14T00:00:00Z"}"#.utf8)
+        )
+        XCTAssertEqual(coordSend.verifiedViaTranscript, true)
+
+        let coordCancel = try decoder.decode(
+            CoordinatorCancelResponse.self,
+            from: Data(#"{"ok":true,"canceled":true,"alreadyIdle":false,"coordinatorId":"c1"}"#.utf8)
+        )
+        XCTAssertTrue(coordCancel.canceled)
+
+        // 16. /tasks/dossier & 17. /tasks/action & 18. /tasks/dossier/action
+        let dossier = try decoder.decode(
+            TaskDossierResponse.self,
+            from: Data(#"{"ok":true,"hostName":"Home-PC","scopeKey":"k1","lsOnline":false,"task":{"taskKey":"tsk-k1","localId":"tsk-083","scopeKey":"k1","coordinatorId":"c1","projectName":"APT","title":"远程模块","status":"active"},"dossier":{"exists":true,"briefPath":".agents/tasks/tsk-083.md","contentSha256":"deadbeef","todos":[{"todoIndex":0,"lineHash":"lh-1","text":"First todo","checked":false}],"hasTodosSection":true,"docs":[]}}"#.utf8)
+        )
+        XCTAssertEqual(dossier.dossier.todos.first?.index, 0)
+        XCTAssertEqual(dossier.lsOnline, false)
+
+        let tAction = try decoder.decode(
+            TaskActionResponse.self,
+            from: Data(#"{"ok":true,"action":"complete","scopeKey":"k1"}"#.utf8)
+        )
+        XCTAssertEqual(tAction.action, "complete")
+
+        let dAction = try decoder.decode(
+            TaskDossierActionResponse.self,
+            from: Data(#"{"ok":true,"action":"toggle_todo","scopeKey":"k1","currentSha256":"cafebabe"}"#.utf8)
+        )
+        XCTAssertEqual(dAction.currentSha256, "cafebabe")
+    }
+
+    func testCoordinatorSendRequestContainsZeroForbiddenOverrideKeys() throws {
+        let req = CoordinatorSendRequest(
+            coordinatorId: "coord-1",
+            workspaceKey: "scope-1",
+            clientRequestId: "req-123",
+            message: "Proceed with Phase 2",
+            forceMode: .none
+        )
+        let data = try JSONEncoder().encode(req)
+        let dict = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let forbiddenKeys = [
+            "customAgentSpec", "custom_agent_spec", "model", "modelId", "modelEnum",
+            "modelOrAlias", "modelAlias", "cascadeConfig", "cascade_config",
+            "plannerConfig", "planner_config", "reasoningEffort", "effort",
+        ]
+        for key in forbiddenKeys {
+            XCTAssertNil(dict[key], "CoordinatorSendRequest must never serialize forbidden key \(key)")
+        }
+        XCTAssertEqual(Set(dict.keys), ["coordinatorId", "workspaceKey", "clientRequestId", "message", "forceMode"])
+    }
+
+    func testErrorEnvelopeFallsBackFromCodeToErrorCode() throws {
+        let gwError = try decoder.decode(
+            RemoteAPIErrorEnvelope.self,
+            from: Data(#"{"ok":false,"statusCode":403,"errorCode":"forbidden_readonly","error":"Blocked"}"#.utf8)
+        )
+        XCTAssertEqual(gwError.resolvedCode, "forbidden_readonly")
+
+        let v1Error = try decoder.decode(
+            RemoteAPIErrorEnvelope.self,
+            from: Data(#"{"ok":false,"statusCode":409,"code":"COORDINATOR_BUSY","errorCode":"COORDINATOR_BUSY","runState":"RUN_STATE_RUNNING"}"#.utf8)
+        )
+        XCTAssertEqual(v1Error.resolvedCode, "COORDINATOR_BUSY")
+    }
+
+    func testAPTRemoteClientEnforcesGatewayHeadersAndZeroWriteQuery() async throws {
+        let hostId = UUID()
+        let vault = InMemoryTokenVault(initialTokens: [hostId: "aptr_valid_token_123456789012345678901234"])
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let client = APTRemoteClient(tokenVault: vault, session: session)
+
+        let capturedRequest = LockedBox<URLRequest?>(nil)
+
+        StubURLProtocol.handlerBox.set { req in
+            capturedRequest.set(req)
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (resp, Data(#"{"ok":true,"sent":true,"deduplicated":false,"clientRequestId":"req-1","coordinatorId":"c1","sentAt":"2026-12-14T00:00:00Z"}"#.utf8))
+        }
+        defer { StubURLProtocol.handlerBox.set(nil) }
+
+        let host = HostProfile(id: hostId, name: "Home", origin: "https://home.tailnet.ts.net", role: .control, deviceId: "dev_1")
+        _ = try await client.sendCoordinatorMessage(
+            host: host,
+            request: CoordinatorSendRequest(
+                coordinatorId: "c1",
+                workspaceKey: "k1",
+                clientRequestId: "req-1",
+                message: "hello"
+            )
+        )
+
+        let req = try XCTUnwrap(capturedRequest.get())
+        XCTAssertNil(req.url?.query)
+        XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer aptr_valid_token_123456789012345678901234")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "Content-Type"), "application/json; charset=utf-8")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "X-APT-Remote-Client"), "ios")
+        XCTAssertNil(req.value(forHTTPHeaderField: "Origin"))
+    }
+}

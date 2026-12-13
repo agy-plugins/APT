@@ -1,0 +1,147 @@
+name: iOS APTRemote Build & Test
+
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - "ios/APTRemote/**"
+      - ".github/workflows/ios-build.yml"
+  pull_request:
+    paths:
+      - "ios/APTRemote/**"
+      - ".github/workflows/ios-build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-apt-remote-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-ipa:
+    name: Generate, Test & Package Unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      PROJECT_DIR: ios/APTRemote
+      SCHEME: APTRemote
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest installed Xcode
+        run: |
+          LATEST_XCODE=$(python3 - <<'PY'
+          import glob, os, re
+
+          candidates = []
+          for p in glob.glob('/Applications/Xcode*.app'):
+              dev_dir = os.path.join(p, 'Contents', 'Developer')
+              if not os.path.isdir(dev_dir):
+                  continue
+              nums = [int(n) for n in re.findall(r'\d+', os.path.basename(p))]
+              # Give versioned Xcode_X.Y.app priority when versions tie, fallback Xcode.app
+              candidates.append((nums if nums else [0], p))
+          if candidates:
+              candidates.sort(key=lambda item: item[0])
+              print(candidates[-1][1])
+          PY
+          )
+          if [ -n "${LATEST_XCODE}" ] && [ -d "${LATEST_XCODE}/Contents/Developer" ]; then
+            sudo xcode-select -s "${LATEST_XCODE}/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project from project.yml
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: xcodegen generate --spec project.yml
+
+      - name: Run Swift Unit Tests on iOS Simulator
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          SIM_ID=$(python3 - <<'PY'
+          import json, subprocess
+
+          raw = subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', 'available', '-j'], text=True)
+          data = json.loads(raw)
+          devices_map = data.get('devices', {})
+
+          # Prefer newest iOS runtime
+          ios_runtimes = sorted(
+              [rt for rt in devices_map.keys() if 'iOS' in rt],
+              reverse=True,
+          )
+          for target_name in ['iPhone 16 Pro', 'iPhone 16']:
+              for rt in ios_runtimes:
+                  for dev in devices_map.get(rt, []):
+                      if dev.get('isAvailable') and dev.get('name') == target_name:
+                          print(dev['udid'])
+                          raise SystemExit(0)
+
+          for rt in ios_runtimes:
+              for dev in devices_map.get(rt, []):
+                  if dev.get('isAvailable') and 'iPhone' in dev.get('name', ''):
+                      print(dev['udid'])
+                      raise SystemExit(0)
+
+          raise SystemExit('No available iPhone Simulator device found')
+          PY
+          )
+          echo "Selected Simulator UDID: ${SIM_ID}"
+          xcrun simctl boot "${SIM_ID}" 2>/dev/null || true
+          xcodebuild test \
+            -project APTRemote.xcodeproj \
+            -scheme "${SCHEME}" \
+            -destination "platform=iOS Simulator,id=${SIM_ID}" \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            -resultBundlePath build/TestResults.xcresult
+
+      - name: Build Unsigned Release Device App (arm64)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          xcodebuild build \
+            -project APTRemote.xcodeproj \
+            -scheme "${SCHEME}" \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build/DerivedData \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Package Unsigned APTRemote.ipa for SideStore / AltStore
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/APTRemote.app"
+          test -d "${APP_PATH}"
+          test -f "${APP_PATH}/APTRemote"
+          test -f "${APP_PATH}/Info.plist"
+          rm -rf build/Payload build/APTRemote-unsigned.ipa build/APTRemote-unsigned.ipa.sha256
+          mkdir -p build/Payload
+          cp -R "${APP_PATH}" build/Payload/APTRemote.app
+          xattr -cr build/Payload/APTRemote.app || true
+          (cd build && zip -qry APTRemote-unsigned.ipa Payload)
+          unzip -l build/APTRemote-unsigned.ipa | grep -q "Payload/APTRemote.app/APTRemote"
+          unzip -l build/APTRemote-unsigned.ipa | grep -q "Payload/APTRemote.app/Info.plist"
+          shasum -a 256 build/APTRemote-unsigned.ipa > build/APTRemote-unsigned.ipa.sha256
+          ls -lh build/APTRemote-unsigned.ipa
+          cat build/APTRemote-unsigned.ipa.sha256
+
+      - name: Upload Unsigned IPA & Checksum Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: APTRemote-unsigned-ipa
+          if-no-files-found: error
+          path: |
+            ${{ env.PROJECT_DIR }}/build/APTRemote-unsigned.ipa
+            ${{ env.PROJECT_DIR }}/build/APTRemote-unsigned.ipa.sha256
+          retention-days: 30
