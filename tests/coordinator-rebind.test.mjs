@@ -3727,5 +3727,8 @@ test('Issue #35 review thr-215 closure: buildScopePayload anchor/conv: exclusion
   ]) {
     assert.match(appJs, snippet);
   }
-  assert.doesNotMatch(appJs, /\/api\/state\?[^`]*stripUnmatchedHostConv/);
+  const refreshBoardSrc = extractFunctionSource(appJs, 'refreshBoard');
+  assert.match(refreshBoardSrc, /buildScopePayload\(/);
+  assert.match(refreshBoardSrc, /\/api\/state\?/);
+  assert.doesNotMatch(refreshBoardSrc, /stripUnmatchedHostConv/);
 });

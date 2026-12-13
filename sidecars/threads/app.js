@@ -8655,7 +8655,9 @@
     const uiLangToken = captureUiLanguageHintToken();
     try {
       const qs = new URLSearchParams(
-        typeof buildScopePayload === 'function' ? buildScopePayload() : {},
+        typeof buildScopePayload === 'function'
+          ? buildScopePayload({}, { stripUnmatchedHostConv: true })
+          : {},
       );
       return Promise.resolve(
         fetchJsonWithTimeout(
@@ -8864,7 +8866,10 @@
             try {
               const payload =
                 typeof buildScopePayload === 'function'
-                  ? buildScopePayload({ scope: 'global', uiLanguage: nextTarget })
+                  ? buildScopePayload(
+                      { scope: 'global', uiLanguage: nextTarget },
+                      { stripUnmatchedHostConv: true },
+                    )
                   : { scope: 'global', uiLanguage: nextTarget };
               const watchdogMs =
                 typeof uiLanguageSaveWatchdogMs === 'number' && uiLanguageSaveWatchdogMs > 0
@@ -10832,8 +10837,9 @@
     if (hostConvId && hostConvId !== targetCoordId) {
       if (stripUnmatchedHostConv && hasBoardProjectAnchor) {
         effectiveConvId = '';
-        if (!hasWs && boardProjectId && boardProjectId !== 'outside-of-project') {
-          effectiveProjectId = boardProjectId;
+        if (!hasWs) {
+          effectiveProjectId =
+            boardProjectId && boardProjectId !== 'outside-of-project' ? boardProjectId : '';
         }
       } else if (!hasWs && explicitCoordId) {
         const belongsToBoard = Boolean(
@@ -16833,11 +16839,14 @@
     const promise = (async () => {
       try {
         const qs = new URLSearchParams(
-          buildScopePayload({
-            taskId: cleanKey,
-            includeArchived: '1',
-            includeThreads: '1',
-          }),
+          buildScopePayload(
+            {
+              taskId: cleanKey,
+              includeArchived: '1',
+              includeThreads: '1',
+            },
+            { stripUnmatchedHostConv: true },
+          ),
         );
         const { data } = await fetchJsonWithTimeout(
           `/api/tasks?${qs}`,
@@ -17016,7 +17025,9 @@
     let p = null;
     p = (async () => {
       try {
-        const qs = new URLSearchParams(buildScopePayload({ includeArchived: '1' }));
+        const qs = new URLSearchParams(
+          buildScopePayload({ includeArchived: '1' }, { stripUnmatchedHostConv: true }),
+        );
         pStarted = true;
         const { data } = await fetchJsonWithTimeout(
           `/api/tasks?${qs}`,
@@ -25977,7 +25988,9 @@
     const uiLangToken =
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
-      const qs = new URLSearchParams(buildScopePayload({ taskId: cleanKey }));
+      const qs = new URLSearchParams(
+        buildScopePayload({ taskId: cleanKey }, { stripUnmatchedHostConv: true }),
+      );
       const { data } = await fetchJsonWithTimeout(
         `/api/task_dossier?${qs}`,
         { method: 'GET' },
@@ -26074,11 +26087,14 @@
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
       const qs = new URLSearchParams(
-        buildScopePayload({
-          taskId: cleanKey,
-          target: cleanPath,
-          ...(cleanDocId ? { docId: cleanDocId } : {}),
-        }),
+        buildScopePayload(
+          {
+            taskId: cleanKey,
+            target: cleanPath,
+            ...(cleanDocId ? { docId: cleanDocId } : {}),
+          },
+          { stripUnmatchedHostConv: true },
+        ),
       );
       const { data } = await fetchJsonWithTimeout(
         `/api/task_dossier_doc?${qs}`,
@@ -29833,7 +29849,7 @@
       postApi(
         '/api/thread_mark_read',
         '/api/thread_mark_read_get',
-        buildScopePayload({ threadId }),
+        buildScopePayload({ threadId }, { stripUnmatchedHostConv: true }),
       ).catch(() => {});
     }
     if (!canOpenThreadInMain(th)) {
@@ -38700,7 +38716,7 @@
           await postApi(
             '/api/thread_mark_read',
             '/api/thread_mark_read_get',
-            buildScopePayload({ threadId: tid }),
+            buildScopePayload({ threadId: tid }, { stripUnmatchedHostConv: true }),
           );
           lastBoardKey = '';
           refreshBoard(true);
@@ -52474,7 +52490,7 @@
         await syncHostConversationScope();
         if (isStaleSettingsLoad()) return false;
         const qs = new URLSearchParams(
-          buildScopePayload(forceRefresh ? { refresh: '1' } : {}),
+          buildScopePayload(forceRefresh ? { refresh: '1' } : {}, { stripUnmatchedHostConv: true }),
         );
         const url = `/api/settings?${qs}`;
         const { data } = await fetchJsonWithTimeout(
@@ -53071,12 +53087,15 @@
     try {
       await syncHostConversationScope();
       const prevScopeKey = loadedSettingsData?.scopeKey || '';
-      const payload = buildScopePayload({
-        scope: activeScope,
-        section: 'models',
-        ...(scopeKey ? { workspaceKey: scopeKey } : {}),
-        reset,
-      });
+      const payload = buildScopePayload(
+        {
+          scope: activeScope,
+          section: 'models',
+          ...(scopeKey ? { workspaceKey: scopeKey } : {}),
+          reset,
+        },
+        { stripUnmatchedHostConv: true },
+      );
       if (!reset) {
         const readAgy = (kind) =>
           typeof readSettingsAgySlotValue === 'function'
@@ -57014,7 +57033,7 @@
             threadId: reqThreadId,
             stamp: forceBottom ? '' : lastThreadStamp,
             markRead: markRead ? '1' : '0',
-          }),
+          }, { stripUnmatchedHostConv: true }),
         );
         const url = `/api/thread_messages?${qs}`;
         const res = await fetchJsonWithTimeout(
@@ -64950,7 +64969,7 @@
                 : { externalCodexSessionId: target.id },
               { stripUnmatchedHostConv: true },
             )
-          : buildScopePayload({ threadId: target.id });
+          : buildScopePayload({ threadId: target.id }, { stripUnmatchedHostConv: true });
       const qs = new URLSearchParams(queryPayload);
       const url = `/api/thread_context_detail?${qs}`;
       const { data } = await fetchJsonWithTimeout(
@@ -65647,7 +65666,9 @@
     try {
       await syncHostConversationScope();
       if (!isStillActive()) return;
-      const qs = new URLSearchParams(buildScopePayload({ topic: cleanId }));
+      const qs = new URLSearchParams(
+        buildScopePayload({ topic: cleanId }, { stripUnmatchedHostConv: true }),
+      );
       const { data } = await fetchJsonWithTimeout(
         `/api/memory?${qs}`,
         { method: 'GET' },
@@ -65900,7 +65921,7 @@
     try {
       await syncHostConversationScope();
       if (!isStillActive()) return;
-      const qs = new URLSearchParams(buildScopePayload());
+      const qs = new URLSearchParams(buildScopePayload({}, { stripUnmatchedHostConv: true }));
       const url = `/api/memory?${qs}`;
       const { data } = await fetchJsonWithTimeout(
         url,
@@ -66668,11 +66689,14 @@
       const uiLangToken =
         typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
       const qs = new URLSearchParams(
-        buildScopePayload({
-          archivedOnly: '1',
-          compact: '1',
-          allWorkspaces: '0',
-        }),
+        buildScopePayload(
+          {
+            archivedOnly: '1',
+            compact: '1',
+            allWorkspaces: '0',
+          },
+          { stripUnmatchedHostConv: true },
+        ),
       );
       const { data } = await fetchJsonWithTimeout(
         `/api/state?${qs}`,
@@ -67170,11 +67194,13 @@
     const uiLangToken =
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
-      await syncHostConversationScope();
+      await syncHostConversationScope({
+        waitForMeta: !String(workspace || '').trim(),
+      });
       if (reqSeq !== taskTodosReqSeq || reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
         return null;
       }
-      const qs = new URLSearchParams(buildScopePayload());
+      const qs = new URLSearchParams(buildScopePayload({}, { stripUnmatchedHostConv: true }));
       const { data } = await fetchJsonWithTimeout(
         `/api/task_todos?${qs}`,
         { method: 'GET' },
@@ -73629,12 +73655,15 @@
     try {
       await syncHostConversationScope();
       const prevScopeKey = loadedSettingsData?.scopeKey || '';
-      const payload = buildScopePayload({
-        scope: activeScope,
-        section: 'watchdog',
-        ...(scopeKey ? { workspaceKey: scopeKey } : {}),
-        reset,
-      });
+      const payload = buildScopePayload(
+        {
+          scope: activeScope,
+          section: 'watchdog',
+          ...(scopeKey ? { workspaceKey: scopeKey } : {}),
+          reset,
+        },
+        { stripUnmatchedHostConv: true },
+      );
       if (!reset) {
         payload.watchdog = readWatchdogSettingsDraft();
       }
@@ -74308,12 +74337,15 @@
 
     try {
       await syncHostConversationScope();
-      const payload = buildScopePayload({
-        scope: activeScope,
-        section: reset ? 'codex_runtime' : 'codex',
-        ...(scopeKey ? { workspaceKey: scopeKey } : {}),
-        reset,
-      });
+      const payload = buildScopePayload(
+        {
+          scope: activeScope,
+          section: reset ? 'codex_runtime' : 'codex',
+          ...(scopeKey ? { workspaceKey: scopeKey } : {}),
+          reset,
+        },
+        { stripUnmatchedHostConv: true },
+      );
       if (!reset) {
         const codexCfg = {
           worktreeSandboxMode:
@@ -77373,13 +77405,16 @@
 
     try {
       await syncHostConversationScope();
-      const payload = buildScopePayload({
-        scope: activeScope,
-        section: 'claude',
-        ...(scopeKey ? { workspaceKey: scopeKey } : {}),
-        reset: false,
-        claude: claudeCfg,
-      });
+      const payload = buildScopePayload(
+        {
+          scope: activeScope,
+          section: 'claude',
+          ...(scopeKey ? { workspaceKey: scopeKey } : {}),
+          reset: false,
+          claude: claudeCfg,
+        },
+        { stripUnmatchedHostConv: true },
+      );
 
       const res = await postApi(
         '/api/settings_save',
@@ -78389,7 +78424,9 @@
         reset: Boolean(reset),
       };
       const payload =
-        typeof buildScopePayload === 'function' ? buildScopePayload(basePayload) : basePayload;
+        typeof buildScopePayload === 'function'
+          ? buildScopePayload(basePayload, { stripUnmatchedHostConv: true })
+          : basePayload;
       if (!reset) {
         payload.dossierAutoRefresh = draftPatch;
       }
