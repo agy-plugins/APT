@@ -241,6 +241,23 @@ test('validateRemoteGatewayConfig fails closed on non-loopback bind, insecure no
     /Invalid trustedProxy/i,
   );
 
+  // P2-d: Loopback host + https:// publicOrigin + trustedProxy='none' fails closed unless explicitly allowed
+  assert.throws(
+    () =>
+      validateRemoteGatewayConfig({
+        host: '127.0.0.1',
+        publicOrigin: 'https://h.ts.net',
+      }),
+    /allowUntrustedHttpsProxy=true/i,
+  );
+  const okUntrustedHttps = validateRemoteGatewayConfig({
+    host: '127.0.0.1',
+    publicOrigin: 'https://h.ts.net',
+    trustedProxy: 'none',
+    allowUntrustedHttpsProxy: true,
+  });
+  assert.equal(okUntrustedHttps.allowUntrustedHttpsProxy, true);
+
   const okHttps = validateRemoteGatewayConfig({
     publicOrigin: 'https://studio.tail123.ts.net',
     trustedProxy: 'tailscale',
@@ -1050,6 +1067,63 @@ test('Red-team hardening: P0-1 scope alias bypass, P1-1 auth-before-body & unaut
   assert.equal(wtPathBlocked.status, 403);
   assert.equal(wtPathBlocked.json.errorCode, 'forbidden_worktree_path');
 
+  // P2-a: String threadIds forms (JSON array string, CSV, single string) normalized & checked cross-project
+  for (const crossThreadIdsVal of [
+    JSON.stringify(['thr-proj2-1']),
+    'thr-gw-1,thr-proj2-1',
+    'thr-proj2-1',
+  ]) {
+    const crossTaskRes = await rawHttpRequest({
+      port: addr.port,
+      method: 'POST',
+      path: '/api/task_action',
+      headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+      body: {
+        action: 'create',
+        workspacePath: repoDir,
+        title: 'Cross-project check',
+        threadIds: crossThreadIdsVal,
+      },
+    });
+    assert.equal(
+      crossTaskRes.status,
+      403,
+      `Expected 403 cross-project for string threadIds=${JSON.stringify(crossThreadIdsVal)}`,
+    );
+    assert.equal(crossTaskRes.json.errorCode, 'forbidden_cross_project');
+  }
+
+  const badThreadIdsJson = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/task_action',
+    headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+    body: {
+      action: 'create',
+      workspacePath: repoDir,
+      title: 'Malformed JSON threadIds',
+      threadIds: '[bad-json',
+    },
+  });
+  assert.equal(badThreadIdsJson.status, 400);
+  assert.equal(badThreadIdsJson.json.errorCode, 'invalid_thread_ids');
+
+  const okCsvTaskRes = await rawHttpRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/api/task_action',
+    headers: { ...ctrlAuth, 'Content-Type': 'application/json' },
+    body: {
+      action: 'create',
+      workspacePath: repoDir,
+      title: 'Normalized CSV threadIds',
+      threadIds: 'thr-gw-1, thr-gw-1',
+    },
+  });
+  assert.equal(okCsvTaskRes.status, 200);
+  assert.equal(okCsvTaskRes.json.ok, true);
+  assert.deepEqual(okCsvTaskRes.json.task?.threadIds, ['thr-gw-1']);
+
   // P2-8: UNC & Windows device paths rejected before any filesystem access
   for (const unsafePath of [
     '\\\\192.168.1.99\\share\\repo',
@@ -1160,7 +1234,7 @@ test('Red-team hardening: P0-1 scope alias bypass, P1-1 auth-before-body & unaut
   const expectedNormalizedCspHash = computeBootScriptSha256FromHtml(lfHtml);
   assert.ok(String(crlfRoot.headers['content-security-policy'] || '').includes(`'sha256-${expectedNormalizedCspHash}'`));
 
-  // P1-1 & P2-9: Unauthenticated flood limiter blocks BEFORE audit disk write & authStore DB lookup
+  // P1-1, P2-d & P2-9: Failed/anonymous flood rate limiter skips audit on 429 WITHOUT locking out valid tokens on the same IP
   const auditPath = gwCrlf.auditLogger.getPath();
   const auditBeforeFlood = readFileSync(auditPath, 'utf8').trim().split('\n').filter(Boolean).length;
   let verifyCalls = 0;
@@ -1173,6 +1247,7 @@ test('Red-team hardening: P0-1 scope alias bypass, P1-1 auth-before-body & unaut
     allowInsecureLoopbackHttp: true,
     allowRewrittenLocalHost: true,
     unauthRateLimitMax: 2,
+    preAuthAuditRateLimitMax: 3,
     authStore: Object.assign(Object.create(gwCrlf.authStore), {
       verifyDeviceToken(...args) {
         verifyCalls += 1;
@@ -1209,9 +1284,69 @@ test('Red-team hardening: P0-1 scope alias bypass, P1-1 auth-before-body & unaut
   assert.equal(b2.status, 401);
   assert.equal(b3.status, 429);
   assert.equal(b4.status, 429);
-  assert.equal(verifyCalls, 2, 'Blocked 3rd/4th flood requests must skip authStore.verifyDeviceToken');
+  // Credentialed b1/b2/b3 invoke verifyDeviceToken (3); anonymous b4 is blocked before DB lookup
+  assert.equal(verifyCalls, 3);
   const auditCountAfterFlood = readFileSync(floodAuditPath, 'utf8').trim().split('\n').filter(Boolean).length;
-  assert.equal(auditCountAfterFlood, 2, '429 flood drops must not append lines to audit.jsonl');
+  assert.equal(auditCountAfterFlood, 2, '429 unauth/fail drops must not append lines to audit.jsonl');
+
+  // P2-d: A valid Bearer token from the SAME flooded IP still succeeds (200)
+  const validSameIp = await rawHttpRequest({
+    port: floodAddr.port,
+    path: '/_r/api/v1/summary',
+    headers: { Host: `127.0.0.1:${floodAddr.port}`, Authorization: `Bearer ${ctrlRedeem.token}` },
+  });
+  assert.equal(validSameIp.status, 200);
+
+  // P1-A: Pre-auth 4 early-reject branches (invalid_url, forbidden_host, forbidden_origin, query_override_forbidden)
+  // are audit-rate-limited cleanly so floods cannot evict audit history
+  const auditCountBeforePreAuthFlood = readFileSync(floodAuditPath, 'utf8').trim().split('\n').filter(Boolean).length;
+  const preAuthRequests = [
+    // round 1 (all 3 written up to preAuthAuditRateLimitMax=3)
+    { method: 'GET', path: '/api/../secret', headers: { Host: `127.0.0.1:${floodAddr.port}` }, expectStatus: 400 },
+    { method: 'GET', path: '/_r/api/v1/health', headers: { Host: 'evil-flood.attacker.com' }, expectStatus: 403 },
+    {
+      method: 'POST',
+      path: '/api/settings_save',
+      headers: { Host: `127.0.0.1:${floodAddr.port}`, Origin: 'https://evil-flood.attacker.com' },
+      expectStatus: 403,
+    },
+    // round 2+ (must still return exact 400/403 status codes while skipping sync writeAudit)
+    {
+      method: 'POST',
+      path: '/api/settings_save?x=1',
+      headers: { Host: `127.0.0.1:${floodAddr.port}` },
+      expectStatus: 400,
+    },
+    { method: 'GET', path: '/api/../secret2', headers: { Host: `127.0.0.1:${floodAddr.port}` }, expectStatus: 400 },
+    { method: 'GET', path: '/_r/api/v1/health', headers: { Host: 'evil2.attacker.com' }, expectStatus: 403 },
+    {
+      method: 'POST',
+      path: '/api/settings_save',
+      headers: { Host: `127.0.0.1:${floodAddr.port}`, Origin: 'https://evil2.attacker.com' },
+      expectStatus: 403,
+    },
+    {
+      method: 'POST',
+      path: '/api/settings_save?y=2',
+      headers: { Host: `127.0.0.1:${floodAddr.port}` },
+      expectStatus: 400,
+    },
+  ];
+  for (const spec of preAuthRequests) {
+    const r = await rawHttpRequest({
+      port: floodAddr.port,
+      method: spec.method,
+      path: spec.path,
+      headers: spec.headers,
+    });
+    assert.equal(r.status, spec.expectStatus);
+  }
+  const auditCountAfterPreAuthFlood = readFileSync(floodAuditPath, 'utf8').trim().split('\n').filter(Boolean).length;
+  assert.equal(
+    auditCountAfterPreAuthFlood - auditCountBeforePreAuthFlood,
+    3,
+    'Pre-auth reject flood audit writes must be strictly capped at preAuthAuditRateLimitMax=3',
+  );
   void auditBeforeFlood;
   void coordId;
   void thrConvId;

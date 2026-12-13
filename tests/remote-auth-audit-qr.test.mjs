@@ -1,26 +1,37 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
+  closeSync,
   existsSync,
+  fsyncSync,
+  linkSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  renameSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 import {
+  assertSafeStorageAncestors,
   authenticateRequest,
   createRemoteAuthStore,
+  DEFAULT_DEVICE_TOKEN_TTL_MS,
   formatClearSessionCookie,
   formatSessionCookie,
   getRemoteAuthDbPath,
   getRemotePepperFilePath,
   MAX_SHORT_CODE_ATTEMPTS,
   resolveCookiePolicy,
+  writeSecretFileAtomicNoFollow,
 } from '../lib/remote/auth.mjs';
 import { createAuditLogger, getRemoteAuditLogPath } from '../lib/remote/audit.mjs';
 import { encodeQrMatrix, renderQrSvg } from '../lib/remote/qr-svg.mjs';
@@ -720,4 +731,186 @@ test('P2-6 & P2-10: Ancestor-chain symlink checks, legacy pepper migration, devi
     const svg = renderQrSvg(utf8Json, { ecc });
     assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
   }
+});
+
+test('R2 fixes: P2-b legacy expires_at backfill, P2-c atomic fsync .pepper write, and P2-e macOS/Fedora ancestor symlink compatibility', (t) => {
+  const { tempRoot } = setupEnv(t, 'pt-remote-r2-auth-');
+
+  // 1. P2-b: Legacy DB without expires_at column gets migrated and backfilled (old >TTL expires immediately, recent survives until TTL)
+  const legacyDir = join(tempRoot, 'legacy-exp-mig');
+  mkdirSync(legacyDir, { recursive: true });
+  const legacyDbPath = join(legacyDir, 'auth.db');
+  const legacyPepper = 'cd'.repeat(32);
+  const nowMs = 1_770_000_000_000;
+  const ttlMs = 30 * 24 * 60 * 60 * 1000; // 30 days
+  const oldToken = 'aptr_legacy_expired_token_0123456789abcdef_00001';
+  const freshToken = 'aptr_legacy_recent_token_0123456789abcdef_00002';
+  const hashWithPepper = (tok) =>
+    createHash('sha256')
+      .update(Buffer.from(legacyPepper, 'hex'))
+      .update(Buffer.from(tok, 'utf8'))
+      .digest('hex');
+
+  const seed = new DatabaseSync(legacyDbPath);
+  seed.exec(`
+    CREATE TABLE auth_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE devices (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      platform TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL CHECK (role IN ('control', 'readonly')),
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL DEFAULT '',
+      last_ip TEXT NOT NULL DEFAULT '',
+      revoked_at TEXT,
+      user_agent TEXT NOT NULL DEFAULT ''
+    );
+    INSERT INTO auth_meta (key, value, created_at, updated_at)
+      VALUES ('pepper', '${legacyPepper}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+  `);
+  seed.prepare(
+    'INSERT INTO devices (id, name, platform, role, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run('dev_old_100d', 'OldPhone', 'ios', 'control', hashWithPepper(oldToken), new Date(nowMs - 100 * 86400_000).toISOString());
+  seed.prepare(
+    'INSERT INTO devices (id, name, platform, role, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run('dev_fresh_1d', 'RecentPhone', 'ios', 'control', hashWithPepper(freshToken), new Date(nowMs - 86400_000).toISOString());
+  seed.close();
+
+  let curNow = nowMs;
+  const migratedStore = createRemoteAuthStore({
+    authDbPath: legacyDbPath,
+    deviceTokenTtlMs: ttlMs,
+    nowFn: () => curNow,
+  });
+  t.after(() => migratedStore.close());
+
+  assert.equal(DEFAULT_DEVICE_TOKEN_TTL_MS, 90 * 24 * 60 * 60 * 1000);
+  // Old (> 30d) device must fail closed immediately after migration backfill
+  assert.equal(migratedStore.verifyDeviceToken(oldToken), null);
+  // Recent (1d old) device must remain valid until day 30, then expire
+  assert.ok(migratedStore.verifyDeviceToken(freshToken));
+  curNow += 29 * 86400_000 + 1000;
+  assert.equal(migratedStore.verifyDeviceToken(freshToken), null);
+
+  const inspectDb = new DatabaseSync(legacyDbPath, { readOnly: true });
+  t.after(() => inspectDb.close());
+  const zeroRows = inspectDb.prepare('SELECT COUNT(*) AS cnt FROM devices WHERE expires_at <= 0').get();
+  assert.equal(zeroRows.cnt, 0, 'All migrated device rows must have non-zero expires_at backfilled');
+  assert.equal(inspectDb.prepare("SELECT value FROM auth_meta WHERE key = 'pepper'").get(), undefined);
+
+  // 2. P2-c: Atomic temp-file write + fsyncSync + link/unlink publish + cleanup on failure
+  const pepperOps = [];
+  const atomicDir = join(tempRoot, 'atomic-pepper');
+  mkdirSync(atomicDir, { recursive: true });
+  const atomicTarget = join(atomicDir, 'test.db.pepper');
+  const atomicRes = writeSecretFileAtomicNoFollow(atomicTarget, `${'ef'.repeat(32)}\n`, {
+    openSync(p, flags, mode) {
+      pepperOps.push(['open', p]);
+      return openSync(p, flags, mode);
+    },
+    writeSync(fd, data, pos, enc) {
+      pepperOps.push(['write']);
+      return writeSync(fd, data, pos, enc);
+    },
+    fsyncSync(fd) {
+      pepperOps.push(['fsync']);
+      return fsyncSync(fd);
+    },
+    closeSync(fd) {
+      pepperOps.push(['close']);
+      return closeSync(fd);
+    },
+    linkSync(from, to) {
+      pepperOps.push(['link', from, to]);
+      return linkSync(from, to);
+    },
+    unlinkSync(p) {
+      pepperOps.push(['unlink', p]);
+      return unlinkSync(p);
+    },
+  });
+  assert.equal(atomicRes.created, true);
+  assert.equal(readFileSync(atomicTarget, 'utf8').trim(), 'ef'.repeat(32));
+  const opNames = pepperOps.map((x) => x[0]);
+  assert.ok(opNames.indexOf('fsync') > opNames.indexOf('write'), 'fsync must run after write');
+  assert.ok(opNames.indexOf('link') > opNames.indexOf('fsync'), 'atomic link publish must run after fsync');
+  assert.ok(opNames.includes('unlink'), 'temp file must be unlinked after publish');
+
+  // Simulated write error cleans up temp file cleanly
+  const failTarget = join(atomicDir, 'fail.db.pepper');
+  assert.throws(() =>
+    writeSecretFileAtomicNoFollow(failTarget, 'xx\n', {
+      writeSync() {
+        throw new Error('ENOSPC');
+      },
+    }),
+  );
+  assert.equal(existsSync(failTarget), false);
+
+  // Concurrent EEXIST never overwrites existing pepper and leaves no temp file
+  const existingRace = writeSecretFileAtomicNoFollow(atomicTarget, `${'00'.repeat(32)}\n`, {
+    linkSync() {
+      const err = new Error('EEXIST');
+      err.code = 'EEXIST';
+      throw err;
+    },
+  });
+  assert.equal(existingRace.created, false);
+  assert.equal(readFileSync(atomicTarget, 'utf8').trim(), 'ef'.repeat(32));
+
+  // 3. P2-e: Cross-platform ancestor check allows OS root system links (macOS /var, Fedora /home)
+  // while still blocking non-root root links and any deeper symlink inside state/user directories
+  const fakeStatDir = { isSymbolicLink: () => false, isDirectory: () => true, uid: 1000 };
+  const fakeRootSym = (uid = 0) => ({ isSymbolicLink: () => true, isDirectory: () => false, uid });
+
+  // macOS `/var -> /private/var` (uid 0)
+  assert.doesNotThrow(() =>
+    assertSafeStorageAncestors('/var/folders/u1/apt-remote', {
+      platform: 'darwin',
+      lstatFn: (p) => {
+        if (p === '/var') return fakeRootSym(0);
+        return fakeStatDir;
+      },
+      realpathFn: (p) => (p === '/var' ? '/private/var' : p),
+    }),
+  );
+
+  // Fedora Silverblue `/home -> /var/home` (uid 0)
+  assert.doesNotThrow(() =>
+    assertSafeStorageAncestors('/home/alice/.gemini/antigravity/apt/apt-remote', {
+      platform: 'linux',
+      lstatFn: (p) => {
+        if (p === '/home') return fakeRootSym(0);
+        return fakeStatDir;
+      },
+      realpathFn: (p) => (p === '/home' ? '/var/home' : p),
+    }),
+  );
+
+  // Reject non-root `/home` symlink (uid 1000)
+  assert.throws(
+    () =>
+      assertSafeStorageAncestors('/home/alice/.gemini/antigravity/apt/apt-remote', {
+        platform: 'linux',
+        lstatFn: (p) => (p === '/home' ? fakeRootSym(1000) : fakeStatDir),
+        realpathFn: (p) => (p === '/home' ? '/var/home' : p),
+      }),
+    /Unsafe .* ancestor/i,
+  );
+
+  // Reject deeper user/app symlink even under allowed macOS `/var`
+  assert.throws(
+    () =>
+      assertSafeStorageAncestors('/var/folders/u1/apt-remote', {
+        platform: 'darwin',
+        lstatFn: (p) => {
+          if (p === '/var') return fakeRootSym(0);
+          if (p === '/var/folders/u1') return fakeRootSym(1000);
+          return fakeStatDir;
+        },
+        realpathFn: (p) => (p === '/var' ? '/private/var' : p),
+      }),
+    /Unsafe .* ancestor/i,
+  );
 });
