@@ -210,7 +210,7 @@ export function assertValidRouteSideEffect(sideEffect, routeLabel = 'route') {
 }
 
 const EXPLICIT_API_ROUTE_META = Object.freeze({
-  'GET /api/state': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/state': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false, readRequiresSnapshot: true }),
   'GET /api/thread_messages': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'GET /api/thread_context_detail': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'GET /api/workspace_files': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
@@ -253,7 +253,7 @@ const STATE_SYNC_BUDGET_MS = 7000;
 const STATE_INFLIGHT_STALE_MS = 30_000;
 const SLOW_STATE_LOG_THRESHOLD_MS = 5000;
 const SCOPE_TODO_SUMMARY_CACHE_MAX = 64;
-const defaultScopeTodoSummaryCache = new Map();
+const sharedAppliedPluginUpdateRef = { value: null };
 
 function resolveDriftThrottleMs() {
   const raw = String(
@@ -391,7 +391,13 @@ export function registerThreadsRoutes(appLike, options = {}) {
       : String(options?.startedGitSha || '');
 
   let installGuardCache = { checkedAt: 0, value: null };
-  let appliedPluginUpdate = null;
+  const appliedUpdateRef =
+    options?.appliedUpdateRef && typeof options.appliedUpdateRef === 'object'
+      ? options.appliedUpdateRef
+      : sharedAppliedPluginUpdateRef;
+  if (!('value' in appliedUpdateRef)) {
+    appliedUpdateRef.value = null;
+  }
   let cachedAggregateDrift = null;
 
   function getInstallGuardCached({ force = false } = {}) {
@@ -423,7 +429,7 @@ export function registerThreadsRoutes(appLike, options = {}) {
     const drift = driftMonitor.check({ force });
     const installGuard = getInstallGuardCached({ force: forceInstallGuard });
     const migrationError = getLastMigrationError(getAppDataDir());
-    const applied = appliedPluginUpdate ? { ...appliedPluginUpdate } : null;
+    const applied = appliedUpdateRef.value ? { ...appliedUpdateRef.value } : null;
 
     let agg = null;
     if (
@@ -431,7 +437,7 @@ export function registerThreadsRoutes(appLike, options = {}) {
       DRIFT_THROTTLE_MS > 0 &&
       cachedAggregateDrift &&
       cachedAggregateDrift.checkedAt === drift.checkedAt &&
-      cachedAggregateDrift.appliedRef === appliedPluginUpdate
+      cachedAggregateDrift.appliedRef === appliedUpdateRef.value
     ) {
       agg = cachedAggregateDrift.value;
     } else {
@@ -447,7 +453,7 @@ export function registerThreadsRoutes(appLike, options = {}) {
       });
       cachedAggregateDrift = {
         checkedAt: drift.checkedAt,
-        appliedRef: appliedPluginUpdate,
+        appliedRef: appliedUpdateRef.value,
         value: agg,
       };
     }
@@ -539,6 +545,7 @@ export function registerThreadsRoutes(appLike, options = {}) {
     sideEffect,
     dualRegistered,
     legacyGetAlias,
+    readRequiresSnapshot = false,
     handler,
   }) {
     const manifestEntry = Object.freeze({
@@ -548,6 +555,7 @@ export function registerThreadsRoutes(appLike, options = {}) {
       sideEffect,
       dualRegistered: Boolean(dualRegistered),
       legacyGetAlias: Boolean(legacyGetAlias),
+      ...(readRequiresSnapshot ? { readRequiresSnapshot: true } : {}),
     });
     manifest.push(manifestEntry);
     if (kind === 'page') {
@@ -600,6 +608,7 @@ export function registerThreadsRoutes(appLike, options = {}) {
     const dualRegistered = Boolean(meta.dualRegistered);
     const legacyGetAlias =
       meta.legacyGetAlias !== undefined ? Boolean(meta.legacyGetAlias) : cleanPath.endsWith('_get');
+    const readRequiresSnapshot = Boolean(meta.readRequiresSnapshot);
     const shouldBlockLegacyGetWrite =
       disableLegacyGetWriteFallback &&
       sideEffect === 'write' &&
@@ -637,6 +646,7 @@ export function registerThreadsRoutes(appLike, options = {}) {
       sideEffect,
       dualRegistered,
       legacyGetAlias,
+      readRequiresSnapshot,
       handler: finalHandler,
     });
   }
@@ -724,7 +734,7 @@ if (typeof options?.onSyncStateReady === 'function') {
 const scopeTodoSummaryCache =
   options?.todoSummaryCache instanceof Map
     ? options.todoSummaryCache
-    : defaultScopeTodoSummaryCache;
+    : new Map();
 
 function cacheScopeTodoSummary(scopeKey, summary) {
   const cleanKey = String(scopeKey || '').trim().toLowerCase();
@@ -2250,11 +2260,15 @@ function buildClaudeProbePayload(probe, fallbackError = '', probeCtx = null) {
   };
 }
 
-async function handleSettings(data = {}) {
+async function handleSettings(data = {}, { method = 'POST' } = {}) {
   try {
     const scopeOpts = buildSettingsScopeOpts(data);
     const scopeKey = await resolveSettingsScopeKey(data);
-    const forceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
+    const requestedForceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
+    const readOnlyRemoteGet =
+      (disableLegacyGetWriteFallback || forceSnapshotOnlyState) &&
+      String(method || 'POST').toUpperCase() === 'GET';
+    const forceRefresh = readOnlyRemoteGet ? false : requestedForceRefresh;
     const settings = loadSettings();
     const probeCtxRes = await resolveClaudeProbeContextForScope({
       ...pickProbeScopeFields(data),
@@ -2267,13 +2281,14 @@ async function handleSettings(data = {}) {
       resetClaudeProbeCache();
     }
     // Never spawn implicit SSH network calls on settings load: SSH uses unexpired cache only.
+    // Under remote/readonly GET mode, ignore ?refresh=1 and force cacheOnly: true (zero local CLI probes).
     const claudeProbeOpts = {
       configuredPath: String(effClaude.binaryPath || '').trim(),
       transport: effClaude.transport || 'local',
       ssh: effClaude.ssh,
       remoteWorkDir: probeCtx?.remoteWorkDir || '',
-      forceRefresh: isSshTransport ? false : forceRefresh,
-      cacheOnly: isSshTransport,
+      forceRefresh: isSshTransport || readOnlyRemoteGet ? false : forceRefresh,
+      cacheOnly: isSshTransport || readOnlyRemoteGet,
     };
     const [effective, rawClaudeProbe] = await Promise.all([
       getEffectiveSettings({
@@ -2686,10 +2701,16 @@ async function handleClaudeProbe(data = {}, { method = 'POST' } = {}) {
     }
     const effClaude = probeCtx.effectiveClaude || {};
     const isSshTransport = effClaude.transport === 'ssh';
-    // Defense-in-depth (P2-A): GET /api/claude_probe (and _get) MUST NEVER initiate a live SSH network probe.
-    // Under transport === 'ssh', GET forces cacheOnly: true (ignoring refresh=1/forceRefresh);
-    // only explicit POST (without explicit cacheOnly: true) may perform a live SSH check.
-    const cacheOnly = method === 'GET' && isSshTransport ? true : requestedCacheOnly;
+    const readOnlyRemoteGet =
+      (disableLegacyGetWriteFallback || forceSnapshotOnlyState) &&
+      String(method || 'POST').toUpperCase() === 'GET';
+    // Defense-in-depth (P2-A): GET /api/claude_probe (and _get) MUST NEVER initiate a live SSH network probe,
+    // and in remote/readonly mode GET also avoids spawning local CLI probes (?refresh=1 ignored).
+    // Only explicit POST (without explicit cacheOnly: true) may perform a live check.
+    let cacheOnly = method === 'GET' && isSshTransport ? true : requestedCacheOnly;
+    if (readOnlyRemoteGet) {
+      cacheOnly = true;
+    }
     const forceRefresh = cacheOnly || (method === 'GET' && isSshTransport) ? false : requestedForceRefresh;
     if (forceRefresh) {
       resetClaudeProbeCache();
@@ -3594,11 +3615,14 @@ async function handleWatchdogSnooze(data = {}) {
 }
 registerDualApi('/api/watchdog_snooze', handleWatchdogSnooze, { sideEffect: 'write' });
 
-async function handleUpdateStatus(data = {}) {
+async function handleUpdateStatus(data = {}, { method = 'POST' } = {}) {
   try {
+    const readOnlyRemoteGet =
+      (disableLegacyGetWriteFallback || forceSnapshotOnlyState) &&
+      String(method || 'POST').toUpperCase() === 'GET';
     const status = await getPluginUpdateStatus({
       channel: data.channel || '',
-      backgroundRefresh: parseBool(data.bg, true),
+      backgroundRefresh: readOnlyRemoteGet ? false : parseBool(data.bg, true),
       pluginDir: PLUGIN_ROOT,
     });
     return { ...status, locale: resolveAppLocale(), serverInfo: buildServerInfo({ force: true }) };
@@ -3641,7 +3665,7 @@ async function handleUpdateApply(data = {}) {
       pluginDir: PLUGIN_ROOT,
     });
     if (res?.ok && (res.updated || res.needsReload)) {
-      appliedPluginUpdate = {
+      appliedUpdateRef.value = {
         appliedAt: new Date().toISOString(),
         previousVersion: String(res.previousVersion || ''),
         currentVersion: String(
@@ -3680,7 +3704,7 @@ async function handleHotReload() {
     if (res?.ok && res.mcpHotReloaded) {
       cachedAggregateDrift = null;
       if (!res.sidecarDrifted && !res.versionDrifted) {
-        appliedPluginUpdate = null;
+        appliedUpdateRef.value = null;
       }
     }
     return {
@@ -3732,14 +3756,16 @@ app.api('/api/hot_reload', handleHotReload, 'POST');
     registerHostMetadataOverride(appLike);
   }
 
-  function clearLocalCaches() {
+  function clearLocalCaches({ shared = false } = {}) {
     stateApiInFlight.clear();
     stateBgSyncInFlight.clear();
     scopeTodoSummaryCache.clear();
     installGuardCache = { checkedAt: 0, value: null };
     cachedAggregateDrift = null;
-    appliedPluginUpdate = null;
-    resetSidecarConversationMetadataCache();
+    if (shared) {
+      appliedUpdateRef.value = null;
+      resetSidecarConversationMetadataCache();
+    }
   }
 
   return {

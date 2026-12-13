@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import {
   existsSync,
   mkdirSync,
@@ -19,6 +20,7 @@ const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(THIS_DIR, '..');
 const MAIN_MJS_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs');
 const STORE_MJS_PATH = join(REPO_ROOT, 'lib', 'store.mjs');
+const execFileAsync = promisify(execFile);
 
 function createMockApp() {
   const pages = [];
@@ -133,7 +135,7 @@ function startTrackedMockLs(t) {
   });
 }
 
-test('Zero-side-effect import & registerThreadsRoutes(mockApp, { enableBackgroundLoops: false }) spawns zero timers, ports, or exit hooks', async (t) => {
+test('Zero-side-effect import & registerThreadsRoutes(mockApp) spawns zero timers, ports, or exit hooks', async (t) => {
   const { tempRoot, geminiDir, appDataDir } = createIsolatedEnv(t, 'apt-zero-sidefx-');
   const probeScript = join(tempRoot, 'zero-sidefx-probe.mjs');
   writeFileSync(
@@ -202,9 +204,9 @@ const mockApp = {
   },
 };
 
+// registerThreadsRoutes inherently spawns no background loops (loops start only via startThreadsBackgroundLoops)
 const factory = mod.registerThreadsRoutes(mockApp, {
   pluginRoot: ${JSON.stringify(REPO_ROOT)},
-  enableBackgroundLoops: false,
   onRouteRegistered: (entry) => registeredManifest.push(entry),
 });
 const afterFactoryEvents = { ...events };
@@ -301,6 +303,125 @@ process.stdout.write(JSON.stringify({
   assert.equal(out.afterLoopsIntervals, 3);
 });
 
+test('APT_SIDECAR_NO_AUTOSTART=1 suppresses auto-bootstrap even when sidecar_sdk stub resolves', async (t) => {
+  const { tempRoot, geminiDir, appDataDir } = createIsolatedEnv(t, 'apt-no-autostart-');
+
+  const sdkStubPath = join(tempRoot, 'sidecar-sdk-stub.mjs');
+  writeFileSync(
+    sdkStubPath,
+    `export class Response {
+  constructor(body = '', init = {}) {
+    this.body = body;
+    this.init = init;
+    this.status = Number(init?.status) || 200;
+  }
+}
+export class SidecarApp {
+  constructor() {
+    globalThis.__PT_SDK_STUB_EVENTS.appConstructed += 1;
+  }
+  page() {}
+  api() {}
+  run() {
+    globalThis.__PT_SDK_STUB_EVENTS.appRunCalls += 1;
+  }
+}
+globalThis.__PT_SDK_STUB_EVENTS.sdkEvaluated += 1;
+`,
+    'utf8',
+  );
+
+  const sdkLoaderPath = join(tempRoot, 'sdk-stub-loader.mjs');
+  writeFileSync(
+    sdkLoaderPath,
+    `import { pathToFileURL } from 'node:url';
+const SDK_STUB_URL = ${JSON.stringify(pathToFileURL(sdkStubPath).href)};
+export async function resolve(specifier, ctx, nextResolve) {
+  if (specifier === 'sidecar_sdk') {
+    return { url: SDK_STUB_URL, shortCircuit: true };
+  }
+  return nextResolve(specifier, ctx);
+}
+`,
+    'utf8',
+  );
+
+  const driverPath = join(tempRoot, 'no-autostart-driver.mjs');
+  writeFileSync(
+    driverPath,
+    `import assert from 'node:assert/strict';
+import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+globalThis.__PT_SDK_STUB_EVENTS = {
+  sdkEvaluated: 0,
+  appConstructed: 0,
+  appRunCalls: 0,
+};
+
+let intervalCount = 0;
+let timeoutCount = 0;
+const origSetInterval = globalThis.setInterval;
+const origSetTimeout = globalThis.setTimeout;
+globalThis.setInterval = (...args) => {
+  intervalCount += 1;
+  return origSetInterval(...args);
+};
+globalThis.setTimeout = (...args) => {
+  timeoutCount += 1;
+  return origSetTimeout(...args);
+};
+
+register(pathToFileURL(${JSON.stringify(sdkLoaderPath)}).href);
+process.env.APT_SIDECAR_NO_AUTOSTART = '1';
+
+const preExitListeners = process.listenerCount('exit');
+const mod = await import(${JSON.stringify(pathToFileURL(MAIN_MJS_PATH).href)});
+const postExitListeners = process.listenerCount('exit');
+
+// Verify sidecar_sdk is actually resolvable via the stub hook (meaning only APT_SIDECAR_NO_AUTOSTART prevented boot)
+await import('sidecar_sdk');
+assert.equal(globalThis.__PT_SDK_STUB_EVENTS.sdkEvaluated, 1);
+
+process.stdout.write(JSON.stringify({
+  hasFactory: typeof mod.registerThreadsRoutes === 'function',
+  appConstructed: globalThis.__PT_SDK_STUB_EVENTS.appConstructed,
+  appRunCalls: globalThis.__PT_SDK_STUB_EVENTS.appRunCalls,
+  intervalCount,
+  timeoutCount,
+  preExitListeners,
+  postExitListeners,
+}));
+`,
+    'utf8',
+  );
+
+  const rawOut = execFileSync(process.execPath, [driverPath], {
+    cwd: REPO_ROOT,
+    env: buildTestChildEnv(
+      {
+        APT_FORBID_DEFAULT_HOST_STATE_DIR: '1',
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+        ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:1',
+        APT_SIDECAR_NO_AUTOSTART: '1',
+        PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
+      },
+      { tempRoot },
+    ),
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+
+  const out = JSON.parse(rawOut);
+  assert.equal(out.hasFactory, true);
+  assert.equal(out.appConstructed, 0);
+  assert.equal(out.appRunCalls, 0);
+  assert.equal(out.intervalCount, 0);
+  assert.equal(out.timeoutCount, 0);
+  assert.equal(out.postExitListeners, out.preExitListeners);
+});
+
 test('Route manifest contract guard & registerDualApi fail-closed validation on missing/invalid sideEffect', async () => {
   const {
     registerThreadsRoutes,
@@ -321,9 +442,9 @@ test('Route manifest contract guard & registerDualApi fail-closed validation on 
   assert.equal(assertValidRouteSideEffect('write', '/api/x'), 'write');
 
   const mockApp = createMockApp();
+  // registerThreadsRoutes inherently spawns no background loops
   const factory = registerThreadsRoutes(mockApp, {
     pluginRoot: REPO_ROOT,
-    enableBackgroundLoops: false,
   });
 
   // Fail-closed registerDualApi validation
@@ -353,14 +474,19 @@ test('Route manifest contract guard & registerDualApi fail-closed validation on 
   const seenKeys = new Set();
   for (const entry of manifest) {
     assert.equal(Object.isFrozen(entry), true);
-    assert.deepEqual(Object.keys(entry).sort(), [
-      'dualRegistered',
-      'kind',
-      'legacyGetAlias',
-      'method',
-      'path',
-      'sideEffect',
-    ]);
+    const expectedKeys =
+      entry.method === 'GET' && entry.path === '/api/state'
+        ? [
+            'dualRegistered',
+            'kind',
+            'legacyGetAlias',
+            'method',
+            'path',
+            'readRequiresSnapshot',
+            'sideEffect',
+          ]
+        : ['dualRegistered', 'kind', 'legacyGetAlias', 'method', 'path', 'sideEffect'];
+    assert.deepEqual(Object.keys(entry).sort(), expectedKeys);
     assert.ok(entry.kind === 'page' || entry.kind === 'api', `Invalid kind for ${entry.path}`);
     assert.ok(
       entry.sideEffect === 'read' || entry.sideEffect === 'write',
@@ -376,6 +502,16 @@ test('Route manifest contract guard & registerDualApi fail-closed validation on 
 
   const findEntry = (method, path) =>
     manifest.find((e) => e.method === method && e.path === path);
+
+  const stateEntry = findEntry('GET', '/api/state');
+  assert.ok(stateEntry, 'Missing GET /api/state');
+  assert.equal(stateEntry.sideEffect, 'read');
+  assert.equal(stateEntry.readRequiresSnapshot, true);
+  assert.equal(
+    manifest.filter((e) => e.readRequiresSnapshot === true).length,
+    1,
+    'Only GET /api/state should carry readRequiresSnapshot: true',
+  );
 
   // 3 pages
   for (const p of ['/', '/theme.css', '/app.js']) {
@@ -644,10 +780,10 @@ const mockApp = {
   api(path, handler, method) { this.apis.push({ path, handler, method: String(method).toUpperCase() }); },
 };
 
+// registerThreadsRoutes inherently spawns no background loops
 const factory = registerThreadsRoutes(mockApp, {
   pluginRoot: ${JSON.stringify(REPO_ROOT)},
   disableLegacyGetWriteFallback: true,
-  enableBackgroundLoops: false,
 });
 
 const manifest = factory.getRouteManifest();
@@ -714,7 +850,6 @@ const legacyApp = { page() {}, api() {} };
 const legacyFactory = registerThreadsRoutes(legacyApp, {
   pluginRoot: ${JSON.stringify(REPO_ROOT)},
   disableLegacyGetWriteFallback: false,
-  enableBackgroundLoops: false,
 });
 const legacySettingsGet = legacyFactory.routes.find((r) => r.method === 'GET' && r.path === '/api/settings_save_get');
 const legacyOut = await legacySettingsGet.handler({});
@@ -725,7 +860,7 @@ process.stdout.write(JSON.stringify({ ok: true, blockedCount: writeGetEntries.le
     'utf8',
   );
 
-  const rawOut = execFileSync(process.execPath, [driverPath], {
+  const { stdout: rawOut } = await execFileAsync(process.execPath, [driverPath], {
     cwd: REPO_ROOT,
     env: buildTestChildEnv(
       {
@@ -841,10 +976,12 @@ test('GET /api/state snapshotOnly=1 & forceSnapshotOnlyState: true return comple
     text: 'Open todo two',
   });
 
+  const sharedTodoMap = new Map();
   const mockAppDefault = createMockApp();
+  // registerThreadsRoutes inherently spawns no background loops (loops start only via startThreadsBackgroundLoops)
   const factoryDefault = registerThreadsRoutes(mockAppDefault, {
     pluginRoot: REPO_ROOT,
-    enableBackgroundLoops: false,
+    todoSummaryCache: sharedTodoMap,
   });
   const getStateDefault = factoryDefault.routes.find(
     (r) => r.method === 'GET' && r.path === '/api/state',
@@ -879,7 +1016,7 @@ test('GET /api/state snapshotOnly=1 & forceSnapshotOnlyState: true return comple
   });
   const versionBefore = observerDb.prepare('PRAGMA data_version').get().data_version;
 
-  // 2. Call GET /api/state?snapshotOnly=1 across parameter variants
+  // 2. Call GET /api/state?snapshotOnly=1 across parameter variants (已运行 Sidecar 稳态零写入)
   for (const flag of ['1', 'true', true]) {
     const snap = await getStateDefault({
       workspace: env.repoDir,
@@ -900,12 +1037,12 @@ test('GET /api/state snapshotOnly=1 & forceSnapshotOnlyState: true return comple
     assert.equal(snap.serverInfo.apiRevision, 41);
   }
 
-  // 3. Call GET /api/state on factory with forceSnapshotOnlyState: true (no snapshotOnly query param)
+  // 3. Call GET /api/state on factory with forceSnapshotOnlyState: true (no snapshotOnly query param; 已运行 Sidecar 稳态零写入)
   const mockAppForced = createMockApp();
   const factoryForced = registerThreadsRoutes(mockAppForced, {
     pluginRoot: REPO_ROOT,
     forceSnapshotOnlyState: true,
-    enableBackgroundLoops: false,
+    todoSummaryCache: sharedTodoMap,
   });
   const getStateForced = factoryForced.routes.find(
     (r) => r.method === 'GET' && r.path === '/api/state',
@@ -922,6 +1059,21 @@ test('GET /api/state snapshotOnly=1 & forceSnapshotOnlyState: true return comple
   assert.equal(forcedSnap.todoOpenCount, 2);
   assert.equal(forcedSnap.todoDocOpenCount, 0);
   assert.equal(forcedSnap.serverInfo.apiRevision, 41);
+
+  // Verify an unshared forceSnapshotOnlyState instance keeps its own isolated cold todoSummaryCache while writing zero SQLite
+  const factoryIsolatedForced = registerThreadsRoutes(createMockApp(), {
+    pluginRoot: REPO_ROOT,
+    forceSnapshotOnlyState: true,
+  });
+  const getStateIsolatedForced = factoryIsolatedForced.routes.find(
+    (r) => r.method === 'GET' && r.path === '/api/state',
+  ).handler;
+  const isolatedForcedSnap = await getStateIsolatedForced({
+    workspace: env.repoDir,
+    coordinatorId: 'conv-coord-snap',
+  });
+  assert.equal(isolatedForcedSnap.snapshotOnly, true);
+  assert.equal(isolatedForcedSnap.todoOpenCount, undefined);
 
   // Verify zero LS RPC calls, zero SQLite writes (PRAGMA data_version unchanged), zero ls-endpoint.json write, and intact worktree
   assert.equal(ls.calls.length, 0, 'snapshotOnly must issue 0 LS RPC calls');
@@ -945,6 +1097,474 @@ test('GET /api/state snapshotOnly=1 & forceSnapshotOnlyState: true return comple
   assert.equal(coldSnap.snapshotOnly, true);
   assert.notEqual(coldSnap.degraded, true);
   assert.equal(coldSnap.todoOpenCount, undefined);
+
+  dbMod.closeStoreDb();
+});
+
+test('GET /api/update_status (_get) in remote/readonly mode forces backgroundRefresh: false and never writes update-cache.json', async (t) => {
+  const { tempRoot, geminiDir, appDataDir, stateDir } = createIsolatedEnv(t, 'apt-update-status-ro-');
+
+  // 1. Subprocess spy on getPluginUpdateStatus to inspect exact backgroundRefresh flags across modes
+  const spyCallsPath = join(tempRoot, 'update-status-calls.jsonl');
+  writeFileSync(spyCallsPath, '', 'utf8');
+
+  const updaterWrapPath = join(tempRoot, 'updater-status-spy.mjs');
+  writeFileSync(
+    updaterWrapPath,
+    `import { appendFileSync } from 'node:fs';
+import * as real from 'pt-real-updater';
+export * from 'pt-real-updater';
+export async function getPluginUpdateStatus(opts = {}) {
+  appendFileSync(
+    ${JSON.stringify(spyCallsPath)},
+    JSON.stringify({ channel: opts.channel || '', backgroundRefresh: opts.backgroundRefresh }) + '\\n',
+  );
+  return {
+    ok: true,
+    channel: opts.channel || 'main',
+    checking: Boolean(opts.backgroundRefresh),
+    fromCache: false,
+    cacheFresh: false,
+    updateAvailable: false,
+    currentVersion: '3.1.0-rc.3',
+  };
+}
+`,
+    'utf8',
+  );
+
+  const loaderPath = join(tempRoot, 'updater-spy-loader.mjs');
+  writeFileSync(
+    loaderPath,
+    `import { pathToFileURL } from 'node:url';
+const MAIN_URL = ${JSON.stringify(pathToFileURL(MAIN_MJS_PATH).href)};
+const UPDATER_URL = ${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'lib', 'updater.mjs')).href)};
+const WRAP_URL = ${JSON.stringify(pathToFileURL(updaterWrapPath).href)};
+export async function resolve(specifier, ctx, nextResolve) {
+  if (specifier === 'pt-real-updater') return { url: UPDATER_URL, shortCircuit: true };
+  if (ctx?.parentURL === MAIN_URL && specifier === '../../lib/updater.mjs') {
+    return { url: WRAP_URL, shortCircuit: true };
+  }
+  return nextResolve(specifier, ctx);
+}
+`,
+    'utf8',
+  );
+
+  const driverPath = join(tempRoot, 'update-status-driver.mjs');
+  writeFileSync(
+    driverPath,
+    `import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+register(pathToFileURL(${JSON.stringify(loaderPath)}).href);
+const { registerThreadsRoutes } = await import(${JSON.stringify(pathToFileURL(MAIN_MJS_PATH).href)});
+
+const makeRoutes = (opts) => {
+  const f = registerThreadsRoutes({ page() {}, api() {} }, { pluginRoot: ${JSON.stringify(REPO_ROOT)}, ...opts });
+  return {
+    get: f.routes.find((r) => r.method === 'GET' && r.path === '/api/update_status').handler,
+    getAlias: f.routes.find((r) => r.method === 'GET' && r.path === '/api/update_status_get').handler,
+    post: f.routes.find((r) => r.method === 'POST' && r.path === '/api/update_status').handler,
+  };
+};
+
+const remoteNoGetFallback = makeRoutes({ disableLegacyGetWriteFallback: true });
+const r1 = await remoteNoGetFallback.get({ bg: '1', channel: 'dev' });
+const r2 = await remoteNoGetFallback.getAlias({ bg: true, channel: 'dev' });
+const r3 = await remoteNoGetFallback.post({ bg: '1', channel: 'dev' });
+
+const snapshotOnly = makeRoutes({ forceSnapshotOnlyState: true });
+const r4 = await snapshotOnly.get({ bg: '1', channel: 'dev' });
+const r5 = await snapshotOnly.getAlias({ bg: '1', channel: 'dev' });
+
+const desktopDefault = makeRoutes({});
+const r6 = await desktopDefault.get({ bg: '1', channel: 'dev' });
+
+const calls = readFileSync(${JSON.stringify(spyCallsPath)}, 'utf8')
+  .trim()
+  .split(/\\r?\\n/)
+  .filter(Boolean)
+  .map((line) => JSON.parse(line));
+
+process.stdout.write(JSON.stringify({
+  calls,
+  checkingFlags: [r1.checking, r2.checking, r3.checking, r4.checking, r5.checking, r6.checking],
+}));
+`,
+    'utf8',
+  );
+
+  const rawOut = execFileSync(process.execPath, [driverPath], {
+    cwd: REPO_ROOT,
+    env: buildTestChildEnv(
+      {
+        APT_FORBID_DEFAULT_HOST_STATE_DIR: '1',
+        APT_STATE_DIR: stateDir,
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+        ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:1',
+        PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
+      },
+      { tempRoot },
+    ),
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+
+  const out = JSON.parse(rawOut);
+  assert.equal(out.calls.length, 6);
+  // remoteNoGetFallback GET & _get force backgroundRefresh: false even when bg='1'
+  assert.equal(out.calls[0].backgroundRefresh, false);
+  assert.equal(out.calls[1].backgroundRefresh, false);
+  // POST still forwards bg='1'
+  assert.equal(out.calls[2].backgroundRefresh, true);
+  // forceSnapshotOnlyState GET & _get force backgroundRefresh: false even when bg='1'
+  assert.equal(out.calls[3].backgroundRefresh, false);
+  assert.equal(out.calls[4].backgroundRefresh, false);
+  // desktop default GET preserves backgroundRefresh: true when bg='1'
+  assert.equal(out.calls[5].backgroundRefresh, true);
+  assert.deepEqual(out.checkingFlags, [false, false, true, false, false, true]);
+
+  // 2. Real un-mocked check with isolated stateDir: update-cache.json must NEVER be created under remote/readonly GET
+  const prevEnv = {
+    APT_STATE_DIR: process.env.APT_STATE_DIR,
+    APT_FORBID_DEFAULT_HOST_STATE_DIR: process.env.APT_FORBID_DEFAULT_HOST_STATE_DIR,
+    ANTIGRAVITY_GEMINI_DIR: process.env.ANTIGRAVITY_GEMINI_DIR,
+    ANTIGRAVITY_APP_DATA_DIR: process.env.ANTIGRAVITY_APP_DATA_DIR,
+    ANTIGRAVITY_LS_ADDRESS: process.env.ANTIGRAVITY_LS_ADDRESS,
+    PROJECT_THREADS_PLUGIN_ROOT: process.env.PROJECT_THREADS_PLUGIN_ROOT,
+  };
+  process.env.APT_STATE_DIR = stateDir;
+  process.env.APT_FORBID_DEFAULT_HOST_STATE_DIR = '1';
+  process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+  process.env.ANTIGRAVITY_LS_ADDRESS = '127.0.0.1:1';
+  process.env.PROJECT_THREADS_PLUGIN_ROOT = REPO_ROOT;
+  t.after(() => {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  const updateCacheFile = join(stateDir, 'update-cache.json');
+  if (existsSync(updateCacheFile)) {
+    unlinkSync(updateCacheFile);
+  }
+  const { registerThreadsRoutes } = await import(pathToFileURL(MAIN_MJS_PATH).href);
+  const fRemote = registerThreadsRoutes(createMockApp(), {
+    pluginRoot: REPO_ROOT,
+    disableLegacyGetWriteFallback: true,
+  });
+  const realGet = fRemote.routes.find((r) => r.method === 'GET' && r.path === '/api/update_status').handler;
+  const realRes = await realGet({ bg: '1', channel: 'dev' });
+  assert.equal(realRes.ok, true);
+  assert.equal(realRes.checking, false);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(existsSync(updateCacheFile), false, 'Remote/readonly GET /api/update_status?bg=1 must never write update-cache.json');
+});
+
+test('clearLocalCaches({ shared }) isolates instance vs shared caches and shares appliedPluginUpdate across instances', async (t) => {
+  const { tempRoot, geminiDir, appDataDir, stateDir, repoDir } = createIsolatedEnv(
+    t,
+    'apt-cache-isolation-',
+  );
+  const ls = await startTrackedMockLs(t);
+
+  const updaterWrapPath = join(tempRoot, 'updater-apply-spy.mjs');
+  writeFileSync(
+    updaterWrapPath,
+    `import * as real from 'pt-real-updater';
+export * from 'pt-real-updater';
+export async function applyPluginUpdate() {
+  return {
+    ok: true,
+    updated: true,
+    needsReload: true,
+    previousVersion: '3.1.0-rc.3',
+    currentVersion: '3.1.0-rc.4',
+    previousBranch: 'dev',
+    currentBranch: 'dev',
+    previousSha: 'aaa1111',
+    currentSha: 'bbb2222',
+  };
+}
+`,
+    'utf8',
+  );
+
+  const loaderPath = join(tempRoot, 'apply-spy-loader.mjs');
+  writeFileSync(
+    loaderPath,
+    `import { pathToFileURL } from 'node:url';
+const MAIN_URL = ${JSON.stringify(pathToFileURL(MAIN_MJS_PATH).href)};
+const UPDATER_URL = ${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'lib', 'updater.mjs')).href)};
+const WRAP_URL = ${JSON.stringify(pathToFileURL(updaterWrapPath).href)};
+export async function resolve(specifier, ctx, nextResolve) {
+  if (specifier === 'pt-real-updater') return { url: UPDATER_URL, shortCircuit: true };
+  if (ctx?.parentURL === MAIN_URL && specifier === '../../lib/updater.mjs') {
+    return { url: WRAP_URL, shortCircuit: true };
+  }
+  return nextResolve(specifier, ctx);
+}
+`,
+    'utf8',
+  );
+
+  const driverPath = join(tempRoot, 'cache-isolation-driver.mjs');
+  writeFileSync(
+    driverPath,
+    `import assert from 'node:assert/strict';
+import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+register(pathToFileURL(${JSON.stringify(loaderPath)}).href);
+const storeMod = await import(${JSON.stringify(pathToFileURL(STORE_MJS_PATH).href)});
+const dbMod = await import(${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'lib', 'db.mjs')).href)});
+const mainMod = await import(${JSON.stringify(pathToFileURL(MAIN_MJS_PATH).href)});
+
+const scopeKey = storeMod.normalizeKey(${JSON.stringify(repoDir)});
+const reg = storeMod.loadRegistry();
+reg.coordinators[scopeKey] = {
+  key: scopeKey,
+  conversationId: 'conv-coord-iso',
+  workspacePath: ${JSON.stringify(repoDir)},
+  repoRoot: ${JSON.stringify(repoDir)},
+  projectId: 'proj-route-factory',
+  title: '[Coordinator] Cache Isolation',
+};
+storeMod.saveRegistry(reg);
+await storeMod.executeTaskAction({
+  action: 'create',
+  workspacePath: ${JSON.stringify(repoDir)},
+  coordinatorId: 'conv-coord-iso',
+  title: 'Cache Iso Task',
+  summary: 'Test todo cache isolation',
+});
+
+const factoryDesktop = mainMod.registerThreadsRoutes(
+  { page() {}, api() {} },
+  { pluginRoot: ${JSON.stringify(REPO_ROOT)} },
+);
+const factoryRemote = mainMod.registerThreadsRoutes(
+  { page() {}, api() {} },
+  { pluginRoot: ${JSON.stringify(REPO_ROOT)}, disableLegacyGetWriteFallback: true },
+);
+const customUpdateRef = { value: null };
+const factoryCustomRef = mainMod.registerThreadsRoutes(
+  { page() {}, api() {} },
+  { pluginRoot: ${JSON.stringify(REPO_ROOT)}, appliedUpdateRef: customUpdateRef },
+);
+
+const getStateDesktop = factoryDesktop.routes.find((r) => r.method === 'GET' && r.path === '/api/state').handler;
+const getStateRemote = factoryRemote.routes.find((r) => r.method === 'GET' && r.path === '/api/state').handler;
+
+// Warm factoryDesktop first: factoryRemote MUST stay isolated (null)
+await getStateDesktop({ workspace: ${JSON.stringify(repoDir)}, coordinatorId: 'conv-coord-iso' });
+assert.ok(factoryDesktop.getCachedTodoSummary(scopeKey));
+assert.equal(factoryRemote.getCachedTodoSummary(scopeKey), null);
+
+// Warm factoryRemote as well
+await getStateRemote({ workspace: ${JSON.stringify(repoDir)}, coordinatorId: 'conv-coord-iso' });
+assert.ok(factoryRemote.getCachedTodoSummary(scopeKey));
+
+// Warm module-level sidecarConvMetaCache via /_sidecar/get-conversation-metadata (distinct ID so syncThreads calls don't skew counts)
+const metaHandlerDesktop = factoryDesktop.routes.find((r) => r.path === '/_sidecar/get-conversation-metadata').handler;
+const metaHandlerRemote = factoryRemote.routes.find((r) => r.path === '/_sidecar/get-conversation-metadata').handler;
+const metaWarm1 = await metaHandlerDesktop({ conversationId: 'conv-meta-iso' });
+assert.equal(metaWarm1?.response?.conversationMetadata?.metadata?.projectId, 'proj-route-factory');
+
+// Desktop applies plugin update -> shared appliedUpdate propagates immediately to factoryRemote (same process)
+const applyUpdatePost = factoryDesktop.routes.find((r) => r.method === 'POST' && r.path === '/api/update_apply').handler;
+const applyRes = await applyUpdatePost({ channel: 'dev' });
+assert.equal(applyRes.ok, true);
+assert.equal(applyRes.serverInfo.appliedUpdate.currentSha, 'bbb2222');
+assert.equal(factoryRemote.buildServerInfo().appliedUpdate.currentSha, 'bbb2222');
+assert.equal(factoryCustomRef.buildServerInfo().appliedUpdate, null);
+
+// factoryRemote.clearLocalCaches() (shared: false default) MUST ONLY clear factoryRemote's todoSummaryCache,
+// NOT factoryDesktop's todoSummaryCache, NOT shared appliedUpdate, and NOT module-level sidecarConvMetaCache.
+factoryRemote.clearLocalCaches();
+const remoteTodoAfterDefaultClear = factoryRemote.getCachedTodoSummary(scopeKey);
+const desktopTodoAfterRemoteClear = factoryDesktop.getCachedTodoSummary(scopeKey);
+const desktopAppliedAfterRemoteClear = factoryDesktop.buildServerInfo({ force: true }).appliedUpdate;
+const remoteAppliedAfterRemoteClear = factoryRemote.buildServerInfo({ force: true }).appliedUpdate;
+
+// Warm hit on sidecarConvMetaCache after { shared: false } -> triggers 0 extra GetConversation RPCs
+const resCached = await metaHandlerRemote({ conversationId: 'conv-meta-iso' });
+assert.equal(resCached?.response?.conversationMetadata?.metadata?.projectId, 'proj-route-factory');
+
+// Now clear with { shared: true } -> clears shared appliedUpdate AND sidecarConvMetaCache
+factoryRemote.clearLocalCaches({ shared: true });
+const desktopAppliedAfterSharedClear = factoryDesktop.buildServerInfo({ force: true }).appliedUpdate;
+const remoteAppliedAfterSharedClear = factoryRemote.buildServerInfo({ force: true }).appliedUpdate;
+
+// Call metadata again after { shared: true } to prove sidecarConvMetaCache was cleared (triggers 1 more GetConversation)
+await metaHandlerDesktop({ conversationId: 'conv-meta-iso' });
+
+dbMod.closeStoreDb();
+process.stdout.write(JSON.stringify({
+  remoteTodoAfterDefaultClear,
+  desktopTodoAfterRemoteClear,
+  desktopAppliedAfterRemoteClear,
+  remoteAppliedAfterRemoteClear,
+  desktopAppliedAfterSharedClear,
+  remoteAppliedAfterSharedClear,
+}));
+`,
+    'utf8',
+  );
+
+  const { stdout: rawOut } = await execFileAsync(process.execPath, [driverPath], {
+    cwd: REPO_ROOT,
+    env: buildTestChildEnv(
+      {
+        APT_FORBID_DEFAULT_HOST_STATE_DIR: '1',
+        APT_STATE_DIR: stateDir,
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+        ANTIGRAVITY_LS_ADDRESS: ls.address,
+        ANTIGRAVITY_CSRF_TOKEN: 'csrf-cache-iso',
+        PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
+      },
+      { tempRoot },
+    ),
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+
+  const out = JSON.parse(rawOut);
+  assert.equal(out.remoteTodoAfterDefaultClear, null);
+  assert.notEqual(out.desktopTodoAfterRemoteClear, null);
+  assert.equal(out.desktopAppliedAfterRemoteClear?.currentSha, 'bbb2222');
+  assert.equal(out.remoteAppliedAfterRemoteClear?.currentSha, 'bbb2222');
+  assert.equal(out.desktopAppliedAfterSharedClear, null);
+  assert.equal(out.remoteAppliedAfterSharedClear, null);
+
+  const getConvCalls = ls.calls.filter((c) => c.rpcName === 'GetConversation' && c.body?.conversationId === 'conv-meta-iso');
+  assert.equal(
+    getConvCalls.length,
+    2,
+    `Expected exactly 2 GetConversation calls (1 warm, 1 after clearLocalCaches({shared:true})), got ${getConvCalls.length}`,
+  );
+});
+
+test('GET /api/claude_probe (_get) & GET /api/settings (_get) in remote/readonly mode ignore ?refresh=1, force cacheOnly: true, and spawn 0 local CLIs', async (t) => {
+  const { tempRoot, geminiDir, appDataDir, stateDir, repoDir } = createIsolatedEnv(
+    t,
+    'apt-claude-probe-ro-',
+  );
+  const ls = await startTrackedMockLs(t);
+  const claudeDir = join(tempRoot, '.claude');
+  mkdirSync(claudeDir, { recursive: true });
+  const cliCallsLog = join(tempRoot, 'mock-claude-calls.log');
+  const mockCli = join(tempRoot, 'mock-claude.mjs');
+  writeFileSync(
+    mockCli,
+    [
+      'import { appendFileSync } from "node:fs";',
+      `appendFileSync(${JSON.stringify(cliCallsLog)}, process.argv.slice(2).join(" ") + "\\n");`,
+      'const args = process.argv.slice(2);',
+      'if (args[0] === "--version") { process.stdout.write("2.1.78 (Claude Code)\\n"); }',
+      'else if (args[0] === "auth" && args[1] === "status") {',
+      '  process.stdout.write(JSON.stringify({ loggedIn: true, authMethod: "oauth_token" }) + "\\n");',
+      '}',
+    ].join('\n'),
+    'utf8',
+  );
+
+  const prevEnv = {
+    APT_STATE_DIR: process.env.APT_STATE_DIR,
+    APT_FORBID_DEFAULT_HOST_STATE_DIR: process.env.APT_FORBID_DEFAULT_HOST_STATE_DIR,
+    ANTIGRAVITY_GEMINI_DIR: process.env.ANTIGRAVITY_GEMINI_DIR,
+    ANTIGRAVITY_APP_DATA_DIR: process.env.ANTIGRAVITY_APP_DATA_DIR,
+    ANTIGRAVITY_LS_ADDRESS: process.env.ANTIGRAVITY_LS_ADDRESS,
+    ANTIGRAVITY_CSRF_TOKEN: process.env.ANTIGRAVITY_CSRF_TOKEN,
+    CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+    PROJECT_THREADS_PLUGIN_ROOT: process.env.PROJECT_THREADS_PLUGIN_ROOT,
+  };
+  process.env.APT_STATE_DIR = stateDir;
+  process.env.APT_FORBID_DEFAULT_HOST_STATE_DIR = '1';
+  process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-probe-ro';
+  process.env.CLAUDE_CONFIG_DIR = claudeDir;
+  process.env.PROJECT_THREADS_PLUGIN_ROOT = REPO_ROOT;
+
+  const storeMod = await import(pathToFileURL(STORE_MJS_PATH).href);
+  const dbMod = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'db.mjs')).href);
+  const claudeMod = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'engines', 'claude-client.mjs')).href);
+  const { registerThreadsRoutes } = await import(pathToFileURL(MAIN_MJS_PATH).href);
+
+  t.after(() => {
+    try {
+      dbMod.closeStoreDb();
+    } catch {
+      // Ignore db close error
+    }
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  // Configure local claude binaryPath so a live probe WOULD spawn mockCli if not gated by cacheOnly: true
+  await storeMod.saveSettingsWithFastResponse({
+    claude: {
+      transport: 'local',
+      binaryPath: mockCli,
+    },
+  });
+  claudeMod.resetClaudeProbeCache();
+
+  for (const modeOpts of [{ disableLegacyGetWriteFallback: true }, { forceSnapshotOnlyState: true }]) {
+    const factory = registerThreadsRoutes(createMockApp(), {
+      pluginRoot: REPO_ROOT,
+      ...modeOpts,
+    });
+    const probeGet = factory.routes.find((r) => r.method === 'GET' && r.path === '/api/claude_probe').handler;
+    const probeGetAlias = factory.routes.find((r) => r.method === 'GET' && r.path === '/api/claude_probe_get').handler;
+    const settingsGet = factory.routes.find((r) => r.method === 'GET' && r.path === '/api/settings').handler;
+    const settingsGetAlias = factory.routes.find((r) => r.method === 'GET' && r.path === '/api/settings_get').handler;
+
+    const pRes1 = await probeGet({ workspace: repoDir, refresh: '1', forceRefresh: '1', cacheOnly: '0' });
+    const pRes2 = await probeGetAlias({ workspace: repoDir, refresh: '1', forceRefresh: '1', cacheOnly: '0' });
+    const sRes1 = await settingsGet({ workspace: repoDir, refresh: '1', forceRefresh: '1' });
+    const sRes2 = await settingsGetAlias({ workspace: repoDir, refresh: '1', forceRefresh: '1' });
+
+    assert.equal(pRes1.ok, true);
+    assert.equal(pRes1.claude.checked, false);
+    assert.equal(pRes2.ok, true);
+    assert.equal(pRes2.claude.checked, false);
+    assert.equal(sRes1.ok, true);
+    assert.equal(sRes1.claudeProbe.checked, false);
+    assert.equal(sRes2.ok, true);
+    assert.equal(sRes2.claudeProbe.checked, false);
+    assert.equal(existsSync(cliCallsLog), false, 'Remote/readonly GET must spawn 0 local Claude CLIs on cold cache');
+  }
+
+  // Explicit POST /api/claude_probe DOES perform the live local probe, populating the cache
+  const factoryRemote = registerThreadsRoutes(createMockApp(), {
+    pluginRoot: REPO_ROOT,
+    disableLegacyGetWriteFallback: true,
+  });
+  const probePost = factoryRemote.routes.find((r) => r.method === 'POST' && r.path === '/api/claude_probe').handler;
+  const postRes = await probePost({ workspace: repoDir, refresh: '1' });
+  assert.equal(postRes.ok, true);
+  assert.equal(postRes.claude.installed, true);
+  assert.equal(postRes.claude.version, '2.1.78');
+  assert.equal(existsSync(cliCallsLog), true, 'POST /api/claude_probe should execute local CLI probe');
+
+  // With warm cache, GET /api/claude_probe?refresh=1 returns warm cached metadata with 0 additional CLI spawns
+  unlinkSync(cliCallsLog);
+  const probeGet = factoryRemote.routes.find((r) => r.method === 'GET' && r.path === '/api/claude_probe').handler;
+  const warmGetRes = await probeGet({ workspace: repoDir, refresh: '1', forceRefresh: '1' });
+  assert.equal(warmGetRes.ok, true);
+  assert.equal(warmGetRes.claude.version, '2.1.78');
+  assert.equal(existsSync(cliCallsLog), false, 'GET /api/claude_probe?refresh=1 in remote mode must ignore refresh and spawn 0 CLIs');
 
   dbMod.closeStoreDb();
 });
