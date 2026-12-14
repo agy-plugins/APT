@@ -83,6 +83,7 @@ public final class CoordinatorChatViewModel {
 
     private let client: APTRemoteClientProtocol
     private let idempotencyManager: IdempotencyKeyManager
+    private let onUnauthorized: (@MainActor (String) -> Void)?
 
     public init(
         host: HostProfile,
@@ -91,7 +92,8 @@ public final class CoordinatorChatViewModel {
         projectName: String,
         initialLsOnline: Bool = true,
         client: APTRemoteClientProtocol,
-        idempotencyManager: IdempotencyKeyManager
+        idempotencyManager: IdempotencyKeyManager,
+        onUnauthorized: (@MainActor (String) -> Void)? = nil
     ) {
         self.host = host
         self.scopeKey = scopeKey
@@ -100,6 +102,7 @@ public final class CoordinatorChatViewModel {
         self.lsOnline = initialLsOnline
         self.client = client
         self.idempotencyManager = idempotencyManager
+        self.onUnauthorized = onUnauthorized
     }
 
     public var isControlRole: Bool {
@@ -119,7 +122,7 @@ public final class CoordinatorChatViewModel {
     }
 
     public func reportAttachmentError(_ message: String) {
-        presentFeedback(kind: .error, message: message, autoDismissSeconds: nil, haptic: false)
+        presentFeedback(kind: .error, origin: .attachment, message: message, autoDismissSeconds: nil, haptic: false)
     }
 
     public func dismissTransientBanner(matching id: UUID? = nil) {
@@ -131,6 +134,7 @@ public final class CoordinatorChatViewModel {
 
     private func presentFeedback(
         kind: ChatFeedbackKind,
+        origin: ChatFeedbackOrigin = .general,
         message: String,
         autoDismissSeconds: TimeInterval? = nil,
         isProgress: Bool = false,
@@ -146,6 +150,7 @@ public final class CoordinatorChatViewModel {
         }
         transientBanner = ChatFeedbackBanner(
             kind: kind,
+            origin: origin,
             message: message,
             autoDismissSeconds: autoDismissSeconds,
             isProgress: isProgress
@@ -156,7 +161,7 @@ public final class CoordinatorChatViewModel {
         }
     }
 
-    public func loadMessages(refresh: Bool = false) async {
+    public func loadMessages(refresh: Bool = false, preserveSuccessBanner: Bool = false) async {
         isLoading = true
         defer { isLoading = false }
         do {
@@ -167,13 +172,14 @@ public final class CoordinatorChatViewModel {
                 limit: 80,
                 refresh: refresh
             )
-            self.lsOnline = res.lsOnline
-            self.liveState = res.liveState
-            self.waitingForUserLocked = res.waitingForUserLocked || res.liveState.waitingForUserLocked
-            self.activeActivity = res.activeActivity
-            self.stepCount = res.stepCount
-            self.items = res.items
-            self.sideThreads = res.sideThreads
+            if self.lsOnline != res.lsOnline { self.lsOnline = res.lsOnline }
+            if self.liveState != res.liveState { self.liveState = res.liveState }
+            let locked = res.waitingForUserLocked || res.liveState.waitingForUserLocked
+            if self.waitingForUserLocked != locked { self.waitingForUserLocked = locked }
+            if self.activeActivity != res.activeActivity { self.activeActivity = res.activeActivity }
+            if self.stepCount != res.stepCount { self.stepCount = res.stepCount }
+            if self.items != res.items { self.items = res.items }
+            if self.sideThreads != res.sideThreads { self.sideThreads = res.sideThreads }
             if let uncertain = uncertainSendState, !uncertain.message.isEmpty {
                 let normPending = IdempotencyKeyManager.normalizeMessage(uncertain.message)
                 let landed = res.items.contains {
@@ -184,26 +190,42 @@ public final class CoordinatorChatViewModel {
                     uncertainSendState = nil
                     presentFeedback(
                         kind: .success,
+                        origin: .send,
                         message: "已核对总控转录：上一条消息已确认送达。",
                         autoDismissSeconds: 3,
                         haptic: false
                     )
                 }
-            } else if errorMessage != nil {
+            } else if !preserveSuccessBanner,
+                      transientBanner?.origin == .load || (transientBanner == nil && errorMessage != nil) {
                 errorMessage = nil
-                if transientBanner?.kind == .error || transientBanner?.kind == .warning {
+                if transientBanner?.origin == .load {
                     transientBanner = nil
                 }
             }
+        } catch is CancellationError {
+            if transientBanner?.origin == .cancel && transientBanner?.isProgress == true {
+                transientBanner = nil
+            }
+            return
         } catch let err as APTRemoteError {
+            if case .unauthorized(_, let msg) = err {
+                onUnauthorized?(msg)
+            }
+            if preserveSuccessBanner && transientBanner?.origin == .cancel && transientBanner?.kind == .success {
+                return
+            }
             if case .lsOffline(let msg, _) = err {
                 self.lsOnline = false
-                presentFeedback(kind: .error, message: msg, autoDismissSeconds: nil, haptic: false)
+                presentFeedback(kind: .error, origin: .load, message: msg, autoDismissSeconds: nil, haptic: false)
             } else {
-                presentFeedback(kind: .error, message: err.localizedDescription, autoDismissSeconds: nil, haptic: false)
+                presentFeedback(kind: .error, origin: .load, message: err.localizedDescription, autoDismissSeconds: nil, haptic: false)
             }
         } catch {
-            presentFeedback(kind: .error, message: error.localizedDescription, autoDismissSeconds: nil, haptic: false)
+            if preserveSuccessBanner && transientBanner?.origin == .cancel && transientBanner?.kind == .success {
+                return
+            }
+            presentFeedback(kind: .error, origin: .load, message: error.localizedDescription, autoDismissSeconds: nil, haptic: false)
         }
     }
 
@@ -262,7 +284,14 @@ public final class CoordinatorChatViewModel {
     }
 
     public func dismissBusyConfirmation() {
+        let shouldClearBusyModalError = busyConfirmation != nil
+            && transientBanner?.origin == .send
+            && transientBanner?.kind == .error
         busyConfirmation = nil
+        if shouldClearBusyModalError {
+            transientBanner = nil
+            errorMessage = nil
+        }
     }
 
     @discardableResult
@@ -282,6 +311,7 @@ public final class CoordinatorChatViewModel {
         isCanceling = true
         presentFeedback(
             kind: .info,
+            origin: .cancel,
             message: "正在停止总控…",
             autoDismissSeconds: nil,
             isProgress: true,
@@ -301,22 +331,32 @@ public final class CoordinatorChatViewModel {
             let successText = res.alreadyIdle ? "总控已停止" : "已发送停止指令"
             presentFeedback(
                 kind: .success,
+                origin: .cancel,
                 message: successText,
                 autoDismissSeconds: 3,
                 isProgress: false,
                 haptic: true
             )
-            await loadMessages(refresh: true)
+            await loadMessages(refresh: true, preserveSuccessBanner: true)
+        } catch is CancellationError {
+            if transientBanner?.origin == .cancel && transientBanner?.isProgress == true {
+                transientBanner = nil
+            }
+            return
         } catch let err as APTRemoteError {
             let reason: String
             if case .lsOffline(let msg, _) = err {
                 lsOnline = false
                 reason = msg.isEmpty ? err.localizedDescription : msg
             } else {
+                if case .unauthorized(_, let msg) = err {
+                    onUnauthorized?(msg)
+                }
                 reason = err.localizedDescription
             }
             presentFeedback(
                 kind: .error,
+                origin: .cancel,
                 message: "停止失败：\(reason)",
                 autoDismissSeconds: nil,
                 isProgress: false,
@@ -325,6 +365,7 @@ public final class CoordinatorChatViewModel {
         } catch {
             presentFeedback(
                 kind: .error,
+                origin: .cancel,
                 message: "停止失败：\(error.localizedDescription)",
                 autoDismissSeconds: nil,
                 isProgress: false,
@@ -396,6 +437,7 @@ public final class CoordinatorChatViewModel {
             if res.idempotentReplay == true || res.verifiedViaTranscript == true {
                 presentFeedback(
                     kind: .success,
+                    origin: .send,
                     message: "总控已确认接收该请求（幂等安全校验通过）。",
                     autoDismissSeconds: 3,
                     haptic: forceMode == .cancelAndSend
@@ -403,19 +445,30 @@ public final class CoordinatorChatViewModel {
             } else if forceMode == .cancelAndSend {
                 presentFeedback(
                     kind: .success,
+                    origin: .send,
                     message: "已停止上一回合并发送消息。",
                     autoDismissSeconds: 3,
                     haptic: true
                 )
             }
-            await loadMessages(refresh: true)
+            await loadMessages(refresh: true, preserveSuccessBanner: true)
             return true
+        } catch is CancellationError {
+            if transientBanner?.origin == .cancel && transientBanner?.isProgress == true {
+                transientBanner = nil
+            }
+            return false
         } catch let err as APTRemoteError {
             switch err {
+            case .unauthorized(_, let msg):
+                self.busyConfirmation = nil
+                onUnauthorized?(msg)
+                presentFeedback(kind: .error, origin: .send, message: err.localizedDescription, autoDismissSeconds: nil, haptic: forceMode != .none)
+
             case .lsOffline(let msg, _):
                 self.lsOnline = false
                 self.busyConfirmation = nil
-                presentFeedback(kind: .error, message: msg, autoDismissSeconds: nil, haptic: forceMode != .none)
+                presentFeedback(kind: .error, origin: .send, message: msg, autoDismissSeconds: nil, haptic: forceMode != .none)
 
             case .coordinatorWaitingForUser(let env):
                 self.waitingForUserLocked = true
@@ -425,6 +478,7 @@ public final class CoordinatorChatViewModel {
                 self.busyConfirmation = nil
                 presentFeedback(
                     kind: .error,
+                    origin: .send,
                     message: env.error ?? "总控正在等待桌面端人工审批或确认（无远程应答接口）。",
                     autoDismissSeconds: nil,
                     haptic: forceMode != .none
@@ -443,16 +497,17 @@ public final class CoordinatorChatViewModel {
                     let msg = (env.error?.isEmpty == false)
                         ? (env.error ?? "")
                         : "总控仍在忙碌中，尚未完成停止，请稍后再试或点击顶部停止按钮。"
-                    presentFeedback(kind: .error, message: msg, autoDismissSeconds: nil, haptic: true)
+                    presentFeedback(kind: .error, origin: .send, message: msg, autoDismissSeconds: nil, haptic: true)
                 }
 
             case .duplicateInFlight(_, let msg):
                 presentFeedback(
                     kind: .info,
+                    origin: .send,
                     message: msg.isEmpty ? "同请求正在投递中，正在刷新核对…" : msg,
                     autoDismissSeconds: 3
                 )
-                await loadMessages(refresh: true)
+                await loadMessages(refresh: true, preserveSuccessBanner: true)
 
             case .idempotencyConflict(_, let msg):
                 await idempotencyManager.invalidateOnConflict(hostId: host.id, coordinatorId: coordinatorId)
@@ -460,6 +515,7 @@ public final class CoordinatorChatViewModel {
                 self.uncertainSendState = nil
                 presentFeedback(
                     kind: .error,
+                    origin: .send,
                     message: msg.isEmpty ? "检测到消息正文或附件已变更，请重新点击发送以使用新请求 ID。" : msg,
                     autoDismissSeconds: nil,
                     haptic: true
@@ -475,6 +531,7 @@ public final class CoordinatorChatViewModel {
                 )
                 presentFeedback(
                     kind: .warning,
+                    origin: .send,
                     message: "送达状态未确认：\(msg)",
                     autoDismissSeconds: nil,
                     haptic: forceMode != .none
@@ -489,7 +546,7 @@ public final class CoordinatorChatViewModel {
                     attachments: attachments,
                     errorMessage: timeoutMsg
                 )
-                presentFeedback(kind: .error, message: timeoutMsg, autoDismissSeconds: nil, haptic: true)
+                presentFeedback(kind: .error, origin: .send, message: timeoutMsg, autoDismissSeconds: nil, haptic: true)
 
             case .transport(let detail):
                 self.busyConfirmation = nil
@@ -500,11 +557,12 @@ public final class CoordinatorChatViewModel {
                     attachments: attachments,
                     errorMessage: transportMsg
                 )
-                presentFeedback(kind: .error, message: transportMsg, autoDismissSeconds: nil, haptic: true)
+                presentFeedback(kind: .error, origin: .send, message: transportMsg, autoDismissSeconds: nil, haptic: true)
 
             case .serverError(let status, _, _, _) where !attachments.isEmpty && (status == 400 || status == 404 || status == 413):
                 presentFeedback(
                     kind: .error,
+                    origin: .send,
                     message: "当前宿主机 APT 桌面插件可能为旧版本（rev \(host.apiRevision)），暂不支持携带图片/文件附件发送；升级桌面插件即可解锁。",
                     autoDismissSeconds: nil,
                     haptic: true
@@ -518,11 +576,12 @@ public final class CoordinatorChatViewModel {
                 } else {
                     detail = message.isEmpty ? "服务端错误（HTTP \(status) / \(code)）" : message
                 }
-                presentFeedback(kind: .error, message: detail, autoDismissSeconds: nil, haptic: true)
+                presentFeedback(kind: .error, origin: .send, message: detail, autoDismissSeconds: nil, haptic: true)
 
             default:
                 presentFeedback(
                     kind: .error,
+                    origin: .send,
                     message: err.localizedDescription,
                     autoDismissSeconds: nil,
                     haptic: forceMode != .none
@@ -532,6 +591,7 @@ public final class CoordinatorChatViewModel {
         } catch {
             presentFeedback(
                 kind: .error,
+                origin: .send,
                 message: error.localizedDescription,
                 autoDismissSeconds: nil,
                 haptic: forceMode != .none

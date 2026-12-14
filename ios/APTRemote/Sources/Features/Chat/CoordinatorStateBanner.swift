@@ -63,10 +63,15 @@ public struct CoordinatorStateBanner: View {
                             .buttonStyle(.plain)
 
                             if isControlRole && lsOnline {
-                                Button(role: .destructive, action: onEmergencyCancel) {
+                                Button(role: .destructive) {
+                                    guard !isCanceling else { return }
+                                    onEmergencyCancel()
+                                } label: {
                                     HStack(spacing: 5) {
                                         if isCanceling {
-                                            ProgressView().scaleEffect(0.75)
+                                            ProgressView()
+                                                .scaleEffect(0.75)
+                                                .tint(theme.danger)
                                         }
                                         Text("紧急取消")
                                     }
@@ -80,7 +85,7 @@ public struct CoordinatorStateBanner: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .disabled(isCanceling)
+                                .allowsHitTesting(!isCanceling)
                             }
 
                             Spacer()

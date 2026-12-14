@@ -433,7 +433,14 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
         self.stepCount = try c.decodeIfPresent(Int.self, forKey: .stepCount) ?? 0
         let decodedItems = try c.decodeIfPresent([TranscriptItemDTO].self, forKey: .items)
         let fallbackMessages = try c.decodeIfPresent([TranscriptItemDTO].self, forKey: .messages)
-        let finalItems = decodedItems ?? fallbackMessages ?? []
+        let finalItems: [TranscriptItemDTO]
+        if let decodedItems, !decodedItems.isEmpty {
+            finalItems = decodedItems
+        } else if let fallbackMessages, !fallbackMessages.isEmpty {
+            finalItems = fallbackMessages
+        } else {
+            finalItems = decodedItems ?? fallbackMessages ?? []
+        }
         self.items = finalItems
         self.totalItems = try c.decodeIfPresent(Int.self, forKey: .totalItems) ?? finalItems.count
         self.hasMore = try c.decodeIfPresent(Bool.self, forKey: .hasMore) ?? false
@@ -510,6 +517,12 @@ public struct ThreadMessagesResponse: Decodable, Sendable, Equatable {
         self.liveState = try c.decodeIfPresent(CoordinatorLiveDTO.self, forKey: .liveState) ?? CoordinatorLiveDTO()
         let decodedMessages = try c.decodeIfPresent([TranscriptItemDTO].self, forKey: .messages)
         let fallbackItems = try c.decodeIfPresent([TranscriptItemDTO].self, forKey: .items)
-        self.messages = decodedMessages ?? fallbackItems ?? []
+        if let decodedMessages, !decodedMessages.isEmpty {
+            self.messages = decodedMessages
+        } else if let fallbackItems, !fallbackItems.isEmpty {
+            self.messages = fallbackItems
+        } else {
+            self.messages = decodedMessages ?? fallbackItems ?? []
+        }
     }
 }

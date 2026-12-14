@@ -470,9 +470,78 @@ final class RemoteDTOCodecTests: XCTestCase {
 
         let compactThread = try decoder.decode(
             ThreadMessagesResponse.self,
-            from: Data(#"{"ok":true,"hostName":"Home","lsOnline":true,"scopeKey":"k1","coordinatorId":"c1","threadId":"thr-1","items":[{"id":"ti1","kind":"assistant","text":"Compact thread items"}]}"#.utf8)
+            from: Data(##"{"ok":true,"hostName":"Home","lsOnline":true,"scopeKey":"k1","coordinatorId":"c1","threadId":"thr-1","items":[{"id":"ti1","kind":"assistant","text":"Compact thread items"}]}"##.utf8)
         )
         XCTAssertEqual(compactThread.messages.first?.text, "Compact thread items")
+
+        // 空数组 items: [] / messages: [] 不得遮蔽另一字段的非空消息数组 (thr-1036 P2-9)
+        let emptyItemsNonEmptyMessages = try decoder.decode(
+            CoordinatorMessagesResponse.self,
+            from: Data(##"{"ok":true,"scopeKey":"k1","coordinatorId":"c1","projectName":"APT","lsOnline":true,"waitingForUserLocked":false,"liveState":{"runState":"RUN_STATE_IDLE","isRunning":false},"items":[],"messages":[{"id":"fallback1","kind":"assistant","text":"Fallback Coord"}]}"##.utf8)
+        )
+        XCTAssertEqual(emptyItemsNonEmptyMessages.items.first?.text, "Fallback Coord")
+
+        let emptyMessagesNonEmptyItems = try decoder.decode(
+            ThreadMessagesResponse.self,
+            from: Data(##"{"ok":true,"hostName":"Home","lsOnline":true,"scopeKey":"k1","coordinatorId":"c1","threadId":"thr-1","messages":[],"items":[{"id":"fallback2","kind":"assistant","text":"Fallback Thread"}]}"##.utf8)
+        )
+        XCTAssertEqual(emptyMessagesNonEmptyItems.messages.first?.text, "Fallback Thread")
+    }
+
+    func testProxyRawRequestStripsDecompressedTransportHeadersAndCancelledRethrowsCancellationError() async throws {
+        let hostId = UUID()
+        let vault = InMemoryTokenVault(initialTokens: [hostId: "aptr_valid_token_123456789012345678901234"])
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let client = APTRemoteClient(tokenVault: vault, session: URLSession(configuration: config))
+        let host = HostProfile(id: hostId, name: "Home", origin: "https://home.tailnet.ts.net", role: .control, deviceId: "dev_1")
+
+        // 1. proxyRawRequest 透明解压后剔除过期 content-encoding / content-length / transfer-encoding / set-cookie (thr-1034 P2-3)
+        StubURLProtocol.handlerBox.set { req in
+            let resp = HTTPURLResponse(
+                url: req.url!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: [
+                    "Content-Type": "application/json",
+                    "Content-Encoding": "gzip",
+                    "Content-Length": "42",
+                    "Transfer-Encoding": "chunked",
+                    "Set-Cookie": "session=secret",
+                    "X-APT-Custom": "preserved",
+                ]
+            )!
+            return (resp, Data(##"{"ok":true}"##.utf8))
+        }
+        defer { StubURLProtocol.handlerBox.set(nil) }
+
+        let proxied = try await client.proxyRawRequest(
+            host: host,
+            relativePathAndQuery: "/_r/api/v1/test",
+            method: "GET",
+            headers: [:],
+            bodyData: nil
+        )
+        XCTAssertEqual(proxied.status, 200)
+        XCTAssertEqual(proxied.headers["content-type"], "application/json")
+        XCTAssertEqual(proxied.headers["x-apt-custom"], "preserved")
+        XCTAssertNil(proxied.headers["content-encoding"])
+        XCTAssertNil(proxied.headers["content-length"])
+        XCTAssertNil(proxied.headers["transfer-encoding"])
+        XCTAssertNil(proxied.headers["set-cookie"])
+
+        // 2. URLError(.cancelled) 直接重抛 CancellationError，绝不伪装为 .transport (thr-1036 P1-1)
+        StubURLProtocol.handlerBox.set { _ in
+            throw URLError(.cancelled)
+        }
+        do {
+            _ = try await client.fetchSummary(host: host)
+            XCTFail("Expected CancellationError when URLError.cancelled occurs")
+        } catch is CancellationError {
+            // 符合预期
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
+        }
     }
 }
 

@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 public struct ThreadChatView: View {
     @Environment(\.aptTheme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
 
     public let host: HostProfile
     public let scopeKey: String
@@ -31,6 +32,8 @@ public struct ThreadChatView: View {
         self.store = store
         self.router = router
         let initLs = store.snapshotsByHostId[host.id]?.lsOnline ?? true
+        let storeRef = store
+        let hostId = host.id
         self._viewModel = State(
             initialValue: ThreadChatViewModel(
                 host: host,
@@ -40,25 +43,12 @@ public struct ThreadChatView: View {
                 titleHint: titleHint,
                 initialLsOnline: initLs,
                 client: store.client,
-                idempotencyManager: store.idempotencyManager
+                idempotencyManager: store.idempotencyManager,
+                onUnauthorized: { msg in
+                    storeRef.markHostUnauthorized(hostId, message: msg)
+                }
             )
         )
-    }
-
-    private var placeholderText: String {
-        if !viewModel.isControlRole {
-            return "只读观战模式"
-        }
-        if viewModel.isUnsupportedLegacyHost {
-            return "升级桌面端后可回复"
-        }
-        if viewModel.waitingForUserLocked {
-            return "等待桌面端审批中"
-        }
-        if viewModel.requiresLsForSend && !viewModel.lsOnline {
-            return "桌面端 Antigravity 离线"
-        }
-        return "Ask anything..."
     }
 
     private var threadSubtitleText: String {
@@ -67,11 +57,15 @@ public struct ThreadChatView: View {
         return "\(viewModel.localId)\(engineLabel) / \(stateLabel)"
     }
 
+    private var isPollingActive: Bool {
+        router.isSceneActive && scenePhase == .active
+    }
+
     public var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    if viewModel.isLoading && viewModel.messages.isEmpty {
+                    if viewModel.messages.isEmpty && viewModel.isLoading {
                         HStack(spacing: 8) {
                             ProgressView()
                             Text("正在从 \(host.name) 实时拉取子线程转录…")
@@ -134,45 +128,25 @@ public struct ThreadChatView: View {
             await viewModel.loadMessages()
         }
         .overlay(alignment: .top) {
-            ChatFeedbackToastOverlay(banner: viewModel.transientBanner) { bannerId in
-                viewModel.dismissTransientBanner(matching: bannerId)
-            }
+            ThreadToastHostView(viewModel: viewModel)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            LiquidGlassComposerView(
-                text: $viewModel.composerText,
-                selectedSlash: $viewModel.selectedSlashCommand,
-                attachments: $viewModel.draftAttachments,
-                sideThreads: [],
-                placeholder: placeholderText,
-                isControlRole: viewModel.isControlRole,
-                inputDisabled: viewModel.inputDisabled,
-                sendDisabledReason: viewModel.inputDisabled ? placeholderText : nil,
-                isSending: viewModel.isSending,
-                showSlashCommands: false,
-                onSend: {
-                    Task { await viewModel.sendDraft() }
-                },
-                onDispatchThread: nil,
-                onAttachmentError: { msg in
-                    viewModel.reportAttachmentError(msg)
-                }
-            )
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, 8)
-            .background(
-                LinearGradient(
-                    colors: [
-                        theme.canvas.opacity(0.0),
-                        theme.canvas.opacity(0.42),
-                        theme.canvas.opacity(0.72)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
+            ThreadComposerHostView(viewModel: viewModel)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+                .background(
+                    LinearGradient(
+                        colors: [
+                            theme.canvas.opacity(0.0),
+                            theme.canvas.opacity(0.42),
+                            theme.canvas.opacity(0.72)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea(edges: .bottom)
                 )
-                .ignoresSafeArea(edges: .bottom)
-            )
         }
         .background(theme.canvas.ignoresSafeArea())
         .modifier(APTThreadNavHeaderModifier(title: viewModel.title, subtitle: threadSubtitleText))
@@ -186,6 +160,8 @@ public struct ThreadChatView: View {
                     )
                 } label: {
                     Image(systemName: "folder")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("工作区文件")
 
@@ -193,25 +169,82 @@ public struct ThreadChatView: View {
                     Task { await viewModel.loadMessages() }
                 } label: {
                     Image(systemName: "arrow.clockwise")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("刷新子线程")
             }
         }
-        .task(id: "\(host.id.uuidString)::\(threadId)") {
+        .task(id: "\(host.id.uuidString)::\(threadId)::\(isPollingActive)") {
+            guard isPollingActive else { return }
             await viewModel.loadMessages()
             while !Task.isCancelled {
-                let isLive = viewModel.liveState.isRunning || viewModel.status.lowercased() == "running"
-                let intervalSec: Double = isLive ? 5.0 : 15.0
+                let intervalSec = viewModel.pollingBackoffIntervalSeconds
                 try? await Task.sleep(for: .seconds(intervalSec))
-                if Task.isCancelled || viewModel.isUnsupportedLegacyHost {
+                if Task.isCancelled || viewModel.isUnsupportedLegacyHost || !router.isSceneActive || scenePhase != .active {
                     break
                 }
                 await viewModel.loadMessages(silent: true)
             }
         }
+    }
+}
+
+/// 隔离订阅 `transientBanner` / `cancelFeedbackToken`，避免 Toast 动画与轮询重绘全列表
+@MainActor
+private struct ThreadToastHostView: View {
+    let viewModel: ThreadChatViewModel
+
+    var body: some View {
+        ChatFeedbackToastOverlay(banner: viewModel.transientBanner) { bannerId in
+            viewModel.dismissTransientBanner(matching: bannerId)
+        }
         .aptChatFeedbackHaptics(
             token: viewModel.cancelFeedbackToken,
             kind: viewModel.cancelFeedbackKind
+        )
+    }
+}
+
+@MainActor
+private struct ThreadComposerHostView: View {
+    @Bindable var viewModel: ThreadChatViewModel
+
+    private var placeholderText: String {
+        if !viewModel.isControlRole {
+            return "只读观战模式"
+        }
+        if viewModel.isUnsupportedLegacyHost {
+            return "升级桌面端后可回复"
+        }
+        if viewModel.waitingForUserLocked {
+            return "等待桌面端审批中"
+        }
+        if viewModel.requiresLsForSend && !viewModel.lsOnline {
+            return "桌面端 Antigravity 离线"
+        }
+        return "Ask anything..."
+    }
+
+    var body: some View {
+        LiquidGlassComposerView(
+            text: $viewModel.composerText,
+            selectedSlash: $viewModel.selectedSlashCommand,
+            attachments: $viewModel.draftAttachments,
+            sideThreads: [],
+            placeholder: placeholderText,
+            isControlRole: viewModel.isControlRole,
+            inputDisabled: viewModel.inputDisabled,
+            sendDisabledReason: viewModel.inputDisabled ? placeholderText : nil,
+            isSending: viewModel.isSending,
+            showSlashCommands: false,
+            onSend: {
+                Task { await viewModel.sendDraft() }
+            },
+            onDispatchThread: nil,
+            onAttachmentError: { msg in
+                viewModel.reportAttachmentError(msg)
+            }
         )
     }
 }

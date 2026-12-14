@@ -8,6 +8,7 @@ public struct APTRemoteApp: App {
     @State private var store = MultiHostStore()
     @State private var router = AppRouter()
     @State private var themeStore = APTThemeStore()
+    @State private var foregroundRefreshTask: Task<Void, Never>?
 
     public init() {}
 
@@ -31,18 +32,24 @@ public struct APTRemoteApp: App {
                     router.isSceneActive = (newPhase == .active)
                     switch newPhase {
                     case .active:
+                        foregroundRefreshTask?.cancel()
                         let routerRef = router
                         let storeRef = store
-                        Task {
+                        foregroundRefreshTask = Task {
                             await storeRef.refreshAllHosts(reason: .foreground)
+                            guard !Task.isCancelled, routerRef.isSceneActive else { return }
                             storeRef.startAdaptivePolling(
                                 destinationProvider: { routerRef.selectedDestination },
                                 isActiveProvider: { routerRef.isSceneActive }
                             )
                         }
                     case .inactive, .background:
+                        foregroundRefreshTask?.cancel()
+                        foregroundRefreshTask = nil
                         store.stopPolling()
                     @unknown default:
+                        foregroundRefreshTask?.cancel()
+                        foregroundRefreshTask = nil
                         store.stopPolling()
                     }
                 }

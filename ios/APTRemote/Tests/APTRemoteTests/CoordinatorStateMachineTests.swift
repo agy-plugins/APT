@@ -385,7 +385,8 @@ final class CoordinatorStateMachineTests: XCTestCase {
         XCTAssertNil(vm.transientBanner?.autoDismissSeconds)
         XCTAssertTrue((vm.transientBanner?.message ?? "").contains("总控未能停止"))
 
-        // 5. ThreadChatViewModel 的顶部悬浮 Toast 与手动关闭同步
+        // 5. ThreadChatViewModel 的顶部悬浮 Toast、静默轮询不清除发送/附件错误、isLoading 保持与 401 回调 (thr-1036 P1-3 / P2-4 / P2-9)
+        let unauthorizedReason = LockedBox<String?>(nil)
         let idem = IdempotencyKeyManager(storageURL: dir.appendingPathComponent("thread-idem.json"))
         let host = HostProfile(id: UUID(), name: "Host", origin: "https://h.ts.net", role: .control, deviceId: "d1")
         let threadVM = ThreadChatViewModel(
@@ -396,13 +397,48 @@ final class CoordinatorStateMachineTests: XCTestCase {
             titleHint: "Stream 2",
             initialLsOnline: true,
             client: client,
-            idempotencyManager: idem
+            idempotencyManager: idem,
+            onUnauthorized: { msg in unauthorizedReason.set(msg) }
         )
         threadVM.reportAttachmentError("附件读取失败")
         XCTAssertEqual(threadVM.transientBanner?.kind, .error)
         XCTAssertEqual(threadVM.transientBanner?.message, "附件读取失败")
         XCTAssertNil(threadVM.transientBanner?.autoDismissSeconds)
+
+        // 静默轮询成功后，不得清除非 .load 来源（发送/附件）错误 Toast，且 isLoading 不触发全页加载态
+        await threadVM.loadMessages(refresh: false, silent: true)
+        XCTAssertFalse(threadVM.isLoading)
+        XCTAssertEqual(threadVM.transientBanner?.kind, .error)
+        XCTAssertEqual(threadVM.transientBanner?.origin, .attachment)
+        XCTAssertEqual(threadVM.transientBanner?.message, "附件读取失败")
+
         threadVM.dismissTransientBanner()
         XCTAssertNil(threadVM.transientBanner)
+
+        // 401 时触发 onUnauthorized 通知外层 Store
+        client.threadMessagesHandler = { _, _, _, _ in
+            throw APTRemoteError.unauthorized(code: "unauthorized", message: "Token revoked")
+        }
+        await threadVM.loadMessages(refresh: false, silent: false)
+        XCTAssertEqual(unauthorizedReason.get(), "Token revoked")
+
+        // 6. 取消弹窗清理与总控紧急取消成功 Toast 不被后续静默刷新误杀 (thr-1036 P2-5 / thr-1035 P1-2)
+        vm.dismissBusyConfirmation()
+        XCTAssertNil(vm.busyConfirmation)
+        XCTAssertNil(vm.errorMessage)
+        XCTAssertNil(vm.transientBanner)
+
+        client.cancelHandler = { _, _ in
+            try JSONDecoder().decode(
+                CoordinatorCancelResponse.self,
+                from: Data(##"{"ok":true,"canceled":true,"alreadyIdle":false,"coordinatorId":"coord-1"}"##.utf8)
+            )
+        }
+        client.messagesHandler = { _, _, _, _, _ in
+            throw APTRemoteError.timeout(seconds: 10)
+        }
+        await vm.emergencyCancel()
+        XCTAssertEqual(vm.transientBanner?.kind, .success)
+        XCTAssertEqual(vm.transientBanner?.message, "已发送停止指令")
     }
 }

@@ -360,6 +360,75 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
         }
         XCTAssertLessThanOrEqual(measureDepth(deepInlines), MarkdownBlockParser.maxInlineRecursionDepth)
         XCTAssertLessThanOrEqual(measureDepth(mixedDeep), MarkdownBlockParser.maxInlineRecursionDepth)
+
+        // 4. 引用块内有序列表、表格、嵌套引用完整解析且超深引用平铺不爆栈 (thr-1036 P1-4 / P2-6)
+        let richQuoteMD = """
+        > 1. 第一步
+        > 2. 第二步
+        >
+        > | 列A | 列B |
+        > |---|---|
+        > | V1 | V2 |
+        >
+        > > 嵌套引用说明
+        """
+        let quoteBlocks = MarkdownBlockParser.parse(richQuoteMD)
+        guard case .blockquote(let quoteInner)? = quoteBlocks.first else {
+            return XCTFail("Expected top-level blockquote")
+        }
+        XCTAssertTrue(quoteInner.contains { block in
+            if case .orderedList = block { return true }
+            return false
+        })
+        XCTAssertTrue(quoteInner.contains { block in
+            if case .table = block { return true }
+            return false
+        })
+        XCTAssertTrue(quoteInner.contains { block in
+            if case .blockquote = block { return true }
+            return false
+        })
+
+        let deepQuoteMD = String(repeating: "> ", count: 16) + "nested-quote-leaf"
+        let deepQuoteBlocks = MarkdownBlockParser.parse(deepQuoteMD)
+        func measureQuoteDepth(_ list: [MarkdownBlock]) -> Int {
+            list.map { b -> Int in
+                if case .blockquote(let sub) = b { return 1 + measureQuoteDepth(sub) }
+                return 0
+            }.max() ?? 0
+        }
+        XCTAssertLessThanOrEqual(measureQuoteDepth(deepQuoteBlocks), MarkdownBlockParser.maxBlockquoteDepth)
+
+        // 5. 行内边界：左贴近空白与词中双下划线不误解析、链接反引号去壳、TextKit2 圆角底衬属性、未闭合定界符 O(n) 快速返回
+        let edgeInlines = MarkdownBlockParser.parseInlines("2 ** 3 = 8 and a__b__c and [`File.swift`](file:///C:/repo/File.swift)")
+        XCTAssertFalse(edgeInlines.contains {
+            if case .bold = $0 { return true }
+            return false
+        })
+        XCTAssertTrue(edgeInlines.contains {
+            if case .fileChip(let label, _, _) = $0 { return label == "File.swift" }
+            return false
+        })
+
+        let codeBuilt = MarkdownAttributedBuilder.build(
+            inlines: [.code("let x = 1")],
+            fontSize: 15,
+            baseWeight: .regular,
+            theme: theme
+        )
+        let codeAttrRange = (codeBuilt.attributedString.string as NSString).range(of: "let x = 1")
+        XCTAssertNotEqual(codeAttrRange.location, NSNotFound)
+        XCTAssertNotNil(codeBuilt.attributedString.attribute(aptInlineCodeBgKey, at: codeAttrRange.location, effectiveRange: nil))
+        XCTAssertNil(codeBuilt.attributedString.attribute(.backgroundColor, at: codeAttrRange.location, effectiveRange: nil))
+
+        let unclosedInput = String(repeating: "**a ", count: 1_500)
+            + String(repeating: "*b ", count: 1_500)
+            + String(repeating: "[c ", count: 1_500)
+            + String(repeating: "`d ", count: 1_500)
+        let parseStart = Date()
+        let parsedStress = MarkdownBlockParser.parseInlines(unclosedInput)
+        XCTAssertLessThan(Date().timeIntervalSince(parseStart), 1.5)
+        XCTAssertFalse(parsedStress.isEmpty)
     }
 
     // MARK: - 4. 附件校验、压缩与幂等哈希 + 线程直连 404 优雅降级
@@ -713,6 +782,26 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
                 ctaRatio,
                 4.5,
                 "WCAG AA CTA contrast violation in \(name): \(palette.accentForegroundHex) on \(palette.accentSolidHex) = \(ctaRatio)"
+            )
+
+            // 验证线程/对话引用胶囊前景色（theme.warn）在常规卡片与浅/深色引用块表头 elevated 上全量通过 WCAG AA 4.5:1 (thr-1035 P2-1)
+            let threadBuilt = MarkdownAttributedBuilder.build(
+                inlines: [.threadRefChip(threadId: "thr-1035")],
+                fontSize: 13.5,
+                baseWeight: .regular,
+                theme: palette
+            )
+            let thrRange = (threadBuilt.attributedString.string as NSString).range(of: "thr-1035")
+            XCTAssertNotEqual(thrRange.location, NSNotFound)
+            XCTAssertNotNil(threadBuilt.attributedString.attribute(.foregroundColor, at: thrRange.location, effectiveRange: nil) as? UIColor)
+            let warnElevatedRatio = try XCTUnwrap(
+                APTContrastMath.contrastRatio(hexA: palette.warnHex, hexB: palette.elevatedHex),
+                "Invalid thread chip hex pair in \(name)"
+            )
+            XCTAssertGreaterThanOrEqual(
+                warnElevatedRatio,
+                4.5,
+                "WCAG AA thread chip contrast violation on elevated in \(name): \(palette.warnHex) on \(palette.elevatedHex) = \(warnElevatedRatio)"
             )
         }
     }

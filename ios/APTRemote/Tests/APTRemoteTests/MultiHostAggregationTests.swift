@@ -148,19 +148,27 @@ final class MultiHostAggregationTests: XCTestCase {
         XCTAssertEqual(store.snapshotsByHostId[host.id]?.lsOnline, true)
         XCTAssertEqual(store.snapshotsByHostId[host.id]?.projects.first?.projectName, "APT")
 
-        // 第 2 次连续超时：触发 .unreachable
+        // 第 2 次连续超时：触发 .unreachable（即便此前 coordinator/threads 在线，不可达宿主也不得阻塞空闲 27s 退避）
         await store.refreshAllHosts(reason: .timer)
         XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 2)
         XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .unreachable)
+        XCTAssertFalse(store.isAnyCoordinatorRunning)
+        XCTAssertFalse(store.hasAnyReachableRunningThreads)
 
-        // 随后成功一次：立即归零 consecutiveFailureCount 并恢复 .online
+        // 401 宿主不得保留错误失败计数阻塞为瞬时抖动 (thr-1036 P1-2)
+        XCTAssertEqual(store.consecutiveFailureCount(for: authHost.id), 0)
+
+        // 不可达退避冷却期内，.timer 轮询自动跳过（不打后端）；.manual 手动刷新可立即探测并恢复 .online
         hostModeBox.set(.online)
         await store.refreshAllHosts(reason: .timer)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .unreachable)
+
+        await store.refreshAllHosts(reason: .manual)
         XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 0)
         XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .online)
         XCTAssertEqual(store.snapshotsByHostId[host.id]?.lsOnline, true)
 
-        // 轮询退避节奏校验：空闲总控页不高频打中继，单次瞬时抖动快速重试，长期不可达退避
+        // 轮询退避节奏校验：空闲总控页不高频打中继，单次瞬时抖动放宽至 10s，长期不可达退避 27s
         XCTAssertEqual(
             MultiHostStore.adaptivePollingIntervalSeconds(destination: .chat, isAnyCoordinatorRunning: false, hasRunningThreads: false),
             18
@@ -171,7 +179,7 @@ final class MultiHostAggregationTests: XCTestCase {
         )
         XCTAssertEqual(
             MultiHostStore.adaptivePollingIntervalSeconds(destination: .chat, isAnyCoordinatorRunning: false, hasRunningThreads: false, hasTransientFailure: true),
-            6
+            10
         )
         XCTAssertEqual(
             MultiHostStore.adaptivePollingIntervalSeconds(destination: .inbox, isAnyCoordinatorRunning: false, hasRunningThreads: false, hasUnreachableHost: true),
@@ -251,5 +259,162 @@ final class MultiHostAggregationTests: XCTestCase {
         XCTAssertEqual(req.summary, "等待用户确认合入与验收归档")
         XCTAssertEqual(req.autoKind, "unmerged_worktree")
         XCTAssertEqual(req.lastCommit, "3ec07da")
+    }
+
+    func testMarkHostUnauthorizedColdStartAndCancellationSafetyAndSingleFlightAndGenerationGuard() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("apt-p0-cancel-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let host = HostProfile(id: UUID(), name: "Cold-PC", origin: "https://cold.ts.net", role: .control, deviceId: "d1")
+        let cache = NonSensitiveSWRStore(directoryURL: tempDir)
+        cache.saveHosts([host])
+
+        let client = MockAPTRemoteClient()
+        let store = MultiHostStore(client: client, tokenVault: InMemoryTokenVault(), cacheStore: cache)
+        store.hydrateFromSWR()
+
+        // 1. P0-1: snapshotsByHostId[host.id] == nil 时直接调用 markHostUnauthorized 也必须构造 .unauthorized 并写盘 SWR
+        XCTAssertNil(store.snapshotsByHostId[host.id])
+        store.markHostUnauthorized(host.id, message: "凭证已吊销")
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .unauthorized)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.errorMessage, "凭证已吊销")
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 0)
+        XCTAssertEqual(cache.loadSnapshots()[host.id]?.status, .unauthorized)
+
+        // 2. 先建立健康在线态且带活跃总控快照，随后验证 CancellationError / URLError(.cancelled) 绝不计入失败防抖
+        client.summaryHandler = { _ in
+            HostSummaryResponse(
+                hostName: "Cold-PC",
+                lsOnline: true,
+                apiRevision: 44,
+                projectCount: 1,
+                projects: [
+                    ProjectSummaryDTO(
+                        scopeKey: "/repo/apt",
+                        coordinatorId: "c1",
+                        projectName: "APT",
+                        coordinatorLive: CoordinatorLiveDTO(runState: "RUN_STATE_RUNNING", isRunning: true),
+                        activeThreadsCount: 1,
+                        runningThreadsCount: 1
+                    ),
+                ]
+            )
+        }
+        await store.refreshAllHosts(reason: .manual)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .online)
+        XCTAssertTrue(store.isAnyCoordinatorRunning)
+        XCTAssertTrue(store.hasAnyReachableRunningThreads)
+
+        client.summaryHandler = { _ in
+            throw URLError(.cancelled)
+        }
+        await store.refreshAllHosts(reason: .timer)
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 0)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .online)
+
+        // 3. 连续 2 次超时触发 .unreachable 后，isAnyCoordinatorRunning 与 hasAnyReachableRunningThreads 立即忽略离线缓存 (thr-1034 P1-3)
+        client.summaryHandler = { _ in
+            throw APTRemoteError.timeout(seconds: 10)
+        }
+        await store.refreshAllHosts(reason: .manual)
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 1)
+        await store.refreshAllHosts(reason: .manual)
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 2)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .unreachable)
+        XCTAssertFalse(store.isAnyCoordinatorRunning)
+        XCTAssertFalse(store.hasAnyReachableRunningThreads)
+
+        // 4. 并发 refreshAllHosts 单飞互斥与宿主重配对代际隔离 (thr-1034 P1-4 / thr-1036 P2-1/P2-2)
+        client.summaryHandler = { _ in
+            HostSummaryResponse(hostName: "Cold-PC", lsOnline: true, apiRevision: 44, projectCount: 0, projects: [])
+        }
+        await store.refreshAllHosts(reason: .manual)
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 0)
+
+        let callCount = LockedBox(0)
+        client.summaryHandler = { _ in
+            callCount.mutate { $0 += 1 }
+            try await Task.sleep(for: .milliseconds(40))
+            throw APTRemoteError.timeout(seconds: 10)
+        }
+        async let r1: Void = store.refreshAllHosts(reason: .manual)
+        async let r2: Void = store.refreshAllHosts(reason: .manual)
+        _ = await (r1, r2)
+        XCTAssertEqual(callCount.get(), 1)
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 1)
+
+        // 先恢复清零计数，再验证代际隔离：请求在途时重新配对覆盖宿主，旧错误结果不得覆盖新代际或增加失败计数
+        client.summaryHandler = { _ in
+            HostSummaryResponse(hostName: "Cold-PC", lsOnline: true, apiRevision: 44, projectCount: 0, projects: [])
+        }
+        await store.refreshAllHosts(reason: .manual)
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 0)
+
+        struct AsyncSignalGate: Sendable {
+            var signaled = false
+            var waiter: CheckedContinuation<Void, Never>?
+        }
+        let startedGate = LockedBox(AsyncSignalGate())
+        let releaseGate = LockedBox(AsyncSignalGate())
+
+        client.summaryHandler = { target in
+            if target.deviceId == "dev_1" {
+                return HostSummaryResponse(hostName: "Cold-PC-New", lsOnline: true, apiRevision: 44, projectCount: 0, projects: [])
+            }
+            startedGate.mutate { state -> CheckedContinuation<Void, Never>? in
+                state.signaled = true
+                let w = state.waiter
+                state.waiter = nil
+                return w
+            }?.resume()
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                let alreadyReleased = releaseGate.mutate { state -> Bool in
+                    if state.signaled {
+                        return true
+                    }
+                    state.waiter = c
+                    return false
+                }
+                if alreadyReleased {
+                    c.resume()
+                }
+            }
+            throw APTRemoteError.unauthorized(code: "unauthorized", message: "Stale 401")
+        }
+        let inFlightTask = Task {
+            await store.refreshAllHosts(reason: .manual)
+        }
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            let alreadyStarted = startedGate.mutate { state -> Bool in
+                if state.signaled {
+                    return true
+                }
+                state.waiter = c
+                return false
+            }
+            if alreadyStarted {
+                c.resume()
+            }
+        }
+        _ = try await store.pairWithHost(
+            originURL: try XCTUnwrap(URL(string: "https://cold.ts.net")),
+            pairToken: "pair_token_new",
+            shortCode: nil,
+            fallbackHostName: "Cold-PC-New",
+            deviceName: "iPhone",
+            replacingHostId: host.id
+        )
+        releaseGate.mutate { state -> CheckedContinuation<Void, Never>? in
+            state.signaled = true
+            let w = state.waiter
+            state.waiter = nil
+            return w
+        }?.resume()
+        await inFlightTask.value
+
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .online)
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 0)
     }
 }

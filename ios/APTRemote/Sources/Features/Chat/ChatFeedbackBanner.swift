@@ -7,9 +7,18 @@ public enum ChatFeedbackKind: String, Sendable, Equatable {
     case error
 }
 
+public enum ChatFeedbackOrigin: String, Sendable, Equatable {
+    case load
+    case send
+    case cancel
+    case attachment
+    case general
+}
+
 public struct ChatFeedbackBanner: Identifiable, Sendable, Equatable {
     public let id: UUID
     public let kind: ChatFeedbackKind
+    public let origin: ChatFeedbackOrigin
     public let message: String
     public let autoDismissSeconds: TimeInterval?
     public let isProgress: Bool
@@ -17,12 +26,14 @@ public struct ChatFeedbackBanner: Identifiable, Sendable, Equatable {
     public init(
         id: UUID = UUID(),
         kind: ChatFeedbackKind,
+        origin: ChatFeedbackOrigin = .general,
         message: String,
         autoDismissSeconds: TimeInterval? = nil,
         isProgress: Bool = false
     ) {
         self.id = id
         self.kind = kind
+        self.origin = origin
         self.message = message
         self.autoDismissSeconds = autoDismissSeconds
         self.isProgress = isProgress
@@ -42,6 +53,7 @@ public struct ChatFeedbackHapticTrigger: Equatable, Sendable {
 @MainActor
 public struct ChatFeedbackToastOverlay: View {
     @Environment(\.aptTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public let banner: ChatFeedbackBanner?
     public let onDismiss: (UUID) -> Void
@@ -52,18 +64,24 @@ public struct ChatFeedbackToastOverlay: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
+        ZStack(alignment: .top) {
             if let banner {
                 toastCard(for: banner)
-                    .id(banner.id)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .opacity.combined(with: .scale(scale: 0.96, anchor: .top))
+                    )
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
         .padding(.horizontal, 14)
         .padding(.top, 8)
         .allowsHitTesting(banner != nil)
-        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: banner)
+        .animation(
+            reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.86),
+            value: banner
+        )
         .task(id: banner?.id) {
             guard let banner,
                   let delay = banner.autoDismissSeconds,
@@ -79,17 +97,19 @@ public struct ChatFeedbackToastOverlay: View {
     private func toastCard(for banner: ChatFeedbackBanner) -> some View {
         let tone = toneColor(for: banner.kind)
         return HStack(spacing: 10) {
-            if banner.isProgress {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(tone)
-                    .frame(width: 18, height: 18)
-            } else {
-                Image(systemName: iconName(for: banner.kind))
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(tone)
-                    .frame(width: 18, height: 18)
+            ZStack {
+                if banner.isProgress {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(tone)
+                } else {
+                    Image(systemName: iconName(for: banner.kind))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(tone)
+                        .contentTransition(.symbolEffect(.replace))
+                }
             }
+            .frame(width: 18, height: 18)
 
             Text(banner.message)
                 .font(.system(size: 13, weight: .medium))
@@ -97,14 +117,13 @@ public struct ChatFeedbackToastOverlay: View {
                 .lineLimit(3)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-
-            Spacer(minLength: 4)
+                .padding(.vertical, 10)
 
             Button {
                 onDismiss(banner.id)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: 11.5, weight: .bold))
                     .foregroundStyle(theme.textSecondary)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
@@ -113,14 +132,22 @@ public struct ChatFeedbackToastOverlay: View {
             .accessibilityLabel("关闭提示")
         }
         .padding(.leading, 14)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
+        .padding(.trailing, 2)
         .frame(minHeight: 44)
-        .aptLiquidGlassCapsule(
-            fallbackFill: theme.card,
-            fallbackBorder: tone.opacity(0.45),
-            interactive: false
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(theme.card.opacity(theme.isDark ? 0.45 : 0.58))
         )
+        .aptLiquidGlassRoundedRect(
+            cornerRadius: 22,
+            fallbackFill: theme.card,
+            fallbackBorder: tone.opacity(0.42)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(tone.opacity(theme.isDark ? 0.28 : 0.22), lineWidth: 0.75)
+        )
+        .frame(maxWidth: 480)
         .shadow(
             color: theme.isDark ? Color.black.opacity(0.28) : Color.black.opacity(0.08),
             radius: 12,
@@ -154,7 +181,7 @@ public extension View {
             guard newValue.token > oldValue.token else { return nil }
             switch newValue.kind {
             case .info:
-                return .impact(weight: .medium)
+                return .impact(weight: .light)
             case .success:
                 return .success
             case .warning:

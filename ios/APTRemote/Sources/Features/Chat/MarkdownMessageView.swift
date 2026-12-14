@@ -84,7 +84,7 @@ public struct MarkdownMessageView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(inner.enumerated()), id: \.offset) { _, sub in
-                        renderQuoteSubblock(sub)
+                        renderQuoteSubblock(sub, quoteDepth: 1)
                     }
                 }
             }
@@ -116,7 +116,7 @@ public struct MarkdownMessageView: View {
     }
 
     @ViewBuilder
-    private func renderQuoteSubblock(_ block: MarkdownBlock) -> some View {
+    private func renderQuoteSubblock(_ block: MarkdownBlock, quoteDepth: Int = 0) -> some View {
         switch block {
         case .heading(let level, let inlines):
             inlineView(inlines, fontSize: headingSize(level), weight: .bold)
@@ -134,12 +134,61 @@ public struct MarkdownMessageView: View {
                     .padding(.leading, item.level > 0 ? 14 : 0)
                 }
             }
+        case .orderedList(let items):
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("\(item.number).")
+                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(theme.textSecondary)
+                            .frame(minWidth: 16, alignment: .trailing)
+                        inlineView(item.inlines, fontSize: 13.5, weight: .regular)
+                    }
+                    .padding(.leading, item.level > 0 ? 14 : 0)
+                }
+            }
         case .codeBlock(let language, let code):
             MarkdownCodeBlockView(language: language, code: code)
+        case .table(let headers, let alignments, let rows):
+            MarkdownTableView(
+                headers: headers,
+                alignments: alignments,
+                rows: rows,
+                onOpenFile: onOpenFile,
+                onOpenThread: onOpenThread,
+                onOpenWebURL: onOpenWebURL
+            )
+        case .blockquote(let inner):
+            if quoteDepth < 4 {
+                HStack(alignment: .top, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(theme.accent.opacity(0.45))
+                        .frame(width: 2.5)
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(inner.enumerated()), id: \.offset) { _, sub in
+                            AnyView(renderQuoteSubblock(sub, quoteDepth: quoteDepth + 1))
+                        }
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(theme.card.opacity(0.65))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(theme.border, lineWidth: 0.5)
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(inner.enumerated()), id: \.offset) { _, sub in
+                        AnyView(renderQuoteSubblock(sub, quoteDepth: quoteDepth + 1))
+                    }
+                }
+            }
         case .divider:
             APTHairlineDivider()
-        default:
-            EmptyView()
         }
     }
 
@@ -186,8 +235,20 @@ struct MarkdownInlineStyleContext: Sendable, Equatable {
     var isStrike: Bool = false
 }
 
+let aptInlineCodeBgKey = NSAttributedString.Key("APTInlineCodeBg")
+
 @MainActor
 enum MarkdownAttributedBuilder {
+    private struct InlineBadgeCacheKey: Hashable {
+        let badgeText: String
+        let symbolName: String
+        let rgbaKey: String
+        let fontSizeTenths: Int
+        let isBold: Bool
+    }
+
+    private static var badgeImageCache: [InlineBadgeCacheKey: UIImage] = [:]
+
     static func build(
         inlines: [MarkdownInline],
         fontSize: CGFloat,
@@ -205,7 +266,7 @@ enum MarkdownAttributedBuilder {
 
         let baseFont = UIFont.systemFont(ofSize: fontSize, weight: baseWeight)
         let primaryColor = UIColor(theme.textPrimary)
-        let elevatedBg = UIColor(theme.elevated)
+        let warnColor = UIColor(theme.warn)
 
         func resolvedFont(size: CGFloat, defaultWeight: UIFont.Weight, monospaced: Bool, style: MarkdownInlineStyleContext) -> UIFont {
             let effectiveWeight: UIFont.Weight = style.isBold ? .bold : defaultWeight
@@ -267,7 +328,7 @@ enum MarkdownAttributedBuilder {
             }
 
             let pillFontSize = max(12.5, fontSize - 0.5)
-            let pillFont = resolvedFont(size: pillFontSize, defaultWeight: .semibold, monospaced: monospaced, style: style)
+            let pillFont = resolvedFont(size: pillFontSize, defaultWeight: .medium, monospaced: monospaced, style: style)
 
             var pillAttrs: [NSAttributedString.Key: Any] = [
                 .font: pillFont,
@@ -289,7 +350,8 @@ enum MarkdownAttributedBuilder {
                 symbolName: symbolName,
                 color: fgColor,
                 fontSize: fontSize,
-                capHeight: pillFont.capHeight
+                capHeight: pillFont.capHeight,
+                isBold: style.isBold
             ) {
                 let attachment = NSTextAttachment()
                 attachment.image = badgeImage
@@ -334,7 +396,7 @@ enum MarkdownAttributedBuilder {
 
                 case .code(let s):
                     let codeFont = resolvedFont(
-                        size: max(12.0, fontSize - 1.5),
+                        size: max(12.0, fontSize - 1.0),
                         defaultWeight: .medium,
                         monospaced: true,
                         style: style
@@ -342,7 +404,8 @@ enum MarkdownAttributedBuilder {
                     var attrs: [NSAttributedString.Key: Any] = [
                         .font: codeFont,
                         .foregroundColor: primaryColor,
-                        .backgroundColor: elevatedBg.withAlphaComponent(0.75),
+                        .baselineOffset: CGFloat(0.25),
+                        aptInlineCodeBgKey: NSNumber(value: true),
                         .paragraphStyle: paragraph,
                     ]
                     if style.isStrike {
@@ -365,13 +428,12 @@ enum MarkdownAttributedBuilder {
                     )
 
                 case .conversationChip(let label, let target):
-                    let fgColor = UIColor(theme.isDark ? Color(hex: 0xFBBF24) : Color(hex: 0xB45309))
                     let actionURL = registerAction(.thread(target: target))
                     appendPill(
                         badgeText: nil,
                         symbolName: "arrow.up.right",
                         label: label,
-                        fgColor: fgColor,
+                        fgColor: warnColor,
                         bgColor: nil,
                         monospaced: true,
                         style: style,
@@ -379,13 +441,12 @@ enum MarkdownAttributedBuilder {
                     )
 
                 case .threadRefChip(let threadId):
-                    let fgColor = UIColor(theme.isDark ? Color(hex: 0xFBBF24) : Color(hex: 0xB45309))
                     let actionURL = registerAction(.thread(target: threadId))
                     appendPill(
                         badgeText: nil,
                         symbolName: "arrow.up.right",
                         label: threadId,
-                        fgColor: fgColor,
+                        fgColor: warnColor,
                         bgColor: nil,
                         monospaced: true,
                         style: style,
@@ -430,8 +491,30 @@ enum MarkdownAttributedBuilder {
         symbolName: String,
         color: UIColor,
         fontSize: CGFloat,
-        capHeight: CGFloat
+        capHeight: CGFloat,
+        isBold: Bool
     ) -> UIImage? {
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let rgbaKey = "\(Int((r * 255).rounded())),\(Int((g * 255).rounded())),\(Int((b * 255).rounded())),\(Int((a * 255).rounded()))"
+        let cacheKey = InlineBadgeCacheKey(
+            badgeText: badgeText ?? "",
+            symbolName: symbolName,
+            rgbaKey: rgbaKey,
+            fontSizeTenths: Int((fontSize * 10).rounded()),
+            isBold: isBold
+        )
+        if let cached = badgeImageCache[cacheKey] {
+            return cached
+        }
+        if badgeImageCache.count >= 128 {
+            badgeImageCache.removeAll(keepingCapacity: true)
+        }
+
+        let image: UIImage?
         if let badgeText, !badgeText.isEmpty {
             let badgeFont = UIFont.monospacedSystemFont(ofSize: max(9.5, fontSize * 0.68), weight: .bold)
             let attrs: [NSAttributedString.Key: Any] = [
@@ -441,15 +524,106 @@ enum MarkdownAttributedBuilder {
             let measured = (badgeText as NSString).size(withAttributes: attrs)
             let canvasSize = CGSize(width: ceil(measured.width) + 2, height: max(ceil(measured.height), ceil(capHeight) + 2))
             let renderer = UIGraphicsImageRenderer(size: canvasSize)
-            return renderer.image { _ in
+            image = renderer.image { _ in
                 let y = (canvasSize.height - measured.height) * 0.5
                 (badgeText as NSString).draw(at: CGPoint(x: 1, y: y), withAttributes: attrs)
             }
+        } else {
+            let symbolWeight: UIImage.SymbolWeight = isBold ? .bold : .semibold
+            let cfg = UIImage.SymbolConfiguration(pointSize: max(10.5, fontSize * 0.78), weight: symbolWeight)
+            image = UIImage(systemName: symbolName, withConfiguration: cfg)?
+                .withTintColor(color, renderingMode: .alwaysOriginal)
+        }
+        if let image {
+            badgeImageCache[cacheKey] = image
+        }
+        return image
+    }
+}
+
+/// 基于 TextKit 2 绘制圆角微距胶囊的行内代码 UITextView
+private final class MarkdownInlineCodeTextView: UITextView {
+    var inlineCodeFillColor: UIColor = UIColor.black.withAlphaComponent(0.055) {
+        didSet {
+            if oldValue != inlineCodeFillColor {
+                setNeedsDisplay()
+            }
+        }
+    }
+    var inlineCodeBorderColor: UIColor = UIColor.black.withAlphaComponent(0.10) {
+        didSet {
+            if oldValue != inlineCodeBorderColor {
+                setNeedsDisplay()
+            }
+        }
+    }
+
+    override func draw(_ rect: CGRect) {
+        drawInlineCodeCapsules(in: rect)
+        super.draw(rect)
+    }
+
+    private func drawInlineCodeCapsules(in dirtyRect: CGRect) {
+        guard let attrText = attributedText,
+              attrText.length > 0,
+              let layoutManager = textLayoutManager,
+              let contentManager = layoutManager.textContentManager else {
+            return
         }
 
-        let cfg = UIImage.SymbolConfiguration(pointSize: max(10.5, fontSize * 0.78), weight: .semibold)
-        return UIImage(systemName: symbolName, withConfiguration: cfg)?
-            .withTintColor(color, renderingMode: .alwaysOriginal)
+        let docStart = contentManager.documentRange.location
+        let inset = textContainerInset
+        let fullRange = NSRange(location: 0, length: attrText.length)
+
+        var codeRuns: [(range: NSRange, lineHeight: CGFloat)] = []
+        attrText.enumerateAttribute(aptInlineCodeBgKey, in: fullRange, options: []) { value, range, _ in
+            guard value != nil, range.length > 0 else { return }
+            let runFont = attrText.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont
+            let lh = runFont?.lineHeight ?? 16
+            codeRuns.append((range, lh))
+        }
+        guard !codeRuns.isEmpty else { return }
+
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+
+        for (nsRange, lineHeight) in codeRuns {
+            guard let startLoc = contentManager.location(docStart, offsetBy: nsRange.location),
+                  let endLoc = contentManager.location(startLoc, offsetBy: nsRange.length),
+                  let textRange = NSTextRange(location: startLoc, end: endLoc) else {
+                continue
+            }
+
+            layoutManager.ensureLayout(for: textRange)
+            let targetHeight = ceil(lineHeight) + 2
+
+            layoutManager.enumerateTextSegments(
+                in: textRange,
+                type: .standard,
+                options: [.rangeNotRequired]
+            ) { _, segmentFrame, _, _ in
+                guard !segmentFrame.isEmpty else { return true }
+                var capsuleRect = segmentFrame.offsetBy(dx: inset.left, dy: inset.top)
+                if capsuleRect.height > targetHeight + 1.5 {
+                    let glyphBandHeight = min(capsuleRect.height, targetHeight + 2)
+                    capsuleRect.origin.y += (glyphBandHeight - targetHeight) * 0.5
+                    capsuleRect.size.height = targetHeight
+                } else {
+                    capsuleRect = capsuleRect.insetBy(dx: 0, dy: 0.5)
+                }
+                capsuleRect = capsuleRect.insetBy(dx: 0.5, dy: 0)
+                guard capsuleRect.intersects(dirtyRect) else { return true }
+
+                let path = UIBezierPath(roundedRect: capsuleRect, cornerRadius: 5)
+                inlineCodeFillColor.setFill()
+                path.fill()
+                inlineCodeBorderColor.setStroke()
+                path.lineWidth = 0.5
+                path.stroke()
+                return true
+            }
+        }
     }
 }
 
@@ -469,8 +643,8 @@ private struct MarkdownRichTextView: UIViewRepresentable {
         Coordinator()
     }
 
-    func makeUIView(context: Context) -> UITextView {
-        let tv = UITextView()
+    func makeUIView(context: Context) -> MarkdownInlineCodeTextView {
+        let tv = MarkdownInlineCodeTextView()
         tv.backgroundColor = .clear
         tv.isOpaque = false
         tv.isEditable = false
@@ -487,13 +661,20 @@ private struct MarkdownRichTextView: UIViewRepresentable {
         return tv
     }
 
-    func updateUIView(_ uiView: UITextView, context: Context) {
+    func updateUIView(_ uiView: MarkdownInlineCodeTextView, context: Context) {
         context.coordinator.onOpenFile = onOpenFile
         context.coordinator.onOpenThread = onOpenThread
         context.coordinator.onOpenWebURL = onOpenWebURL
 
-        let signature = "\(fontSize)::\(baseWeight.rawValue)::\(theme.isDark)::\(theme.textPrimaryHex)::\(theme.accentHex)::\(inlinesKey)"
-        if context.coordinator.lastSignature != signature {
+        uiView.inlineCodeFillColor = theme.isDark
+            ? UIColor.white.withAlphaComponent(0.09)
+            : UIColor.black.withAlphaComponent(0.055)
+        uiView.inlineCodeBorderColor = theme.isDark
+            ? UIColor.white.withAlphaComponent(0.14)
+            : UIColor.black.withAlphaComponent(0.10)
+
+        let styleSignature = "\(fontSize)::\(baseWeight.rawValue)::\(theme.preset.rawValue)::\(theme.isDark)::\(theme.textPrimaryHex)::\(theme.accentHex)::\(theme.warnHex)"
+        if context.coordinator.lastStyleSignature != styleSignature || context.coordinator.lastInlines != inlines {
             let built = MarkdownAttributedBuilder.build(
                 inlines: inlines,
                 fontSize: fontSize,
@@ -501,13 +682,14 @@ private struct MarkdownRichTextView: UIViewRepresentable {
                 theme: theme
             )
             context.coordinator.actions = built.actions
-            context.coordinator.lastSignature = signature
+            context.coordinator.lastStyleSignature = styleSignature
+            context.coordinator.lastInlines = inlines
             uiView.attributedText = built.attributedString
             uiView.invalidateIntrinsicContentSize()
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: MarkdownInlineCodeTextView, context: Context) -> CGSize? {
         guard !inlines.isEmpty else {
             return CGSize(width: 0, height: 0)
         }
@@ -515,16 +697,20 @@ private struct MarkdownRichTextView: UIViewRepresentable {
         let minLineHeight = fontSize + 4
         if let proposedWidth = proposal.width {
             if !proposedWidth.isFinite {
-                // `.infinity` 最大宽探测：不锁死 360，仅受可选 maxPreferredWidth 约束
+                // `.infinity` 最大宽探测：单遍优先快速路径，仅当超限才二次折行探测
                 let intrinsic = uiView.sizeThatFits(
                     CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
                 )
-                let targetWidth = maxPreferredWidth.map { min(ceil(intrinsic.width), $0) } ?? max(ceil(intrinsic.width), 24)
-                let measured = uiView.sizeThatFits(
-                    CGSize(width: targetWidth, height: CGFloat.greatestFiniteMagnitude)
-                )
-                let widthOut = fillWidth ? max(targetWidth, ceil(measured.width)) : ceil(measured.width)
-                return CGSize(width: max(widthOut, 1), height: max(ceil(measured.height), minLineHeight))
+                let intrinsicW = max(ceil(intrinsic.width), 24)
+                if let maxW = maxPreferredWidth, intrinsicW > maxW {
+                    let measured = uiView.sizeThatFits(
+                        CGSize(width: maxW, height: CGFloat.greatestFiniteMagnitude)
+                    )
+                    let widthOut = fillWidth ? max(maxW, ceil(measured.width)) : ceil(measured.width)
+                    return CGSize(width: max(widthOut, 1), height: max(ceil(measured.height), minLineHeight))
+                }
+                let widthOut = fillWidth ? intrinsicW : ceil(intrinsic.width)
+                return CGSize(width: max(widthOut, 1), height: max(ceil(intrinsic.height), minLineHeight))
             }
 
             if proposedWidth <= 0 {
@@ -544,41 +730,25 @@ private struct MarkdownRichTextView: UIViewRepresentable {
             return CGSize(width: finalWidth, height: max(ceil(measured.height), minLineHeight))
         }
 
-        // `nil` 理想宽探测
+        // `nil` 理想宽探测：未触及 maxPreferredWidth 时直接复用单遍结果
         let intrinsic = uiView.sizeThatFits(
             CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         )
-        let idealWidth = maxPreferredWidth.map { min(ceil(intrinsic.width), $0) } ?? max(ceil(intrinsic.width), 24)
-        let measured = uiView.sizeThatFits(
-            CGSize(width: idealWidth, height: CGFloat.greatestFiniteMagnitude)
-        )
-        return CGSize(width: max(ceil(measured.width), 1), height: max(ceil(measured.height), minLineHeight))
-    }
-
-    private var inlinesKey: String {
-        Self.makeInlinesKey(inlines)
-    }
-
-    private static func makeInlinesKey(_ items: [MarkdownInline]) -> String {
-        items.map { item -> String in
-            switch item {
-            case .text(let s): return "t:\(s)"
-            case .bold(let children): return "b:[\(makeInlinesKey(children))]"
-            case .italic(let children): return "i:[\(makeInlinesKey(children))]"
-            case .strikethrough(let children): return "s:[\(makeInlinesKey(children))]"
-            case .code(let s): return "c:\(s)"
-            case .fileChip(let l, let u, let cat): return "f:\(l)|\(u)|\(cat.rawValue)"
-            case .conversationChip(let l, let t): return "v:\(l)|\(t)"
-            case .threadRefChip(let tid): return "r:\(tid)"
-            case .link(let l, let u): return "l:\(l)|\(u)"
-            }
-        }.joined(separator: "\u{1F}")
+        let intrinsicW = max(ceil(intrinsic.width), 24)
+        if let maxW = maxPreferredWidth, intrinsicW > maxW {
+            let measured = uiView.sizeThatFits(
+                CGSize(width: maxW, height: CGFloat.greatestFiniteMagnitude)
+            )
+            return CGSize(width: max(ceil(measured.width), 1), height: max(ceil(measured.height), minLineHeight))
+        }
+        return CGSize(width: max(ceil(intrinsic.width), 1), height: max(ceil(intrinsic.height), minLineHeight))
     }
 
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
         var actions: [Int: MarkdownRichAction] = [:]
-        var lastSignature: String = ""
+        var lastStyleSignature: String = ""
+        var lastInlines: [MarkdownInline]?
         var onOpenFile: (String, String, HostFileCategory) -> Void = { _, _, _ in }
         var onOpenThread: (String) -> Void = { _ in }
         var onOpenWebURL: (URL) -> Void = { _ in }

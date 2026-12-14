@@ -53,6 +53,7 @@ private enum HostPollOutcome: Sendable {
         latencyMs: Int
     )
     case failure(APTRemoteError)
+    case cancelled
 }
 
 @MainActor
@@ -68,6 +69,7 @@ public final class MultiHostStore {
     public private(set) var tasksByHostId: [UUID: [RemoteTaskDTO]] = [:]
     public private(set) var lastPollErrorByHostId: [UUID: APTRemoteError] = [:]
     public private(set) var consecutiveFailureCountByHostId: [UUID: Int] = [:]
+    public private(set) var unreachableBackoffUntilByHostId: [UUID: Date] = [:]
     public private(set) var cooldownUntilByHostId: [UUID: Date] = [:]
     public private(set) var unauthorizedHostIds: Set<UUID> = []
 
@@ -97,6 +99,9 @@ public final class MultiHostStore {
     private let userDefaults: UserDefaults
 
     private var pollingTask: Task<Void, Never>?
+    private var inFlightRefreshTask: Task<Void, Never>?
+    private var inFlightRefreshReason: RefreshReason?
+    private var hostGenerationById: [UUID: Int] = [:]
 
     public init(
         client: APTRemoteClientProtocol = APTRemoteClient(),
@@ -253,8 +258,25 @@ public final class MultiHostStore {
 
     public var isAnyCoordinatorRunning: Bool {
         snapshotsByHostId.values.contains { snap in
-            snap.projects.contains { $0.coordinatorLive?.isRunning == true }
+            snap.status != .unreachable
+                && snap.status != .unauthorized
+                && snap.projects.contains { $0.coordinatorLive?.isRunning == true }
         }
+    }
+
+    public var hasAnyReachableRunningThreads: Bool {
+        snapshotsByHostId.values.contains { snap in
+            snap.status != .unreachable
+                && snap.status != .unauthorized
+                && snap.runningThreadCount > 0
+        }
+    }
+
+    public func isHostInUnreachableBackoff(_ hostId: UUID, now: Date = Date()) -> Bool {
+        if let until = unreachableBackoffUntilByHostId[hostId] {
+            return now < until
+        }
+        return false
     }
 
     public func isHostInCooldown(_ hostId: UUID, now: Date = Date()) -> Bool {
@@ -389,6 +411,8 @@ public final class MultiHostStore {
         cooldownUntilByHostId.removeValue(forKey: resolvedId)
         lastPollErrorByHostId.removeValue(forKey: resolvedId)
         consecutiveFailureCountByHostId.removeValue(forKey: resolvedId)
+        unreachableBackoffUntilByHostId.removeValue(forKey: resolvedId)
+        hostGenerationById[resolvedId, default: 0] += 1
         activeHostId = resolvedId
         cacheStore.saveHosts(hosts)
 
@@ -413,6 +437,8 @@ public final class MultiHostStore {
         cooldownUntilByHostId.removeValue(forKey: hostId)
         lastPollErrorByHostId.removeValue(forKey: hostId)
         consecutiveFailureCountByHostId.removeValue(forKey: hostId)
+        unreachableBackoffUntilByHostId.removeValue(forKey: hostId)
+        hostGenerationById[hostId, default: 0] += 1
         unauthorizedHostIds.remove(hostId)
         if activeHostId == hostId {
             activeHostId = hosts.first?.id
@@ -426,6 +452,9 @@ public final class MultiHostStore {
 
     public func markHostUnauthorized(_ hostId: UUID, message: String? = nil) {
         unauthorizedHostIds.insert(hostId)
+        consecutiveFailureCountByHostId[hostId] = 0
+        unreachableBackoffUntilByHostId.removeValue(forKey: hostId)
+        let resolvedMessage = message ?? "授权已失效或过期，请重新扫码配对"
         if let prev = snapshotsByHostId[hostId] {
             snapshotsByHostId[hostId] = HostRuntimeSnapshot(
                 hostId: prev.hostId,
@@ -437,7 +466,7 @@ public final class MultiHostStore {
                 latencyMs: prev.latencyMs,
                 lastSyncedAt: prev.lastSyncedAt,
                 cooldownUntil: nil,
-                errorMessage: message ?? "授权已失效或过期，请重新扫码配对",
+                errorMessage: resolvedMessage,
                 projectCount: prev.projectCount,
                 activeThreadCount: prev.activeThreadCount,
                 runningThreadCount: prev.runningThreadCount,
@@ -445,15 +474,60 @@ public final class MultiHostStore {
                 openTodoCount: prev.openTodoCount,
                 projects: prev.projects
             )
-            cacheStore.saveMetadataSnapshots(snapshotsByHostId)
+        } else {
+            let host = hosts.first { $0.id == hostId }
+            snapshotsByHostId[hostId] = HostRuntimeSnapshot(
+                hostId: hostId,
+                hostName: host?.name ?? "APT Host",
+                status: .unauthorized,
+                lsOnline: false,
+                apiRevision: host?.apiRevision ?? 44,
+                role: host?.role ?? .control,
+                latencyMs: nil,
+                lastSyncedAt: nil,
+                cooldownUntil: nil,
+                errorMessage: resolvedMessage
+            )
+        }
+        cacheStore.saveMetadataSnapshots(snapshotsByHostId)
+    }
+
+    // MARK: - Concurrent Multi-Host Aggregation (withTaskGroup + Single-Flight + 10.0s Timeout + 2-Failure Debounce + SWR)
+
+    public func refreshAllHosts(reason: RefreshReason) async {
+        if let existing = inFlightRefreshTask {
+            let existingReason = inFlightRefreshReason
+            await existing.value
+            if reason != .manual || existingReason == .manual {
+                return
+            }
+            if let activeAgain = inFlightRefreshTask {
+                await activeAgain.value
+                return
+            }
+        }
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performRefreshAllHosts(reason: reason)
+        }
+        inFlightRefreshTask = task
+        inFlightRefreshReason = reason
+        await task.value
+        if inFlightRefreshTask == task {
+            inFlightRefreshTask = nil
+            inFlightRefreshReason = nil
         }
     }
 
-    // MARK: - Concurrent Multi-Host Aggregation (withTaskGroup + 10.0s Timeout + 2-Failure Debounce + SWR)
-
-    public func refreshAllHosts(reason: RefreshReason) async {
+    private func performRefreshAllHosts(reason: RefreshReason) async {
         let now = Date()
-        let targets = hosts.filter { !isHostInCooldown($0.id, now: now) && !unauthorizedHostIds.contains($0.id) }
+        let respectUnreachableBackoff = (reason == .timer)
+        let targets = hosts.filter { host in
+            !isHostInCooldown(host.id, now: now)
+                && !unauthorizedHostIds.contains(host.id)
+                && (!respectUnreachableBackoff || !isHostInUnreachableBackoff(host.id, now: now))
+        }
         guard !targets.isEmpty else { return }
 
         isRefreshing = true
@@ -461,6 +535,9 @@ public final class MultiHostStore {
 
         let clientRef = client
         let timeout = perHostTimeout
+        let generationsSnapshot = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, hostGenerationById[$0.id] ?? 0) })
+        var didApplyOutcome = false
+
         await withTaskGroup(of: (UUID, HostPollOutcome).self) { group in
             for host in targets {
                 group.addTask {
@@ -473,18 +550,26 @@ public final class MultiHostStore {
                 }
             }
             for await (hostId, outcome) in group {
-                applyOutcome(outcome, for: hostId)
+                if Task.isCancelled { break }
+                let expectedGen = generationsSnapshot[hostId] ?? 0
+                if applyOutcome(outcome, for: hostId, expectedGeneration: expectedGen) {
+                    didApplyOutcome = true
+                }
             }
         }
+        if Task.isCancelled || !didApplyOutcome { return }
         ensureActiveScopeSelection()
         cacheStore.saveMetadataSnapshots(snapshotsByHostId)
     }
 
     public func refreshSingleHost(_ host: HostProfile) async {
+        let expectedGen = hostGenerationById[host.id] ?? 0
         let outcome = await Self.fetchSingleHostWithTimeout(host: host, client: client, timeout: perHostTimeout)
-        applyOutcome(outcome, for: host.id)
-        ensureActiveScopeSelection()
-        cacheStore.saveMetadataSnapshots(snapshotsByHostId)
+        if Task.isCancelled { return }
+        if applyOutcome(outcome, for: host.id, expectedGeneration: expectedGen) {
+            ensureActiveScopeSelection()
+            cacheStore.saveMetadataSnapshots(snapshotsByHostId)
+        }
     }
 
     private nonisolated static func timeoutSecondsValue(_ timeout: Duration) -> Int {
@@ -498,6 +583,7 @@ public final class MultiHostStore {
         client: APTRemoteClientProtocol,
         timeout: Duration
     ) async -> HostPollOutcome {
+        if Task.isCancelled { return .cancelled }
         let timeoutSec = timeoutSecondsValue(timeout)
         return await withTaskGroup(of: HostPollOutcome.self) { race in
             race.addTask {
@@ -515,33 +601,51 @@ public final class MultiHostStore {
                         taskId: nil
                     )
                     let (sum, decs, tks) = try await (summary, decisions, tasks)
+                    if Task.isCancelled { return .cancelled }
                     let elapsed = started.duration(to: .now)
                     let latencyMs = Int(elapsed.components.seconds * 1000)
                         + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
                     return .success(summary: sum, decisions: decs, tasks: tks, latencyMs: max(1, latencyMs))
+                } catch is CancellationError {
+                    return .cancelled
                 } catch let err as APTRemoteError {
-                    return .failure(err)
+                    return Task.isCancelled ? .cancelled : .failure(err)
                 } catch {
-                    return .failure(.transport(error.localizedDescription))
+                    return Task.isCancelled ? .cancelled : .failure(.transport(error.localizedDescription))
                 }
             }
             race.addTask {
-                try? await Task.sleep(for: timeout)
-                return .failure(.timeout(seconds: timeoutSec))
+                do {
+                    try await Task.sleep(for: timeout)
+                    return Task.isCancelled ? .cancelled : .failure(.timeout(seconds: timeoutSec))
+                } catch {
+                    return .cancelled
+                }
             }
-            let first = await race.next() ?? .failure(.timeout(seconds: timeoutSec))
+            let first = await race.next() ?? .cancelled
             race.cancelAll()
+            if Task.isCancelled { return .cancelled }
             return first
         }
     }
 
-    private func applyOutcome(_ outcome: HostPollOutcome, for hostId: UUID) {
-        guard let host = hosts.first(where: { $0.id == hostId }) else { return }
+    @discardableResult
+    private func applyOutcome(
+        _ outcome: HostPollOutcome,
+        for hostId: UUID,
+        expectedGeneration: Int
+    ) -> Bool {
+        guard (hostGenerationById[hostId] ?? 0) == expectedGeneration else { return false }
+        guard let host = hosts.first(where: { $0.id == hostId }) else { return false }
         let prev = snapshotsByHostId[hostId]
 
         switch outcome {
+        case .cancelled:
+            return false
+
         case .success(let sum, let decs, let tks, let latencyMs):
             consecutiveFailureCountByHostId[hostId] = 0
+            unreachableBackoffUntilByHostId.removeValue(forKey: hostId)
             lastPollErrorByHostId.removeValue(forKey: hostId)
             cooldownUntilByHostId.removeValue(forKey: hostId)
             unauthorizedHostIds.remove(hostId)
@@ -567,13 +671,14 @@ public final class MultiHostStore {
                 openTodoCount: sum.openTodoCount,
                 projects: sum.projects
             )
+            return true
 
         case .failure(let error):
             lastPollErrorByHostId[hostId] = error
             switch error {
             case .unauthorized(_, let msg):
-                consecutiveFailureCountByHostId[hostId] = (consecutiveFailureCountByHostId[hostId] ?? 0) + 1
                 markHostUnauthorized(hostId, message: msg)
+                return true
             case .rateLimited(let retryAfterSec, let msg):
                 let cooldownSeconds = TimeInterval(max(retryAfterSec, 10))
                 let until = Date().addingTimeInterval(cooldownSeconds)
@@ -596,6 +701,7 @@ public final class MultiHostStore {
                     openTodoCount: prev?.openTodoCount ?? 0,
                     projects: prev?.projects ?? []
                 )
+                return true
             default:
                 let failureCount = (consecutiveFailureCountByHostId[hostId] ?? 0) + 1
                 consecutiveFailureCountByHostId[hostId] = failureCount
@@ -621,9 +727,12 @@ public final class MultiHostStore {
                             projects: []
                         )
                     }
-                    return
+                    return true
                 }
-                // 连续 >= 2 次失败：标记 .unreachable 并保留之前已同步的 SWR projects/元数据，不抹白页面
+                // 连续 >= 2 次失败：设置按主机指数退避（15s -> 30s -> 60s）并标记 .unreachable 保留 SWR 元数据
+                let exponent = max(0, failureCount - Self.unreachableFailureThreshold)
+                let backoffSeconds = min(60.0, 15.0 * pow(2.0, Double(exponent)))
+                unreachableBackoffUntilByHostId[hostId] = Date().addingTimeInterval(backoffSeconds)
                 snapshotsByHostId[hostId] = HostRuntimeSnapshot(
                     hostId: hostId,
                     hostName: prev?.hostName ?? host.name,
@@ -642,13 +751,14 @@ public final class MultiHostStore {
                     openTodoCount: prev?.openTodoCount ?? 0,
                     projects: prev?.projects ?? []
                 )
+                return true
             }
         }
     }
 
     // MARK: - Foreground Adaptive Polling
 
-    public static func adaptivePollingIntervalSeconds(
+    public nonisolated static func adaptivePollingIntervalSeconds(
         destination: RootDestination,
         isAnyCoordinatorRunning: Bool,
         hasRunningThreads: Bool,
@@ -667,7 +777,7 @@ public final class MultiHostStore {
             base = (hasRunningThreads || isAnyCoordinatorRunning) ? 8 : 18
         }
         if hasTransientFailure {
-            return min(base, 6)
+            return min(base, 10)
         }
         if hasUnreachableHost && !isAnyCoordinatorRunning && !hasRunningThreads {
             return min(30, base * 1.5)
@@ -688,9 +798,12 @@ public final class MultiHostStore {
                     return
                 }
                 let dest = destinationProvider()
-                let hasRunningThreads = self.snapshotsByHostId.values.contains { $0.runningThreadCount > 0 }
-                let hasTransientFailure = self.consecutiveFailureCountByHostId.values.contains {
-                    $0 > 0 && $0 < Self.unreachableFailureThreshold
+                let hasRunningThreads = self.hasAnyReachableRunningThreads
+                let hasTransientFailure = self.hosts.contains { host in
+                    !self.unauthorizedHostIds.contains(host.id)
+                        && !self.isHostInCooldown(host.id)
+                        && (self.consecutiveFailureCountByHostId[host.id] ?? 0) > 0
+                        && (self.consecutiveFailureCountByHostId[host.id] ?? 0) < Self.unreachableFailureThreshold
                 }
                 let hasUnreachableHost = self.snapshotsByHostId.values.contains { $0.status == .unreachable }
                 let intervalSec = Self.adaptivePollingIntervalSeconds(
@@ -710,6 +823,9 @@ public final class MultiHostStore {
     public func stopPolling() {
         pollingTask?.cancel()
         pollingTask = nil
+        inFlightRefreshTask?.cancel()
+        inFlightRefreshTask = nil
+        inFlightRefreshReason = nil
     }
 
     // MARK: - Mutating Actions

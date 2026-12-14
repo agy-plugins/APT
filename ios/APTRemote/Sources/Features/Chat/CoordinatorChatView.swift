@@ -29,6 +29,8 @@ public struct CoordinatorChatView: View {
         self.store = store
         self.router = router
         let initLs = store.snapshotsByHostId[host.id]?.lsOnline ?? true
+        let storeRef = store
+        let hostId = host.id
         self._viewModel = State(
             initialValue: CoordinatorChatViewModel(
                 host: host,
@@ -37,53 +39,16 @@ public struct CoordinatorChatView: View {
                 projectName: projectName,
                 initialLsOnline: initLs,
                 client: store.client,
-                idempotencyManager: store.idempotencyManager
+                idempotencyManager: store.idempotencyManager,
+                onUnauthorized: { msg in
+                    storeRef.markHostUnauthorized(hostId, message: msg)
+                }
             )
         )
     }
 
     private var projectSummary: ProjectSummaryDTO? {
         store.snapshotsByHostId[host.id]?.projects.first { $0.scopeKey == scopeKey }
-    }
-
-    private var displayedSideThreads: [RemoteSideThreadDTO] {
-        if !viewModel.sideThreads.isEmpty {
-            return viewModel.sideThreads
-        }
-        // 回退：从当前项目已拉取任务的线程列表中抽取活跃/最新子线程
-        let projectTasks = (store.tasksByHostId[host.id] ?? []).filter { $0.scopeKey == scopeKey }
-        var seen = Set<String>()
-        var list: [RemoteSideThreadDTO] = []
-        for task in projectTasks {
-            for th in task.threads ?? [] where !th.archived {
-                guard !seen.contains(th.threadId) else { continue }
-                seen.insert(th.threadId)
-                list.append(
-                    RemoteSideThreadDTO(
-                        threadId: th.threadId,
-                        localId: th.localId,
-                        conversationId: th.conversationId,
-                        title: th.title,
-                        status: th.runState == "RUN_STATE_RUNNING" ? "running" : "idle",
-                        engine: th.engine
-                    )
-                )
-            }
-        }
-        return Array(list.prefix(10))
-    }
-
-    private var composerPlaceholder: String {
-        if !viewModel.isControlRole {
-            return "只读观战模式"
-        }
-        if viewModel.waitingForUserLocked {
-            return "等待桌面审批中"
-        }
-        if !viewModel.lsOnline {
-            return "桌面端离线 / 可派发线程"
-        }
-        return "Ask anything..."
     }
 
     private var headerSubtitleText: String {
@@ -100,23 +65,13 @@ public struct CoordinatorChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    if !viewModel.lsOnline || viewModel.waitingForUserLocked {
-                        CoordinatorStateBanner(
-                            hostName: host.name,
-                            lsOnline: viewModel.lsOnline,
-                            waitingForUserLocked: viewModel.waitingForUserLocked,
-                            isControlRole: viewModel.isControlRole,
-                            isCanceling: viewModel.isCanceling,
-                            onShowWaitingDetail: { isWaitingDetailPresented = true },
-                            onEmergencyCancel: {
-                                Task { await viewModel.emergencyCancel() }
-                            }
-                        )
-                    }
+                    CoordinatorStateBannerHost(
+                        viewModel: viewModel,
+                        hostName: host.name,
+                        onShowWaitingDetail: { isWaitingDetailPresented = true }
+                    )
 
-                    if let uncertain = viewModel.uncertainSendState {
-                        uncertainSendCard(uncertain)
-                    }
+                    CoordinatorUncertainSendCardHost(viewModel: viewModel)
 
                     if viewModel.items.isEmpty && !viewModel.isLoading {
                         APTSectionCard(padding: 16) {
@@ -173,47 +128,17 @@ public struct CoordinatorChatView: View {
             await viewModel.loadMessages(refresh: true)
         }
         .overlay(alignment: .top) {
-            ChatFeedbackToastOverlay(banner: viewModel.transientBanner) { bannerId in
-                viewModel.dismissTransientBanner(matching: bannerId)
-            }
+            CoordinatorToastHostView(viewModel: viewModel)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            LiquidGlassComposerView(
-                text: $viewModel.composerText,
-                selectedSlash: $viewModel.selectedSlashCommand,
-                attachments: $viewModel.draftAttachments,
-                sideThreads: displayedSideThreads,
-                placeholder: composerPlaceholder,
-                isControlRole: viewModel.isControlRole,
-                inputDisabled: viewModel.waitingForUserLocked || !viewModel.lsOnline,
-                sendDisabledReason: viewModel.canComposeAndSend ? nil : composerPlaceholder,
-                isSending: viewModel.isSending,
-                showSlashCommands: true,
-                onSend: {
-                    Task { await viewModel.sendDraft() }
-                },
-                onSelectSideThread: { th in
-                    router.pushThreadDetail(
-                        hostId: host.id,
-                        scopeKey: scopeKey,
-                        coordinatorId: coordinatorId,
-                        threadId: th.threadId,
-                        titleHint: th.title.isEmpty ? th.localId : th.title
-                    )
-                },
-                onDispatchThread: {
-                    router.presentDispatchSheet(
-                        context: DispatchSheetContext(
-                            hostId: host.id,
-                            scopeKey: scopeKey,
-                            coordinatorId: coordinatorId,
-                            projectName: projectName
-                        )
-                    )
-                },
-                onAttachmentError: { msg in
-                    viewModel.reportAttachmentError(msg)
-                }
+            CoordinatorComposerHostView(
+                viewModel: viewModel,
+                host: host,
+                scopeKey: scopeKey,
+                coordinatorId: coordinatorId,
+                projectName: projectName,
+                store: store,
+                router: router
             )
             .padding(.horizontal, 12)
             .padding(.top, 8)
@@ -233,83 +158,90 @@ public struct CoordinatorChatView: View {
         }
         .background(theme.canvas.ignoresSafeArea())
         .modifier(APTChatNavHeaderModifier(title: projectName, subtitle: headerSubtitleText))
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if (viewModel.liveState.isRunning || viewModel.isCanceling) && viewModel.isControlRole && viewModel.lsOnline {
-                    Button {
-                        Task { await viewModel.emergencyCancel() }
-                    } label: {
-                        Group {
-                            if viewModel.isCanceling {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .tint(theme.danger)
-                            } else {
-                                Image(systemName: "stop.circle.fill")
-                                    .foregroundStyle(theme.danger)
-                            }
-                        }
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .disabled(viewModel.isCanceling)
-                    .accessibilityLabel(viewModel.isCanceling ? "正在停止总控" : "停止总控")
-                }
-
-                Button {
-                    router.openBoardInspector(
-                        context: BoardFocusContext(
-                            hostId: host.id,
-                            scopeKey: scopeKey,
-                            coordinatorId: coordinatorId,
-                            workspacePath: projectSummary?.workspacePath ?? scopeKey,
-                            projectName: projectName
-                        )
-                    )
-                } label: {
-                    Image(systemName: "rectangle.3.group")
-                }
-                .accessibilityLabel("查看 Zero-Fork 看板")
-
-                Button {
-                    router.openFilesBrowser(
-                        hostId: host.id,
-                        scopeKey: scopeKey,
-                        projectName: projectName
-                    )
-                } label: {
-                    Image(systemName: "folder")
-                }
-                .accessibilityLabel("工作区实时文件")
-            }
-        }
+        .modifier(
+            CoordinatorToolbarModifier(
+                viewModel: viewModel,
+                host: host,
+                scopeKey: scopeKey,
+                coordinatorId: coordinatorId,
+                projectName: projectName,
+                workspacePath: projectSummary?.workspacePath ?? scopeKey,
+                router: router
+            )
+        )
         .task(id: "\(host.id.uuidString)::\(coordinatorId)") {
             await viewModel.loadMessages(refresh: false)
         }
-        .aptChatFeedbackHaptics(
-            token: viewModel.cancelFeedbackToken,
-            kind: viewModel.cancelFeedbackKind
-        )
-        .sheet(item: Binding(
-            get: { viewModel.busyConfirmation },
-            set: { if $0 == nil { viewModel.dismissBusyConfirmation() } }
-        )) { busyState in
-            CoordinatorBusyConfirmSheet(
-                state: busyState,
-                isSending: viewModel.isSending,
-                errorMessage: viewModel.errorMessage,
-                onCancelAndSend: {
-                    Task { await viewModel.confirmBusyCancelAndSend() }
-                },
-                onSendAnyway: {
-                    Task { await viewModel.confirmBusySendAnyway() }
-                },
-                onDismiss: {
-                    viewModel.dismissBusyConfirmation()
-                }
+        .modifier(CoordinatorBusySheetModifier(viewModel: viewModel))
+        .modifier(
+            CoordinatorWaitingDetailSheetModifier(
+                viewModel: viewModel,
+                isPresented: $isWaitingDetailPresented
             )
+        )
+    }
+}
+
+@MainActor
+private struct CoordinatorUncertainSendCardHost: View {
+    @Environment(\.aptTheme) private var theme
+    let viewModel: CoordinatorChatViewModel
+
+    var body: some View {
+        if let state = viewModel.uncertainSendState {
+            APTSectionCard(padding: 11, borderColor: theme.warn.opacity(0.45), background: theme.warnSoft) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "clock.badge.exclamationmark")
+                            .foregroundStyle(theme.warn)
+                        Text("送达状态未确认（\(state.errorMessage)）")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                    }
+
+                    HStack(spacing: 8) {
+                        Button {
+                            guard !viewModel.isSending else { return }
+                            Task { await viewModel.retryUncertainSendSafely() }
+                        } label: {
+                            Text("安全重试（复用请求 ID）")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(RoundedRectangle(cornerRadius: 9).fill(theme.accentSolid))
+                                .foregroundStyle(theme.accentForeground)
+                        }
+                        .buttonStyle(.plain)
+                        .allowsHitTesting(!viewModel.isSending)
+
+                        Button {
+                            Task { await viewModel.loadMessages(refresh: true) }
+                        } label: {
+                            Text("刷新核对")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(RoundedRectangle(cornerRadius: 9).fill(theme.elevated))
+                                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(theme.border, lineWidth: 1))
+                                .foregroundStyle(theme.textPrimary)
+                                .contentShape(RoundedRectangle(cornerRadius: 9))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
-        .sheet(isPresented: $isWaitingDetailPresented) {
+    }
+}
+
+@MainActor
+private struct CoordinatorWaitingDetailSheetModifier: ViewModifier {
+    @Environment(\.aptTheme) private var theme
+    let viewModel: CoordinatorChatViewModel
+    @Binding var isPresented: Bool
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $isPresented) {
             NavigationStack {
                 List {
                     Section("实时状态") {
@@ -340,54 +272,243 @@ public struct CoordinatorChatView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("关闭") { isWaitingDetailPresented = false }
+                        Button("关闭") { isPresented = false }
                     }
                 }
             }
             .presentationDetents([.medium])
         }
     }
+}
 
-    private func uncertainSendCard(_ state: UncertainSendState) -> some View {
-        APTSectionCard(padding: 11, borderColor: theme.warn.opacity(0.45), background: theme.warnSoft) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "clock.badge.exclamationmark")
-                        .foregroundStyle(theme.warn)
-                    Text("送达状态未确认（\(state.errorMessage)）")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(theme.textPrimary)
+/// 隔离订阅 `transientBanner` / `busyConfirmation` / `cancelFeedbackToken`，避免浮层与触觉状态刷新 80 条消息列表
+@MainActor
+private struct CoordinatorToastHostView: View {
+    let viewModel: CoordinatorChatViewModel
+
+    var body: some View {
+        ChatFeedbackToastOverlay(
+            banner: viewModel.busyConfirmation == nil ? viewModel.transientBanner : nil
+        ) { bannerId in
+            viewModel.dismissTransientBanner(matching: bannerId)
+        }
+        .aptChatFeedbackHaptics(
+            token: viewModel.cancelFeedbackToken,
+            kind: viewModel.cancelFeedbackKind
+        )
+    }
+}
+
+@MainActor
+private struct CoordinatorStateBannerHost: View {
+    let viewModel: CoordinatorChatViewModel
+    let hostName: String
+    let onShowWaitingDetail: () -> Void
+
+    var body: some View {
+        if !viewModel.lsOnline || viewModel.waitingForUserLocked {
+            CoordinatorStateBanner(
+                hostName: hostName,
+                lsOnline: viewModel.lsOnline,
+                waitingForUserLocked: viewModel.waitingForUserLocked,
+                isControlRole: viewModel.isControlRole,
+                isCanceling: viewModel.isCanceling,
+                onShowWaitingDetail: onShowWaitingDetail,
+                onEmergencyCancel: {
+                    Task { await viewModel.emergencyCancel() }
                 }
+            )
+        }
+    }
+}
 
-                HStack(spacing: 8) {
-                    Button {
-                        Task { await viewModel.retryUncertainSendSafely() }
-                    } label: {
-                        Text("安全重试（复用请求 ID）")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(RoundedRectangle(cornerRadius: 9).fill(theme.accentSolid))
-                            .foregroundStyle(theme.accentForeground)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(viewModel.isSending)
+@MainActor
+private struct CoordinatorComposerHostView: View {
+    @Bindable var viewModel: CoordinatorChatViewModel
+    let host: HostProfile
+    let scopeKey: String
+    let coordinatorId: String
+    let projectName: String
+    let store: MultiHostStore
+    let router: AppRouter
 
+    private var displayedSideThreads: [RemoteSideThreadDTO] {
+        if !viewModel.sideThreads.isEmpty {
+            return viewModel.sideThreads
+        }
+        let projectTasks = (store.tasksByHostId[host.id] ?? []).filter { $0.scopeKey == scopeKey }
+        var seen = Set<String>()
+        var list: [RemoteSideThreadDTO] = []
+        for task in projectTasks {
+            for th in task.threads ?? [] where !th.archived {
+                guard !seen.contains(th.threadId) else { continue }
+                seen.insert(th.threadId)
+                list.append(
+                    RemoteSideThreadDTO(
+                        threadId: th.threadId,
+                        localId: th.localId,
+                        conversationId: th.conversationId,
+                        title: th.title,
+                        status: th.runState == "RUN_STATE_RUNNING" ? "running" : "idle",
+                        engine: th.engine
+                    )
+                )
+            }
+        }
+        return Array(list.prefix(10))
+    }
+
+    private var composerPlaceholder: String {
+        if !viewModel.isControlRole {
+            return "只读观战模式"
+        }
+        if viewModel.waitingForUserLocked {
+            return "等待桌面审批中"
+        }
+        if !viewModel.lsOnline {
+            return "桌面端离线 / 可派发线程"
+        }
+        return "Ask anything..."
+    }
+
+    var body: some View {
+        LiquidGlassComposerView(
+            text: $viewModel.composerText,
+            selectedSlash: $viewModel.selectedSlashCommand,
+            attachments: $viewModel.draftAttachments,
+            sideThreads: displayedSideThreads,
+            placeholder: composerPlaceholder,
+            isControlRole: viewModel.isControlRole,
+            inputDisabled: viewModel.waitingForUserLocked || !viewModel.lsOnline,
+            sendDisabledReason: viewModel.canComposeAndSend ? nil : composerPlaceholder,
+            isSending: viewModel.isSending,
+            showSlashCommands: true,
+            onSend: {
+                Task { await viewModel.sendDraft() }
+            },
+            onSelectSideThread: { th in
+                router.pushThreadDetail(
+                    hostId: host.id,
+                    scopeKey: scopeKey,
+                    coordinatorId: coordinatorId,
+                    threadId: th.threadId,
+                    titleHint: th.title.isEmpty ? th.localId : th.title
+                )
+            },
+            onDispatchThread: {
+                router.presentDispatchSheet(
+                    context: DispatchSheetContext(
+                        hostId: host.id,
+                        scopeKey: scopeKey,
+                        coordinatorId: coordinatorId,
+                        projectName: projectName
+                    )
+                )
+            },
+            onAttachmentError: { msg in
+                viewModel.reportAttachmentError(msg)
+            }
+        )
+    }
+}
+
+@MainActor
+private struct CoordinatorToolbarModifier: ViewModifier {
+    @Environment(\.aptTheme) private var theme
+    let viewModel: CoordinatorChatViewModel
+    let host: HostProfile
+    let scopeKey: String
+    let coordinatorId: String
+    let projectName: String
+    let workspacePath: String
+    let router: AppRouter
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if (viewModel.liveState.isRunning || viewModel.isCanceling) && viewModel.isControlRole && viewModel.lsOnline {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        Task { await viewModel.loadMessages(refresh: true) }
+                        guard !viewModel.isCanceling else { return }
+                        Task { await viewModel.emergencyCancel() }
                     } label: {
-                        Text("刷新核对")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(RoundedRectangle(cornerRadius: 9).fill(theme.elevated))
-                            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(theme.border, lineWidth: 1))
-                            .foregroundStyle(theme.textPrimary)
-                            .contentShape(RoundedRectangle(cornerRadius: 9))
+                        ZStack {
+                            if viewModel.isCanceling {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(theme.danger)
+                            } else {
+                                Image(systemName: "stop.circle.fill")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(theme.danger)
+                            }
+                        }
+                        .frame(width: 20, height: 20)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .allowsHitTesting(!viewModel.isCanceling)
+                    .accessibilityLabel(viewModel.isCanceling ? "正在停止总控" : "停止总控")
                 }
             }
+
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    router.openBoardInspector(
+                        context: BoardFocusContext(
+                            hostId: host.id,
+                            scopeKey: scopeKey,
+                            coordinatorId: coordinatorId,
+                            workspacePath: workspacePath,
+                            projectName: projectName
+                        )
+                    )
+                } label: {
+                    Image(systemName: "rectangle.3.group")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("查看 Zero-Fork 看板")
+
+                Button {
+                    router.openFilesBrowser(
+                        hostId: host.id,
+                        scopeKey: scopeKey,
+                        projectName: projectName
+                    )
+                } label: {
+                    Image(systemName: "folder")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("工作区实时文件")
+            }
+        }
+    }
+}
+
+@MainActor
+private struct CoordinatorBusySheetModifier: ViewModifier {
+    let viewModel: CoordinatorChatViewModel
+
+    func body(content: Content) -> some View {
+        content.sheet(item: Binding(
+            get: { viewModel.busyConfirmation },
+            set: { if $0 == nil { viewModel.dismissBusyConfirmation() } }
+        )) { busyState in
+            CoordinatorBusyConfirmSheet(
+                state: busyState,
+                isSending: viewModel.isSending,
+                errorMessage: viewModel.errorMessage,
+                onCancelAndSend: {
+                    Task { await viewModel.confirmBusyCancelAndSend() }
+                },
+                onSendAnyway: {
+                    Task { await viewModel.confirmBusySendAnyway() }
+                },
+                onDismiss: {
+                    viewModel.dismissBusyConfirmation()
+                }
+            )
         }
     }
 }

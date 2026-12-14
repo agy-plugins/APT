@@ -409,7 +409,12 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
             }
         } catch let aptErr as APTRemoteError {
             throw aptErr
+        } catch is CancellationError {
+            throw CancellationError()
         } catch let urlErr as URLError {
+            if urlErr.code == .cancelled {
+                throw CancellationError()
+            }
             if urlErr.code == .timedOut {
                 throw APTRemoteError.timeout(seconds: Int(effectiveTimeout))
             }
@@ -520,7 +525,11 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
         var respHeaders: [String: String] = [:]
         for (k, v) in httpResp.allHeaderFields {
             let lowerKey = String(describing: k).lowercased()
-            if lowerKey == "set-cookie" || lowerKey == "set-cookie2" {
+            if lowerKey == "set-cookie"
+                || lowerKey == "set-cookie2"
+                || lowerKey == "content-encoding"
+                || lowerKey == "content-length"
+                || lowerKey == "transfer-encoding" {
                 continue
             }
             respHeaders[lowerKey] = String(describing: v)
@@ -649,7 +658,12 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
     private func performDataRequest(_ request: URLRequest, timeoutSeconds: TimeInterval) async throws -> (Data, URLResponse) {
         do {
             return try await session.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch let urlErr as URLError {
+            if urlErr.code == .cancelled {
+                throw CancellationError()
+            }
             if urlErr.code == .timedOut {
                 throw APTRemoteError.timeout(seconds: Int(timeoutSeconds))
             }
