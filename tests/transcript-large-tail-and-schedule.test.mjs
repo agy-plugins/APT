@@ -238,6 +238,74 @@ test('> 48 MB transcript + transcript_full incremental tail read, shared single 
   configureTranscriptCache({ maxBytes: 4000 });
   const cappedStats = getTranscriptCacheStats();
   assert.ok(cappedStats.fullTailBytes <= Math.floor(4000 * 0.2));
+
+  // 5. thr-1046 P2-1 regression: uncommitted half-line in transcript_full.jsonl never advances offset past '\n'
+  //    or permanently blacklists missing index, AND Phase 1 append-only reuse picks up newly appended steps!
+  resetTranscriptCaches({ resetLimits: true });
+  const convHalf = 'conv-full-tail-half-line';
+  const fullLine0 = JSON.stringify({
+    step_index: 0,
+    type: 'USER_INPUT',
+    content: `Seed prefix padding to fix 256-byte head signature: ${'P'.repeat(280)}`,
+  });
+  const step1FullJson = JSON.stringify({
+    step_index: 1,
+    type: 'PLANNER_RESPONSE',
+    content: 'STEP1_CACHED_TAIL_BODY',
+  });
+  const step2FullJson = JSON.stringify({
+    step_index: 2,
+    type: 'PLANNER_RESPONSE',
+    content: 'STEP2_HALF_LINE_FLUSH_RECOVERED_OK',
+  });
+  const splitPos = Math.floor(step2FullJson.length / 2);
+  const step2FirstHalf = step2FullJson.slice(0, splitPos);
+  const step2SecondHalf = step2FullJson.slice(splitPos);
+
+  const { txPath: halfTxPath, fullPath: halfFullPath } = writePair(
+    convHalf,
+    [
+      { step_index: 0, type: 'USER_INPUT', content: `start-${'H'.repeat(180)}` },
+      { step_index: 1, type: 'PLANNER_RESPONSE', truncated_fields: ['content'], content: 's1 <truncated 5000>' },
+      { step_index: 2, type: 'PLANNER_RESPONSE', truncated_fields: ['content'], content: 's2 <truncated 5000>' },
+    ],
+    // Commit step 0 + step 1 with trailing '\n', followed immediately by half of step 2 WITHOUT '\n'
+    `${fullLine0}\n${step1FullJson}\n${step2FirstHalf}`,
+  );
+
+  // First tail lookup while step 2 is still uncommitted half-line -> recovers step 1, leaves step 2 unresolved (retryable)
+  const halfLoad1 = loadTranscriptSteps({ conversationId: convHalf, tailBytes: 230, resolveFull: true, fullOnlyNonGeneric: true });
+  assert.equal(halfLoad1.truncatedByTail, true);
+  assert.equal(halfLoad1.steps.find((s) => s.step_index === 1)?.content, 'STEP1_CACHED_TAIL_BODY');
+  assert.equal(halfLoad1.steps.find((s) => s.step_index === 2)?.content, 's2 <truncated 5000>');
+
+  // Complete step 2 line with second half + '\n' -> next poll MUST immediately resolve step 2 completely (no permanent missingIndices loss)
+  appendFileSync(halfFullPath, `${step2SecondHalf}\n`, 'utf8');
+  const halfLoad2 = loadTranscriptSteps({ conversationId: convHalf, tailBytes: 230, resolveFull: true, fullOnlyNonGeneric: true });
+  assert.equal(
+    halfLoad2.steps.find((s) => s.step_index === 2)?.content,
+    'STEP2_HALF_LINE_FLUSH_RECOVERED_OK',
+    'Once half-line completes with newline, committedOffset cursor must advance cleanly and resolve full step',
+  );
+
+  // 6. Phase 1 append-only reuse check: append brand-new step 3 full line + main truncated step 3,
+  //    verify Phase 1 resolves step 3 while retaining already-cached step 1 & step 2 in fullTailStepCache
+  appendFileSync(
+    halfTxPath,
+    `${JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', truncated_fields: ['content'], content: 's3 <truncated 5000>' })}\n`,
+    'utf8',
+  );
+  appendFileSync(
+    halfFullPath,
+    `${JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', content: 'STEP3_PHASE1_APPEND_HIT_OK' })}\n`,
+    'utf8',
+  );
+  const phase1Load = loadTranscriptSteps({ conversationId: convHalf, tailBytes: 340, resolveFull: true, fullOnlyNonGeneric: true });
+  assert.equal(phase1Load.truncatedByTail, true);
+  assert.equal(phase1Load.steps.find((s) => s.step_index === 1)?.content, 'STEP1_CACHED_TAIL_BODY');
+  assert.equal(phase1Load.steps.find((s) => s.step_index === 2)?.content, 'STEP2_HALF_LINE_FLUSH_RECOVERED_OK');
+  assert.equal(phase1Load.steps.find((s) => s.step_index === 3)?.content, 'STEP3_PHASE1_APPEND_HIT_OK');
+  assert.equal(getTranscriptCacheStats().fullTranscript, 0);
 });
 
 test('schedule edge cases (thr-1038 & thr-1039): parallel run_command safety, Cron/negative duration, ANY case, cross-conv sender, timeline TTL sync, no-envelope SYSTEM_MESSAGE & 2000-timer stress', (t) => {
