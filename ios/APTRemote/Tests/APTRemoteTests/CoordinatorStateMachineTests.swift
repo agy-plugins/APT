@@ -449,7 +449,7 @@ final class CoordinatorStateMachineTests: XCTestCase {
         XCTAssertEqual(vm.transientBanner?.message, "已发送停止指令")
     }
 
-    func testSinceStampUnchangedPreservesItemsWhileUpdatingLiveStateAndSideThreads() async {
+    func testSinceStampUnchangedPreservesItemsWhileUpdatingLiveStateAndSideThreads() async throws {
         let client = MockAPTRemoteClient()
         let (vm, dir) = makeViewModel(client: client)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -504,6 +504,7 @@ final class CoordinatorStateMachineTests: XCTestCase {
                     sideThreads: [],
                     unchanged: true,
                     stamp: "stamp-v1",
+                    hasLsOnlineField: true,
                     hasLiveStateField: true,
                     hasWaitingForUserLockedField: true,
                     hasSideThreadsField: false,
@@ -568,6 +569,14 @@ final class CoordinatorStateMachineTests: XCTestCase {
 
         await vm.loadMessages(refresh: true)
         XCTAssertEqual(vm.lastMessagesStamp, "stamp-v3")
+
+        // 验证真实 JSONDecoder 解码 minimal unchanged + lsOnline=false 时正确置位 hasLsOnlineField
+        let decodedLsOffline = try JSONDecoder().decode(
+            CoordinatorMessagesResponse.self,
+            from: Data(##"{"ok":true,"unchanged":true,"lsOnline":false}"##.utf8)
+        )
+        XCTAssertTrue(decodedLsOffline.hasLsOnlineField)
+        XCTAssertFalse(decodedLsOffline.lsOnline)
 
         // ThreadChatViewModel 对称支持 sinceStamp 与 unchanged=true
         let idem = IdempotencyKeyManager(storageURL: dir.appendingPathComponent("thread-stamp-idem.json"))
