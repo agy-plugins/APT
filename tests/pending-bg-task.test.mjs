@@ -1947,6 +1947,144 @@ test('watchdog end-to-end: resolvePendingBgMaxAgeMs + real scanPendingBackground
   assert.equal(afterStopThread.pushedToCoordinatorAt || '', '', 'Stop hook must not sync completion while subagent is within custom 75m TTL');
 });
 
+test('schedule timer lifecycle: TimerCondition any/senderId early wakeup, DurationSeconds + 30s expiry, and passive timer separation in peekLiveActivity', (t) => {
+  const { appDataDir } = createTempEnv(t, 'pt-sched-');
+  const writeSteps = (cid, entries) => {
+    const dir = join(appDataDir, 'brain', cid, '.system_generated', 'logs');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'transcript.jsonl'),
+      `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`,
+      'utf8',
+    );
+  };
+
+  // 1. TimerCondition: "any" clears immediately on subsequent USER_INPUT wakeup and never locks idle coordinator
+  const convAny = 'conv-sched-any';
+  const baseMs = 1_770_000_000_000;
+  const isoAt = (offsetMs) => new Date(baseMs + offsetMs).toISOString();
+  const schedStepsAny = [
+    { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>Wait for worker</USER_REQUEST>', created_at: isoAt(0) },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      tool_calls: [
+        {
+          id: 'tc-sched-1',
+          name: 'schedule',
+          args: { DurationSeconds: 600, Prompt: 'Check worker progress', TimerCondition: 'any' },
+        },
+      ],
+      created_at: isoAt(1000),
+    },
+    {
+      step_index: 2,
+      type: 'GENERIC',
+      status: 'RUNNING',
+      content: 'Tool is running as a background task with task id: timer-any-1\nTask Description: Timer: 600s',
+      created_at: isoAt(2000),
+    },
+  ];
+  writeSteps(convAny, schedStepsAny);
+
+  const activeAny = scanPendingBackgroundTasks(schedStepsAny, undefined, { nowMs: baseMs + 10_000 });
+  assert.equal(activeAny.length, 1);
+  assert.equal(activeAny[0].isScheduleTimer, true);
+  assert.equal(activeAny[0].durationMs, 600_000);
+  assert.equal(activeAny[0].timerCondition, 'any');
+
+  const livePassive = peekLiveActivity(convAny, { runState: 'RUN_STATE_IDLE', nowMs: baseMs + 10_000 });
+  assert.equal(livePassive.hasPendingTimer, true);
+  assert.equal(livePassive.hasBlockingBgTask, false, 'Passive schedule timer must NOT count as blocking bg task');
+  assert.equal(livePassive.hasPendingBgTask, true);
+
+  // Wakeup USER_INPUT clears TimerCondition: "any" immediately
+  const schedStepsAfterWakeup = [
+    ...schedStepsAny,
+    { step_index: 3, type: 'USER_INPUT', content: '<USER_REQUEST>Follow-up wakeup</USER_REQUEST>', created_at: isoAt(5000) },
+  ];
+  writeSteps(convAny, schedStepsAfterWakeup);
+  assert.equal(scanPendingBackgroundTasks(schedStepsAfterWakeup, undefined, { nowMs: baseMs + 10_000 }).length, 0);
+  const parsedWakeup = parseThreadTranscript(convAny);
+  const schedToolItem = parsedWakeup.items.find((x) => x.kind === 'trace')?.entries?.find((e) => e.name === 'schedule');
+  assert.ok(schedToolItem);
+  assert.equal(schedToolItem.running, false);
+  assert.equal(schedToolItem.done, true);
+
+  // 2. TimerCondition: "<senderId>" ignores unrelated sender and clears on matching sender
+  const convSender = 'conv-sched-sender';
+  const senderSteps = [
+    { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>Await worker B</USER_REQUEST>', created_at: isoAt(0) },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      tool_calls: [
+        {
+          id: 'tc-sched-2',
+          name: 'schedule',
+          args: { DurationSeconds: 600, Prompt: 'Check sender', TimerCondition: 'agent-worker-2' },
+        },
+      ],
+      created_at: isoAt(1000),
+    },
+    {
+      step_index: 2,
+      type: 'GENERIC',
+      status: 'RUNNING',
+      content: 'Tool is running as a background task with task id: timer-sender-1\nTask Description: Timer: 600s',
+      created_at: isoAt(2000),
+    },
+    {
+      step_index: 3,
+      type: 'SYSTEM_MESSAGE',
+      content: '[Message] timestamp=2026-01-01T00:00:05Z sender=parent/agent-other content=Unrelated progress',
+      created_at: isoAt(5000),
+    },
+  ];
+  writeSteps(convSender, senderSteps);
+  assert.equal(scanPendingBackgroundTasks(senderSteps, undefined, { nowMs: baseMs + 10_000 }).length, 1);
+
+  const senderMatchedSteps = [
+    ...senderSteps,
+    {
+      step_index: 4,
+      type: 'SYSTEM_MESSAGE',
+      content: '[Message] timestamp=2026-01-01T00:00:08Z sender=parent/agent-worker-2 content=Worker done',
+      created_at: isoAt(8000),
+    },
+  ];
+  writeSteps(convSender, senderMatchedSteps);
+  assert.equal(scanPendingBackgroundTasks(senderMatchedSteps, undefined, { nowMs: baseMs + 10_000 }).length, 0);
+
+  // 3. DurationSeconds exact TTL (DurationSeconds * 1000 + 30_000, capped by DEFAULT_PENDING_BG_MAX_AGE_MS)
+  const convTtl = 'conv-sched-ttl';
+  const ttlSteps = [
+    { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>Short wait</USER_REQUEST>', created_at: isoAt(0) },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      tool_calls: [
+        {
+          id: 'tc-sched-3',
+          name: 'schedule',
+          args: { DurationSeconds: 10, Prompt: 'Short timer', TimerCondition: 'never' },
+        },
+      ],
+      created_at: isoAt(1000),
+    },
+    {
+      step_index: 2,
+      type: 'GENERIC',
+      status: 'RUNNING',
+      content: 'Tool is running as a background task with task id: timer-short-1\nTask Description: Timer: 10s',
+      created_at: isoAt(2000),
+    },
+  ];
+  writeSteps(convTtl, ttlSteps);
+  assert.equal(scanPendingBackgroundTasks(ttlSteps, undefined, { nowMs: baseMs + 2_000 + 20_000 }).length, 1);
+  assert.equal(scanPendingBackgroundTasks(ttlSteps, undefined, { nowMs: baseMs + 2_000 + 41_000 }).length, 0);
+});
+
 test('modified .mjs files preserve LF line endings', () => {
   for (const rel of ['../lib/transcript.mjs', '../lib/watchdog.mjs', '../lib/store.mjs', '../scripts/hook-handler.mjs', './pending-bg-task.test.mjs', './directive-v22-coordinator-boundary.test.mjs']) {
     const bytes = readFileSync(new URL(rel, import.meta.url));

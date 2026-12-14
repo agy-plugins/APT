@@ -420,7 +420,7 @@
   async function loadCoordinatorMessages() {
     if (!authenticated || !activeCoordinatorId) return;
     try {
-      const url = `/_r/api/v1/coordinator/messages?coordinatorId=${encodeURIComponent(activeCoordinatorId)}&limit=80`;
+      const url = `/_r/api/v1/coordinator/messages?coordinatorId=${encodeURIComponent(activeCoordinatorId)}&limit=80&compact=1`;
       const res = await apiFetch(url);
       if (!res.ok) return;
       const data = await res.json().catch(() => null);
@@ -440,7 +440,7 @@
         els.chatCoordState.dataset.state = waitingForUserLocked ? 'waiting' : coordRunning ? 'running' : 'idle';
       }
       syncComposerAbility();
-      renderMessages(data.items);
+      renderMessages(Array.isArray(data.messages) ? data.messages : data.items);
     } catch {
       // ignore transient error
     }

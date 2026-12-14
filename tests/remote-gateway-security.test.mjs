@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { dirname, join, resolve } from 'node:path';
@@ -193,7 +194,8 @@ function rawHttpRequest({ port, host = '127.0.0.1', method = 'GET', path = '/', 
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => {
-          const text = Buffer.concat(chunks).toString('utf8');
+          const rawBuffer = Buffer.concat(chunks);
+          const text = rawBuffer.toString('utf8');
           let json = null;
           try {
             json = text ? JSON.parse(text) : null;
@@ -203,6 +205,7 @@ function rawHttpRequest({ port, host = '127.0.0.1', method = 'GET', path = '/', 
           resolvePromise({
             status: res.statusCode,
             headers: res.headers,
+            rawBuffer,
             text,
             json,
           });
@@ -1553,4 +1556,139 @@ test('R3 P2-NEW-1: IPv6 /64 prefix aggregation, global pre-auth/unauth audit bud
   assert.equal(preAuthSup.reason, 'suppressed_7');
   assert.ok(unauthSup, 'Window rollover must emit unauth audit_suppressed summary');
   assert.equal(unauthSup.reason, 'suppressed_6');
+});
+
+test('Gateway gzip compresses >= 1024-byte JSON & JS assets, skips /files/stream (200/206), HEAD, and small responses, and delivers >= 85% savings with compact=1', async (t) => {
+  const { tempRoot, stateDir, repoDir, coordId } = setupGatewayEnv(t, 'pt-gw-gzip-');
+  const appDataDir = join(tempRoot, '.gemini', 'antigravity');
+  const sampleFilePath = join(repoDir, 'sample-stream.txt');
+  writeFileSync(sampleFilePath, 'StreamLine-0123456789\n'.repeat(150), 'utf8');
+
+  const txDir = join(appDataDir, 'brain', coordId, '.system_generated', 'logs');
+  mkdirSync(txDir, { recursive: true });
+  const txEntries = [];
+  for (let i = 0; i < 45; i++) {
+    txEntries.push({
+      step_index: i * 2,
+      type: 'USER_INPUT',
+      content: `<USER_REQUEST>Turn ${i + 1}: analyze module status and report telemetry payload ${'X'.repeat(120)}</USER_REQUEST>`,
+      created_at: new Date(Date.now() - (45 - i) * 4000).toISOString(),
+    });
+    txEntries.push({
+      step_index: i * 2 + 1,
+      type: 'PLANNER_RESPONSE',
+      content: `Completed step ${i + 1}: verified modules, cache hits, and stream telemetry ${'Y'.repeat(160)}`,
+      created_at: new Date(Date.now() - (45 - i) * 4000 + 1000).toISOString(),
+    });
+  }
+  writeFileSync(join(txDir, 'transcript.jsonl'), `${txEntries.map((e) => JSON.stringify(e)).join('\n')}\n`, 'utf8');
+
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  const pair = gateway.authStore.createPairingSession({
+    hostName: 'GzipHost',
+    origin: addr.origin,
+    apiRev: 44,
+    role: 'control',
+  });
+  const authRes = gateway.authStore.redeemPairing({
+    pairToken: pair.pairToken,
+    deviceName: 'Gzip Test Client',
+  });
+  const token = authRes.token;
+  const baseHeaders = { Host: `127.0.0.1:${addr.port}`, Authorization: `Bearer ${token}` };
+
+  // 1. Small anonymous JSON response (< 1024 bytes) stays uncompressed, while >= 1024-byte authenticated /health compresses cleanly
+  const anonHealthGzip = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/health',
+    headers: { Host: `127.0.0.1:${addr.port}`, 'Accept-Encoding': 'gzip, deflate' },
+  });
+  assert.equal(anonHealthGzip.status, 200);
+  assert.equal(anonHealthGzip.headers['content-encoding'], undefined, '< 1024-byte anonymous /health must not be gzipped');
+
+  const authHealthGzip = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/health',
+    headers: { ...baseHeaders, 'Accept-Encoding': 'gzip, deflate' },
+  });
+  assert.equal(authHealthGzip.status, 200);
+  assert.equal(authHealthGzip.headers['content-encoding'], 'gzip', '>= 1024-byte authenticated /health should be gzipped');
+  const authHealthDecoded = JSON.parse(gunzipSync(authHealthGzip.rawBuffer).toString('utf8'));
+  assert.equal(authHealthDecoded.ok, true);
+  assert.equal(authHealthDecoded.apiRevision, 44);
+
+  // 2. Large coordinator/messages legacy uncompressed vs compact=1 + gzip -> dramatic ~89% savings & lossless roundtrip
+  const legacyRaw = await rawHttpRequest({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=90`,
+    headers: baseHeaders,
+  });
+  assert.equal(legacyRaw.status, 200);
+  assert.equal(legacyRaw.headers['content-encoding'], undefined);
+  assert.ok(legacyRaw.rawBuffer.length > 10_000);
+
+  const compactGzip = await rawHttpRequest({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=90&compact=1`,
+    headers: { ...baseHeaders, 'Accept-Encoding': 'gzip' },
+  });
+  assert.equal(compactGzip.status, 200);
+  assert.equal(compactGzip.headers['content-encoding'], 'gzip');
+  assert.match(String(compactGzip.headers['vary'] || ''), /Accept-Encoding/i);
+  assert.equal(Number(compactGzip.headers['content-length']), compactGzip.rawBuffer.length);
+  const decompressedJson = JSON.parse(gunzipSync(compactGzip.rawBuffer).toString('utf8'));
+  assert.equal(decompressedJson.messages.length, legacyRaw.json.messages.length);
+  assert.equal(Object.prototype.hasOwnProperty.call(decompressedJson, 'items'), false);
+  const savingsRatio = 1 - compactGzip.rawBuffer.length / legacyRaw.rawBuffer.length;
+  t.diagnostic(`coordinator/messages wire bytes: legacy=${legacyRaw.rawBuffer.length}B, compact+gzip=${compactGzip.rawBuffer.length}B, saved=${(savingsRatio * 100).toFixed(2)}%`);
+  assert.ok(savingsRatio >= 0.85, `Expected >= 85% wire byte savings with compact=1+gzip, got ${(savingsRatio * 100).toFixed(1)}%`);
+
+  // 3. Static JS asset /_r/shell.js gets gzipped cleanly
+  const shellGzip = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/shell.js',
+    headers: { Host: `127.0.0.1:${addr.port}`, 'Accept-Encoding': 'gzip' },
+  });
+  assert.equal(shellGzip.status, 200);
+  assert.equal(shellGzip.headers['content-encoding'], 'gzip');
+  const shellDecoded = gunzipSync(shellGzip.rawBuffer).toString('utf8');
+  assert.ok(shellDecoded.includes('loadCoordinatorMessages'));
+
+  // 4. /_r/api/v1/files/stream (HEAD, 200, and 206 Range) NEVER gets gzipped
+  const streamPath = `/_r/api/v1/files/stream?coordinatorId=${coordId}&path=${encodeURIComponent(sampleFilePath)}`;
+  const streamHead = await rawHttpRequest({
+    port: addr.port,
+    method: 'HEAD',
+    path: streamPath,
+    headers: { ...baseHeaders, 'Accept-Encoding': 'gzip' },
+  });
+  assert.equal(streamHead.status, 200);
+  assert.equal(streamHead.headers['content-encoding'], undefined, 'HEAD responses must never include Content-Encoding: gzip');
+
+  const stream200 = await rawHttpRequest({
+    port: addr.port,
+    path: streamPath,
+    headers: { ...baseHeaders, 'Accept-Encoding': 'gzip' },
+  });
+  assert.equal(stream200.status, 200);
+  assert.equal(stream200.headers['content-encoding'], undefined, '/files/stream 200 must never be gzipped');
+  assert.ok(stream200.text.startsWith('StreamLine-0123456789'));
+
+  const stream206 = await rawHttpRequest({
+    port: addr.port,
+    path: streamPath,
+    headers: { ...baseHeaders, 'Accept-Encoding': 'gzip', Range: 'bytes=0-31' },
+  });
+  assert.equal(stream206.status, 206);
+  assert.equal(stream206.headers['content-encoding'], undefined, '/files/stream 206 Range must never be gzipped');
+  assert.equal(stream206.rawBuffer.length, 32);
 });

@@ -1075,3 +1075,294 @@ test('Real checkLsOnline() probes GetCascadeModelConfigData with CSRF headers (H
   assert.equal(dispatchAgyUnreachable.status, 503);
   assert.equal(dispatchAgyUnreachable.json.code, 'LS_OFFLINE');
 });
+
+test('cancel_and_send invalidates probe cache on RUN_STATE_IDLE without 409 CANCEL_CONFIRMATION_FAILED, preserves WAITING_FOR_USER & RUNNING guards, coalesces concurrent checkLsOnline RPCs, and omits items on compact/ios', async (t) => {
+  const { stateDir, convDir, projects, db } = setupV1Env(t, { projectCount: 1 });
+  const coordId = projects[0].coordId;
+  const thrConvId = 'conv-v1-1';
+  const nowIso = new Date().toISOString();
+
+  // Populate multi-message transcripts for coordinator and thread
+  const buildTranscriptLines = (count) => {
+    const entries = [];
+    for (let i = 0; i < count; i++) {
+      entries.push({
+        step_index: i * 2,
+        type: 'USER_INPUT',
+        content: `<USER_REQUEST>Prompt #${i + 1}: verify payload deduplication & gzip ratio</USER_REQUEST>`,
+        created_at: new Date(Date.now() - (count - i) * 5000).toISOString(),
+      });
+      entries.push({
+        step_index: i * 2 + 1,
+        type: 'PLANNER_RESPONSE',
+        content: `Response #${i + 1}: structured output summary ${'abcdefghij'.repeat(6)}`,
+        created_at: new Date(Date.now() - (count - i) * 5000 + 1000).toISOString(),
+      });
+    }
+    return `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`;
+  };
+
+  for (const cid of [coordId, thrConvId]) {
+    const txDir = join(convDir, cid, '.system_generated', 'logs');
+    mkdirSync(txDir, { recursive: true });
+    writeFileSync(join(txDir, 'transcript.jsonl'), buildTranscriptLines(8), 'utf8');
+  }
+  upsertThreadInDb(db, {
+    threadId: 'thr-v1-agy',
+    localId: 'thr-002',
+    projectSeq: 2,
+    workspaceKey: projects[0].scopeKey,
+    projectId: 'proj-v1-1',
+    coordinatorId: coordId,
+    conversationId: thrConvId,
+    title: 'AGY Worker',
+    engine: 'antigravity',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+
+  let lsProbeCount = 0;
+  let lsServerRunState = 'RUN_STATE_IDLE';
+  let cancelCalled = 0;
+  let sentCount = 0;
+  let sendFailMode = false;
+
+  // Real HTTP mock LS for GetCascadeModelConfigData so real checkLsOnline() runs single-flight + 3s TTL
+  const lsServer = http.createServer((req, res) => {
+    req.resume();
+    if (String(req.url || '').includes('GetCascadeModelConfigData')) {
+      lsProbeCount++;
+      setTimeout(() => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ clientModelConfigs: [] }));
+      }, 40);
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise((resolveListen) => lsServer.listen(0, '127.0.0.1', resolveListen));
+  t.after(() => {
+    try {
+      lsServer.closeAllConnections?.();
+      lsServer.close();
+    } catch {
+      // ignore
+    }
+  });
+  const lsAddr = `127.0.0.1:${lsServer.address().port}`;
+  process.env.ANTIGRAVITY_LS_ADDRESS = lsAddr;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'test-csrf-token';
+  resetLsEndpointCache();
+
+  let probeCallCount = 0;
+  let invalidatedCount = 0;
+  let watermarkRecordCount = 0;
+  let allowTransitionToIdleOnCancel = true;
+  let stalePostCancelIsRunning = false;
+  let cachedLive = { conversationId: coordId, runState: 'RUN_STATE_RUNNING', isRunning: true, hasBlockingBgTask: true };
+
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      resolveLsEndpoint: () => ({ address: lsAddr, csrfToken: 'test-csrf-token' }),
+      getCachedCoordinatorLiveState: () => cachedLive,
+      probeCoordinatorLiveState: async (_cid, opts = {}) => {
+        probeCallCount++;
+        if (opts.forceRefresh) {
+          cachedLive = {
+            conversationId: coordId,
+            runState: lsServerRunState,
+            isRunning:
+              lsServerRunState === 'RUN_STATE_RUNNING' ||
+              (lsServerRunState === 'RUN_STATE_IDLE' && stalePostCancelIsRunning && !opts.bgTasksKilledAt) ||
+              (lsServerRunState === 'RUN_STATE_IDLE' && stalePostCancelIsRunning && Boolean(opts.bgTasksKilledAt)),
+          };
+        }
+        return cachedLive;
+      },
+      invalidateCoordinatorLiveCache: () => {
+        invalidatedCount++;
+        cachedLive = null;
+        return true;
+      },
+      recordCoordinatorCancelWatermark: () => {
+        watermarkRecordCount++;
+      },
+      cancelCascadeInvocation: async () => {
+        cancelCalled++;
+        if (allowTransitionToIdleOnCancel && lsServerRunState === 'RUN_STATE_RUNNING') {
+          lsServerRunState = 'RUN_STATE_IDLE';
+        }
+      },
+      sendUserCascadeMessage: async () => {
+        if (sendFailMode) throw new Error('send boom');
+        sentCount++;
+        return { ok: true };
+      },
+      resolveTranscriptPathForWait: () => null,
+      waitForTranscriptBaseline: async () => ({ matched: false }),
+      checkTranscriptStepRecorded: () => true,
+      upsertPendingCoordinatorMessage: () => ({ id: 'pend-v1-1' }),
+    },
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  const pair = gateway.authStore.createPairingSession({
+    hostName: 'Test-Host',
+    origin: addr.origin,
+    apiRev: 44,
+    role: 'control',
+  });
+  const authRes = gateway.authStore.redeemPairing({
+    pairToken: pair.pairToken,
+    deviceName: 'iPhone SingleFlight',
+  });
+  const token = authRes.token;
+  const iosHeaders = { Authorization: `Bearer ${token}`, 'X-APT-Remote-Client': 'ios' };
+  const webHeaders = { Authorization: `Bearer ${token}` };
+
+  // 1. Concurrent checkLsOnline() coalesces 5 simultaneous read requests into 1 RPC
+  lsProbeCount = 0;
+  const concurrent = await Promise.all(
+    Array.from({ length: 5 }, (_, idx) =>
+      callJson({
+        port: addr.port,
+        path: idx % 2 === 0 ? '/_r/api/v1/summary' : '/_r/api/v1/projects',
+        headers: iosHeaders,
+      }),
+    ),
+  );
+  for (const res of concurrent) {
+    assert.equal(res.status, 200);
+    assert.equal(res.json.lsOnline, true);
+  }
+  assert.equal(lsProbeCount, 1, '5 concurrent checkLsOnline() calls must coalesce into 1 LS RPC');
+
+  // Within 3000ms cache TTL, another /summary reuses cached online=true (0 extra RPCs)
+  const warmSummary = await callJson({ port: addr.port, path: '/_r/api/v1/summary', headers: iosHeaders });
+  assert.equal(warmSummary.status, 200);
+  assert.equal(lsProbeCount, 1, 'Subsequent /summary within 3000ms TTL must reuse cache');
+
+  // 2. Payload dedup: X-APT-Remote-Client: ios & ?compact=1 return messages ONLY (no items); legacy returns both
+  const legacyCoordMsg = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=50`,
+    headers: webHeaders,
+  });
+  assert.equal(legacyCoordMsg.status, 200);
+  assert.ok(Array.isArray(legacyCoordMsg.json.items));
+  assert.ok(Array.isArray(legacyCoordMsg.json.messages));
+  assert.equal(legacyCoordMsg.json.items.length, 16);
+
+  const iosCoordMsg = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=50`,
+    headers: iosHeaders,
+  });
+  assert.equal(iosCoordMsg.status, 200);
+  assert.equal(Object.prototype.hasOwnProperty.call(iosCoordMsg.json, 'items'), false);
+  assert.equal(iosCoordMsg.json.messages.length, 16);
+
+  const compactQueryCoordMsg = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=50&compact=1`,
+    headers: webHeaders,
+  });
+  assert.equal(compactQueryCoordMsg.status, 200);
+  assert.equal(Object.prototype.hasOwnProperty.call(compactQueryCoordMsg.json, 'items'), false);
+  assert.equal(compactQueryCoordMsg.json.messages.length, 16);
+
+  const iosThrMsg = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?threadId=thr-v1-agy&coordinatorId=${coordId}&limit=50`,
+    headers: iosHeaders,
+  });
+  assert.equal(iosThrMsg.status, 200);
+  assert.equal(Object.prototype.hasOwnProperty.call(iosThrMsg.json, 'items'), false);
+  assert.equal(iosThrMsg.json.messages.length, 16);
+
+  // 3. cancel_and_send invalidates stale cache and does NOT fail 409 CANCEL_CONFIRMATION_FAILED when LS runState transitions to RUN_STATE_IDLE
+  // Even if post-cancel live snapshot still reports stale isRunning=true on RUN_STATE_IDLE, api-v1 lets it proceed after cancel + watermark!
+  lsServerRunState = 'RUN_STATE_RUNNING';
+  allowTransitionToIdleOnCancel = true;
+  stalePostCancelIsRunning = true;
+  cachedLive = { conversationId: coordId, runState: 'RUN_STATE_RUNNING', isRunning: true, hasBlockingBgTask: true };
+  const cancelAndSendOk = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: iosHeaders,
+    body: {
+      coordinatorId: coordId,
+      message: 'Recover and continue',
+      forceMode: 'cancel_and_send',
+      clientRequestId: 'req-cancel-idle-ok-1',
+      timeoutMs: 2500,
+    },
+  });
+  stalePostCancelIsRunning = false;
+  assert.equal(cancelAndSendOk.status, 200, `Expected 200 on RUN_STATE_IDLE after cancel, got: ${JSON.stringify(cancelAndSendOk.json)}`);
+  assert.ok(invalidatedCount >= 1);
+  assert.ok(watermarkRecordCount >= 1);
+  assert.equal(cancelCalled, 1);
+  assert.equal(sentCount, 1);
+
+  // Explicit POST /_r/api/v1/coordinator/cancel invalidates cache & records watermark
+  const beforeInv = invalidatedCount;
+  const beforeWm = watermarkRecordCount;
+  const cancelEndpoint = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/cancel',
+    headers: iosHeaders,
+    body: { coordinatorId: coordId },
+  });
+  assert.equal(cancelEndpoint.status, 200);
+  assert.ok(invalidatedCount > beforeInv);
+  assert.ok(watermarkRecordCount > beforeWm);
+
+  // Safety guard preserved: RUN_STATE_WAITING_FOR_USER refuses cancel_and_send (409 COORDINATOR_WAITING_FOR_USER)
+  lsServerRunState = 'RUN_STATE_WAITING_FOR_USER';
+  cachedLive = { conversationId: coordId, runState: 'RUN_STATE_WAITING_FOR_USER', isRunning: false };
+  const waitingBlocked = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: iosHeaders,
+    body: {
+      coordinatorId: coordId,
+      message: 'Must not bypass waiting',
+      forceMode: 'cancel_and_send',
+      clientRequestId: 'req-waiting-block-2',
+    },
+  });
+  assert.equal(waitingBlocked.status, 409);
+  assert.equal(waitingBlocked.json.code, 'COORDINATOR_WAITING_FOR_USER');
+
+  // Safety guard preserved: genuine RUN_STATE_RUNNING refusing to stop after cancel -> 409 CANCEL_CONFIRMATION_FAILED
+  lsServerRunState = 'RUN_STATE_RUNNING';
+  allowTransitionToIdleOnCancel = false;
+  cachedLive = { conversationId: coordId, runState: 'RUN_STATE_RUNNING', isRunning: true };
+  const runningBlocked = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: iosHeaders,
+    body: {
+      coordinatorId: coordId,
+      message: 'LS stuck running',
+      forceMode: 'cancel_and_send',
+      clientRequestId: 'req-running-block-3',
+    },
+  });
+  assert.equal(runningBlocked.status, 409);
+  assert.equal(runningBlocked.json.code, 'CANCEL_CONFIRMATION_FAILED');
+});

@@ -19,7 +19,7 @@ import {
   saveRegistry,
   syncThreads,
 } from '../lib/store.mjs';
-import { resetTranscriptCaches } from '../lib/transcript.mjs';
+import { peekLiveActivity, resetTranscriptCaches } from '../lib/transcript.mjs';
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 const WORKTREE_ROOT = resolve(THIS_DIR, '..');
@@ -1148,6 +1148,79 @@ test('syncThreads, buildCachedStateSnapshot (0 LS RPC / 0 full-snapshot SQL I/O)
   assert.equal(unboundHttp.status, 200);
   assert.equal(Boolean(unboundHttp.json.degraded), false);
   assert.equal(unboundHttp.json.coordinatorLive, null);
+});
+
+test('probeCoordinatorLiveState ignores passive schedule timer on RUN_STATE_IDLE while keeping active blocking bg_task running', async (t) => {
+  const env = createIsolatedEnv(t, 'pt-coord-sched-');
+  const coordPassive = 'coord-passive-sched-1';
+  const coordBlocking = 'coord-blocking-bg-1';
+  const nowIso = new Date().toISOString();
+
+  writeTranscript(env.brainDir, coordPassive, [
+    { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>Poll workers</USER_REQUEST>', created_at: nowIso },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      tool_calls: [{ id: 'tc-s1', name: 'schedule', args: { DurationSeconds: 1800, Prompt: 'Wait', TimerCondition: 'never' } }],
+      created_at: nowIso,
+    },
+    {
+      step_index: 2,
+      type: 'GENERIC',
+      status: 'RUNNING',
+      content: 'Tool is running as a background task with task id: timer-idle-1\nTask Description: Timer: 1800s',
+      created_at: nowIso,
+    },
+  ]);
+
+  writeTranscript(env.brainDir, coordBlocking, [
+    { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>Run build</USER_REQUEST>', created_at: nowIso },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      tool_calls: [{ id: 'tc-b1', name: 'run_command', args: { CommandLine: 'npm run build', WaitMsBeforeAsync: 500 } }],
+      created_at: nowIso,
+    },
+    {
+      step_index: 2,
+      type: 'GENERIC',
+      status: 'RUNNING',
+      content: 'Tool is running as a background task with task id: cmd-real-1\nTask Description: npm run build',
+      created_at: nowIso,
+    },
+  ]);
+
+  const ls = await startMockLs(t, {
+    conversations: {
+      [coordPassive]: { id: coordPassive, state: { runState: 'RUN_STATE_IDLE', updateTime: nowIso } },
+      [coordBlocking]: { id: coordBlocking, state: { runState: 'RUN_STATE_IDLE', updateTime: nowIso } },
+    },
+  });
+
+  await withEnv(
+    {
+      ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+      ANTIGRAVITY_LS_ADDRESS: ls.address,
+      ANTIGRAVITY_CSRF_TOKEN: 'test-csrf',
+    },
+    async () => {
+      const passiveLive = await probeCoordinatorLiveState(coordPassive, { forceRefresh: true, timeoutMs: 2000 });
+      assert.ok(passiveLive);
+      assert.equal(passiveLive.runState, 'RUN_STATE_IDLE');
+      assert.equal(passiveLive.isRunning, false, 'Passive schedule timer must NOT lock RUN_STATE_IDLE coordinator');
+      const passivePeek = peekLiveActivity(coordPassive, { runState: 'RUN_STATE_IDLE' });
+      assert.equal(passivePeek.hasPendingTimer, true);
+      assert.equal(passivePeek.hasBlockingBgTask, false);
+
+      const blockingLive = await probeCoordinatorLiveState(coordBlocking, { forceRefresh: true, timeoutMs: 2000 });
+      assert.ok(blockingLive);
+      assert.equal(blockingLive.runState, 'RUN_STATE_IDLE');
+      assert.equal(blockingLive.isRunning, true, 'Real blocking background task MUST keep RUN_STATE_IDLE busy');
+      const blockingPeek = peekLiveActivity(coordBlocking, { runState: 'RUN_STATE_IDLE' });
+      assert.equal(blockingPeek.hasBlockingBgTask, true);
+    },
+  );
 });
 
 test('Static invariants: strict LF, zero U+00B7, rev 38 / 48 capabilities, and zero execFileSync in main.mjs', () => {
