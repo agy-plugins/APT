@@ -1655,7 +1655,7 @@ test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk 
   assert.ok(savingsRatio > 0.995, `Expected >99.5% byte savings, got ${(savingsRatio * 100).toFixed(2)}%`);
   assert.equal(parseTranscriptCalls, 1, 'sinceStamp hit must skip parseThreadTranscript completely');
 
-  // Even when liveState, lsOnline, and sideThreads change WITHOUT transcript changing, sinceStamp still hits and returns live updates!
+  // Even when liveState & lsOnline change WITHOUT transcript or sideThreads changing, sinceStamp still hits (<512B, omits sideThreads) and returns live updates!
   lsOnline = false;
   mockLiveState = {
     conversationId: coordId,
@@ -1664,6 +1664,22 @@ test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk 
     activeToolLabel: 'Searching codebase',
     currentStepTitle: 'Verify stamp decoupling',
   };
+  const liveOnlyHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stamp1}`,
+    headers: iosHeaders,
+  });
+  assert.equal(liveOnlyHit.status, 200);
+  assert.equal(liveOnlyHit.json.unchanged, true);
+  assert.equal(liveOnlyHit.json.lsOnline, false);
+  assert.equal(liveOnlyHit.json.liveState.isRunning, true);
+  assert.equal(liveOnlyHit.json.liveState.activeToolLabel, 'Searching codebase');
+  assert.equal(liveOnlyHit.json.liveState.currentStepTitle, 'Verify stamp decoupling');
+  assert.equal('sideThreads' in liveOnlyHit.json, false);
+  assert.ok(liveOnlyHit.rawBytes < 512, `Expected liveOnlyHit < 512B, got ${liveOnlyHit.rawBytes}`);
+  assert.equal(parseTranscriptCalls, 1);
+
+  // Changing sideThreads WITHOUT changing transcript invalidates stamp1 -> delivers updated slim sideThreads, then subsequent hit omits sideThreads!
   upsertThreadInDb(db, {
     threadId: 'thr-v1-1',
     localId: 'thr-001',
@@ -1709,36 +1725,38 @@ test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk 
     createdAt: nowIso,
     updatedAt: new Date(Date.now() + 3000).toISOString(),
   });
-  const liveUpdatedHit = await callJson({
+  const sideThreadsMiss = await callJson({
     port: addr.port,
     path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stamp1}`,
     headers: iosHeaders,
   });
-  assert.equal(liveUpdatedHit.status, 200);
-  assert.equal(liveUpdatedHit.json.unchanged, true);
-  assert.equal(liveUpdatedHit.json.lsOnline, false);
-  assert.equal(liveUpdatedHit.json.liveState.isRunning, true);
-  assert.equal(liveUpdatedHit.json.liveState.activeToolLabel, 'Searching codebase');
-  assert.equal(liveUpdatedHit.json.liveState.currentStepTitle, 'Verify stamp decoupling');
-  assert.equal(liveUpdatedHit.json.sideThreads.length, 3);
-  assert.ok(
-    liveUpdatedHit.rawBytes < 1024,
-    `Expected 3-thread unchanged payload < 1KB after sideThreads slimming, got ${liveUpdatedHit.rawBytes}`,
-  );
-  assert.ok(
-    1 - liveUpdatedHit.rawBytes / fullCoordRes.rawBytes > 0.995,
-    `Expected >99.5% savings with 3 sideThreads, got ${(100 * (1 - liveUpdatedHit.rawBytes / fullCoordRes.rawBytes)).toFixed(2)}%`,
-  );
-  for (const stItem of liveUpdatedHit.json.sideThreads) {
+  assert.equal(sideThreadsMiss.status, 200);
+  assert.equal(sideThreadsMiss.json.unchanged, false);
+  assert.notEqual(sideThreadsMiss.json.stamp, stamp1);
+  assert.equal(sideThreadsMiss.json.sideThreads.length, 3);
+  for (const stItem of sideThreadsMiss.json.sideThreads) {
     assert.equal('runState' in stItem, false);
     assert.equal('bucket' in stItem, false);
     assert.equal('updatedAt' in stItem, false);
   }
   assert.equal(
-    liveUpdatedHit.json.sideThreads.find((s) => s.threadId === 'thr-v1-1')?.status,
+    sideThreadsMiss.json.sideThreads.find((s) => s.threadId === 'thr-v1-1')?.status,
     'idle',
   );
-  assert.equal(parseTranscriptCalls, 1);
+  assert.equal(parseTranscriptCalls, 2);
+
+  const stampAfterThreads = sideThreadsMiss.json.stamp;
+  const sideThreadsHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stampAfterThreads}`,
+    headers: iosHeaders,
+  });
+  assert.equal(sideThreadsHit.status, 200);
+  assert.equal(sideThreadsHit.json.unchanged, true);
+  assert.equal('sideThreads' in sideThreadsHit.json, false);
+  assert.ok(sideThreadsHit.rawBytes < 450, `Expected unchanged payload < 450B with 3 sideThreads, got ${sideThreadsHit.rawBytes}`);
+  assert.ok(1 - sideThreadsHit.rawBytes / fullCoordRes.rawBytes > 0.997);
+  assert.equal(parseTranscriptCalls, 2);
 
   // 3. POST /coordinator/send before LS flushes to transcript.jsonl -> immediately visible as pending + stamp changes
   lsOnline = true;
@@ -1769,13 +1787,13 @@ test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk 
 
   const afterSendCoordRes = await callJson({
     port: addr.port,
-    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stamp1}`,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stampAfterThreads}`,
     headers: iosHeaders,
   });
   assert.equal(afterSendCoordRes.status, 200);
   assert.equal(afterSendCoordRes.json.unchanged, false, 'New pending message must invalidate old sinceStamp');
-  assert.notEqual(afterSendCoordRes.json.stamp, stamp1);
-  assert.equal(parseTranscriptCalls, 2);
+  assert.notEqual(afterSendCoordRes.json.stamp, stampAfterThreads);
+  assert.equal(parseTranscriptCalls, 3);
   const pendingLast = afterSendCoordRes.json.messages.at(-1);
   assert.equal(pendingLast.kind, 'user');
   assert.equal(pendingLast.pending, true);
@@ -3178,4 +3196,142 @@ test('tsk-091 R2 fixes (thr-1084 / thr-1085): concurrent awaits + consumed TTL, 
     ),
     true,
   );
+});
+
+test('tsk-091 R3 P2: sideThreads digest in coordinator stamp + unchanged omits sideThreads (<450B even with 8 long-title threads)', async (t) => {
+  const { convDir, stateDir, db, projects } = setupV1Env(t, { projectCount: 1 });
+  const { scopeKey, coordId } = projects[0];
+  const nowMs = Date.now();
+  const coordTxDir = join(convDir, coordId, '.system_generated', 'logs');
+  mkdirSync(coordTxDir, { recursive: true });
+  const bigPad = 'z'.repeat(4800);
+  const entries = [];
+  for (let i = 0; i < 40; i++) {
+    entries.push({
+      step_index: i * 2,
+      type: 'USER_INPUT',
+      content: `<USER_REQUEST>Turn ${i}</USER_REQUEST>`,
+      created_at: new Date(nowMs - (50 - i) * 1000).toISOString(),
+    });
+    entries.push({
+      step_index: i * 2 + 1,
+      type: 'PLANNER_RESPONSE',
+      content: `Reply ${i}: ${bigPad}`,
+      created_at: new Date(nowMs - (50 - i) * 1000 + 200).toISOString(),
+    });
+  }
+  writeFileSync(join(coordTxDir, 'transcript.jsonl'), `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`, 'utf8');
+
+  // Create 8 active worker threads each with a 100-byte long title (overwrite/replace thr-v1-1 + add thr-002..thr-008)
+  for (let i = 1; i <= 8; i++) {
+    const tid = i === 1 ? 'thr-v1-1' : `thr-long-${i}`;
+    const longTitle = `Worker-${String(i).padStart(2, '0')}-` + 'X'.repeat(100 - 10);
+    assert.equal(Buffer.byteLength(longTitle, 'utf8'), 100);
+    upsertThreadInDb(db, {
+      threadId: tid,
+      localId: `thr-${String(i).padStart(3, '0')}`,
+      projectSeq: i,
+      workspaceKey: scopeKey,
+      projectId: 'proj-v1-1',
+      coordinatorId: coordId,
+      conversationId: `conv-long-${i}`,
+      title: longTitle,
+      engine: i % 2 === 0 ? 'codex' : 'antigravity',
+      runState: i === 2 ? 'RUN_STATE_RUNNING' : 'RUN_STATE_IDLE',
+      archived: false,
+      createdAt: new Date(nowMs - 10_000).toISOString(),
+      updatedAt: new Date(nowMs + i * 100).toISOString(),
+    });
+  }
+
+  let parseCalls = 0;
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      probeLsOnline: async () => true,
+      probeCoordinatorLiveState: async (cid) => ({
+        conversationId: cid,
+        runState: 'RUN_STATE_IDLE',
+        isRunning: false,
+      }),
+      parseThreadTranscript: (cid, pending, opts) => {
+        parseCalls += 1;
+        return parseThreadTranscript(cid, pending, opts);
+      },
+    },
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  const pair = gateway.authStore.createPairingSession({
+    hostName: 'R3-Host',
+    origin: addr.origin,
+    apiRev: 44,
+    role: 'control',
+  });
+  const headers = {
+    Authorization: `Bearer ${gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'R3 iOS' }).token}`,
+    'X-APT-Remote-Client': 'ios',
+  };
+
+  // 1. Initial pull returns all 8 long-title sideThreads (compact schema)
+  const initRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1`,
+    headers,
+  });
+  assert.equal(initRes.status, 200);
+  assert.equal(initRes.json.unchanged, false);
+  assert.equal(initRes.json.sideThreads.length, 8);
+  assert.equal(initRes.json.sideThreads[0].title.length, 100);
+  const stampA = initRes.json.stamp;
+
+  // 2. Poll with sinceStamp=stampA -> unchanged=true, strictly omits sideThreads, < 450 bytes, > 99.7% savings!
+  const hitRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stampA}`,
+    headers,
+  });
+  assert.equal(hitRes.status, 200);
+  assert.equal(hitRes.json.unchanged, true);
+  assert.equal('sideThreads' in hitRes.json, false, 'unchanged: true must omit sideThreads');
+  assert.ok(hitRes.rawBytes < 450, `Expected unchanged payload < 450B even with 8 long-title threads, got ${hitRes.rawBytes}`);
+  assert.ok(hitRes.rawBytes < 512);
+  const ratio = 1 - hitRes.rawBytes / initRes.rawBytes;
+  assert.ok(ratio > 0.997, `Expected > 99.7% savings, got ${(ratio * 100).toFixed(2)}%`);
+  assert.equal(parseCalls, 1);
+
+  // 3. Mutate one worker thread status without touching transcript -> same stampA immediately misses and pushes updated sideThreads!
+  updateThreadFieldsOptimistic(
+    db,
+    'thr-long-2',
+    (cur) => ({ ...cur, runState: 'RUN_STATE_IDLE', bucket: 'waiting' }),
+    { nowIso: new Date(nowMs + 5000).toISOString() },
+  );
+  const statusChangedMiss = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stampA}`,
+    headers,
+  });
+  assert.equal(statusChangedMiss.status, 200);
+  assert.equal(statusChangedMiss.json.unchanged, false);
+  assert.notEqual(statusChangedMiss.json.stamp, stampA);
+  assert.equal(statusChangedMiss.json.sideThreads.find((s) => s.threadId === 'thr-long-2')?.status, 'waiting');
+  const stampB = statusChangedMiss.json.stamp;
+
+  // 4. Subsequent poll with new stampB -> hits unchanged: true (<450B, omits sideThreads) again
+  const hitAfterRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stampB}`,
+    headers,
+  });
+  assert.equal(hitAfterRes.status, 200);
+  assert.equal(hitAfterRes.json.unchanged, true);
+  assert.equal('sideThreads' in hitAfterRes.json, false);
+  assert.ok(hitAfterRes.rawBytes < 450);
+  console.error(`R3 8-long-title-threads unchanged rawBytes=${hitRes.rawBytes} vs full=${initRes.rawBytes} (${(ratio * 100).toFixed(2)}% savings)`);
 });
