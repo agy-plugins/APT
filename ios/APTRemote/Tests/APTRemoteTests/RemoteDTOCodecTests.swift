@@ -623,6 +623,23 @@ final class RemoteDTOCodecTests: XCTestCase {
         )
         XCTAssertNil(legacyDecoded.unchanged)
         XCTAssertNil(legacyDecoded.stamp)
+        XCTAssertTrue(legacyDecoded.hasLsOnlineField)
+
+        // 精简 unchanged 帧省略 lsOnline 时须准确识别 hasLsOnlineField == false（防误锁输入框）
+        let minimalUnchangedCoord = try decoder.decode(
+            CoordinatorMessagesResponse.self,
+            from: Data(##"{"ok":true,"unchanged":true,"stamp":"s-min"}"##.utf8)
+        )
+        XCTAssertFalse(minimalUnchangedCoord.hasLsOnlineField)
+        XCTAssertFalse(minimalUnchangedCoord.hasLiveStateField)
+        XCTAssertFalse(minimalUnchangedCoord.hasSideThreadsField)
+
+        let minimalUnchangedThread = try decoder.decode(
+            ThreadMessagesResponse.self,
+            from: Data(##"{"ok":true,"unchanged":true,"stamp":"ts-min"}"##.utf8)
+        )
+        XCTAssertFalse(minimalUnchangedThread.hasLsOnlineField)
+        XCTAssertFalse(minimalUnchangedThread.hasStatusField)
     }
 }
 

@@ -890,16 +890,65 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(optimisticBubbleMetaRatio, 4.5)
 
             let cardPrimaryRatio = try XCTUnwrap(
-                APTContrastMath.contrastRatio(hexA: palette.textPrimaryHex, hexB: palette.cardHex),
+                APTContrastMath.contrastRatio(hexA: palette.textPrimaryHex, hexB: palette.shellHex),
                 "Invalid LiveThinkingStatusCard primary pair in \(name)"
             )
             XCTAssertGreaterThanOrEqual(cardPrimaryRatio, 4.5)
 
-            let pillAccentCardRatio = try XCTUnwrap(
-                APTContrastMath.contrastRatio(hexA: palette.accentHex, hexB: palette.cardHex),
-                "Invalid NewMessagesScrollPill accent pair in \(name)"
+            let cardSecondaryRatio = try XCTUnwrap(
+                APTContrastMath.contrastRatio(hexA: palette.textSecondaryHex, hexB: palette.shellHex),
+                "Invalid LiveThinkingStatusCard secondary pair in \(name)"
             )
-            XCTAssertGreaterThanOrEqual(pillAccentCardRatio, 4.5)
+            XCTAssertGreaterThanOrEqual(cardSecondaryRatio, 4.5)
+
+            let cardAccentRatio = try XCTUnwrap(
+                APTContrastMath.contrastRatio(hexA: palette.accentHex, hexB: palette.shellHex),
+                "Invalid LiveThinkingStatusCard accent pair in \(name)"
+            )
+            XCTAssertGreaterThanOrEqual(cardAccentRatio, 4.5)
+
+            // 验证 NewMessagesScrollPill 悬停于极值纯白/纯黑聊天配图之上时混合表面仍全量满足 WCAG AA >= 4.5:1
+            let pillBackingAlpha = palette.isDark
+                ? NewMessagesScrollPill.darkBackingAlpha
+                : NewMessagesScrollPill.lightBackingAlpha
+            let extremeBackdropHex = palette.isDark ? "#FFFFFF" : "#000000"
+            let pillAccentOnExtremePhoto = try XCTUnwrap(
+                APTContrastMath.contrastRatioOnTintedSurface(
+                    foregroundHex: palette.accentHex,
+                    tintHex: palette.cardHex,
+                    tintAlpha: pillBackingAlpha,
+                    baseBackgroundHex: extremeBackdropHex
+                ),
+                "Invalid NewMessagesScrollPill extreme photo accent contrast in \(name)"
+            )
+            XCTAssertGreaterThanOrEqual(pillAccentOnExtremePhoto, 4.5)
+
+            let pillTextOnExtremePhoto = try XCTUnwrap(
+                APTContrastMath.contrastRatioOnTintedSurface(
+                    foregroundHex: palette.textPrimaryHex,
+                    tintHex: palette.cardHex,
+                    tintAlpha: pillBackingAlpha,
+                    baseBackgroundHex: extremeBackdropHex
+                ),
+                "Invalid NewMessagesScrollPill extreme photo text contrast in \(name)"
+            )
+            XCTAssertGreaterThanOrEqual(pillTextOnExtremePhoto, 4.5)
+
+            // 验证全部 8 类 HostFileCategory 附件胶囊在画布混合底衬上的对比度 >= 4.5:1
+            for category in HostFileCategory.allCases {
+                let fgHex = category.pillForegroundHex(isDark: palette.isDark)
+                let bgAlpha = category.pillBackgroundAlpha(isDark: palette.isDark)
+                let pillRatio = try XCTUnwrap(
+                    APTContrastMath.contrastRatioOnTintedSurface(
+                        foregroundHex: fgHex,
+                        tintHex: fgHex,
+                        tintAlpha: bgAlpha,
+                        baseBackgroundHex: palette.canvasHex
+                    ),
+                    "Invalid category pill hex in \(name) for \(category)"
+                )
+                XCTAssertGreaterThanOrEqual(pillRatio, 4.5)
+            }
 
             let elapsedBadgeRatio = try XCTUnwrap(
                 APTContrastMath.contrastRatio(hexA: palette.textSecondaryHex, hexB: palette.elevatedHex),
@@ -949,15 +998,52 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
             ),
             "总控正在思考…"
         )
-        XCTAssertEqual(
-            LiveThinkingStatusCard.resolveStatusMessage(
-                roleLabel: "总控",
-                liveState: CoordinatorLiveDTO(runState: "RUN_STATE_IDLE", isRunning: false),
-                activeActivity: "",
-                optimisticMessages: [flushedMsg]
-            ),
-            "指令已送达，等待总控响应…"
+        // 旧轮 activeActivity 残留绝不得遮盖等待响应状态文案，且不泄露为副标题
+        let awaitingMsg = LiveThinkingStatusCard.resolveStatusMessage(
+            roleLabel: "总控",
+            liveState: CoordinatorLiveDTO(runState: "RUN_STATE_IDLE", isRunning: false),
+            activeActivity: "上一轮遗留工具提示",
+            optimisticMessages: [flushedMsg]
         )
+        XCTAssertEqual(awaitingMsg, "指令已送达，等待总控响应…")
+        XCTAssertNil(
+            LiveThinkingStatusCard.resolveDetailSubtitle(
+                liveState: CoordinatorLiveDTO(runState: "RUN_STATE_IDLE", isRunning: false),
+                activeActivity: "上一轮遗留工具提示",
+                primaryMessage: awaitingMsg
+            )
+        )
+
+        // 副标题同步脱敏 checkpoint/compaction 并去除与 activeToolLabel 的重复回声
+        let toolLive = CoordinatorLiveDTO(
+            runState: "RUN_STATE_RUNNING",
+            isRunning: true,
+            currentStepTitle: "checkpoint compaction",
+            activeToolLabel: "run_command"
+        )
+        let toolPrimary = LiveThinkingStatusCard.resolveStatusMessage(
+            roleLabel: "总控",
+            liveState: toolLive,
+            activeActivity: "run_command",
+            optimisticMessages: []
+        )
+        XCTAssertEqual(toolPrimary, "正在执行 run_command")
+        XCTAssertEqual(
+            LiveThinkingStatusCard.resolveDetailSubtitle(
+                liveState: toolLive,
+                activeActivity: "run_command",
+                primaryMessage: toolPrimary
+            ),
+            "正在整理上下文…"
+        )
+        XCTAssertNil(
+            LiveThinkingStatusCard.resolveDetailSubtitle(
+                liveState: CoordinatorLiveDTO(runState: "RUN_STATE_RUNNING", isRunning: true, activeToolLabel: "read_file"),
+                activeActivity: "read_file",
+                primaryMessage: "正在执行 read_file"
+            )
+        )
+
         XCTAssertEqual(LiveThinkingStatusCard.formatElapsedSeconds(-3), "0s")
         XCTAssertEqual(LiveThinkingStatusCard.formatElapsedSeconds(71), "71s")
     }

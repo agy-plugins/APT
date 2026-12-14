@@ -48,16 +48,6 @@ public struct CoordinatorChatView: View {
         )
     }
 
-    private var headerSubtitleText: String {
-        if !viewModel.isControlRole {
-            return "\(host.name) / 只读观战"
-        }
-        if viewModel.waitingForUserLocked {
-            return "\(host.name) / 等待桌面审批"
-        }
-        return "\(host.name) / \(viewModel.lsOnline ? "在线" : "桌面端离线")"
-    }
-
     public var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -113,7 +103,7 @@ public struct CoordinatorChatView: View {
                 .padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
-            .modifier(ChatScrollGeometryTrackerModifier(tracker: scrollTracker))
+            .modifier(ChatScrollGeometryTrackerModifier(tracker: scrollTracker, proxy: proxy))
             .background {
                 CoordinatorScrollObserverHost(
                     viewModel: viewModel,
@@ -158,7 +148,7 @@ public struct CoordinatorChatView: View {
             )
         }
         .background(theme.canvas.ignoresSafeArea())
-        .modifier(APTChatNavHeaderModifier(title: projectName, subtitle: headerSubtitleText))
+        .modifier(APTChatNavHeaderModifier(title: projectName, hostName: host.name, viewModel: viewModel))
         .modifier(
             CoordinatorToolbarModifier(
                 viewModel: viewModel,
@@ -524,10 +514,22 @@ private struct CoordinatorBusySheetModifier: ViewModifier {
     }
 }
 
+@MainActor
 private struct APTChatNavHeaderModifier: ViewModifier {
     @Environment(\.aptTheme) private var theme
     let title: String
-    let subtitle: String
+    let hostName: String
+    let viewModel: CoordinatorChatViewModel
+
+    private var subtitle: String {
+        if !viewModel.isControlRole {
+            return "\(hostName) / 只读观战"
+        }
+        if viewModel.waitingForUserLocked {
+            return "\(hostName) / 等待桌面审批"
+        }
+        return "\(hostName) / \(viewModel.lsOnline ? "在线" : "桌面端离线")"
+    }
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -640,13 +642,21 @@ private struct CoordinatorEmptyStateHostView: View {
 
 @MainActor
 private struct CoordinatorOptimisticMessagesHostView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let viewModel: CoordinatorChatViewModel
 
     var body: some View {
-        ForEach(viewModel.optimisticMessages) { opt in
-            OptimisticUserBubbleRow(message: opt)
-                .id("opt-\(opt.id)")
+        Group {
+            ForEach(viewModel.optimisticMessages) { opt in
+                OptimisticUserBubbleRow(message: opt)
+                    .id("opt-\(opt.id)")
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+            }
         }
+        .animation(
+            reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.2),
+            value: viewModel.optimisticMessages
+        )
     }
 }
 
@@ -656,19 +666,25 @@ private struct CoordinatorLiveStatusHostView: View {
     let viewModel: CoordinatorChatViewModel
 
     var body: some View {
-        if viewModel.isLiveThinkingActive {
-            LiveThinkingStatusCard(
-                roleLabel: "总控",
-                liveState: viewModel.liveState,
-                activeActivity: viewModel.activeActivity,
-                optimisticMessages: viewModel.optimisticMessages,
-                startedAt: viewModel.activityStartedAt ?? Date()
-            )
-            .transition(
-                reduceMotion
-                    ? .opacity
-                    : .opacity.combined(with: .scale(scale: 0.98, anchor: .bottom))
-            )
+        Group {
+            if viewModel.isLiveThinkingActive {
+                LiveThinkingStatusCard(
+                    roleLabel: "总控",
+                    liveState: viewModel.liveState,
+                    activeActivity: viewModel.activeActivity,
+                    optimisticMessages: viewModel.optimisticMessages,
+                    startedAt: viewModel.activityStartedAt ?? Date()
+                )
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .opacity.combined(with: .scale(scale: 0.98, anchor: .bottom))
+                )
+            }
         }
+        .animation(
+            reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.26, dampingFraction: 0.88),
+            value: viewModel.isLiveThinkingActive
+        )
     }
 }

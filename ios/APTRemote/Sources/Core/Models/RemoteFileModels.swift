@@ -116,6 +116,31 @@ public enum HostFileCategory: String, Codable, Sendable, Equatable, CaseIterable
         }
     }
 
+    public func pillForegroundHex(isDark: Bool) -> String {
+        switch self {
+        case .sql:
+            return isDark ? "#5EEAD4" : "#0F766E"
+        case .markdown:
+            return isDark ? "#6EE7B7" : "#047857"
+        case .image:
+            return isDark ? "#60A5FA" : "#1D4ED8"
+        case .video:
+            return isDark ? "#C084FC" : "#6D28D9"
+        case .audio:
+            return isDark ? "#A5B4FC" : "#4338CA"
+        case .pdf:
+            return isDark ? "#F87171" : "#B91C1C"
+        case .code:
+            return isDark ? "#93C5FD" : "#1D4ED8"
+        case .text, .binary:
+            return isDark ? "#CBD5E1" : "#334155"
+        }
+    }
+
+    public func pillBackgroundAlpha(isDark: Bool) -> Double {
+        isDark ? 0.15 : 0.10
+    }
+
     public func pillForeground(isDark: Bool) -> Color {
         switch self {
         case .sql:
@@ -138,7 +163,7 @@ public enum HostFileCategory: String, Codable, Sendable, Equatable, CaseIterable
     }
 
     public func pillBackground(isDark: Bool) -> Color {
-        pillForeground(isDark: isDark).opacity(isDark ? 0.15 : 0.10)
+        pillForeground(isDark: isDark).opacity(pillBackgroundAlpha(isDark: isDark))
     }
 }
 

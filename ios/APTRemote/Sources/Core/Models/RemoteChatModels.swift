@@ -368,6 +368,25 @@ public struct TranscriptItemDTO: Codable, Sendable, Identifiable, Equatable {
     }
 }
 
+public struct OptimisticAttachmentPreview: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let category: HostFileCategory
+    public let previewImageData: Data?
+
+    public init(
+        id: String = UUID().uuidString,
+        name: String,
+        category: HostFileCategory? = nil,
+        previewImageData: Data? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.category = category ?? HostFileCategory.infer(uri: name, mimeType: nil, name: name)
+        self.previewImageData = previewImageData
+    }
+}
+
 public enum OptimisticSendStatus: String, Sendable, Equatable {
     case sending
     case deliveredAwaitingFlush
@@ -376,9 +395,27 @@ public enum OptimisticSendStatus: String, Sendable, Equatable {
 public struct OptimisticOutgoingMessage: Identifiable, Equatable, Sendable {
     public let id: String
     public let text: String
-    public let attachmentNames: [String]
+    public let attachments: [OptimisticAttachmentPreview]
     public let createdAt: Date
     public var status: OptimisticSendStatus
+
+    public var attachmentNames: [String] {
+        attachments.map(\.name)
+    }
+
+    public init(
+        id: String,
+        text: String,
+        attachments: [OptimisticAttachmentPreview],
+        createdAt: Date = Date(),
+        status: OptimisticSendStatus = .sending
+    ) {
+        self.id = id
+        self.text = text
+        self.attachments = attachments
+        self.createdAt = createdAt
+        self.status = status
+    }
 
     public init(
         id: String,
@@ -389,7 +426,9 @@ public struct OptimisticOutgoingMessage: Identifiable, Equatable, Sendable {
     ) {
         self.id = id
         self.text = text
-        self.attachmentNames = attachmentNames
+        self.attachments = attachmentNames.enumerated().map { idx, name in
+            OptimisticAttachmentPreview(id: "\(idx)::\(name)", name: name)
+        }
         self.createdAt = createdAt
         self.status = status
     }
@@ -412,6 +451,7 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
     public let unchanged: Bool?
     public let stamp: String?
 
+    public let hasLsOnlineField: Bool
     public let hasLiveStateField: Bool
     public let hasWaitingForUserLockedField: Bool
     public let hasSideThreadsField: Bool
@@ -439,6 +479,7 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
         sideThreads: [RemoteSideThreadDTO] = [],
         unchanged: Bool? = nil,
         stamp: String? = nil,
+        hasLsOnlineField: Bool? = nil,
         hasLiveStateField: Bool = true,
         hasWaitingForUserLockedField: Bool? = nil,
         hasSideThreadsField: Bool? = nil,
@@ -459,6 +500,7 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
         self.sideThreads = sideThreads
         self.unchanged = unchanged
         self.stamp = stamp
+        self.hasLsOnlineField = hasLsOnlineField ?? (lsOnline || unchanged != true)
         self.hasLiveStateField = hasLiveStateField
         self.hasWaitingForUserLockedField = hasWaitingForUserLockedField ?? (waitingForUserLocked || unchanged != true)
         self.hasSideThreadsField = hasSideThreadsField ?? (!sideThreads.isEmpty || unchanged != true)
@@ -471,7 +513,9 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
         self.scopeKey = try c.decodeIfPresent(String.self, forKey: .scopeKey) ?? ""
         self.coordinatorId = try c.decodeIfPresent(String.self, forKey: .coordinatorId) ?? ""
         self.projectName = try c.decodeIfPresent(String.self, forKey: .projectName) ?? "Project"
-        self.lsOnline = try c.decodeIfPresent(Bool.self, forKey: .lsOnline) ?? false
+        let decodedLsOnline = try c.decodeIfPresent(Bool.self, forKey: .lsOnline)
+        self.hasLsOnlineField = (decodedLsOnline != nil)
+        self.lsOnline = decodedLsOnline ?? false
         let decodedLive = try c.decodeIfPresent(CoordinatorLiveDTO.self, forKey: .liveState)
         let live = decodedLive ?? CoordinatorLiveDTO()
         self.liveState = live
@@ -539,6 +583,7 @@ public struct ThreadMessagesResponse: Decodable, Sendable, Equatable {
     public let unchanged: Bool?
     public let stamp: String?
 
+    public let hasLsOnlineField: Bool
     public let hasLiveStateField: Bool
     public let hasStatusField: Bool
 
@@ -564,6 +609,7 @@ public struct ThreadMessagesResponse: Decodable, Sendable, Equatable {
         messages: [TranscriptItemDTO] = [],
         unchanged: Bool? = nil,
         stamp: String? = nil,
+        hasLsOnlineField: Bool? = nil,
         hasLiveStateField: Bool = true,
         hasStatusField: Bool? = nil
     ) {
@@ -582,6 +628,7 @@ public struct ThreadMessagesResponse: Decodable, Sendable, Equatable {
         self.messages = messages
         self.unchanged = unchanged
         self.stamp = stamp
+        self.hasLsOnlineField = hasLsOnlineField ?? (lsOnline || unchanged != true)
         self.hasLiveStateField = hasLiveStateField
         self.hasStatusField = hasStatusField ?? (!status.isEmpty || unchanged != true)
     }
@@ -590,7 +637,9 @@ public struct ThreadMessagesResponse: Decodable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.ok = try c.decodeIfPresent(Bool.self, forKey: .ok) ?? true
         self.hostName = try c.decodeIfPresent(String.self, forKey: .hostName) ?? "APT Host"
-        self.lsOnline = try c.decodeIfPresent(Bool.self, forKey: .lsOnline) ?? false
+        let decodedLsOnline = try c.decodeIfPresent(Bool.self, forKey: .lsOnline)
+        self.hasLsOnlineField = (decodedLsOnline != nil)
+        self.lsOnline = decodedLsOnline ?? false
         self.scopeKey = try c.decodeIfPresent(String.self, forKey: .scopeKey) ?? ""
         self.coordinatorId = try c.decodeIfPresent(String.self, forKey: .coordinatorId) ?? ""
         let decodedThreadId = try c.decodeIfPresent(String.self, forKey: .threadId) ?? ""

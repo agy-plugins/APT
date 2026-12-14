@@ -95,7 +95,7 @@ public final class ThreadChatViewModel {
     }
 
     public var isLiveThinkingActive: Bool {
-        !waitingForUserLocked && (isLiveRunning || !optimisticMessages.isEmpty)
+        !isUnauthorized && !waitingForUserLocked && (isLiveRunning || !optimisticMessages.isEmpty)
     }
 
     public var tailScrollSignature: String {
@@ -128,6 +128,12 @@ public final class ThreadChatViewModel {
             try await Task.sleep(for: .seconds(seconds))
         }
     ) async {
+        // 同宿主机重新配对（!isHostUnauthorized()）重启前景轮询时自愈复位 isUnauthorized
+        if !isHostUnauthorized() && isUnauthorized {
+            isUnauthorized = false
+            consecutivePollFailures = 0
+            pollingDriver.resetForReauth()
+        }
         await pollingDriver.runLoop(
             shouldContinue: { [weak self] in
                 guard let self else { return false }
@@ -141,7 +147,8 @@ public final class ThreadChatViewModel {
             },
             nowProvider: nowProvider,
             onInitialLoad: { [weak self] in
-                await self?.loadMessages(silent: false, forceFull: true)
+                guard let self else { return }
+                await self.loadMessages(silent: self.hasCompletedInitialLoad, forceFull: false)
             },
             onPoll: { [weak self] in
                 await self?.loadMessages(silent: true, forceFull: false)
@@ -180,6 +187,20 @@ public final class ThreadChatViewModel {
         } else if activityStartedAt != nil {
             activityStartedAt = nil
         }
+    }
+
+    private func handleUnauthorized(message: String) {
+        isUnauthorized = true
+        lastMessagesStamp = nil
+        optimisticMessages.removeAll()
+        optimisticBaselinesById.removeAll()
+        liveState = CoordinatorLiveDTO()
+        if status.lowercased() == "running" {
+            status = "idle"
+        }
+        pollingDriver.resetForReauth()
+        refreshActivityStartedAt()
+        onUnauthorized?(message)
     }
 
     private func presentFeedback(
@@ -249,14 +270,32 @@ public final class ThreadChatViewModel {
             dismissedLoadErrorMessage = nil
             if self.isUnauthorized { self.isUnauthorized = false }
             if self.isUnsupportedLegacyHost { self.isUnsupportedLegacyHost = false }
-            if self.lsOnline != res.lsOnline { self.lsOnline = res.lsOnline }
+            if res.unchanged != true || res.hasLsOnlineField {
+                if self.lsOnline != res.lsOnline { self.lsOnline = res.lsOnline }
+            }
 
             if res.unchanged == true {
                 if let stamp = res.stamp, !stamp.isEmpty {
                     self.lastMessagesStamp = stamp
                 }
-                if res.hasStatusField && !res.status.isEmpty && self.status != res.status {
-                    self.status = res.status
+                if res.hasStatusField && !res.status.isEmpty {
+                    if self.status != res.status {
+                        self.status = res.status
+                    }
+                } else if res.hasLiveStateField {
+                    let nextStatus: String
+                    if res.liveState.waitingForUserLocked || res.liveState.runState == "RUN_STATE_WAITING_FOR_USER" {
+                        nextStatus = "waiting"
+                    } else if res.liveState.isRunning {
+                        nextStatus = "running"
+                    } else if self.status.lowercased() == "running" || self.status.lowercased() == "waiting" {
+                        nextStatus = "idle"
+                    } else {
+                        nextStatus = self.status
+                    }
+                    if self.status != nextStatus {
+                        self.status = nextStatus
+                    }
                 }
                 if res.hasLiveStateField && self.liveState != res.liveState {
                     self.liveState = res.liveState
@@ -313,11 +352,14 @@ public final class ThreadChatViewModel {
             }
         } catch is CancellationError {
             return
+        } catch let urlErr as URLError where urlErr.code == .cancelled {
+            return
         } catch let err as APTRemoteError {
-            guard currentGen == loadGeneration else { return }
+            guard currentGen == loadGeneration, !Task.isCancelled else { return }
             if case .unauthorized(_, let msg) = err {
-                isUnauthorized = true
-                onUnauthorized?(msg)
+                handleUnauthorized(message: msg)
+                presentLoadFailure(kind: .error, message: err.localizedDescription, silent: silent)
+                return
             }
             if err.isUnsupportedEndpoint404 {
                 self.isUnsupportedLegacyHost = true
@@ -330,7 +372,7 @@ public final class ThreadChatViewModel {
                 presentLoadFailure(kind: .error, message: err.localizedDescription, silent: silent)
             }
         } catch {
-            guard currentGen == loadGeneration else { return }
+            guard currentGen == loadGeneration, !Task.isCancelled else { return }
             presentLoadFailure(kind: .error, message: error.localizedDescription, silent: silent)
         }
     }
@@ -405,11 +447,19 @@ public final class ThreadChatViewModel {
         let now = Date()
         optimisticBaselinesById[reqId] = ChatOptimisticHelper.buildBaseline(from: messages)
         optimisticMessages.removeAll { $0.id == reqId }
+        let attachmentPreviews = attachmentsSnapshot.map {
+            OptimisticAttachmentPreview(
+                id: $0.id.uuidString,
+                name: $0.name,
+                category: $0.category,
+                previewImageData: $0.previewImageData
+            )
+        }
         optimisticMessages.append(
             OptimisticOutgoingMessage(
                 id: reqId,
                 text: text,
-                attachmentNames: attachmentsSnapshot.map(\.name),
+                attachments: attachmentPreviews,
                 createdAt: now,
                 status: .sending
             )
@@ -452,11 +502,14 @@ public final class ThreadChatViewModel {
         } catch is CancellationError {
             rollbackFailedOptimisticMessage(id: reqId, restoreDraft: restoreSnapshot)
             return false
+        } catch let urlErr as URLError where urlErr.code == .cancelled {
+            rollbackFailedOptimisticMessage(id: reqId, restoreDraft: restoreSnapshot)
+            return false
         } catch let err as APTRemoteError {
             rollbackFailedOptimisticMessage(id: reqId, restoreDraft: restoreSnapshot)
+            guard !Task.isCancelled else { return false }
             if case .unauthorized(_, let msg) = err {
-                isUnauthorized = true
-                onUnauthorized?(msg)
+                handleUnauthorized(message: msg)
             }
             if err.isUnsupportedEndpoint404 {
                 self.isUnsupportedLegacyHost = true
@@ -482,6 +535,7 @@ public final class ThreadChatViewModel {
             return false
         } catch {
             rollbackFailedOptimisticMessage(id: reqId, restoreDraft: restoreSnapshot)
+            guard !Task.isCancelled else { return false }
             presentFeedback(kind: .error, origin: .send, message: error.localizedDescription, autoDismissSeconds: nil, haptic: true)
             return false
         }

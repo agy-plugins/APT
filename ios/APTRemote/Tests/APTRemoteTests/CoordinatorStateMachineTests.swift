@@ -961,4 +961,281 @@ final class CoordinatorStateMachineTests: XCTestCase {
         XCTAssertEqual(tIntervals.get(), [8.0])
         XCTAssertEqual(tPollStep.get(), 2)
     }
+
+    func testReviewFixesOneToOneDeduplicationInlineAttachments401HealingAndScrollGeometry() async throws {
+        let client = MockAPTRemoteClient()
+        let (vm, dir) = makeViewModel(client: client)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // 1. 连发两条相同文本 "1" 时严格执行 1-to-1 消费，单条落盘绝不批量误消两条乐观气泡 (thr-1074 P1-2 / P2-4)
+        client.sendHandler = { _, req in
+            let json = """
+            {"ok":true,"sent":true,"deduplicated":false,"clientRequestId":"\(req.clientRequestId)","coordinatorId":"coord-1","sentAt":"2026-12-14T00:00:00Z"}
+            """
+            return try JSONDecoder().decode(CoordinatorSendResponse.self, from: Data(json.utf8))
+        }
+        let serverBox = LockedBox([TranscriptItemDTO(id: "base-0", kind: "assistant", text: "Ready")])
+        client.messagesWithStampHandler = { _, scopeKey, coordId, _, _, _ in
+            CoordinatorMessagesResponse(
+                scopeKey: scopeKey ?? "/repo/a",
+                coordinatorId: coordId,
+                projectName: "RepoA",
+                lsOnline: true,
+                waitingForUserLocked: false,
+                liveState: CoordinatorLiveDTO(conversationId: coordId, runState: "RUN_STATE_RUNNING", isRunning: true),
+                items: serverBox.get(),
+                unchanged: false,
+                stamp: "st-\(serverBox.get().count)"
+            )
+        }
+        await vm.loadMessages(refresh: false)
+
+        vm.composerText = "1"
+        XCTAssertTrue(await vm.sendDraft())
+        vm.composerText = "1"
+        XCTAssertTrue(await vm.sendDraft())
+        XCTAssertEqual(vm.optimisticMessages.count, 2)
+
+        // 仅第 1 条真实 user("1") 与其后续 trace 落盘：只消第 1 条，第 2 条须稳健保留
+        serverBox.set([
+            TranscriptItemDTO(id: "base-0", kind: "assistant", text: "Ready"),
+            TranscriptItemDTO(id: "u-dup-1", kind: "user", text: "1"),
+            TranscriptItemDTO(id: "t-dup-1", kind: "trace", activeHeader: "思考中", createdAt: ISO8601DateFormatter().string(from: Date())),
+        ])
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertEqual(vm.optimisticMessages.count, 1, "单条真实 user('1') 与其 trace 只应 1-to-1 消费首条乐观气泡")
+
+        // 第 2 条真实 user("1") 落盘后归零
+        serverBox.set(serverBox.get() + [TranscriptItemDTO(id: "u-dup-2", kind: "user", text: "1")])
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertTrue(vm.optimisticMessages.isEmpty)
+
+        // 2. 文本附件内联格式 [Attached File: ...] 精准匹配去重，且 DraftAttachment 类别/图片缩略图完整保留 (thr-1074 P1-3 / thr-1076 P1-2)
+        let logAtt = DraftAttachment(name: "app.log", mimeType: "text/plain", rawData: Data("err\n".utf8), category: .text)
+        vm.composerText = "排查日志"
+        vm.draftAttachments = [logAtt]
+        let noticeBeforeTextAtt = vm.incomingContentNoticeToken
+        XCTAssertTrue(await vm.sendDraft())
+        XCTAssertEqual(vm.optimisticMessages.first?.attachments.first?.category, .text)
+
+        serverBox.set(serverBox.get() + [
+            TranscriptItemDTO(
+                id: "u-log-1",
+                kind: "user",
+                text: "排查日志\n\n[Attached File: app.log (text/plain)]\n```\nerr\n```",
+                attachments: nil
+            ),
+        ])
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertTrue(vm.optimisticMessages.isEmpty)
+        XCTAssertEqual(vm.incomingContentNoticeToken, noticeBeforeTextAtt, "文本附件落盘不应误触发新消息胶囊")
+
+        // 仅文本附件（空正文）同样可精准匹配内联格式
+        let mdAtt = DraftAttachment(name: "notes.md", mimeType: "text/markdown", rawData: Data("# hi".utf8), category: .markdown)
+        vm.composerText = ""
+        vm.draftAttachments = [mdAtt]
+        XCTAssertTrue(await vm.sendDraft())
+        serverBox.set(serverBox.get() + [
+            TranscriptItemDTO(
+                id: "u-md-1",
+                kind: "user",
+                text: "[Attached File: notes.md (text/markdown)]\n```\n# hi\n```",
+                attachments: nil
+            ),
+        ])
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertTrue(vm.optimisticMessages.isEmpty)
+
+        // 3. 504 未确认态下用户改写无关新草稿后点击安全重试，绝不覆盖新草稿 (thr-1074 P2-3)
+        let retryAttempt = LockedBox(0)
+        client.sendHandler = { _, req in
+            let step = retryAttempt.mutate { v -> Int in v += 1; return v }
+            if step == 1 {
+                throw APTRemoteError.coordinatorSendUncertain(statusCode: 504, verifiedDelivered: false, message: "Timeout")
+            }
+            let json = """
+            {"ok":true,"sent":true,"deduplicated":true,"clientRequestId":"\(req.clientRequestId)","coordinatorId":"coord-1","sentAt":"2026-12-14T00:00:00Z"}
+            """
+            return try JSONDecoder().decode(CoordinatorSendResponse.self, from: Data(json.utf8))
+        }
+        vm.composerText = "旧超时指令"
+        XCTAssertFalse(await vm.sendDraft())
+        XCTAssertNotNil(vm.uncertainSendState)
+        vm.composerText = "用户新输入草稿"
+        XCTAssertTrue(await vm.retryUncertainSendSafely())
+        XCTAssertEqual(vm.composerText, "用户新输入草稿")
+
+        // 4. 401 清理乐观气泡/lastMessagesStamp/思考卡 + 同宿主机重新配对自愈复位 + 静默 URLError(.cancelled) 不计失败 (thr-1074 P1-1 / P2-1 / P2-2)
+        client.messagesWithStampHandler = { _, _, _, _, _, _ in
+            throw URLError(.cancelled)
+        }
+        let failuresBeforeCancel = vm.consecutivePollFailures
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertEqual(vm.consecutivePollFailures, failuresBeforeCancel)
+
+        // 保留 lsOnline=true 检验精简 unchanged=true 缺省 lsOnline 时不误锁
+        client.messagesWithStampHandler = { _, scopeKey, coordId, _, _, _ in
+            CoordinatorMessagesResponse(
+                scopeKey: scopeKey ?? "/repo/a",
+                coordinatorId: coordId,
+                projectName: "RepoA",
+                lsOnline: false,
+                waitingForUserLocked: false,
+                liveState: CoordinatorLiveDTO(runState: "RUN_STATE_RUNNING", isRunning: true),
+                unchanged: true,
+                stamp: "st-kept",
+                hasLsOnlineField: false
+            )
+        }
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertTrue(vm.lsOnline, "unchanged=true 省略 lsOnline 时必须保留既有 lsOnline")
+
+        // 触发 401：清空 lastMessagesStamp / optimisticMessages / liveState，停止思考卡
+        client.messagesWithStampHandler = { _, _, _, _, _, _ in
+            throw APTRemoteError.unauthorized(code: "unauthorized", message: "Revoked")
+        }
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertTrue(vm.isUnauthorized)
+        XCTAssertNil(vm.lastMessagesStamp)
+        XCTAssertTrue(vm.optimisticMessages.isEmpty)
+        XCTAssertFalse(vm.isLiveThinkingActive)
+
+        // 模拟重新配对后（!isHostUnauthorized），重启前景轮询须自愈复位 isUnauthorized 并恢复拉取
+        let reauthPolls = LockedBox(0)
+        let hostUnauthorized = LockedBox(false)
+        client.messagesWithStampHandler = { _, scopeKey, coordId, _, _, sinceStamp in
+            let cnt = reauthPolls.mutate { v -> Int in v += 1; return v }
+            if cnt == 1 {
+                XCTAssertNil(sinceStamp, "401 重置清空后首次恢复拉取应走全量")
+                return CoordinatorMessagesResponse(
+                    scopeKey: scopeKey ?? "/repo/a",
+                    coordinatorId: coordId,
+                    projectName: "RepoA",
+                    lsOnline: true,
+                    waitingForUserLocked: false,
+                    liveState: CoordinatorLiveDTO(runState: "RUN_STATE_IDLE", isRunning: false),
+                    items: serverBox.get(),
+                    stamp: "reauth-s1"
+                )
+            }
+            XCTAssertEqual(sinceStamp, "reauth-s1")
+            hostUnauthorized.set(true)
+            return CoordinatorMessagesResponse(
+                scopeKey: scopeKey ?? "/repo/a",
+                coordinatorId: coordId,
+                projectName: "RepoA",
+                lsOnline: true,
+                waitingForUserLocked: false,
+                liveState: CoordinatorLiveDTO(runState: "RUN_STATE_IDLE", isRunning: false),
+                unchanged: true,
+                stamp: "reauth-s1"
+            )
+        }
+        await vm.runForegroundPollingLoop(
+            isSceneActive: { true },
+            isHostUnauthorized: { hostUnauthorized.get() },
+            sleepAction: { _ in }
+        )
+        XCTAssertFalse(vm.isUnauthorized)
+        XCTAssertEqual(reauthPolls.get(), 2)
+
+        // 5. ThreadChatViewModel 在 unchanged=true 省略 status 时按 liveState 收敛空闲，退避至 8.0s 且前景恢复复用 stamp (thr-1075 P1-2 / P2-1)
+        let tIdem = IdempotencyKeyManager(storageURL: dir.appendingPathComponent("thr-p12.json"))
+        let tHost = HostProfile(id: UUID(), name: "Host", origin: "https://h.ts.net", role: .control, deviceId: "d1")
+        let tVM = ThreadChatViewModel(
+            host: tHost,
+            scopeKey: "/repo/a",
+            coordinatorId: "coord-1",
+            threadId: "thr-p12",
+            titleHint: "Perf",
+            client: client,
+            idempotencyManager: tIdem
+        )
+        let tStep = LockedBox(0)
+        let tStamps = LockedBox<[String?]>([])
+        client.threadMessagesWithStampHandler = { _, scopeKey, threadId, _, sinceStamp in
+            tStamps.mutate { $0.append(sinceStamp) }
+            let s = tStep.mutate { v -> Int in v += 1; return v }
+            if s == 1 {
+                return ThreadMessagesResponse(
+                    scopeKey: scopeKey,
+                    threadId: threadId,
+                    status: "running",
+                    liveState: CoordinatorLiveDTO(runState: "RUN_STATE_RUNNING", isRunning: true),
+                    messages: [TranscriptItemDTO(id: "tm-1", kind: "assistant", text: "working")],
+                    unchanged: false,
+                    stamp: "ts-run"
+                )
+            }
+            return ThreadMessagesResponse(
+                scopeKey: scopeKey,
+                threadId: threadId,
+                status: "",
+                liveState: CoordinatorLiveDTO(runState: "RUN_STATE_IDLE", isRunning: false),
+                messages: [],
+                unchanged: true,
+                stamp: "ts-run",
+                hasLiveStateField: true,
+                hasStatusField: false
+            )
+        }
+        await tVM.loadMessages()
+        XCTAssertTrue(tVM.isLiveRunning)
+        XCTAssertEqual(tVM.pollingIntervalSeconds(), 1.5)
+
+        // 前台恢复（第二次调用 runForegroundPollingLoop）必须复用 stamp "ts-run"，并在收到 idle liveState 后退出 running
+        let loopActive = LockedBox(true)
+        await tVM.runForegroundPollingLoop(
+            isSceneActive: { loopActive.get() },
+            isHostUnauthorized: { false },
+            sleepAction: { _ in loopActive.set(false) }
+        )
+        XCTAssertEqual(tStamps.get(), [nil, "ts-run"])
+        XCTAssertEqual(tVM.status, "idle")
+        XCTAssertFalse(tVM.isLiveRunning)
+        XCTAssertFalse(tVM.isLiveThinkingActive)
+        XCTAssertEqual(tVM.pollingIntervalSeconds(), 8.0)
+
+        // 6. ScrollGeometry 距底数学测试（含顶部导航安全区、Composer bottomInset 与软键盘弹起）(thr-1074 P1-4 / thr-1075 P1-3 / thr-1076 P1-3)
+        // 常规长列表静止在物理底部（contentHeight=2000, containerHeight=800, topInset=104, bottomInset=150 => maxOffsetY=1350）
+        XCTAssertEqual(
+            ChatScrollTracker.distanceFromBottom(
+                contentHeight: 2000,
+                containerHeight: 800,
+                contentOffsetY: 1350,
+                topInset: 104,
+                bottomInset: 150
+            ),
+            0
+        )
+        XCTAssertTrue(
+            ChatScrollTracker.isNearBottom(
+                contentHeight: 2000,
+                containerHeight: 800,
+                contentOffsetY: 1350,
+                topInset: 104,
+                bottomInset: 150
+            )
+        )
+        // 用户向上翻阅 200pt（即使叠加软键盘 bottomInset=460，maxOffsetY=1660 -> offsetY=1460），真实距底仍为 200pt > 140pt，绝不可误判近底
+        XCTAssertFalse(
+            ChatScrollTracker.isNearBottom(
+                contentHeight: 2000,
+                containerHeight: 800,
+                contentOffsetY: 1460,
+                topInset: 104,
+                bottomInset: 460
+            )
+        )
+        // 短会话（contentHeight=280 < containerHeight=800，静止 offsetY = -topInset = -104）距底为 0，稳定判定近底
+        XCTAssertTrue(
+            ChatScrollTracker.isNearBottom(
+                contentHeight: 280,
+                containerHeight: 800,
+                contentOffsetY: -104,
+                topInset: 104,
+                bottomInset: 150
+            )
+        )
+    }
 }

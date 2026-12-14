@@ -128,7 +128,7 @@ public final class CoordinatorChatViewModel {
     }
 
     public var isLiveThinkingActive: Bool {
-        !waitingForUserLocked && (liveState.isRunning || !optimisticMessages.isEmpty)
+        !isUnauthorized && !waitingForUserLocked && (liveState.isRunning || !optimisticMessages.isEmpty)
     }
 
     public var tailScrollSignature: String {
@@ -157,6 +157,12 @@ public final class CoordinatorChatViewModel {
             try await Task.sleep(for: .seconds(seconds))
         }
     ) async {
+        // 同宿主机重新配对（!isHostUnauthorized()）重启前景轮询时自愈复位 isUnauthorized
+        if !isHostUnauthorized() && isUnauthorized {
+            isUnauthorized = false
+            consecutivePollFailures = 0
+            pollingDriver.resetForReauth()
+        }
         await pollingDriver.runLoop(
             shouldContinue: { [weak self] in
                 guard let self else { return false }
@@ -167,7 +173,8 @@ public final class CoordinatorChatViewModel {
             },
             nowProvider: nowProvider,
             onInitialLoad: { [weak self] in
-                await self?.loadMessages(refresh: false, silent: false)
+                guard let self else { return }
+                await self.loadMessages(refresh: false, silent: self.hasCompletedInitialLoad)
             },
             onPoll: { [weak self] in
                 await self?.loadMessages(refresh: false, silent: true)
@@ -206,6 +213,19 @@ public final class CoordinatorChatViewModel {
         } else if activityStartedAt != nil {
             activityStartedAt = nil
         }
+    }
+
+    private func handleUnauthorized(message: String) {
+        isUnauthorized = true
+        lastMessagesStamp = nil
+        optimisticMessages.removeAll()
+        optimisticBaselinesById.removeAll()
+        liveState = CoordinatorLiveDTO()
+        activeActivity = ""
+        waitingForUserLocked = false
+        pollingDriver.resetForReauth()
+        refreshActivityStartedAt()
+        onUnauthorized?(message)
     }
 
     private func presentFeedback(
@@ -280,7 +300,9 @@ public final class CoordinatorChatViewModel {
             pollingDriver.consecutiveFailures = 0
             dismissedLoadErrorMessage = nil
             if self.isUnauthorized { self.isUnauthorized = false }
-            if self.lsOnline != res.lsOnline { self.lsOnline = res.lsOnline }
+            if res.unchanged != true || res.hasLsOnlineField {
+                if self.lsOnline != res.lsOnline { self.lsOnline = res.lsOnline }
+            }
 
             if res.unchanged == true {
                 if let stamp = res.stamp, !stamp.isEmpty {
@@ -296,8 +318,12 @@ public final class CoordinatorChatViewModel {
                         self.waitingForUserLocked = locked
                     }
                 }
-                if res.hasActiveActivityField && self.activeActivity != res.activeActivity {
-                    self.activeActivity = res.activeActivity
+                if res.hasActiveActivityField {
+                    if self.activeActivity != res.activeActivity {
+                        self.activeActivity = res.activeActivity
+                    }
+                } else if res.hasLiveStateField && !res.liveState.isRunning && !self.activeActivity.isEmpty {
+                    self.activeActivity = ""
                 }
                 if res.hasSideThreadsField && self.sideThreads != res.sideThreads {
                     self.sideThreads = res.sideThreads
@@ -375,11 +401,19 @@ public final class CoordinatorChatViewModel {
                 transientBanner = nil
             }
             return
+        } catch let urlErr as URLError where urlErr.code == .cancelled {
+            if currentGen == loadGeneration,
+               transientBanner?.origin == .cancel,
+               transientBanner?.isProgress == true {
+                transientBanner = nil
+            }
+            return
         } catch let err as APTRemoteError {
-            guard currentGen == loadGeneration else { return }
+            guard currentGen == loadGeneration, !Task.isCancelled else { return }
             if case .unauthorized(_, let msg) = err {
-                isUnauthorized = true
-                onUnauthorized?(msg)
+                handleUnauthorized(message: msg)
+                presentLoadFailure(message: err.localizedDescription, silent: silent, preserveSuccessBanner: preserveSuccessBanner)
+                return
             }
             if case .lsOffline = err {
                 self.lsOnline = false
@@ -392,7 +426,7 @@ public final class CoordinatorChatViewModel {
             }
             presentLoadFailure(message: message, silent: silent, preserveSuccessBanner: preserveSuccessBanner)
         } catch {
-            guard currentGen == loadGeneration else { return }
+            guard currentGen == loadGeneration, !Task.isCancelled else { return }
             presentLoadFailure(message: error.localizedDescription, silent: silent, preserveSuccessBanner: preserveSuccessBanner)
         }
     }
@@ -463,7 +497,8 @@ public final class CoordinatorChatViewModel {
     @discardableResult
     public func confirmBusyCancelAndSend() async -> Bool {
         guard let busy = busyConfirmation else { return false }
-        let restoreSnapshot: DraftRestoreSnapshot? = (!composerText.isEmpty || !draftAttachments.isEmpty)
+        let matchesComposer = (composedDraftMessage == busy.message && draftAttachments == busy.attachments)
+        let restoreSnapshot: DraftRestoreSnapshot? = matchesComposer
             ? DraftRestoreSnapshot(text: composerText, slash: selectedSlashCommand, attachments: draftAttachments)
             : nil
         return await executeSend(
@@ -471,7 +506,7 @@ public final class CoordinatorChatViewModel {
             attachments: busy.attachments,
             clientRequestId: busy.clientRequestId,
             forceMode: .cancelAndSend,
-            clearDraftOnSuccess: true,
+            clearDraftOnSuccess: matchesComposer,
             draftSnapshotToClearAndRestore: restoreSnapshot
         )
     }
@@ -487,7 +522,8 @@ public final class CoordinatorChatViewModel {
             )
             return false
         }
-        let restoreSnapshot: DraftRestoreSnapshot? = (!composerText.isEmpty || !draftAttachments.isEmpty)
+        let matchesComposer = (composedDraftMessage == busy.message && draftAttachments == busy.attachments)
+        let restoreSnapshot: DraftRestoreSnapshot? = matchesComposer
             ? DraftRestoreSnapshot(text: composerText, slash: selectedSlashCommand, attachments: draftAttachments)
             : nil
         return await executeSend(
@@ -495,7 +531,7 @@ public final class CoordinatorChatViewModel {
             attachments: busy.attachments,
             clientRequestId: busy.clientRequestId,
             forceMode: .sendAnyway,
-            clearDraftOnSuccess: true,
+            clearDraftOnSuccess: matchesComposer,
             draftSnapshotToClearAndRestore: restoreSnapshot
         )
     }
@@ -514,7 +550,8 @@ public final class CoordinatorChatViewModel {
     @discardableResult
     public func retryUncertainSendSafely() async -> Bool {
         guard let pending = uncertainSendState else { return false }
-        let restoreSnapshot: DraftRestoreSnapshot? = (!composerText.isEmpty || !draftAttachments.isEmpty)
+        let matchesComposer = (composedDraftMessage == pending.message && draftAttachments == pending.attachments)
+        let restoreSnapshot: DraftRestoreSnapshot? = matchesComposer
             ? DraftRestoreSnapshot(text: composerText, slash: selectedSlashCommand, attachments: draftAttachments)
             : nil
         return await executeSend(
@@ -522,7 +559,7 @@ public final class CoordinatorChatViewModel {
             attachments: pending.attachments,
             clientRequestId: pending.clientRequestId,
             forceMode: .none,
-            clearDraftOnSuccess: true,
+            clearDraftOnSuccess: matchesComposer,
             draftSnapshotToClearAndRestore: restoreSnapshot
         )
     }
@@ -564,14 +601,20 @@ public final class CoordinatorChatViewModel {
                 transientBanner = nil
             }
             return
+        } catch let urlErr as URLError where urlErr.code == .cancelled {
+            if transientBanner?.origin == .cancel && transientBanner?.isProgress == true {
+                transientBanner = nil
+            }
+            return
         } catch let err as APTRemoteError {
+            guard !Task.isCancelled else { return }
             let reason: String
             if case .lsOffline(let msg, _) = err {
                 lsOnline = false
                 reason = msg.isEmpty ? err.localizedDescription : msg
             } else {
                 if case .unauthorized(_, let msg) = err {
-                    onUnauthorized?(msg)
+                    handleUnauthorized(message: msg)
                 }
                 reason = err.localizedDescription
             }
@@ -584,6 +627,7 @@ public final class CoordinatorChatViewModel {
                 haptic: true
             )
         } catch {
+            guard !Task.isCancelled else { return }
             presentFeedback(
                 kind: .error,
                 origin: .cancel,
@@ -642,11 +686,19 @@ public final class CoordinatorChatViewModel {
         let now = Date()
         optimisticBaselinesById[clientRequestId] = ChatOptimisticHelper.buildBaseline(from: items)
         optimisticMessages.removeAll { $0.id == clientRequestId }
+        let attachmentPreviews = attachments.map {
+            OptimisticAttachmentPreview(
+                id: $0.id.uuidString,
+                name: $0.name,
+                category: $0.category,
+                previewImageData: $0.previewImageData
+            )
+        }
         optimisticMessages.append(
             OptimisticOutgoingMessage(
                 id: clientRequestId,
                 text: message,
-                attachmentNames: attachments.map(\.name),
+                attachments: attachmentPreviews,
                 createdAt: now,
                 status: .sending
             )
@@ -710,13 +762,19 @@ public final class CoordinatorChatViewModel {
                 transientBanner = nil
             }
             return false
+        } catch let urlErr as URLError where urlErr.code == .cancelled {
+            rollbackFailedOptimisticMessage(id: clientRequestId, restoreDraft: didClearDraftOnInsert ? draftSnapshotToClearAndRestore : nil)
+            if transientBanner?.origin == .cancel && transientBanner?.isProgress == true {
+                transientBanner = nil
+            }
+            return false
         } catch let err as APTRemoteError {
             rollbackFailedOptimisticMessage(id: clientRequestId, restoreDraft: didClearDraftOnInsert ? draftSnapshotToClearAndRestore : nil)
+            guard !Task.isCancelled else { return false }
             switch err {
             case .unauthorized(_, let msg):
-                self.isUnauthorized = true
                 self.busyConfirmation = nil
-                onUnauthorized?(msg)
+                handleUnauthorized(message: msg)
                 presentFeedback(kind: .error, origin: .send, message: err.localizedDescription, autoDismissSeconds: nil, haptic: forceMode != .none)
 
             case .lsOffline(let msg, _):
@@ -844,6 +902,7 @@ public final class CoordinatorChatViewModel {
             return false
         } catch {
             rollbackFailedOptimisticMessage(id: clientRequestId, restoreDraft: didClearDraftOnInsert ? draftSnapshotToClearAndRestore : nil)
+            guard !Task.isCancelled else { return false }
             presentFeedback(
                 kind: .error,
                 origin: .send,

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import UIKit
 
 public struct OptimisticDeduplicationBaseline: Sendable, Equatable {
     public let lastItemId: String?
@@ -9,6 +10,16 @@ public struct OptimisticDeduplicationBaseline: Sendable, Equatable {
     public init(lastItemId: String? = nil, itemIds: Set<String> = []) {
         self.lastItemId = lastItemId
         self.itemIds = itemIds
+    }
+}
+
+public struct ChatScrollGeometryMetrics: Equatable, Sendable {
+    public let isNearBottom: Bool
+    public let viewportHeightBucket: Int
+
+    public init(isNearBottom: Bool, viewportHeightBucket: Int) {
+        self.isNearBottom = isNearBottom
+        self.viewportHeightBucket = viewportHeightBucket
     }
 }
 
@@ -40,10 +51,10 @@ public enum ChatOptimisticHelper {
         guard let last = items.last else {
             return totalOrStepCount > 0 ? "empty|\(totalOrStepCount)" : ""
         }
-        let textLen = last.text?.count ?? 0
-        let summaryLen = last.summary?.count ?? 0
-        let outputLen = last.output?.count ?? 0
-        let thinkingLen = last.thinking?.count ?? 0
+        let textLen = last.text?.utf8.count ?? 0
+        let summaryLen = last.summary?.utf8.count ?? 0
+        let outputLen = last.output?.utf8.count ?? 0
+        let thinkingLen = last.thinking?.utf8.count ?? 0
         let entriesCount = last.entries?.count ?? 0
         let stepsCount = last.steps?.count ?? 0
         let attCount = last.attachments?.count ?? 0
@@ -79,24 +90,39 @@ public enum ChatOptimisticHelper {
         guard !optimisticMessages.isEmpty else { return [] }
         var removed: [OptimisticOutgoingMessage] = []
         var remaining: [OptimisticOutgoingMessage] = []
+        var consumedServerIds = Set<String>()
 
         for opt in optimisticMessages {
             let baseline = baselines[opt.id]
             let postBaseline = slicePostBaseline(items: newItems, baseline: baseline)
-            if isOptimisticMessageConfirmed(
+
+            if let matchedItem = postBaseline.first(where: {
+                !consumedServerIds.contains($0.id) && matchesOptimisticUserItem($0, optimistic: opt)
+            }) {
+                consumedServerIds.insert(matchedItem.id)
+                removed.append(opt)
+                baselines.removeValue(forKey: opt.id)
+                continue
+            }
+
+            // 仅对队列中最早一条未确认乐观消息启用后续助手/工具步兜底，避免连发场景下被前一条的进展提前误消
+            if remaining.isEmpty && isHeadFollowUpConfirmed(
                 opt,
                 in: postBaseline,
+                consumedServerIds: consumedServerIds,
                 isSending: isSending,
                 isRunning: isRunning,
                 now: now
             ) {
                 removed.append(opt)
                 baselines.removeValue(forKey: opt.id)
-            } else {
-                remaining.append(opt)
+                continue
             }
+
+            remaining.append(opt)
         }
-        if removed.isEmpty == false {
+
+        if !removed.isEmpty {
             optimisticMessages = remaining
         }
         return removed
@@ -108,10 +134,10 @@ public enum ChatOptimisticHelper {
         removedOptimisticMessages: [OptimisticOutgoingMessage]
     ) -> Bool {
         guard !newItems.isEmpty else { return false }
+        var remainingRemoved = removedOptimisticMessages
+
         if previousItems.isEmpty {
-            return newItems.contains { item in
-                !matchesAnyRemovedOptimistic(item: item, removed: removedOptimisticMessages)
-            }
+            return containsUnmatchedExternalItem(in: newItems[...], remainingRemoved: &remainingRemoved)
         }
 
         let prevBaseline = buildBaseline(from: previousItems)
@@ -126,9 +152,21 @@ public enum ChatOptimisticHelper {
             return false
         }
 
-        return postPrev.contains { item in
-            !matchesAnyRemovedOptimistic(item: item, removed: removedOptimisticMessages)
+        return containsUnmatchedExternalItem(in: postPrev, remainingRemoved: &remainingRemoved)
+    }
+
+    private static func containsUnmatchedExternalItem(
+        in slice: ArraySlice<TranscriptItemDTO>,
+        remainingRemoved: inout [OptimisticOutgoingMessage]
+    ) -> Bool {
+        for item in slice {
+            if let matchIdx = remainingRemoved.firstIndex(where: { matchesOptimisticUserItem(item, optimistic: $0) }) {
+                remainingRemoved.remove(at: matchIdx)
+                continue
+            }
+            return true
         }
+        return false
     }
 
     private static func slicePostBaseline(
@@ -149,67 +187,92 @@ public enum ChatOptimisticHelper {
         return items[...]
     }
 
-    private static func isOptimisticMessageConfirmed(
+    private static func isHeadFollowUpConfirmed(
         _ opt: OptimisticOutgoingMessage,
         in postBaseline: ArraySlice<TranscriptItemDTO>,
+        consumedServerIds: Set<String>,
         isSending: Bool,
         isRunning: Bool,
         now: Date
     ) -> Bool {
-        if postBaseline.contains(where: { matchesOptimisticUserItem($0, optimistic: opt) }) {
+        guard opt.status == .deliveredAwaitingFlush else { return false }
+        let unconsumed = postBaseline.filter { !consumedServerIds.contains($0.id) }
+        // 若同窗口内已有未消费的非空文本用户消息且文本不匹配，多为前序遗留或其它端发言，允许继续比对后续进展
+        let hasFollowUpProgress = unconsumed.contains { item in
+            guard item.kind == "assistant"
+                || item.kind == "trace"
+                || item.kind == "task_result"
+                || item.kind == "steps_card"
+                || item.kind == "error" else {
+                return false
+            }
+            if let itemDate = parseISO8601Date(item.createdAt) {
+                return itemDate >= opt.createdAt.addingTimeInterval(-2.0)
+            }
+            return item.kind == "assistant"
+        }
+        if hasFollowUpProgress {
             return true
         }
-        if opt.status == .deliveredAwaitingFlush {
-            let hasFollowUpProgress = postBaseline.contains { item in
-                guard item.kind == "assistant"
-                    || item.kind == "trace"
-                    || item.kind == "task_result"
-                    || item.kind == "steps_card"
-                    || item.kind == "error" else {
-                    return false
-                }
-                if let itemDate = parseISO8601Date(item.createdAt) {
-                    return itemDate >= opt.createdAt.addingTimeInterval(-2.0)
-                }
-                return item.kind == "assistant"
-            }
-            if hasFollowUpProgress {
-                return true
-            }
-            if !isSending && !isRunning && now.timeIntervalSince(opt.createdAt) > 90 {
-                return true
-            }
+        if !isSending && !isRunning && now.timeIntervalSince(opt.createdAt) > 90 {
+            return true
         }
         return false
     }
 
-    private static func matchesAnyRemovedOptimistic(
-        item: TranscriptItemDTO,
-        removed: [OptimisticOutgoingMessage]
-    ) -> Bool {
-        guard item.kind == "user" else { return false }
-        return removed.contains { matchesOptimisticUserItem(item, optimistic: $0) }
-    }
-
-    private static func matchesOptimisticUserItem(
+    public static func matchesOptimisticUserItem(
         _ item: TranscriptItemDTO,
         optimistic: OptimisticOutgoingMessage
     ) -> Bool {
-        if item.id == optimistic.id {
+        if item.id == optimistic.id || item.id == "pending-\(optimistic.id)" {
             return true
         }
         guard item.kind == "user" else { return false }
+
         let optNorm = IdempotencyKeyManager.normalizeMessage(optimistic.text)
         let itemNorm = IdempotencyKeyManager.normalizeMessage(item.text ?? "")
+
         if !optNorm.isEmpty {
-            return itemNorm == optNorm
+            if itemNorm == optNorm {
+                return true
+            }
+            // 对齐后端 api-v1.mjs 对文本/工作区附件的内联格式：[Attached File: ...] / [Attached Workspace File: ...]
+            if !optimistic.attachmentNames.isEmpty {
+                let hasTextAttachmentPrefix = itemNorm.hasPrefix("\(optNorm)\n\n[Attached File:")
+                let hasWorkspacePrefix = itemNorm.hasPrefix("\(optNorm)\n\n[Attached Workspace File:")
+                if hasTextAttachmentPrefix || hasWorkspacePrefix {
+                    return containsAnyAttachmentName(optimistic.attachmentNames, in: itemNorm)
+                }
+            }
+            return false
         }
-        if !optimistic.attachmentNames.isEmpty, let itemAtts = item.attachments, !itemAtts.isEmpty {
+
+        // 仅附件空文本消息
+        guard !optimistic.attachmentNames.isEmpty else { return false }
+        if let itemAtts = item.attachments, !itemAtts.isEmpty {
             let optNames = Set(optimistic.attachmentNames.map { $0.lowercased() })
             let itemNames = Set(itemAtts.map { $0.name.lowercased() })
-            return !optNames.isDisjoint(with: itemNames) || itemAtts.count == optimistic.attachmentNames.count
+            if !optNames.isDisjoint(with: itemNames) {
+                return true
+            }
+            if itemNorm.isEmpty && itemAtts.count == optimistic.attachmentNames.count {
+                return true
+            }
+        }
+        if itemNorm.hasPrefix("[Attached File:") || itemNorm.hasPrefix("[Attached Workspace File:") {
+            return containsAnyAttachmentName(optimistic.attachmentNames, in: itemNorm)
         }
         return false
+    }
+
+    private static func containsAnyAttachmentName(_ names: [String], in text: String) -> Bool {
+        names.contains { name in
+            let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty else { return false }
+            return text.localizedCaseInsensitiveContains("[Attached File: \(clean)")
+                || text.localizedCaseInsensitiveContains("[Attached Workspace File: \(clean)")
+                || text.localizedCaseInsensitiveContains(clean)
+        }
     }
 }
 
@@ -223,7 +286,7 @@ public final class ChatAdaptivePollingDriver {
     public var consecutiveFailures: Int = 0
     public var lastSendTimestamp: Date?
 
-    private var activeSleepTask: Task<Void, Never>?
+    private var activeSleepTask: Task<Void, Error>?
     private var activeSleepToken: UUID?
     private var sleepWokeEarlyForBoost: Bool = false
 
@@ -256,6 +319,15 @@ public final class ChatAdaptivePollingDriver {
     public func interruptSleepForBoost() {
         sleepWokeEarlyForBoost = true
         activeSleepTask?.cancel()
+    }
+
+    public func resetForReauth() {
+        consecutiveFailures = 0
+        lastSendTimestamp = nil
+        activeSleepTask?.cancel()
+        activeSleepTask = nil
+        activeSleepToken = nil
+        sleepWokeEarlyForBoost = false
     }
 
     public func runLoop(
@@ -293,7 +365,7 @@ public final class ChatAdaptivePollingDriver {
         sleepWokeEarlyForBoost = false
         let token = UUID()
         activeSleepToken = token
-        let waiter = Task {
+        let waiter = Task<Void, Error> {
             try await sleepAction(seconds)
         }
         activeSleepTask = waiter
@@ -324,6 +396,7 @@ public final class ChatAdaptivePollingDriver {
 public final class ChatScrollTracker {
     public static let bottomAnchorId = "chat-bottom-anchor"
     public static let nearBottomThreshold: CGFloat = 140
+    public static let keyboardShrinkThreshold: CGFloat = 48
 
     public private(set) var isNearBottom: Bool = true
     public private(set) var hasUnseenBottomContent: Bool = false
@@ -337,6 +410,41 @@ public final class ChatScrollTracker {
         isNearBottom || Date().timeIntervalSince(lastProgrammaticScrollAt) < 0.45
     }
 
+    public static func distanceFromBottom(
+        contentHeight: CGFloat,
+        containerHeight: CGFloat,
+        contentOffsetY: CGFloat,
+        topInset: CGFloat,
+        bottomInset: CGFloat
+    ) -> CGFloat {
+        let maxOffsetY = max(-topInset, contentHeight + bottomInset - containerHeight)
+        return max(0, maxOffsetY - contentOffsetY)
+    }
+
+    public static func isNearBottom(
+        contentHeight: CGFloat,
+        containerHeight: CGFloat,
+        contentOffsetY: CGFloat,
+        topInset: CGFloat,
+        bottomInset: CGFloat
+    ) -> Bool {
+        distanceFromBottom(
+            contentHeight: contentHeight,
+            containerHeight: containerHeight,
+            contentOffsetY: contentOffsetY,
+            topInset: topInset,
+            bottomInset: bottomInset
+        ) <= nearBottomThreshold
+    }
+
+    public static func visibleViewportHeight(
+        containerHeight: CGFloat,
+        topInset: CGFloat,
+        bottomInset: CGFloat
+    ) -> CGFloat {
+        max(0, containerHeight - topInset - bottomInset)
+    }
+
     public func updateNearBottom(_ nearBottom: Bool) {
         if isNearBottom != nearBottom {
             isNearBottom = nearBottom
@@ -344,6 +452,13 @@ public final class ChatScrollTracker {
         if nearBottom && hasUnseenBottomContent {
             hasUnseenBottomContent = false
         }
+    }
+
+    public func reanchorOnViewportShrink(proxy: ScrollViewProxy, reduceMotion: Bool) {
+        guard isNearBottom else { return }
+        lastProgrammaticScrollAt = Date()
+        hasUnseenBottomContent = false
+        scrollToAnchor(proxy: proxy, reduceMotion: reduceMotion, animated: true)
     }
 
     public func forceScrollToBottom(
@@ -428,20 +543,43 @@ public struct ChatBottomAnchorView: View {
 
 @MainActor
 public struct ChatScrollGeometryTrackerModifier: ViewModifier {
-    public let tracker: ChatScrollTracker
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(tracker: ChatScrollTracker) {
+    public let tracker: ChatScrollTracker
+    public let proxy: ScrollViewProxy
+
+    public init(tracker: ChatScrollTracker, proxy: ScrollViewProxy) {
         self.tracker = tracker
+        self.proxy = proxy
     }
 
     @ViewBuilder
     public func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            content.onScrollGeometryChange(for: Bool.self) { geo in
-                let distanceFromBottom = geo.contentSize.height - (geo.contentOffset.y + geo.containerSize.height)
-                return distanceFromBottom <= ChatScrollTracker.nearBottomThreshold
-            } action: { _, nearBottom in
-                tracker.updateNearBottom(nearBottom)
+            content.onScrollGeometryChange(for: ChatScrollGeometryMetrics.self) { geo in
+                let nearBottom = ChatScrollTracker.isNearBottom(
+                    contentHeight: geo.contentSize.height,
+                    containerHeight: geo.containerSize.height,
+                    contentOffsetY: geo.contentOffset.y,
+                    topInset: geo.contentInsets.top,
+                    bottomInset: geo.contentInsets.bottom
+                )
+                let visibleHeight = ChatScrollTracker.visibleViewportHeight(
+                    containerHeight: geo.containerSize.height,
+                    topInset: geo.contentInsets.top,
+                    bottomInset: geo.contentInsets.bottom
+                )
+                return ChatScrollGeometryMetrics(
+                    isNearBottom: nearBottom,
+                    viewportHeightBucket: Int(visibleHeight.rounded())
+                )
+            } action: { oldMetrics, newMetrics in
+                let shrunkForKeyboard = CGFloat(oldMetrics.viewportHeightBucket - newMetrics.viewportHeightBucket) > ChatScrollTracker.keyboardShrinkThreshold
+                if shrunkForKeyboard && tracker.isNearBottom {
+                    tracker.reanchorOnViewportShrink(proxy: proxy, reduceMotion: reduceMotion)
+                } else {
+                    tracker.updateNearBottom(newMetrics.isNearBottom)
+                }
             }
         } else {
             content
@@ -463,27 +601,10 @@ public struct OptimisticUserBubbleRow: View {
         HStack {
             Spacer(minLength: 36)
             VStack(alignment: .trailing, spacing: 6) {
-                if !message.attachmentNames.isEmpty {
-                    VStack(alignment: .trailing, spacing: 4) {
-                        ForEach(Array(message.attachmentNames.enumerated()), id: \.offset) { _, name in
-                            HStack(spacing: 5) {
-                                Image(systemName: "paperclip")
-                                    .font(.system(size: 11, weight: .semibold))
-                                Text(name)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .lineLimit(1)
-                            }
-                            .foregroundStyle(theme.accent)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(theme.accentSoft)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .strokeBorder(theme.accent.opacity(0.28), lineWidth: 1)
-                            )
+                if !message.attachments.isEmpty {
+                    VStack(alignment: .trailing, spacing: 6) {
+                        ForEach(message.attachments) { att in
+                            attachmentPreviewView(att)
                         }
                     }
                 }
@@ -513,7 +634,7 @@ public struct OptimisticUserBubbleRow: View {
                     } else {
                         Image(systemName: "checkmark")
                             .font(.system(size: 9.5, weight: .semibold))
-                        Text("已送达 / 同步中")
+                        Text("已送达")
                     }
                 }
                 .font(.system(size: 11))
@@ -522,6 +643,42 @@ public struct OptimisticUserBubbleRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func attachmentPreviewView(_ att: OptimisticAttachmentPreview) -> some View {
+        if att.category == .image,
+           let imgData = att.previewImageData,
+           let uiImg = UIImage(data: imgData) {
+            Image(uiImage: uiImg)
+                .resizable()
+                .scaledToFill()
+                .frame(maxWidth: 240, maxHeight: 180)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(theme.border, lineWidth: 0.75)
+                )
+        } else {
+            // 1:1 对齐 TranscriptRowView.messageAttachmentsView 胶囊几何与配色，确保落盘替换零跳变
+            HStack(spacing: 6) {
+                Image(systemName: att.category.systemImage)
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text(att.name)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(att.category.pillForeground(isDark: theme.isDark))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(att.category.pillBackground(isDark: theme.isDark))
+            )
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
     }
 }
 
@@ -554,6 +711,20 @@ public struct LiveThinkingStatusCard: View {
         "\(max(0, seconds))s"
     }
 
+    private static func isCompactionMarker(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return lower.contains("checkpoint")
+            || lower.contains("compaction")
+            || lower.contains("compact")
+            || text.contains("整理上下文")
+    }
+
+    private static func sanitizeStatusText(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        return isCompactionMarker(trimmed) ? "正在整理上下文…" : trimmed
+    }
+
     public static func resolveStatusMessage(
         roleLabel: String,
         liveState: CoordinatorLiveDTO,
@@ -566,33 +737,21 @@ public struct LiveThinkingStatusCard: View {
 
         let tool = liveState.activeToolLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !tool.isEmpty {
-            let lowerTool = tool.lowercased()
-            if lowerTool.contains("checkpoint") || lowerTool.contains("compaction") || lowerTool.contains("compact") {
-                return "正在整理上下文…"
-            }
-            return "正在执行 \(tool)"
+            return isCompactionMarker(tool) ? "正在整理上下文…" : "正在执行 \(tool)"
         }
 
-        let stepTitle = liveState.currentStepTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let stepTitle = sanitizeStatusText(liveState.currentStepTitle ?? "")
         if !stepTitle.isEmpty {
-            let lowerStep = stepTitle.lowercased()
-            if lowerStep.contains("checkpoint") || lowerStep.contains("compaction") || stepTitle.contains("整理上下文") {
-                return "正在整理上下文…"
-            }
             return stepTitle
-        }
-
-        let activity = activeActivity.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !activity.isEmpty {
-            let lowerAct = activity.lowercased()
-            if lowerAct.contains("checkpoint") || lowerAct.contains("compaction") || activity.contains("整理上下文") {
-                return "正在整理上下文…"
-            }
-            return activity
         }
 
         if !liveState.isRunning && optimisticMessages.contains(where: { $0.status == .deliveredAwaitingFlush }) {
             return "指令已送达，等待\(roleLabel)响应…"
+        }
+
+        let activity = sanitizeStatusText(activeActivity)
+        if !activity.isEmpty {
+            return activity
         }
 
         return "\(roleLabel)正在思考…"
@@ -603,19 +762,29 @@ public struct LiveThinkingStatusCard: View {
         activeActivity: String,
         primaryMessage: String
     ) -> String? {
+        let rawTool = liveState.activeToolLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let rawStep = sanitizeStatusText(liveState.currentStepTitle ?? "")
+        let isAwaitingDeliveryIdle = !liveState.isRunning && primaryMessage.hasPrefix("指令已送达")
+
+        func isRedundant(_ candidate: String) -> Bool {
+            guard !candidate.isEmpty else { return true }
+            if candidate == primaryMessage { return true }
+            if !rawTool.isEmpty && candidate.caseInsensitiveCompare(rawTool) == .orderedSame { return true }
+            return false
+        }
+
         if let done = liveState.stepsDone, let total = liveState.stepsTotal, total > 0 {
-            let stepTitle = liveState.currentStepTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !stepTitle.isEmpty && stepTitle != primaryMessage {
-                return "步骤 \(done)/\(total)：\(stepTitle)"
+            if !isRedundant(rawStep) {
+                return "步骤 \(done)/\(total)：\(rawStep)"
             }
             return "步骤 \(done)/\(total)"
         }
-        let stepTitle = liveState.currentStepTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !stepTitle.isEmpty && stepTitle != primaryMessage {
-            return stepTitle
+        if !isRedundant(rawStep) {
+            return rawStep
         }
-        let activity = activeActivity.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !activity.isEmpty && activity != primaryMessage {
+        guard !isAwaitingDeliveryIdle else { return nil }
+        let activity = sanitizeStatusText(activeActivity)
+        if !isRedundant(activity) {
             return activity
         }
         return nil
@@ -651,29 +820,23 @@ public struct LiveThinkingStatusCard: View {
                         .lineLimit(1)
                 }
             }
-
-            Spacer(minLength: 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             LiveThinkingElapsedText(startedAt: startedAt)
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // 严格遵循 iOS 26 HIG：ScrollView 内容流内使用哑光语义表面，绝不触发 Glass-on-Glass
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(theme.card.opacity(theme.isDark ? 0.52 : 0.72))
-        )
-        .aptLiquidGlassRoundedRect(
-            cornerRadius: 18,
-            fallbackFill: theme.card,
-            fallbackBorder: theme.accent.opacity(0.32)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(theme.shell)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(theme.accent.opacity(theme.isDark ? 0.28 : 0.22), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(theme.accent.opacity(theme.isDark ? 0.24 : 0.18), lineWidth: 0.75)
         )
         .shadow(
-            color: theme.isDark ? Color.black.opacity(0.24) : Color.black.opacity(0.06),
+            color: theme.isDark ? Color.clear : Color.black.opacity(0.035),
             radius: 10,
             x: 0,
             y: 3
@@ -682,7 +845,7 @@ public struct LiveThinkingStatusCard: View {
     }
 }
 
-/// 严格隔离每秒高频 `TimelineView` 跳动到最末梢秒数文本，杜绝上层 `LazyVStack` 与玻璃容器每秒重算
+/// 严格隔离每秒高频 `TimelineView` 跳动到最末梢秒数文本，杜绝上层 `LazyVStack` 与卡片重算
 @MainActor
 private struct LiveThinkingElapsedText: View {
     @Environment(\.aptTheme) private var theme
@@ -694,6 +857,8 @@ private struct LiveThinkingElapsedText: View {
             Text(LiveThinkingStatusCard.formatElapsedSeconds(elapsed))
                 .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                 .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(theme.textSecondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3.5)
@@ -709,6 +874,9 @@ private struct LiveThinkingElapsedText: View {
 public struct NewMessagesScrollPill: View {
     @Environment(\.aptTheme) private var theme
 
+    public static let darkBackingAlpha: Double = 0.88
+    public static let lightBackingAlpha: Double = 0.90
+
     public let onTap: () -> Void
 
     public init(onTap: @escaping () -> Void) {
@@ -716,6 +884,7 @@ public struct NewMessagesScrollPill: View {
     }
 
     public var body: some View {
+        let backingAlpha = theme.isDark ? Self.darkBackingAlpha : Self.lightBackingAlpha
         Button(action: onTap) {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.down")
@@ -729,17 +898,16 @@ public struct NewMessagesScrollPill: View {
             .frame(minWidth: 44, minHeight: 44)
             .background(
                 Capsule(style: .continuous)
-                    .fill(theme.card.opacity(theme.isDark ? 0.56 : 0.74))
+                    .fill(theme.card.opacity(backingAlpha))
             )
             .aptLiquidGlassCapsule(
                 fallbackFill: theme.card,
-                fallbackBorder: theme.accent.opacity(0.42),
+                fallbackBorder: theme.accent.opacity(theme.isDark ? 0.36 : 0.28),
                 interactive: true
             )
-            .overlay(
-                Capsule(style: .continuous)
-                    .strokeBorder(theme.accent.opacity(theme.isDark ? 0.36 : 0.28), lineWidth: 0.75)
-            )
+            .modifier(NewMessagesPillGlassBorderModifier(
+                borderColor: theme.accent.opacity(theme.isDark ? 0.36 : 0.28)
+            ))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -750,6 +918,26 @@ public struct NewMessagesScrollPill: View {
             y: 3
         )
         .accessibilityLabel("回到底部查看新消息")
+    }
+}
+
+private struct NewMessagesPillGlassBorderModifier: ViewModifier {
+    let borderColor: Color
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: 0.75)
+            )
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
 
