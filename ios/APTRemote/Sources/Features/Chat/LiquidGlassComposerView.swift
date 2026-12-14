@@ -159,7 +159,7 @@ public struct LiquidGlassComposerView: View {
                                         .frame(maxWidth: 140, alignment: .leading)
                                 }
                             }
-                            .frame(minHeight: 36)
+                            .frame(minHeight: 44)
                             .padding(.horizontal, 4)
                             .contentShape(Rectangle())
                         }
@@ -178,11 +178,11 @@ public struct LiquidGlassComposerView: View {
                                 .font(.system(size: 9.5, weight: .bold))
                         }
                         .foregroundStyle(theme.accent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .frame(minHeight: 32)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
                         .background(Capsule().fill(theme.accentSoft))
-                        .contentShape(Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(inputDisabled)
@@ -240,10 +240,10 @@ public struct LiquidGlassComposerView: View {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 16))
                                 .foregroundStyle(Color.white, Color.black.opacity(0.75))
-                                .padding(10)
+                                .frame(minWidth: 44, minHeight: 44)
                                 .contentShape(Circle())
                         }
-                        .offset(x: 15, y: -15)
+                        .offset(x: 16, y: -16)
                         .accessibilityLabel("移除附件 \(att.name)")
                     }
                     .padding(.top, 6)
@@ -321,7 +321,7 @@ public struct LiquidGlassComposerView: View {
                     Image(systemName: "plus")
                         .font(.system(size: 18, weight: .regular))
                         .foregroundStyle(theme.textPrimary)
-                        .frame(minWidth: 42, minHeight: 44)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .disabled(inputDisabled || isSending)
@@ -344,14 +344,14 @@ public struct LiquidGlassComposerView: View {
                     if isSending {
                         ProgressView()
                             .scaleEffect(0.7)
-                            .tint(.white)
+                            .tint(theme.accentForeground)
                     } else {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 14.5, weight: .bold))
-                            .foregroundStyle(sendDisabled ? theme.textMuted : Color.white)
+                            .foregroundStyle(sendDisabled ? theme.textMuted : theme.accentForeground)
                     }
                 }
-                .frame(minWidth: 42, minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -412,8 +412,8 @@ public struct LiquidGlassComposerView: View {
 }
 
 private struct CameraCapturePicker: UIViewControllerRepresentable {
-    let onImageCaptured: @MainActor @Sendable (Data) -> Void
-    let onCancel: @MainActor @Sendable () -> Void
+    let onImageCaptured: @MainActor (Data) -> Void
+    let onCancel: @MainActor () -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onImageCaptured: onImageCaptured, onCancel: onCancel)
@@ -428,13 +428,14 @@ private struct CameraCapturePicker: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
 
+    @MainActor
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let onImageCaptured: @MainActor @Sendable (Data) -> Void
-        let onCancel: @MainActor @Sendable () -> Void
+        let onImageCaptured: @MainActor (Data) -> Void
+        let onCancel: @MainActor () -> Void
 
         init(
-            onImageCaptured: @escaping @MainActor @Sendable (Data) -> Void,
-            onCancel: @escaping @MainActor @Sendable () -> Void
+            onImageCaptured: @escaping @MainActor (Data) -> Void,
+            onCancel: @escaping @MainActor () -> Void
         ) {
             self.onImageCaptured = onImageCaptured
             self.onCancel = onCancel
@@ -444,22 +445,20 @@ private struct CameraCapturePicker: UIViewControllerRepresentable {
             _ picker: UIImagePickerController,
             didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
         ) {
-            let captured = onImageCaptured
-            let cancelled = onCancel
             let jpegData = (info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.88)
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
                 if let jpegData {
-                    captured(jpegData)
+                    self.onImageCaptured(jpegData)
                 } else {
-                    cancelled()
+                    self.onCancel()
                 }
             }
         }
 
         nonisolated func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            let cancelled = onCancel
-            Task { @MainActor in
-                cancelled()
+            Task { @MainActor [weak self] in
+                self?.onCancel()
             }
         }
     }

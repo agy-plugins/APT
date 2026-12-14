@@ -56,13 +56,13 @@ public struct StreamingVideoPlayerView: View {
                     if isBuffering {
                         VStack(spacing: 10) {
                             ProgressView()
-                                .tint(theme.textPrimary)
+                                .tint(Color.white)
                             Text("正在缓冲 HTTP 206 视频流…")
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(theme.textPrimary)
+                                .foregroundStyle(Color.white)
                             Text(displayName)
                                 .font(.system(size: 11.5, design: .monospaced))
-                                .foregroundStyle(theme.textSecondary)
+                                .foregroundStyle(Color.white.opacity(0.78))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
@@ -70,9 +70,10 @@ public struct StreamingVideoPlayerView: View {
                         .padding(.vertical, 14)
                         .aptLiquidGlassRoundedRect(
                             cornerRadius: 18,
-                            fallbackFill: theme.card,
-                            fallbackBorder: theme.border
+                            fallbackFill: Color(hex: 0x14171F),
+                            fallbackBorder: Color.white.opacity(0.18)
                         )
+                        .environment(\.colorScheme, .dark)
                         .allowsHitTesting(false)
                         .transition(.opacity)
                     }

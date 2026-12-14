@@ -392,36 +392,27 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
         req.setValue("ios", forHTTPHeaderField: "X-APT-Remote-Client")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
-        let streamDelegate = BoundedStreamTaskDelegate(maxBytes: maxBytes)
-        let data: Data
-        let response: URLResponse
+        let streamConfig = (session.configuration.copy() as? URLSessionConfiguration) ?? URLSessionConfiguration.ephemeral
+        streamConfig.timeoutIntervalForRequest = effectiveTimeout
+        let transfer = BoundedStreamTransferBox(maxBytes: maxBytes, configuration: streamConfig)
+
+        let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await session.data(for: req, delegate: streamDelegate)
+            (data, response) = try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    transfer.start(request: req, continuation: continuation)
+                }
+            } onCancel: {
+                transfer.cancel()
+            }
+        } catch let aptErr as APTRemoteError {
+            throw aptErr
         } catch let urlErr as URLError {
-            if streamDelegate.didExceedMaxBytes {
-                throw APTRemoteError.serverError(
-                    statusCode: 413,
-                    code: "stream_too_large",
-                    message: "文件体积超过在线预览上限（\(maxBytes / (1024 * 1024)) MB），请尝试视频流式播放或桌面端查看。",
-                    envelope: nil
-                )
-            }
-            if streamDelegate.didBlockRedirect {
-                throw APTRemoteError.forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截")
-            }
             if urlErr.code == .timedOut {
                 throw APTRemoteError.timeout(seconds: Int(effectiveTimeout))
             }
             throw APTRemoteError.transport(urlErr.localizedDescription)
         } catch {
-            if streamDelegate.didExceedMaxBytes {
-                throw APTRemoteError.serverError(
-                    statusCode: 413,
-                    code: "stream_too_large",
-                    message: "文件体积超过在线预览上限（\(maxBytes / (1024 * 1024)) MB），请尝试视频流式播放或桌面端查看。",
-                    envelope: nil
-                )
-            }
             throw APTRemoteError.transport(error.localizedDescription)
         }
 
@@ -732,53 +723,108 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
     }
 }
 
-private final class BoundedStreamTaskDelegate: NSObject, URLSessionDataDelegate, URLSessionTaskDelegate, @unchecked Sendable {
+private final class BoundedStreamTransferBox: NSObject, URLSessionDataDelegate, URLSessionTaskDelegate, @unchecked Sendable {
     private let maxBytes: Int
     private let lock = NSLock()
-    private var accumulatedBytes = 0
-    private var _didExceedMaxBytes = false
-    private var _didBlockRedirect = false
+    private let streamSessionConfig: URLSessionConfiguration
+    private var streamSession: URLSession?
+    private var task: URLSessionDataTask?
+    private var continuation: CheckedContinuation<(Data, URLResponse), Error>?
+    private var response: URLResponse?
+    private var accumulatedData = Data()
+    private var didExceedMaxBytes = false
+    private var didBlockRedirect = false
+    private var isCancelledBeforeStart = false
+    private var isFinished = false
 
-    init(maxBytes: Int) {
+    init(maxBytes: Int, configuration: URLSessionConfiguration) {
         self.maxBytes = maxBytes
+        self.streamSessionConfig = configuration
         super.init()
     }
 
-    var didExceedMaxBytes: Bool {
-        lock.withLock { _didExceedMaxBytes }
+    func start(request: URLRequest, continuation: CheckedContinuation<(Data, URLResponse), Error>) {
+        let taskToResume: URLSessionDataTask? = lock.withLock {
+            if isCancelledBeforeStart || isFinished {
+                isFinished = true
+                continuation.resume(throwing: CancellationError())
+                return nil
+            }
+            self.continuation = continuation
+            let urlSession = URLSession(configuration: streamSessionConfig, delegate: self, delegateQueue: nil)
+            self.streamSession = urlSession
+            let dataTask = urlSession.dataTask(with: request)
+            self.task = dataTask
+            return dataTask
+        }
+        taskToResume?.resume()
     }
 
-    var didBlockRedirect: Bool {
-        lock.withLock { _didBlockRedirect }
+    func cancel() {
+        let (taskToCancel, sessionToInvalidate, contToFail) = lock.withLock { () -> (URLSessionDataTask?, URLSession?, CheckedContinuation<(Data, URLResponse), Error>?) in
+            isCancelledBeforeStart = true
+            let t = self.task
+            let s = self.streamSession
+            if t == nil, let cont = self.continuation, !self.isFinished {
+                self.isFinished = true
+                self.continuation = nil
+                self.accumulatedData.removeAll(keepingCapacity: false)
+                return (nil, s, cont)
+            }
+            return (t, s, nil)
+        }
+        taskToCancel?.cancel()
+        sessionToInvalidate?.invalidateAndCancel()
+        contToFail?.resume(throwing: CancellationError())
     }
 
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest
-    ) async -> URLRequest? {
-        lock.withLock { _didBlockRedirect = true }
-        return nil
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        lock.withLock {
+            didBlockRedirect = true
+        }
+        completionHandler(nil)
     }
 
     func urlSession(
         _ session: URLSession,
         dataTask: URLSessionDataTask,
-        didReceive response: URLResponse
-    ) async -> URLSession.ResponseDisposition {
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        var shouldCancelForSize = false
+        var shouldCancelForRedirect = false
         if let http = response as? HTTPURLResponse {
             if (300...399).contains(http.statusCode) {
-                lock.withLock { _didBlockRedirect = true }
-                return .cancel
-            }
-            if (200...299).contains(http.statusCode),
-               http.expectedContentLength > Int64(maxBytes) {
-                lock.withLock { _didExceedMaxBytes = true }
-                return .cancel
+                shouldCancelForRedirect = true
+            } else if (200...299).contains(http.statusCode),
+                      http.expectedContentLength > Int64(maxBytes) {
+                shouldCancelForSize = true
             }
         }
-        return .allow
+
+        lock.withLock {
+            self.response = response
+            if shouldCancelForRedirect {
+                didBlockRedirect = true
+            }
+            if shouldCancelForSize {
+                didExceedMaxBytes = true
+            }
+            if !shouldCancelForSize && !shouldCancelForRedirect,
+               let http = response as? HTTPURLResponse,
+               http.expectedContentLength > 0,
+               http.expectedContentLength <= Int64(maxBytes) {
+                accumulatedData.reserveCapacity(Int(http.expectedContentLength))
+            }
+        }
+
+        completionHandler((shouldCancelForSize || shouldCancelForRedirect) ? .cancel : .allow)
     }
 
     func urlSession(
@@ -787,15 +833,74 @@ private final class BoundedStreamTaskDelegate: NSObject, URLSessionDataDelegate,
         didReceive data: Data
     ) {
         let exceeded = lock.withLock { () -> Bool in
-            accumulatedBytes += data.count
-            if accumulatedBytes > maxBytes {
-                _didExceedMaxBytes = true
+            if didExceedMaxBytes || didBlockRedirect || isFinished {
                 return true
             }
+            if accumulatedData.count + data.count > maxBytes {
+                didExceedMaxBytes = true
+                accumulatedData.removeAll(keepingCapacity: false)
+                return true
+            }
+            accumulatedData.append(data)
             return false
         }
         if exceeded {
             dataTask.cancel()
         }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        let outcome: (
+            cont: CheckedContinuation<(Data, URLResponse), Error>?,
+            sessionToClose: URLSession?,
+            result: Result<(Data, URLResponse), Error>
+        ) = lock.withLock {
+            guard let cont = self.continuation, !self.isFinished else {
+                return (nil, self.streamSession, .failure(CancellationError()))
+            }
+            self.isFinished = true
+            self.continuation = nil
+            let s = self.streamSession
+            self.streamSession = nil
+            self.task = nil
+
+            let exceeds = self.didExceedMaxBytes
+            let blockedRedirect = self.didBlockRedirect
+            let dataCopy = self.accumulatedData
+            let respCopy = self.response
+            self.accumulatedData.removeAll(keepingCapacity: false)
+
+            if exceeds {
+                let err = APTRemoteError.serverError(
+                    statusCode: 413,
+                    code: "stream_too_large",
+                    message: "文件体积超过在线预览上限（\(maxBytes / (1024 * 1024)) MB），请尝试视频流式播放或桌面端查看。",
+                    envelope: nil
+                )
+                return (cont, s, .failure(err))
+            }
+            if blockedRedirect {
+                let err = APTRemoteError.forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截")
+                return (cont, s, .failure(err))
+            }
+            if let error {
+                return (cont, s, .failure(error))
+            }
+            guard let respCopy else {
+                return (cont, s, .failure(APTRemoteError.transport("服务端未返回有效 HTTP 响应")))
+            }
+            return (cont, s, .success((dataCopy, respCopy)))
+        }
+
+        sessionToClose(outcome.sessionToClose)
+        outcome.cont?.resume(with: outcome.result)
+    }
+
+    private func sessionToClose(_ s: URLSession?) {
+        s?.finishTasksAndInvalidate()
     }
 }

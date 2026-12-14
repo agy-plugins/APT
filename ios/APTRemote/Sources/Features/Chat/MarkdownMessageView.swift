@@ -230,22 +230,51 @@ private struct MarkdownRichTextView: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        let fallbackMax = maxPreferredWidth ?? 360
-        let targetWidth: CGFloat
-        if let proposedWidth = proposal.width, proposedWidth.isFinite, proposedWidth > 1 {
-            targetWidth = maxPreferredWidth.map { min(proposedWidth, $0) } ?? proposedWidth
-        } else {
-            let intrinsic = uiView.sizeThatFits(
-                CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-            )
-            targetWidth = min(max(ceil(intrinsic.width), 24), fallbackMax)
+        guard !inlines.isEmpty else {
+            return CGSize(width: 0, height: 0)
         }
 
-        let measured = uiView.sizeThatFits(
-            CGSize(width: targetWidth, height: CGFloat.greatestFiniteMagnitude)
+        let minLineHeight = fontSize + 4
+        if let proposedWidth = proposal.width {
+            if !proposedWidth.isFinite {
+                // `.infinity` 最大宽探测：不锁死 360，仅受可选 maxPreferredWidth 约束
+                let intrinsic = uiView.sizeThatFits(
+                    CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+                )
+                let targetWidth = maxPreferredWidth.map { min(ceil(intrinsic.width), $0) } ?? max(ceil(intrinsic.width), 24)
+                let measured = uiView.sizeThatFits(
+                    CGSize(width: targetWidth, height: CGFloat.greatestFiniteMagnitude)
+                )
+                let widthOut = fillWidth ? max(targetWidth, ceil(measured.width)) : ceil(measured.width)
+                return CGSize(width: max(widthOut, 1), height: max(ceil(measured.height), minLineHeight))
+            }
+
+            if proposedWidth <= 0 {
+                // `0` 最小宽探测：允许在窄列与缩进 HStack 中充分收缩折行
+                let minProbeWidth = maxPreferredWidth.map { min(44, $0) } ?? 44
+                let measured = uiView.sizeThatFits(
+                    CGSize(width: minProbeWidth, height: CGFloat.greatestFiniteMagnitude)
+                )
+                return CGSize(width: minProbeWidth, height: max(ceil(measured.height), minLineHeight))
+            }
+
+            let targetWidth = maxPreferredWidth.map { min(proposedWidth, $0) } ?? proposedWidth
+            let measured = uiView.sizeThatFits(
+                CGSize(width: targetWidth, height: CGFloat.greatestFiniteMagnitude)
+            )
+            let finalWidth = fillWidth ? targetWidth : min(targetWidth, max(1, ceil(measured.width)))
+            return CGSize(width: finalWidth, height: max(ceil(measured.height), minLineHeight))
+        }
+
+        // `nil` 理想宽探测
+        let intrinsic = uiView.sizeThatFits(
+            CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         )
-        let finalWidth = fillWidth ? targetWidth : min(targetWidth, max(1, ceil(measured.width)))
-        return CGSize(width: finalWidth, height: max(ceil(measured.height), fontSize + 4))
+        let idealWidth = maxPreferredWidth.map { min(ceil(intrinsic.width), $0) } ?? max(ceil(intrinsic.width), 24)
+        let measured = uiView.sizeThatFits(
+            CGSize(width: idealWidth, height: CGFloat.greatestFiniteMagnitude)
+        )
+        return CGSize(width: max(ceil(measured.width), 1), height: max(ceil(measured.height), minLineHeight))
     }
 
     private var inlinesKey: String {
@@ -303,13 +332,13 @@ private struct MarkdownRichTextView: UIViewRepresentable {
             symbolName: String,
             label: String,
             fgColor: UIColor,
-            bgColor: UIColor,
+            bgColor: UIColor?,
             monospaced: Bool,
             actionURL: URL?
         ) {
             if !result.string.isEmpty {
                 let last = result.string.last
-                if last == "\u{200A}" || last == "]" || last == ")" {
+                if last == "\u{202F}" || last == "]" || last == ")" {
                     result.append(NSAttributedString(string: "\u{2009}", attributes: [
                         .font: baseFont,
                         .paragraphStyle: paragraph,
@@ -317,7 +346,7 @@ private struct MarkdownRichTextView: UIViewRepresentable {
                 }
             }
 
-            let pillFontSize = max(12.0, fontSize - 0.5)
+            let pillFontSize = max(12.5, fontSize - 0.5)
             let pillFont: UIFont = monospaced
                 ? .monospacedSystemFont(ofSize: pillFontSize, weight: .semibold)
                 : .systemFont(ofSize: pillFontSize, weight: .semibold)
@@ -325,14 +354,14 @@ private struct MarkdownRichTextView: UIViewRepresentable {
             var pillAttrs: [NSAttributedString.Key: Any] = [
                 .font: pillFont,
                 .foregroundColor: fgColor,
-                .backgroundColor: bgColor,
                 .paragraphStyle: paragraph,
             ]
+            if let bgColor {
+                pillAttrs[.backgroundColor] = bgColor
+            }
             if let actionURL {
                 pillAttrs[.link] = actionURL
             }
-
-            result.append(NSAttributedString(string: "\u{200A}", attributes: pillAttrs))
 
             if let badgeImage = makeInlineBadgeImage(
                 badgeText: badgeText,
@@ -352,10 +381,12 @@ private struct MarkdownRichTextView: UIViewRepresentable {
                 let iconRun = NSMutableAttributedString(attachment: attachment)
                 iconRun.addAttributes(pillAttrs, range: NSRange(location: 0, length: iconRun.length))
                 result.append(iconRun)
-                result.append(NSAttributedString(string: "\u{200A}", attributes: pillAttrs))
+                // 使用不换行窄空格 \u{202F} + \u{2060} 严防行尾将图标与文件名拆断
+                result.append(NSAttributedString(string: "\u{202F}\u{2060}", attributes: pillAttrs))
             }
 
-            result.append(NSAttributedString(string: "\(label)\u{200A}", attributes: pillAttrs))
+            let safeLabel = label.replacingOccurrences(of: " ", with: "\u{00A0}")
+            result.append(NSAttributedString(string: safeLabel, attributes: pillAttrs))
         }
 
         for inline in inlines {
@@ -377,49 +408,46 @@ private struct MarkdownRichTextView: UIViewRepresentable {
                 let attrs: [NSAttributedString.Key: Any] = [
                     .font: codeFont,
                     .foregroundColor: primaryColor,
-                    .backgroundColor: elevatedBg,
+                    .backgroundColor: elevatedBg.withAlphaComponent(0.75),
                     .paragraphStyle: paragraph,
                 ]
-                result.append(NSAttributedString(string: "\u{200A}\(s)\u{200A}", attributes: attrs))
+                result.append(NSAttributedString(string: "\u{202F}\(s)\u{202F}", attributes: attrs))
 
             case .fileChip(let label, let uri, let category):
                 let fg = UIColor(category.pillForeground(isDark: theme.isDark))
-                let bg = UIColor(category.pillBackground(isDark: theme.isDark))
                 let actionURL = registerAction(.file(uri: uri, label: label, category: category))
                 appendPill(
                     badgeText: category.shortBadgeText,
                     symbolName: category.systemImage,
                     label: label,
                     fgColor: fg,
-                    bgColor: bg,
+                    bgColor: nil,
                     monospaced: false,
                     actionURL: actionURL
                 )
 
             case .conversationChip(let label, let target):
                 let fgColor = UIColor(theme.isDark ? Color(hex: 0xFBBF24) : Color(hex: 0xB45309))
-                let bgColor = fgColor.withAlphaComponent(theme.isDark ? 0.18 : 0.13)
                 let actionURL = registerAction(.thread(target: target))
                 appendPill(
                     badgeText: nil,
                     symbolName: "arrow.up.right",
                     label: label,
                     fgColor: fgColor,
-                    bgColor: bgColor,
+                    bgColor: nil,
                     monospaced: true,
                     actionURL: actionURL
                 )
 
             case .threadRefChip(let threadId):
                 let fgColor = UIColor(theme.isDark ? Color(hex: 0xFBBF24) : Color(hex: 0xB45309))
-                let bgColor = fgColor.withAlphaComponent(theme.isDark ? 0.18 : 0.13)
                 let actionURL = registerAction(.thread(target: threadId))
                 appendPill(
                     badgeText: nil,
                     symbolName: "arrow.up.right",
                     label: threadId,
                     fgColor: fgColor,
-                    bgColor: bgColor,
+                    bgColor: nil,
                     monospaced: true,
                     actionURL: actionURL
                 )
@@ -429,14 +457,13 @@ private struct MarkdownRichTextView: UIViewRepresentable {
                    let scheme = parsed.scheme?.lowercased(),
                    scheme == "http" || scheme == "https" {
                     let fgColor = UIColor(theme.accent)
-                    let bgColor = UIColor(theme.accentSoft)
                     let actionURL = registerAction(.web(url: parsed))
                     appendPill(
                         badgeText: nil,
                         symbolName: "arrow.up.right",
                         label: label,
                         fgColor: fgColor,
-                        bgColor: bgColor,
+                        bgColor: nil,
                         monospaced: false,
                         actionURL: actionURL
                     )
@@ -485,29 +512,27 @@ private struct MarkdownRichTextView: UIViewRepresentable {
 
         func textView(
             _ textView: UITextView,
+            menuConfigurationFor textItem: UITextItem,
+            defaultMenu: UIMenu
+        ) -> UITextView.MenuConfiguration? {
+            if let url = extractLinkURL(from: textItem, in: textView),
+               url.scheme?.lowercased() == "apt-inline" {
+                return nil
+            }
+            return UITextView.MenuConfiguration(menu: defaultMenu)
+        }
+
+        func textView(
+            _ textView: UITextView,
             primaryActionFor textItem: UITextItem,
             defaultAction: UIAction
         ) -> UIAction? {
-            let linkURL: URL?
-            switch textItem.content {
-            case .link(let url):
-                linkURL = url
-            case .textAttachment:
-                let loc = textItem.range.location
-                if loc >= 0 && loc < textView.attributedText.length {
-                    linkURL = textView.attributedText.attribute(.link, at: loc, effectiveRange: nil) as? URL
-                } else {
-                    linkURL = nil
-                }
-            default:
-                linkURL = nil
-            }
-
-            guard let url = linkURL else {
+            guard let url = extractLinkURL(from: textItem, in: textView) else {
                 return defaultAction
             }
 
             if url.scheme?.lowercased() == "apt-inline",
+               url.host?.lowercased() == "action",
                let indexStr = url.pathComponents.last,
                let index = Int(indexStr),
                let action = actions[index] {
@@ -527,6 +552,21 @@ private struct MarkdownRichTextView: UIViewRepresentable {
             }
 
             return UIAction { _ in }
+        }
+
+        private func extractLinkURL(from textItem: UITextItem, in textView: UITextView) -> URL? {
+            switch textItem.content {
+            case .link(let url):
+                return url
+            case .textAttachment:
+                let loc = textItem.range.location
+                if loc >= 0 && loc < textView.attributedText.length {
+                    return textView.attributedText.attribute(.link, at: loc, effectiveRange: nil) as? URL
+                }
+                return nil
+            default:
+                return nil
+            }
         }
 
         private func dispatch(_ action: MarkdownRichAction) {
@@ -575,14 +615,14 @@ private struct MarkdownCodeBlockView: View {
                             .font(.system(size: 11, weight: .medium))
                     }
                     .foregroundStyle(copied ? theme.ok : theme.textSecondary)
-                    .frame(minHeight: 36)
+                    .frame(minWidth: 44, minHeight: 44)
                     .padding(.horizontal, 6)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 11)
-            .padding(.vertical, 4)
+            .padding(.vertical, 2)
             .background(theme.elevated)
 
             APTHairlineDivider()
@@ -623,27 +663,28 @@ private struct MarkdownTableView: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: true) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 0) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
                     ForEach(0..<columnCount, id: \.self) { col in
                         let cellInlines = col < headers.count ? headers[col] : []
                         cellView(cellInlines, isHeader: true)
-                            .frame(minWidth: 92, maxWidth: 220, alignment: frameAlignment(col))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
+                            .frame(minWidth: 92, maxWidth: .infinity, alignment: frameAlignment(col))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
                     }
                 }
                 .background(theme.elevated)
 
                 ForEach(Array(rows.enumerated()), id: \.offset) { rowIdx, row in
                     APTHairlineDivider()
-                    HStack(spacing: 0) {
+                        .gridCellUnsizedAxes([.horizontal])
+                    GridRow {
                         ForEach(0..<columnCount, id: \.self) { col in
                             let cellInlines = col < row.count ? row[col] : []
                             cellView(cellInlines, isHeader: false)
-                                .frame(minWidth: 92, maxWidth: 220, alignment: frameAlignment(col))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
+                                .frame(minWidth: 92, maxWidth: .infinity, alignment: frameAlignment(col))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
                         }
                     }
                     .background(rowIdx % 2 == 1 ? theme.elevated.opacity(0.35) : theme.card)

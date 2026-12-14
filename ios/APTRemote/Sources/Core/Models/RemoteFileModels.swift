@@ -112,13 +112,13 @@ public enum HostFileCategory: String, Codable, Sendable, Equatable, CaseIterable
         case .markdown:
             return isDark ? Color(hex: 0x6EE7B7) : Color(hex: 0x047857)
         case .image:
-            return isDark ? Color(hex: 0x60A5FA) : Color(hex: 0x2563EB)
+            return isDark ? Color(hex: 0x60A5FA) : Color(hex: 0x1D4ED8)
         case .video:
-            return isDark ? Color(hex: 0xC084FC) : Color(hex: 0x7C3AED)
+            return isDark ? Color(hex: 0xC084FC) : Color(hex: 0x6D28D9)
         case .audio:
-            return isDark ? Color(hex: 0xA5B4FC) : Color(hex: 0x4F46E5)
+            return isDark ? Color(hex: 0xA5B4FC) : Color(hex: 0x4338CA)
         case .pdf:
-            return isDark ? Color(hex: 0xF87171) : Color(hex: 0xDC2626)
+            return isDark ? Color(hex: 0xF87171) : Color(hex: 0xB91C1C)
         case .code:
             return isDark ? Color(hex: 0x93C5FD) : Color(hex: 0x1D4ED8)
         case .text, .binary:

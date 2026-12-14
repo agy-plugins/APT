@@ -214,9 +214,10 @@ public struct BoardContainerView: View {
                         }
                         .font(.system(size: 13, weight: .semibold))
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
+                        .frame(minHeight: 44)
                         .background(Capsule().fill(theme.accentSolid))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(theme.accentForeground)
+                        .contentShape(Capsule())
                     }
                 }
                 .padding(16)
@@ -233,17 +234,26 @@ public struct BoardContainerView: View {
         }
         .sheet(item: $inspectorStreamingResource) { req in
             if let host = store.hosts.first(where: { $0.id == req.hostId }) {
-                HostFileStreamSheet(request: req, host: host, store: store) { threadRef in
-                    inspectorStreamingResource = nil
-                    router.isBoardInspectorPresented = false
-                    router.openConversationOrThreadReference(
-                        store: store,
-                        hostId: host.id,
-                        scopeKey: req.scopeKey,
-                        coordinatorId: overrideContext?.coordinatorId ?? "",
-                        reference: threadRef
-                    )
-                }
+                HostFileStreamSheet(
+                    request: req,
+                    host: host,
+                    store: store,
+                    onOpenThread: { threadRef in
+                        inspectorStreamingResource = nil
+                        router.isBoardInspectorPresented = false
+                        router.openConversationOrThreadReference(
+                            store: store,
+                            hostId: host.id,
+                            scopeKey: req.scopeKey,
+                            coordinatorId: overrideContext?.coordinatorId ?? "",
+                            reference: threadRef
+                        )
+                    },
+                    onOpenWebURL: { url in
+                        inspectorStreamingResource = nil
+                        router.openExternalWebURL(url)
+                    }
+                )
             }
         }
         .sheet(item: $inspectorFilesContext) { ctx in

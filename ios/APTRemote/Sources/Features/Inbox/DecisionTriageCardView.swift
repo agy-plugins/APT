@@ -235,13 +235,13 @@ public struct DecisionTriageCardView: View {
                             if isResolving {
                                 ProgressView()
                                     .scaleEffect(0.7)
-                                    .tint(.white)
+                                    .tint(theme.accentForeground)
                             } else {
                                 Text("执行")
                                     .font(.system(size: 13.5, weight: .semibold))
                             }
                         }
-                        .foregroundStyle(isExecuteEnabled ? Color.white : theme.textMuted)
+                        .foregroundStyle(isExecuteEnabled ? theme.accentForeground : theme.textMuted)
                         .padding(.horizontal, 18)
                         .frame(minHeight: 44)
                         .background(
@@ -385,23 +385,25 @@ public struct DecisionTriageCardView: View {
                     .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(theme.border, lineWidth: 1))
 
                     HStack(spacing: 8) {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.18)) {
-                                customReplyText = ""
-                                selection = Self.defaultSelection(for: decision)
-                                if selection == .customReply {
-                                    selection = nil
+                        if !decision.options.isEmpty {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    customReplyText = ""
+                                    selection = Self.defaultSelection(for: decision)
+                                    if selection == .customReply {
+                                        selection = nil
+                                    }
                                 }
+                            } label: {
+                                Text("收起")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(theme.textSecondary)
+                                    .padding(.horizontal, 10)
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
-                        } label: {
-                            Text("收起")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(theme.textSecondary)
-                                .padding(.horizontal, 10)
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
 
                         Spacer()
 
@@ -410,7 +412,7 @@ public struct DecisionTriageCardView: View {
                         } label: {
                             HStack(spacing: 5) {
                                 if isResolving {
-                                    ProgressView().scaleEffect(0.7).tint(.white)
+                                    ProgressView().scaleEffect(0.7).tint(theme.accentForeground)
                                 }
                                 Text("发送补充指令")
                                     .font(.system(size: 13, weight: .semibold))
@@ -418,7 +420,7 @@ public struct DecisionTriageCardView: View {
                             .padding(.horizontal, 16)
                             .frame(minHeight: 44)
                             .background(Capsule().fill(isExecuteEnabled ? theme.accentSolid : theme.elevated))
-                            .foregroundStyle(isExecuteEnabled ? Color.white : theme.textMuted)
+                            .foregroundStyle(isExecuteEnabled ? theme.accentForeground : theme.textMuted)
                             .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)

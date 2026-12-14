@@ -53,6 +53,9 @@ public struct APTThemePalette: Sendable, Equatable {
     public let accentHex: String
     public let accentSolidHex: String
     public let accentForegroundHex: String
+    public let okHex: String
+    public let warnHex: String
+    public let dangerHex: String
 
     public let canvas: Color
     public let shell: Color
@@ -65,6 +68,7 @@ public struct APTThemePalette: Sendable, Equatable {
     public let textMuted: Color
     public let accent: Color
     public let accentSolid: Color
+    public let accentForeground: Color
     public let accentSoft: Color
     public let ok: Color
     public let okSoft: Color
@@ -115,8 +119,11 @@ public struct APTThemePalette: Sendable, Equatable {
                 textMutedHex: "#8E8E98",
                 borderCss: "rgba(255,255,255,0.085)",
                 accentHex: "#818CF8",
-                accentSolidHex: "#6366F1",
+                accentSolidHex: "#4F46E5",
                 accentForegroundHex: "#FFFFFF",
+                okHex: "#34D399",
+                warnHex: "#F59E0B",
+                dangerHex: "#F87171",
                 canvas: Color(hex: 0x16161A),
                 shell: Color(hex: 0x111114),
                 card: Color(hex: 0x1E1E23),
@@ -127,7 +134,8 @@ public struct APTThemePalette: Sendable, Equatable {
                 textSecondary: Color(hex: 0xA1A1AA),
                 textMuted: Color(hex: 0x8E8E98),
                 accent: Color(hex: 0x818CF8),
-                accentSolid: Color(hex: 0x6366F1),
+                accentSolid: Color(hex: 0x4F46E5),
+                accentForeground: Color(hex: 0xFFFFFF),
                 accentSoft: Color(hex: 0x818CF8).opacity(0.15),
                 ok: Color(hex: 0x34D399),
                 okSoft: Color(hex: 0x34D399).opacity(0.15),
@@ -146,11 +154,14 @@ public struct APTThemePalette: Sendable, Equatable {
                 elevatedHex: "#EDEDF1",
                 textPrimaryHex: "#18181B",
                 textSecondaryHex: "#52525B",
-                textMutedHex: "#71717A",
+                textMutedHex: "#5E5E68",
                 borderCss: "rgba(24,24,27,0.09)",
-                accentHex: "#4F46E5",
+                accentHex: "#4338CA",
                 accentSolidHex: "#4338CA",
                 accentForegroundHex: "#FFFFFF",
+                okHex: "#047857",
+                warnHex: "#9E4706",
+                dangerHex: "#B91C1C",
                 canvas: Color(hex: 0xFFFFFF),
                 shell: Color(hex: 0xF4F4F6),
                 card: Color(hex: 0xF7F7F9),
@@ -159,16 +170,17 @@ public struct APTThemePalette: Sendable, Equatable {
                 strongBorder: Color(hex: 0x18181B).opacity(0.18),
                 textPrimary: Color(hex: 0x18181B),
                 textSecondary: Color(hex: 0x52525B),
-                textMuted: Color(hex: 0x71717A),
-                accent: Color(hex: 0x4F46E5),
+                textMuted: Color(hex: 0x5E5E68),
+                accent: Color(hex: 0x4338CA),
                 accentSolid: Color(hex: 0x4338CA),
-                accentSoft: Color(hex: 0x4F46E5).opacity(0.11),
-                ok: Color(hex: 0x059669),
-                okSoft: Color(hex: 0x059669).opacity(0.12),
-                warn: Color(hex: 0xB45309),
-                warnSoft: Color(hex: 0xB45309).opacity(0.12),
-                danger: Color(hex: 0xDC2626),
-                dangerSoft: Color(hex: 0xDC2626).opacity(0.11)
+                accentForeground: Color(hex: 0xFFFFFF),
+                accentSoft: Color(hex: 0x4338CA).opacity(0.11),
+                ok: Color(hex: 0x047857),
+                okSoft: Color(hex: 0x047857).opacity(0.12),
+                warn: Color(hex: 0x9E4706),
+                warnSoft: Color(hex: 0x9E4706).opacity(0.12),
+                danger: Color(hex: 0xB91C1C),
+                dangerSoft: Color(hex: 0xB91C1C).opacity(0.11)
             )
         case .t3Grove:
             return APTThemePalette(
@@ -179,12 +191,15 @@ public struct APTThemePalette: Sendable, Equatable {
                 cardHex: "#1A2520",
                 elevatedHex: "#223029",
                 textPrimaryHex: "#ECFDF5",
-                textSecondaryHex: "#A7F3D0",
-                textMutedHex: "#6EE7B7",
+                textSecondaryHex: "#96DFBF",
+                textMutedHex: "#5BB893",
                 borderCss: "rgba(214,245,230,0.09)",
                 accentHex: "#34D399",
                 accentSolidHex: "#10B981",
                 accentForegroundHex: "#081C15",
+                okHex: "#34D399",
+                warnHex: "#FBBF24",
+                dangerHex: "#F87171",
                 canvas: Color(hex: 0x131C18),
                 shell: Color(hex: 0x0F1613),
                 card: Color(hex: 0x1A2520),
@@ -192,10 +207,11 @@ public struct APTThemePalette: Sendable, Equatable {
                 border: Color(hex: 0xD6F5E6).opacity(0.09),
                 strongBorder: Color(hex: 0xD6F5E6).opacity(0.18),
                 textPrimary: Color(hex: 0xECFDF5),
-                textSecondary: Color(hex: 0xA7F3D0).opacity(0.84),
-                textMuted: Color(hex: 0x6EE7B7).opacity(0.76),
+                textSecondary: Color(hex: 0x96DFBF),
+                textMuted: Color(hex: 0x5BB893),
                 accent: Color(hex: 0x34D399),
                 accentSolid: Color(hex: 0x10B981),
+                accentForeground: Color(hex: 0x081C15),
                 accentSoft: Color(hex: 0x34D399).opacity(0.15),
                 ok: Color(hex: 0x34D399),
                 okSoft: Color(hex: 0x34D399).opacity(0.16),
@@ -214,11 +230,14 @@ public struct APTThemePalette: Sendable, Equatable {
                 elevatedHex: "#25282E",
                 textPrimaryHex: "#F3F4F6",
                 textSecondaryHex: "#C4C8D0",
-                textMutedHex: "#8E95A2",
+                textMutedHex: "#9AA1AE",
                 borderCss: "rgba(243,244,246,0.11)",
                 accentHex: "#8AB4F8",
-                accentSolidHex: "#3B82F6",
-                accentForegroundHex: "#0B1220",
+                accentSolidHex: "#2563EB",
+                accentForegroundHex: "#FFFFFF",
+                okHex: "#7AAE66",
+                warnHex: "#F59E0B",
+                dangerHex: "#F28B82",
                 canvas: Color(hex: 0x131416),
                 shell: Color(hex: 0x111214),
                 card: Color(hex: 0x1C1E22),
@@ -227,9 +246,10 @@ public struct APTThemePalette: Sendable, Equatable {
                 strongBorder: Color(hex: 0xF3F4F6).opacity(0.20),
                 textPrimary: Color(hex: 0xF3F4F6),
                 textSecondary: Color(hex: 0xC4C8D0),
-                textMuted: Color(hex: 0x8E95A2),
+                textMuted: Color(hex: 0x9AA1AE),
                 accent: Color(hex: 0x8AB4F8),
-                accentSolid: Color(hex: 0x3B82F6),
+                accentSolid: Color(hex: 0x2563EB),
+                accentForeground: Color(hex: 0xFFFFFF),
                 accentSoft: Color(hex: 0x8AB4F8).opacity(0.15),
                 ok: Color(hex: 0x7AAE66),
                 okSoft: Color(hex: 0x7AAE66).opacity(0.16),
@@ -241,6 +261,17 @@ public struct APTThemePalette: Sendable, Equatable {
         }
     }
 
+    public static var allVerifiedPalettes: [(name: String, palette: APTThemePalette)] {
+        [
+            ("adaptiveLight", adaptiveLight),
+            ("adaptiveDark", adaptiveDark),
+            ("t3Light", forPreset(.t3Light)),
+            ("t3Dark", forPreset(.t3Dark)),
+            ("t3Grove", forPreset(.t3Grove)),
+            ("aptSky", forPreset(.aptSky)),
+        ]
+    }
+
     private static let adaptiveLight = APTThemePalette(
         preset: .systemAdaptive,
         isDark: false,
@@ -250,11 +281,14 @@ public struct APTThemePalette: Sendable, Equatable {
         elevatedHex: "#F2F4F8",
         textPrimaryHex: "#14161C",
         textSecondaryHex: "#4B5262",
-        textMutedHex: "#646D80",
+        textMutedHex: "#5E677A",
         borderCss: "rgba(15,23,42,0.08)",
-        accentHex: "#2563EB",
+        accentHex: "#1D4ED8",
         accentSolidHex: "#2563EB",
         accentForegroundHex: "#FFFFFF",
+        okHex: "#15803D",
+        warnHex: "#9E4706",
+        dangerHex: "#B91C1C",
         canvas: Color(hex: 0xF8F9FB),
         shell: Color(hex: 0xF2F4F8),
         card: Color(hex: 0xFFFFFF),
@@ -263,16 +297,17 @@ public struct APTThemePalette: Sendable, Equatable {
         strongBorder: Color(hex: 0x0F172A).opacity(0.14),
         textPrimary: Color(hex: 0x14161C),
         textSecondary: Color(hex: 0x4B5262),
-        textMuted: Color(hex: 0x646D80),
-        accent: Color(hex: 0x2563EB),
+        textMuted: Color(hex: 0x5E677A),
+        accent: Color(hex: 0x1D4ED8),
         accentSolid: Color(hex: 0x2563EB),
-        accentSoft: Color(hex: 0x2563EB).opacity(0.10),
+        accentForeground: Color(hex: 0xFFFFFF),
+        accentSoft: Color(hex: 0x1D4ED8).opacity(0.10),
         ok: Color(hex: 0x15803D),
         okSoft: Color(hex: 0x15803D).opacity(0.12),
-        warn: Color(hex: 0xB45309),
+        warn: Color(hex: 0x9E4706),
         warnSoft: Color(hex: 0xF59E0B).opacity(0.13),
-        danger: Color(hex: 0xDC2626),
-        dangerSoft: Color(hex: 0xDC2626).opacity(0.11)
+        danger: Color(hex: 0xB91C1C),
+        dangerSoft: Color(hex: 0xB91C1C).opacity(0.11)
     )
 
     private static let adaptiveDark = APTThemePalette(
@@ -287,8 +322,11 @@ public struct APTThemePalette: Sendable, Equatable {
         textMutedHex: "#8A94AA",
         borderCss: "rgba(255,255,255,0.08)",
         accentHex: "#60A5FA",
-        accentSolidHex: "#3B82F6",
+        accentSolidHex: "#2563EB",
         accentForegroundHex: "#FFFFFF",
+        okHex: "#4ADE80",
+        warnHex: "#FBBF24",
+        dangerHex: "#F87171",
         canvas: Color(hex: 0x0F1117),
         shell: Color(hex: 0x13161E),
         card: Color(hex: 0x161922),
@@ -299,7 +337,8 @@ public struct APTThemePalette: Sendable, Equatable {
         textSecondary: Color(hex: 0xA3ACC0),
         textMuted: Color(hex: 0x8A94AA),
         accent: Color(hex: 0x60A5FA),
-        accentSolid: Color(hex: 0x3B82F6),
+        accentSolid: Color(hex: 0x2563EB),
+        accentForeground: Color(hex: 0xFFFFFF),
         accentSoft: Color(hex: 0x60A5FA).opacity(0.15),
         ok: Color(hex: 0x4ADE80),
         okSoft: Color(hex: 0x4ADE80).opacity(0.14),
@@ -308,6 +347,28 @@ public struct APTThemePalette: Sendable, Equatable {
         danger: Color(hex: 0xF87171),
         dangerSoft: Color(hex: 0xF87171).opacity(0.14)
     )
+}
+
+public enum APTContrastMath {
+    public static func relativeLuminance(hex: String) -> Double? {
+        let clean = hex.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
+        guard clean.count == 6, let value = UInt32(clean, radix: 16) else { return nil }
+        func channel(_ shift: UInt32) -> Double {
+            let srgb = Double((value >> shift) & 0xFF) / 255.0
+            return srgb <= 0.04045 ? (srgb / 12.92) : pow((srgb + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+
+    public static func contrastRatio(hexA: String, hexB: String) -> Double? {
+        guard let lumA = relativeLuminance(hex: hexA),
+              let lumB = relativeLuminance(hex: hexB) else {
+            return nil
+        }
+        let lighter = max(lumA, lumB)
+        let darker = min(lumA, lumB)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
 }
 
 @MainActor

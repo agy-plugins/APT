@@ -55,6 +55,8 @@ public struct HostSwitcherSheet: View {
                                     Image(systemName: "info.circle")
                                         .font(.system(size: 17))
                                         .foregroundStyle(theme.textSecondary)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("宿主机详情")

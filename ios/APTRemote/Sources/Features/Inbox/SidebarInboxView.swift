@@ -270,10 +270,11 @@ public struct InboxView: View {
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundStyle(theme.textMuted)
                     }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
                     .background(Capsule().fill(theme.card))
                     .overlay(Capsule().strokeBorder(theme.border, lineWidth: 1))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
 
@@ -307,10 +308,11 @@ public struct InboxView: View {
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundStyle(theme.textMuted)
                     }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
                     .background(Capsule().fill(theme.card))
                     .overlay(Capsule().strokeBorder(theme.border, lineWidth: 1))
+                    .contentShape(Capsule())
                 }
             }
         }
@@ -398,11 +400,12 @@ public struct InboxView: View {
                             Button("重新配对") {
                                 router.presentPairSheet(replacingHostId: host.id)
                             }
-                            .font(.system(size: 12, weight: .semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Capsule().fill(theme.danger))
-                            .foregroundStyle(Color.white)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .background(Capsule().fill(theme.accentSolid))
+                            .foregroundStyle(theme.accentForeground)
+                            .contentShape(Capsule())
                         }
                     }
                 } else if snap.status == .lsOffline {
@@ -451,10 +454,10 @@ public struct InboxView: View {
                         Text("扫码或输入 8 位短码配对宿主机")
                             .font(.system(size: 14, weight: .semibold))
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 12).fill(theme.accentSolid))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(theme.accentForeground)
                 }
                 .padding(.top, 4)
             }
@@ -498,7 +501,7 @@ public struct InboxView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(theme.textMuted)
             }
-            .frame(minHeight: 40)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

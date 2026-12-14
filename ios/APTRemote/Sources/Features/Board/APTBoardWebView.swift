@@ -104,7 +104,7 @@ public struct APTBoardWebView: UIViewRepresentable {
             onAuxFileCopied: onAuxFileCopied,
             onOpenAuxFileStream: onOpenAuxFileStream,
             onOpenExternalURL: { [weak router] extURL in
-                router?.externalSafariURL = extURL
+                router?.openExternalWebURL(extURL)
             },
             onBoardReady: onBoardReady,
             onNavigationFinished: onNavigationFinished,

@@ -9,6 +9,10 @@ public struct StreamingPDFView: UIViewRepresentable {
         self.data = data
     }
 
+    public func makeCoordinator() -> PDFCoordinator {
+        PDFCoordinator()
+    }
+
     public func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
         view.backgroundColor = .clear
@@ -16,14 +20,21 @@ public struct StreamingPDFView: UIViewRepresentable {
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
+        context.coordinator.lastLoadedData = data
         view.document = PDFDocument(data: data)
         return view
     }
 
     public func updateUIView(_ uiView: PDFView, context: Context) {
-        if uiView.document == nil {
+        if context.coordinator.lastLoadedData != data || uiView.document == nil {
+            context.coordinator.lastLoadedData = data
             uiView.document = PDFDocument(data: data)
         }
+    }
+
+    @MainActor
+    public final class PDFCoordinator {
+        var lastLoadedData: Data?
     }
 }
 

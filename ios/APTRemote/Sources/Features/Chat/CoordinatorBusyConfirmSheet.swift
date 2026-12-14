@@ -59,7 +59,7 @@ public struct CoordinatorBusyConfirmSheet: View {
                     HStack {
                         Spacer()
                         if isSending {
-                            ProgressView().tint(.white)
+                            ProgressView().tint(theme.accentForeground)
                         } else {
                             Text("先停再发（推荐，cancel_and_send）")
                                 .font(.system(size: 14, weight: .semibold))
@@ -68,7 +68,7 @@ public struct CoordinatorBusyConfirmSheet: View {
                     }
                     .padding(.vertical, 12)
                     .background(RoundedRectangle(cornerRadius: 12).fill(theme.accentSolid))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(theme.accentForeground)
                 }
                 .disabled(isSending)
 

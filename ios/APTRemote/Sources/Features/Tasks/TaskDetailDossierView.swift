@@ -232,7 +232,9 @@ public struct TaskDetailDossierView: View {
         APTSectionCard {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    APTStatusPill(viewModel.task?.localId ?? taskId, tone: .accent, isMonospaced: true)
+                    if let projectName = viewModel.task?.projectName, !projectName.isEmpty {
+                        APTStatusPill(projectName, tone: .neutral)
+                    }
                     if let issue = viewModel.task?.issueRef, !issue.isEmpty {
                         APTStatusPill(issue, tone: .neutral, isMonospaced: true)
                     }
@@ -287,9 +289,9 @@ public struct TaskDetailDossierView: View {
                         }
                         .font(.system(size: 13, weight: .semibold))
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
+                        .frame(minHeight: 44)
                         .background(Capsule().fill(theme.accentSolid))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(theme.accentForeground)
                     }
                 }
             }

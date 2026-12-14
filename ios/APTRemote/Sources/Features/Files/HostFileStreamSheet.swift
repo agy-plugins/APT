@@ -157,10 +157,11 @@ private struct HostFileStreamDetailView: View {
                                     Task { await loadResource() }
                                 }
                                 .font(.system(size: 13, weight: .semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 44)
                                 .background(Capsule().fill(theme.accentSolid))
-                                .foregroundStyle(Color.white)
+                                .foregroundStyle(theme.accentForeground)
+                                .contentShape(Capsule())
                             }
                         }
                         .padding(16)
@@ -254,7 +255,7 @@ private struct HostFileStreamDetailView: View {
                 if category == .markdown && !showRawMarkdownSource {
                     MarkdownMessageView(
                         markdown: text,
-                        onOpenFile: { rawTarget, displayName, mimeType in
+                        onOpenFile: { rawTarget, displayName, fileCategory in
                             let trimmed = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
                             guard !trimmed.isEmpty else { return }
                             onOpenFile(
@@ -263,8 +264,7 @@ private struct HostFileStreamDetailView: View {
                                     scopeKey: request.scopeKey,
                                     uri: trimmed,
                                     displayName: displayName,
-                                    mimeTypeHint: mimeType,
-                                    categoryHint: HostFileCategory.classify(uri: trimmed, mimeType: mimeType)
+                                    categoryHint: fileCategory
                                 )
                             )
                         },

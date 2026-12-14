@@ -227,10 +227,11 @@ public struct TasksListView: View {
                                 .font(.system(size: 9.5, weight: .bold))
                                 .foregroundStyle(theme.textMuted)
                         }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 7)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
                         .background(Capsule().fill(theme.card))
                         .overlay(Capsule().strokeBorder(theme.border, lineWidth: 1))
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
 
@@ -263,10 +264,11 @@ public struct TasksListView: View {
                                 .font(.system(size: 9.5, weight: .bold))
                                 .foregroundStyle(theme.textMuted)
                         }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 7)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
                         .background(Capsule().fill(theme.card))
                         .overlay(Capsule().strokeBorder(theme.border, lineWidth: 1))
+                        .contentShape(Capsule())
                     }
                 }
             }

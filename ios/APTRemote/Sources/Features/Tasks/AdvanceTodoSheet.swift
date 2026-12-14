@@ -62,7 +62,7 @@ public struct AdvanceTodoSheet: View {
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 6)
                                             .background(Capsule().fill(isSelected ? theme.accentSolid : theme.elevated))
-                                            .foregroundStyle(isSelected ? Color.white : theme.textPrimary)
+                                            .foregroundStyle(isSelected ? theme.accentForeground : theme.textPrimary)
                                     }
                                     .buttonStyle(.plain)
                                 }

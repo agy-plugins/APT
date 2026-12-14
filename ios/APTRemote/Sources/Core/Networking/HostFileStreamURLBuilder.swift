@@ -135,7 +135,7 @@ public enum HostFileStreamURLBuilder {
     }
 }
 
-public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
+public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDelegate, URLSessionTaskDelegate, @unchecked Sendable {
     public let callbackQueue = DispatchQueue(label: "dev.apt.remote.avloader", qos: .userInitiated)
 
     private let expectedOrigin: URL
@@ -143,11 +143,24 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
     private let mimeTypeHint: String?
     private let fileExtensionHint: String
     private let onError: (@Sendable (APTRemoteError) -> Void)?
-    private let session: URLSession
-    private let noRedirectDelegate: NoRedirectSessionDelegate
+    private let delegateQueue: OperationQueue
+    private let customSession: URLSession?
+    private var ownedSession: URLSession?
 
+    private struct LoadingContext {
+        let loadingRequest: AVAssetResourceLoadingRequest
+        var task: URLSessionDataTask
+        var serverOffset: Int64 = 0
+        var deliveredOffset: Int64 = 0
+        var didBlockRedirect = false
+        var failedError: APTRemoteError?
+        var shouldCompleteAfterHeader = false
+    }
+
+    // 所有读写仅允许在 callbackQueue（或 deinit/invalidate 原子标记）访问
     private let lock = NSLock()
-    private var activeTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private var contextsByTaskId: [Int: LoadingContext] = [:]
+    private var taskIdByRequestKey: [ObjectIdentifier: Int] = [:]
     private var isInvalidated = false
 
     public init(
@@ -163,12 +176,16 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
         self.mimeTypeHint = mimeTypeHint
         self.fileExtensionHint = fileExtensionHint
         self.onError = onError
+        self.customSession = session
 
-        let redirectGuard = NoRedirectSessionDelegate()
-        self.noRedirectDelegate = redirectGuard
-        if let session {
-            self.session = session
-        } else {
+        let opQueue = OperationQueue()
+        opQueue.name = "dev.apt.remote.avloader.net"
+        opQueue.maxConcurrentOperationCount = 1
+        opQueue.underlyingQueue = callbackQueue
+        self.delegateQueue = opQueue
+        super.init()
+
+        if session == nil {
             let config = URLSessionConfiguration.ephemeral
             config.httpShouldSetCookies = false
             config.httpCookieAcceptPolicy = .never
@@ -176,22 +193,51 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
             config.urlCache = nil
             config.timeoutIntervalForRequest = 30
             config.timeoutIntervalForResource = 600
-            self.session = URLSession(configuration: config, delegate: redirectGuard, delegateQueue: nil)
+            self.ownedSession = URLSession(configuration: config, delegate: self, delegateQueue: opQueue)
         }
-        super.init()
     }
 
-    public func invalidate() {
-        let tasksToCancel: [Task<Void, Never>] = lock.withLock {
+    deinit {
+        let tasksToCancel = lock.withLock { () -> [URLSessionDataTask] in
             isInvalidated = true
-            let values = Array(activeTasks.values)
-            activeTasks.removeAll()
-            return values
+            let list = contextsByTaskId.values.map(\.task)
+            contextsByTaskId.removeAll()
+            taskIdByRequestKey.removeAll()
+            return list
         }
         for t in tasksToCancel {
             t.cancel()
         }
-        session.invalidateAndCancel()
+        ownedSession?.invalidateAndCancel()
+    }
+
+    private var activeSession: URLSession {
+        customSession ?? ownedSession ?? URLSession.shared
+    }
+
+    public func invalidate() {
+        let (contextsToClose, sessionToClose) = lock.withLock { () -> ([LoadingContext], URLSession?) in
+            isInvalidated = true
+            let list = Array(contextsByTaskId.values)
+            contextsByTaskId.removeAll()
+            taskIdByRequestKey.removeAll()
+            let s = ownedSession
+            ownedSession = nil
+            return (list, s)
+        }
+
+        for ctx in contextsToClose {
+            ctx.task.cancel()
+        }
+        sessionToClose?.invalidateAndCancel()
+
+        callbackQueue.async { [contextsToClose] in
+            for ctx in contextsToClose {
+                if !ctx.loadingRequest.isCancelled && !ctx.loadingRequest.isFinished {
+                    ctx.loadingRequest.finishLoading(with: CancellationError())
+                }
+            }
+        }
     }
 
     public func resourceLoader(
@@ -207,21 +253,56 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
             return false
         }
 
-        let stillActive = lock.withLock { !isInvalidated }
-        guard stillActive else {
-            loadingRequest.finishLoading(with: CancellationError())
-            return false
+        var urlRequest = URLRequest(url: originalURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        urlRequest.httpMethod = "GET"
+        for (hdrKey, hdrVal) in HostFileStreamURLBuilder.buildAuthHeaders(token: token) {
+            urlRequest.setValue(hdrVal, forHTTPHeaderField: hdrKey)
+        }
+
+        let initialOffset: Int64
+        if let dataReq = loadingRequest.dataRequest {
+            let offset = max(0, dataReq.requestedOffset)
+            initialOffset = offset
+            if dataReq.requestsAllDataToEndOfResource {
+                urlRequest.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+            } else {
+                let length = max(1, Int64(dataReq.requestedLength))
+                let end = offset + length - 1
+                urlRequest.setValue("bytes=\(offset)-\(end)", forHTTPHeaderField: "Range")
+            }
+        } else {
+            initialOffset = 0
+            if loadingRequest.contentInformationRequest != nil {
+                urlRequest.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+            }
         }
 
         let key = ObjectIdentifier(loadingRequest)
-        let box = SendableLoadingRequestBox(request: loadingRequest)
-        let task = Task { [weak self] in
-            guard let self else { return }
-            await self.handleLoadingRequest(box: box, originalURL: originalURL, key: key)
+        let startedTask: URLSessionDataTask? = lock.withLock {
+            guard !isInvalidated else { return nil }
+            let dataTask = activeSession.dataTask(with: urlRequest)
+            let ctx = LoadingContext(
+                loadingRequest: loadingRequest,
+                task: dataTask,
+                serverOffset: initialOffset,
+                deliveredOffset: initialOffset,
+                didBlockRedirect: false,
+                failedError: nil,
+                shouldCompleteAfterHeader: loadingRequest.dataRequest == nil
+            )
+            contextsByTaskId[dataTask.taskIdentifier] = ctx
+            taskIdByRequestKey[key] = dataTask.taskIdentifier
+            return dataTask
         }
-        lock.withLock {
-            activeTasks[key] = task
+
+        guard let startedTask else {
+            if !loadingRequest.isCancelled && !loadingRequest.isFinished {
+                loadingRequest.finishLoading(with: CancellationError())
+            }
+            return false
         }
+
+        startedTask.resume()
         return true
     }
 
@@ -230,107 +311,204 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
         didCancel loadingRequest: AVAssetResourceLoadingRequest
     ) {
         let key = ObjectIdentifier(loadingRequest)
-        let task = lock.withLock {
-            activeTasks.removeValue(forKey: key)
+        let cancelledTask: URLSessionDataTask? = lock.withLock {
+            guard let taskId = taskIdByRequestKey.removeValue(forKey: key) else { return nil }
+            return contextsByTaskId.removeValue(forKey: taskId)?.task
         }
-        task?.cancel()
+        cancelledTask?.cancel()
     }
 
-    private func handleLoadingRequest(
-        box: SendableLoadingRequestBox,
-        originalURL: URL,
-        key: ObjectIdentifier
-    ) async {
-        defer {
-            _ = lock.withLock { activeTasks.removeValue(forKey: key) }
-        }
+    // MARK: - URLSessionDataDelegate (serialized onto callbackQueue via delegateQueue)
 
-        let loadingRequest = box.request
-        if Task.isCancelled || loadingRequest.isCancelled {
+    public func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        lock.withLock {
+            if var ctx = contextsByTaskId[task.taskIdentifier] {
+                ctx.didBlockRedirect = true
+                contextsByTaskId[task.taskIdentifier] = ctx
+            }
+        }
+        completionHandler(nil)
+    }
+
+    public func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        let (invalidated, ctx) = lock.withLock { (isInvalidated, contextsByTaskId[dataTask.taskIdentifier]) }
+        guard !invalidated, var current = ctx else {
+            completionHandler(.cancel)
+            return
+        }
+        let lr = current.loadingRequest
+        if lr.isCancelled || lr.isFinished {
+            removeContext(taskId: dataTask.taskIdentifier, loadingRequest: lr)
+            completionHandler(.cancel)
             return
         }
 
-        var urlRequest = URLRequest(url: originalURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-        urlRequest.httpMethod = "GET"
-        for (hdrKey, hdrVal) in HostFileStreamURLBuilder.buildAuthHeaders(token: token) {
-            urlRequest.setValue(hdrVal, forHTTPHeaderField: hdrKey)
+        guard let http = response as? HTTPURLResponse else {
+            let err = APTRemoteError.transport("非 HTTP 媒体响应")
+            removeContext(taskId: dataTask.taskIdentifier, loadingRequest: lr)
+            lr.finishLoading(with: err)
+            onError?(err)
+            completionHandler(.cancel)
+            return
         }
 
-        let dataReq = loadingRequest.dataRequest
-        if let dataReq {
-            let offset = max(0, dataReq.requestedOffset)
-            if dataReq.requestsAllDataToEndOfResource {
-                urlRequest.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
-            } else {
-                let length = max(1, Int64(dataReq.requestedLength))
-                let end = offset + length - 1
-                urlRequest.setValue("bytes=\(offset)-\(end)", forHTTPHeaderField: "Range")
-            }
-        } else if loadingRequest.contentInformationRequest != nil {
-            urlRequest.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+        if (300...399).contains(http.statusCode) || current.didBlockRedirect {
+            let err = APTRemoteError.forbidden(code: "redirect_forbidden", message: "媒体重定向已被安全策略拦截")
+            removeContext(taskId: dataTask.taskIdentifier, loadingRequest: lr)
+            lr.finishLoading(with: err)
+            onError?(err)
+            completionHandler(.cancel)
+            return
         }
 
-        do {
-            let (byteStream, response) = try await session.bytes(for: urlRequest)
-            guard let http = response as? HTTPURLResponse else {
-                let err = APTRemoteError.transport("非 HTTP 媒体响应")
-                loadingRequest.finishLoading(with: err)
-                onError?(err)
-                return
-            }
-            if (300...399).contains(http.statusCode) {
-                let err = APTRemoteError.forbidden(code: "redirect_forbidden", message: "媒体重定向已被安全策略拦截")
-                loadingRequest.finishLoading(with: err)
-                onError?(err)
-                return
-            }
-            guard (200...299).contains(http.statusCode) else {
-                let aptErr = mapHTTPStatusError(statusCode: http.statusCode)
-                loadingRequest.finishLoading(with: aptErr)
-                onError?(aptErr)
-                return
-            }
-
-            if let infoReq = loadingRequest.contentInformationRequest {
-                populateContentInfo(infoReq, from: http)
-            }
-
-            if let dataReq {
-                var chunk = Data()
-                chunk.reserveCapacity(65_536)
-                for try await byte in byteStream {
-                    if Task.isCancelled || loadingRequest.isCancelled {
-                        return
-                    }
-                    chunk.append(byte)
-                    if chunk.count >= 65_536 {
-                        dataReq.respond(with: chunk)
-                        chunk.removeAll(keepingCapacity: true)
-                    }
-                }
-                if !chunk.isEmpty && !Task.isCancelled && !loadingRequest.isCancelled {
-                    dataReq.respond(with: chunk)
-                }
-            }
-
-            if !Task.isCancelled && !loadingRequest.isCancelled {
-                loadingRequest.finishLoading()
-            }
-        } catch is CancellationError {
-            if !loadingRequest.isFinished && !loadingRequest.isCancelled {
-                loadingRequest.finishLoading(with: CancellationError())
-            }
-        } catch let urlErr as URLError where urlErr.code == .cancelled {
-            if !loadingRequest.isFinished && !loadingRequest.isCancelled {
-                loadingRequest.finishLoading(with: urlErr)
-            }
-        } catch let aptErr as APTRemoteError {
-            loadingRequest.finishLoading(with: aptErr)
+        guard (200...299).contains(http.statusCode) else {
+            let aptErr = mapHTTPStatusError(statusCode: http.statusCode)
+            removeContext(taskId: dataTask.taskIdentifier, loadingRequest: lr)
+            lr.finishLoading(with: aptErr)
             onError?(aptErr)
-        } catch {
-            let wrapped = APTRemoteError.transport(error.localizedDescription)
-            loadingRequest.finishLoading(with: wrapped)
+            completionHandler(.cancel)
+            return
+        }
+
+        if let infoReq = lr.contentInformationRequest {
+            populateContentInfo(infoReq, from: http)
+        }
+
+        if current.shouldCompleteAfterHeader {
+            removeContext(taskId: dataTask.taskIdentifier, loadingRequest: lr)
+            if !lr.isCancelled && !lr.isFinished {
+                lr.finishLoading()
+            }
+            completionHandler(.cancel)
+            return
+        }
+
+        if http.statusCode == 200 {
+            // 服务端忽略 Range 回落 200 全量响应：从字节 0 起算，稍后按 requestedOffset 切片
+            current.serverOffset = 0
+        } else if let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
+                  let start = Self.parseRangeStart(fromContentRange: contentRange) {
+            current.serverOffset = start
+        }
+
+        lock.withLock {
+            if contextsByTaskId[dataTask.taskIdentifier] != nil {
+                contextsByTaskId[dataTask.taskIdentifier] = current
+            }
+        }
+        completionHandler(.allow)
+    }
+
+    public func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive data: Data
+    ) {
+        let (invalidated, ctx) = lock.withLock { (isInvalidated, contextsByTaskId[dataTask.taskIdentifier]) }
+        guard !invalidated, var current = ctx else {
+            dataTask.cancel()
+            return
+        }
+        let lr = current.loadingRequest
+        guard !lr.isCancelled, !lr.isFinished, let dataReq = lr.dataRequest else {
+            removeContext(taskId: dataTask.taskIdentifier, loadingRequest: lr)
+            dataTask.cancel()
+            return
+        }
+
+        let chunkStart = current.serverOffset
+        let chunkEnd = chunkStart + Int64(data.count)
+        current.serverOffset = chunkEnd
+
+        let requestedStart = max(0, dataReq.requestedOffset)
+        let desiredStart = max(requestedStart, current.deliveredOffset)
+        let requestedEnd: Int64
+        if dataReq.requestsAllDataToEndOfResource {
+            requestedEnd = Int64.max
+        } else {
+            requestedEnd = requestedStart + max(0, Int64(dataReq.requestedLength))
+        }
+
+        if desiredStart < chunkEnd && desiredStart < requestedEnd {
+            let sliceStartOffset = max(0, Int(desiredStart - chunkStart))
+            let sliceEndLimit = min(chunkEnd, requestedEnd)
+            let sliceEndOffset = min(data.count, Int(sliceEndLimit - chunkStart))
+            if sliceEndOffset > sliceStartOffset {
+                let sub = data.subdata(in: sliceStartOffset..<sliceEndOffset)
+                dataReq.respond(with: sub)
+                current.deliveredOffset = chunkStart + Int64(sliceEndOffset)
+            }
+        }
+
+        let fulfilledTarget = !dataReq.requestsAllDataToEndOfResource && current.deliveredOffset >= requestedEnd
+        if fulfilledTarget {
+            removeContext(taskId: dataTask.taskIdentifier, loadingRequest: lr)
+            if !lr.isCancelled && !lr.isFinished {
+                lr.finishLoading()
+            }
+            dataTask.cancel()
+        } else {
+            lock.withLock {
+                if contextsByTaskId[dataTask.taskIdentifier] != nil {
+                    contextsByTaskId[dataTask.taskIdentifier] = current
+                }
+            }
+        }
+    }
+
+    public func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        let (invalidated, ctx) = lock.withLock { () -> (Bool, LoadingContext?) in
+            let inv = isInvalidated
+            guard let found = contextsByTaskId.removeValue(forKey: task.taskIdentifier) else {
+                return (inv, nil)
+            }
+            taskIdByRequestKey.removeValue(forKey: ObjectIdentifier(found.loadingRequest))
+            return (inv, found)
+        }
+        guard let ctx else { return }
+
+        let lr = ctx.loadingRequest
+        guard !invalidated, !lr.isCancelled, !lr.isFinished else { return }
+
+        if ctx.didBlockRedirect {
+            let err = APTRemoteError.forbidden(code: "redirect_forbidden", message: "媒体重定向已被安全策略拦截")
+            lr.finishLoading(with: err)
+            onError?(err)
+            return
+        }
+
+        if let error {
+            let urlErr = error as? URLError
+            if urlErr?.code == .cancelled || (error is CancellationError) {
+                return
+            }
+            let wrapped = (error as? APTRemoteError) ?? APTRemoteError.transport(error.localizedDescription)
+            lr.finishLoading(with: wrapped)
             onError?(wrapped)
+        } else {
+            lr.finishLoading()
+        }
+    }
+
+    private func removeContext(taskId: Int, loadingRequest: AVAssetResourceLoadingRequest) {
+        lock.withLock {
+            contextsByTaskId.removeValue(forKey: taskId)
+            taskIdByRequestKey.removeValue(forKey: ObjectIdentifier(loadingRequest))
         }
     }
 
@@ -368,7 +546,18 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
         guard let slashIdx = header.lastIndex(of: "/") else { return nil }
         let suffix = String(header[header.index(after: slashIdx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
         guard suffix != "*" else { return nil }
-        return Int64(suffix)
+        guard let len = Int64(suffix), len >= 0 else { return nil }
+        return len
+    }
+
+    public static func parseRangeStart(fromContentRange header: String) -> Int64? {
+        let trimmed = header.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let bytesRange = trimmed.range(of: "bytes ", options: .caseInsensitive) else { return nil }
+        let afterBytes = trimmed[bytesRange.upperBound...]
+        guard let dashIdx = afterBytes.firstIndex(of: "-") else { return nil }
+        let startStr = String(afterBytes[..<dashIdx]).trimmingCharacters(in: .whitespaces)
+        guard let start = Int64(startStr), start >= 0 else { return nil }
+        return start
     }
 
     private func mapHTTPStatusError(statusCode: Int) -> APTRemoteError {
@@ -382,12 +571,5 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
         default:
             return .serverError(statusCode: statusCode, code: "http_\(statusCode)", message: HTTPURLResponse.localizedString(forStatusCode: statusCode), envelope: nil)
         }
-    }
-}
-
-private final class SendableLoadingRequestBox: @unchecked Sendable {
-    let request: AVAssetResourceLoadingRequest
-    init(request: AVAssetResourceLoadingRequest) {
-        self.request = request
     }
 }

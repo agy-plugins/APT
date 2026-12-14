@@ -398,6 +398,9 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
 
         XCTAssertEqual(AuthenticatedAVAssetResourceLoader.parseTotalLength(fromContentRange: "bytes 0-1/1048576"), 1_048_576)
         XCTAssertNil(AuthenticatedAVAssetResourceLoader.parseTotalLength(fromContentRange: "bytes 0-1/*"))
+        XCTAssertNil(AuthenticatedAVAssetResourceLoader.parseTotalLength(fromContentRange: "bytes 0-1/-5"))
+        XCTAssertEqual(AuthenticatedAVAssetResourceLoader.parseRangeStart(fromContentRange: "bytes 1024-2047/4096"), 1024)
+        XCTAssertEqual(AuthenticatedAVAssetResourceLoader.parseRangeStart(fromContentRange: "bytes 0-1/*"), 0)
 
         let listURL = try HostFileStreamURLBuilder.buildListURL(host: host, scopeKey: "/repo/apt", uri: nil)
         XCTAssertEqual(listURL.path, "/_r/api/v1/files/list")
@@ -458,5 +461,185 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
         FileManager.default.createFile(atPath: bigTempURL.path, contents: Data(count: 4 * 1024 * 1024 + 512))
         defer { try? FileManager.default.removeItem(at: bigTempURL) }
         XCTAssertThrowsError(try AttachmentPayloadBuilder.prepareFileDraft(from: bigTempURL))
+    }
+
+    // MARK: - 7. 流式大小上限实时中断与重定向安全拦截 (R2 P1-1 / P2-4)
+
+    func testStreamFileDataBoundedSizeLimitAndRedirectBlocking() async throws {
+        let hostId = UUID()
+        let host = HostProfile(id: hostId, name: "Home", origin: "https://home.tailnet.ts.net", role: .control, deviceId: "d1")
+        let vault = InMemoryTokenVault(initialTokens: [hostId: "aptr_stream_test_token_1234567890"])
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StreamBoundedURLProtocol.self]
+        let client = APTRemoteClient(tokenVault: vault, session: URLSession(configuration: config))
+
+        // 1. Content-Length 超过 maxBytes 时在接收完整包前即中止（413 stream_too_large）
+        StreamBoundedURLProtocol.handlerBox.set { req in
+            let resp = HTTPURLResponse(
+                url: req.url!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Length": "4096"]
+            )!
+            return (resp, [Data(count: 256)])
+        }
+        defer { StreamBoundedURLProtocol.handlerBox.set(nil) }
+
+        do {
+            _ = try await client.fetchStreamFileData(host: host, scopeKey: "/repo", uri: "file:///repo/huge.bin", maxBytes: 1024)
+            XCTFail("Expected 413 stream_too_large for oversized Content-Length")
+        } catch let err as APTRemoteError {
+            guard case .serverError(let status, let code, _, _) = err else {
+                return XCTFail("Expected .serverError, got \(err)")
+            }
+            XCTAssertEqual(status, 413)
+            XCTAssertEqual(code, "stream_too_large")
+        }
+
+        // 2. 无 Content-Length（未知总长）分块累加超过 maxBytes 实时中断
+        StreamBoundedURLProtocol.handlerBox.set { req in
+            let resp = URLResponse(
+                url: req.url!,
+                mimeType: "application/octet-stream",
+                expectedContentLength: -1,
+                textEncodingName: nil
+            )
+            // 使用 HTTPURLResponse 保持 200 且无 Content-Length 头
+            let httpResp = HTTPURLResponse(
+                url: req.url!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/octet-stream"]
+            ) ?? resp
+            return (httpResp, [Data(count: 512), Data(count: 512), Data(count: 512)])
+        }
+
+        do {
+            _ = try await client.fetchStreamFileData(host: host, scopeKey: "/repo", uri: "file:///repo/chunked.bin", maxBytes: 1024)
+            XCTFail("Expected 413 stream_too_large for chunked overflow")
+        } catch let err as APTRemoteError {
+            guard case .serverError(let status, let code, _, _) = err else {
+                return XCTFail("Expected .serverError, got \(err)")
+            }
+            XCTAssertEqual(status, 413)
+            XCTAssertEqual(code, "stream_too_large")
+        }
+
+        // 3. 3xx 重定向直接拦截
+        StreamBoundedURLProtocol.handlerBox.set { req in
+            let resp = HTTPURLResponse(
+                url: req.url!,
+                statusCode: 302,
+                httpVersion: nil,
+                headerFields: ["Location": "https://evil.example.com/steal"]
+            )!
+            return (resp, [])
+        }
+
+        do {
+            _ = try await client.fetchStreamFileData(host: host, scopeKey: "/repo", uri: "file:///repo/redir.bin", maxBytes: 1024)
+            XCTFail("Expected .forbidden redirect_forbidden")
+        } catch let err as APTRemoteError {
+            guard case .forbidden(let code, _) = err else {
+                return XCTFail("Expected .forbidden, got \(err)")
+            }
+            XCTAssertEqual(code, "redirect_forbidden")
+        }
+
+        // 4. 合法范围流正常读取并返回 MIME 类型
+        StreamBoundedURLProtocol.handlerBox.set { req in
+            let resp = HTTPURLResponse(
+                url: req.url!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "text/markdown; charset=utf-8"]
+            )!
+            return (resp, [Data("hello ".utf8), Data("stream".utf8)])
+        }
+
+        let (received, mime) = try await client.fetchStreamFileData(
+            host: host,
+            scopeKey: "/repo",
+            uri: "file:///repo/readme.md",
+            maxBytes: 1024
+        )
+        XCTAssertEqual(String(data: received, encoding: .utf8), "hello stream")
+        XCTAssertEqual(mime, "text/markdown; charset=utf-8")
+    }
+
+    // MARK: - 8. 全量 6 套调色板 WCAG 2.1 AA >= 4.5:1 对比度自动化守卫 (R2 P1-4)
+
+    func testAllSixThemePalettesSatisfyWCAG21AAContrast() throws {
+        for (name, palette) in APTThemePalette.allVerifiedPalettes {
+            let backgrounds = [
+                ("canvas", palette.canvasHex),
+                ("card", palette.cardHex),
+                ("elevated", palette.elevatedHex),
+            ]
+            let foregrounds = [
+                ("textPrimary", palette.textPrimaryHex),
+                ("textSecondary", palette.textSecondaryHex),
+                ("textMuted", palette.textMutedHex),
+                ("accent", palette.accentHex),
+                ("ok", palette.okHex),
+                ("warn", palette.warnHex),
+                ("danger", palette.dangerHex),
+            ]
+
+            for (bgName, bgHex) in backgrounds {
+                for (fgName, fgHex) in foregrounds {
+                    let ratio = try XCTUnwrap(
+                        APTContrastMath.contrastRatio(hexA: fgHex, hexB: bgHex),
+                        "Invalid hex pair in \(name): \(fgName) (\(fgHex)) / \(bgName) (\(bgHex))"
+                    )
+                    XCTAssertGreaterThanOrEqual(
+                        ratio,
+                        4.5,
+                        "WCAG AA contrast violation in \(name): \(fgName) (\(fgHex)) on \(bgName) (\(bgHex)) = \(ratio)"
+                    )
+                }
+            }
+
+            let ctaRatio = try XCTUnwrap(
+                APTContrastMath.contrastRatio(hexA: palette.accentForegroundHex, hexB: palette.accentSolidHex),
+                "Invalid CTA hex pair in \(name)"
+            )
+            XCTAssertGreaterThanOrEqual(
+                ctaRatio,
+                4.5,
+                "WCAG AA CTA contrast violation in \(name): \(palette.accentForegroundHex) on \(palette.accentSolidHex) = \(ctaRatio)"
+            )
+        }
+    }
+}
+
+private final class StreamBoundedURLProtocol: URLProtocol {
+    static let handlerBox = LockedBox<(@Sendable (URLRequest) -> (URLResponse, [Data]))?>(nil)
+    private let stoppedBox = LockedBox<Bool>(false)
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handlerBox.get() else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let (resp, chunks) = handler(request)
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        for chunk in chunks {
+            if stoppedBox.get() {
+                return
+            }
+            client?.urlProtocol(self, didLoad: chunk)
+        }
+        if !stoppedBox.get() {
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    override func stopLoading() {
+        stoppedBox.set(true)
     }
 }

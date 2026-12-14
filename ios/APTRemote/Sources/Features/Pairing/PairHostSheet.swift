@@ -190,7 +190,7 @@ public struct PairHostSheet: View {
                         HStack {
                             Spacer()
                             if isRedeeming {
-                                ProgressView().tint(.white)
+                                ProgressView().tint(theme.accentForeground)
                             } else {
                                 Text("验证并绑定宿主机")
                                     .font(.system(size: 14, weight: .semibold))
@@ -199,7 +199,7 @@ public struct PairHostSheet: View {
                         }
                         .padding(.vertical, 11)
                         .background(RoundedRectangle(cornerRadius: 11).fill(theme.accentSolid))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(theme.accentForeground)
                     }
                     .disabled(isRedeeming || qrRawInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -243,7 +243,7 @@ public struct PairHostSheet: View {
                     HStack {
                         Spacer()
                         if isRedeeming {
-                            ProgressView().tint(.white)
+                            ProgressView().tint(theme.accentForeground)
                         } else {
                             Text("兑换短码并绑定")
                                 .font(.system(size: 14, weight: .semibold))
@@ -252,7 +252,7 @@ public struct PairHostSheet: View {
                     }
                     .padding(.vertical, 11)
                     .background(RoundedRectangle(cornerRadius: 11).fill(theme.accentSolid))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(theme.accentForeground)
                 }
                 .disabled(isRedeeming || manualOriginInput.isEmpty || shortCodeInput.isEmpty)
             }

@@ -168,7 +168,7 @@ public struct TaskCardView: View {
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(theme.textMuted)
                             }
-                            .frame(minHeight: 36)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

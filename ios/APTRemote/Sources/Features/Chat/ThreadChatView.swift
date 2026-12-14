@@ -176,8 +176,8 @@ public struct ThreadChatView: View {
                 LinearGradient(
                     colors: [
                         theme.canvas.opacity(0.0),
-                        theme.canvas.opacity(0.55),
-                        theme.canvas.opacity(0.84)
+                        theme.canvas.opacity(0.42),
+                        theme.canvas.opacity(0.72)
                     ],
                     startPoint: .top,
                     endPoint: .bottom

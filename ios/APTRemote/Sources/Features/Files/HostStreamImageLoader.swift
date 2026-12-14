@@ -159,6 +159,9 @@ public struct ZoomableStreamImageView: View {
     public var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
+                Color(hex: 0x090B10)
+                    .ignoresSafeArea()
+
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
@@ -224,21 +227,27 @@ public struct ZoomableStreamImageView: View {
                 HStack(spacing: 10) {
                     Text("\(Int(image.size.width))×\(Int(image.size.height))")
                         .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(theme.textPrimary)
+                        .foregroundStyle(Color.white)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .frame(minHeight: 40)
-                        .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border)
+                        .aptLiquidGlassCapsule(
+                            fallbackFill: Color(hex: 0x161922),
+                            fallbackBorder: Color.white.opacity(0.22)
+                        )
 
                     Spacer()
 
                     if let savedToast {
                         Text(savedToast)
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(savedIsError ? theme.danger : theme.ok)
+                            .foregroundStyle(savedIsError ? Color(hex: 0xF87171) : Color(hex: 0x4ADE80))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border)
+                            .aptLiquidGlassCapsule(
+                                fallbackFill: Color(hex: 0x161922),
+                                fallbackBorder: Color.white.opacity(0.22)
+                            )
                             .task(id: savedToast) {
                                 try? await Task.sleep(for: .seconds(2.2))
                                 self.savedToast = nil
@@ -260,18 +269,34 @@ public struct ZoomableStreamImageView: View {
                     } label: {
                         Label("保存相册", systemImage: "square.and.arrow.down")
                             .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(theme.textPrimary)
+                            .foregroundStyle(Color.white)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
                             .frame(minHeight: 44)
                             .contentShape(Capsule())
                     }
-                    .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border, interactive: true)
+                    .aptLiquidGlassCapsule(
+                        fallbackFill: Color(hex: 0x161922),
+                        fallbackBorder: Color.white.opacity(0.24),
+                        interactive: true
+                    )
                 }
+                .environment(\.colorScheme, .dark)
                 .padding(.horizontal, 16)
+                .padding(.top, 28)
                 .padding(.bottom, 16)
+                .background(
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.0), Color.black.opacity(0.62)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea(edges: .bottom)
+                    .allowsHitTesting(false)
+                )
             }
         }
+        .preferredColorScheme(.dark)
     }
 
     private func clampOffset(_ proposed: CGSize, scale: CGFloat, viewport: CGSize) -> CGSize {

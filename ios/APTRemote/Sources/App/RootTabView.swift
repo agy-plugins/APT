@@ -90,16 +90,25 @@ public struct RootTabView: View {
                 set: { router.activeStreamingResource = $0 }
             )) { req in
                 if let host = store.hosts.first(where: { $0.id == req.hostId }) {
-                    HostFileStreamSheet(request: req, host: host, store: store) { threadRef in
-                        router.activeStreamingResource = nil
-                        router.openConversationOrThreadReference(
-                            store: store,
-                            hostId: host.id,
-                            scopeKey: req.scopeKey,
-                            coordinatorId: store.activeCoordinatorId ?? "",
-                            reference: threadRef
-                        )
-                    }
+                    HostFileStreamSheet(
+                        request: req,
+                        host: host,
+                        store: store,
+                        onOpenThread: { threadRef in
+                            router.activeStreamingResource = nil
+                            router.openConversationOrThreadReference(
+                                store: store,
+                                hostId: host.id,
+                                scopeKey: req.scopeKey,
+                                coordinatorId: store.activeCoordinatorId ?? "",
+                                reference: threadRef
+                            )
+                        },
+                        onOpenWebURL: { url in
+                            router.activeStreamingResource = nil
+                            router.openExternalWebURL(url)
+                        }
+                    )
                 }
             }
             .sheet(item: Binding(
@@ -190,7 +199,7 @@ public struct RootTabView: View {
             InboxView(store: store, router: router)
                 .navigationTitle("收件箱")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { inboxAndBoardToolbar }
+                .toolbar { inboxToolbar }
                 .navigationDestination(for: AppPushRoute.self) { route in
                     pushDestinationView(for: route)
                 }
@@ -205,11 +214,6 @@ public struct RootTabView: View {
             TasksListView(store: store, router: router)
                 .navigationTitle("任务")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        toolbarHostStatusButton
-                    }
-                }
                 .navigationDestination(for: AppPushRoute.self) { route in
                     pushDestinationView(for: route)
                 }
@@ -224,19 +228,7 @@ public struct RootTabView: View {
             rootCoordinatorChatView
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            router.isHostSwitcherPresented = true
-                        } label: {
-                            Image(systemName: "desktopcomputer")
-                                .overlay(alignment: .bottomTrailing) {
-                                    Circle()
-                                        .fill(activeHostDotColor)
-                                        .frame(width: 7, height: 7)
-                                        .overlay(Circle().stroke(theme.canvas, lineWidth: 1))
-                                        .offset(x: 3, y: 2)
-                                }
-                        }
-                        .accessibilityLabel("切换宿主机终端")
+                        compactHostIconSwitcherButton
                     }
                 }
                 .navigationDestination(for: AppPushRoute.self) { route in
@@ -252,7 +244,7 @@ public struct RootTabView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        toolbarHostStatusButton
+                        compactHostIconSwitcherButton
                     }
                 }
         }
@@ -352,10 +344,7 @@ public struct RootTabView: View {
     }
 
     @ToolbarContentBuilder
-    private var inboxAndBoardToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            toolbarHostStatusButton
-        }
+    private var inboxToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if let host = store.activeHost,
                host.role == .control,
@@ -385,50 +374,20 @@ public struct RootTabView: View {
         }
     }
 
-    private var toolbarHostStatusText: String {
-        if store.showAllHostsSummary {
-            return "全部终端"
-        }
-        let hostName = activeHostSnapshot?.hostName ?? store.activeHost?.name ?? "选择宿主机"
-        switch activeHostSnapshot?.status {
-        case .online:
-            return "\(hostName) 已连接"
-        case .lsOffline:
-            return "\(hostName) 离线"
-        case .syncing:
-            return "\(hostName) 同步中"
-        case .unreachable, .unauthorized, .rateLimited:
-            return "\(hostName) 异常"
-        case nil:
-            return hostName
-        }
-    }
-
-    private var toolbarHostStatusButton: some View {
+    private var compactHostIconSwitcherButton: some View {
         Button {
             router.isHostSwitcherPresented = true
         } label: {
-            HStack(spacing: 6) {
-                LivePulseDot(
-                    color: activeHostDotColor,
-                    isAnimating: activeHostSnapshot?.status == .online,
-                    size: 6
-                )
-                Text(toolbarHostStatusText)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(theme.textPrimary)
-                    .lineLimit(1)
-                if !store.showAllHostsSummary, store.activeHost?.role == .readonly {
-                    Text("只读")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(theme.textSecondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(theme.elevated))
+            Image(systemName: "desktopcomputer")
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(activeHostDotColor)
+                        .frame(width: 7, height: 7)
+                        .overlay(Circle().stroke(theme.canvas, lineWidth: 1))
+                        .offset(x: 3, y: 2)
                 }
-            }
-            .padding(.horizontal, 4)
-            .contentShape(Rectangle())
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("切换宿主机终端")
     }

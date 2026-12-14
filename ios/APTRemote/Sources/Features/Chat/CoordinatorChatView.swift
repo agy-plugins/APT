@@ -233,8 +233,8 @@ public struct CoordinatorChatView: View {
                 LinearGradient(
                     colors: [
                         theme.canvas.opacity(0.0),
-                        theme.canvas.opacity(0.55),
-                        theme.canvas.opacity(0.84)
+                        theme.canvas.opacity(0.42),
+                        theme.canvas.opacity(0.72)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -359,11 +359,11 @@ public struct CoordinatorChatView: View {
                         Task { await viewModel.retryUncertainSendSafely() }
                     } label: {
                         Text("安全重试（复用请求 ID）")
-                            .font(.system(size: 12, weight: .semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(theme.accentSolid))
-                            .foregroundStyle(Color.white)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .background(RoundedRectangle(cornerRadius: 9).fill(theme.accentSolid))
+                            .foregroundStyle(theme.accentForeground)
                     }
                     .buttonStyle(.plain)
                     .disabled(viewModel.isSending)
@@ -372,7 +372,10 @@ public struct CoordinatorChatView: View {
                         Task { await viewModel.loadMessages(refresh: true) }
                     } label: {
                         Text("刷新核对")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .contentShape(RoundedRectangle(cornerRadius: 9))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                             .background(RoundedRectangle(cornerRadius: 8).fill(theme.elevated))

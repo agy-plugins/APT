@@ -47,12 +47,11 @@ public struct HostFilesBrowserSheet: View {
                                 } label: {
                                     Text(root.label)
                                         .font(.system(size: 12.5, weight: isActive ? .semibold : .medium))
-                                        .foregroundStyle(isActive ? Color.white : theme.textPrimary)
+                                        .foregroundStyle(isActive ? theme.accentForeground : theme.textPrimary)
                                         .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                        .frame(minHeight: 36)
+                                        .frame(minHeight: 44)
                                         .background(Capsule().fill(isActive ? theme.accentSolid : theme.elevated))
-                                        .contentShape(Rectangle())
+                                        .contentShape(Capsule())
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -81,10 +80,11 @@ public struct HostFilesBrowserSheet: View {
                                     Task { await loadDirectory(uri: currentUri) }
                                 }
                                 .font(.system(size: 13, weight: .semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 44)
                                 .background(Capsule().fill(theme.accentSolid))
-                                .foregroundStyle(Color.white)
+                                .foregroundStyle(theme.accentForeground)
+                                .contentShape(Capsule())
                             }
                         }
                         .padding(16)
@@ -109,7 +109,7 @@ public struct HostFilesBrowserSheet: View {
                                     Label("返回上级目录", systemImage: "arrow.uturn.backward")
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(theme.accent)
-                                        .frame(minHeight: 40, alignment: .leading)
+                                        .frame(minHeight: 44, alignment: .leading)
                                         .contentShape(Rectangle())
                                 }
                                 .listRowBackground(theme.card)

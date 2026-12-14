@@ -137,7 +137,7 @@ public struct TranscriptRowView: View {
                             }
                         }
                         .foregroundStyle(copiedAssistantText ? theme.ok : theme.textMuted)
-                        .frame(minWidth: 36, minHeight: 36)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -147,7 +147,7 @@ public struct TranscriptRowView: View {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 12))
                             .foregroundStyle(theme.textMuted)
-                            .frame(minWidth: 36, minHeight: 36)
+                            .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel("分享回复")
