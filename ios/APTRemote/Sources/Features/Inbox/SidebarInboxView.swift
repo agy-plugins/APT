@@ -7,6 +7,8 @@ public struct InboxView: View {
     public let router: AppRouter
 
     @State private var selectedProjectScopeFilter: String? = nil
+    @State private var showActiveProjectsSection = true
+    @State private var showWorkingSection = true
     @State private var showSettledSection = false
     @State private var searchText = ""
 
@@ -157,70 +159,81 @@ public struct InboxView: View {
                         }
                     }
 
-                    sectionHeader(
-                        title: "活跃项目与总控",
-                        count: "\(activeProjects.count)",
-                        color: theme.accent
-                    )
+                    collapsibleSectionHeader(
+                        title: "活跃总控",
+                        count: activeProjects.count,
+                        isExpanded: showActiveProjectsSection
+                    ) {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            showActiveProjectsSection.toggle()
+                        }
+                    }
 
-                    if activeProjects.isEmpty {
-                        Text("当前终端暂无活跃运行的总控项目，可在下方「已就绪」中进入项目或新建任务。")
-                            .font(.system(size: 13))
-                            .foregroundStyle(theme.textSecondary)
-                            .padding(.vertical, 6)
-                    } else {
-                        editorialProjectsBlock(activeProjects)
+                    if showActiveProjectsSection {
+                        if activeProjects.isEmpty {
+                            Text("当前终端暂无活跃运行的总控项目，可在下方「Settled」中进入项目。")
+                                .font(.system(size: 13))
+                                .foregroundStyle(theme.textSecondary)
+                                .padding(.vertical, 4)
+                        } else {
+                            editorialProjectsBlock(activeProjects)
+                        }
                     }
 
                     if !workingThreads.isEmpty {
-                        sectionHeader(
-                            title: "进行中 Working",
-                            count: "\(workingThreads.count)",
-                            color: theme.ok
-                        )
-                        VStack(spacing: 0) {
-                            ForEach(Array(workingThreads.enumerated()), id: \.element.id) { idx, item in
-                                Button {
-                                    store.selectScope(
-                                        hostId: item.hostId,
-                                        scopeKey: item.scopeKey,
-                                        coordinatorId: item.coordinatorId
-                                    )
-                                    router.pushThreadDetail(
-                                        hostId: item.hostId,
-                                        scopeKey: item.scopeKey,
-                                        coordinatorId: item.coordinatorId,
-                                        threadId: item.thread.threadId,
-                                        titleHint: item.thread.title.isEmpty ? item.thread.localId : item.thread.title
-                                    )
-                                } label: {
-                                    workingThreadRow(item)
-                                }
-                                .buttonStyle(.plain)
+                        collapsibleSectionHeader(
+                            title: "Working",
+                            count: workingThreads.count,
+                            isExpanded: showWorkingSection
+                        ) {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                showWorkingSection.toggle()
+                            }
+                        }
 
-                                if idx < workingThreads.count - 1 {
-                                    Divider().background(theme.border)
+                        if showWorkingSection {
+                            VStack(spacing: 0) {
+                                ForEach(Array(workingThreads.enumerated()), id: \.element.id) { idx, item in
+                                    Button {
+                                        store.selectScope(
+                                            hostId: item.hostId,
+                                            scopeKey: item.scopeKey,
+                                            coordinatorId: item.coordinatorId
+                                        )
+                                        router.pushThreadDetail(
+                                            hostId: item.hostId,
+                                            scopeKey: item.scopeKey,
+                                            coordinatorId: item.coordinatorId,
+                                            threadId: item.thread.threadId,
+                                            titleHint: item.thread.title.isEmpty ? item.thread.localId : item.thread.title
+                                        )
+                                    } label: {
+                                        workingThreadRow(item)
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if idx < workingThreads.count - 1 {
+                                        APTHairlineDivider(leadingInset: 42)
+                                    }
                                 }
                             }
                         }
                     }
 
                     if !settledProjects.isEmpty {
-                        DisclosureGroup(isExpanded: $showSettledSection) {
-                            editorialProjectsBlock(settledProjects)
-                                .padding(.top, 4)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text("已就绪 Settled")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(theme.textSecondary)
-                                Text("\(settledProjects.count)")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(theme.textMuted)
+                        collapsibleSectionHeader(
+                            title: "Settled",
+                            count: settledProjects.count,
+                            isExpanded: showSettledSection
+                        ) {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                showSettledSection.toggle()
                             }
                         }
-                        .tint(theme.textSecondary)
-                        .padding(.top, 4)
+
+                        if showSettledSection {
+                            editorialProjectsBlock(settledProjects)
+                        }
                     }
                 }
             }
@@ -319,12 +332,12 @@ public struct InboxView: View {
                         projectName: item.project.projectName
                     )
                 } label: {
-                    ThreadInboxRowView(item: item, showsHostSubtitle: store.showAllHostsSummary || store.hosts.count > 1)
+                    ThreadInboxRowView(item: item, showsHostSubtitle: store.showAllHostsSummary)
                 }
                 .buttonStyle(.plain)
 
                 if idx < items.count - 1 {
-                    Divider().background(theme.border)
+                    APTHairlineDivider(leadingInset: 42)
                 }
             }
         }
@@ -463,5 +476,32 @@ public struct InboxView: View {
                 .foregroundStyle(theme.textMuted)
         }
         .padding(.top, 4)
+    }
+
+    private func collapsibleSectionHeader(
+        title: String,
+        count: Int,
+        isExpanded: Bool,
+        onToggle: @escaping () -> Void
+    ) -> some View {
+        Button(action: onToggle) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                Text("\(count)")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.textMuted)
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.textMuted)
+            }
+            .frame(minHeight: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 2)
     }
 }

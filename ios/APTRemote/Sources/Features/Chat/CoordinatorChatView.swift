@@ -10,7 +10,6 @@ public struct CoordinatorChatView: View {
     public let projectName: String
     public let store: MultiHostStore
     public let router: AppRouter
-    public let showsFloatingDockInset: Bool
 
     @State private var viewModel: CoordinatorChatViewModel
     @State private var isWaitingDetailPresented = false
@@ -21,8 +20,7 @@ public struct CoordinatorChatView: View {
         coordinatorId: String,
         projectName: String,
         store: MultiHostStore,
-        router: AppRouter,
-        showsFloatingDockInset: Bool = false
+        router: AppRouter
     ) {
         self.host = host
         self.scopeKey = scopeKey
@@ -30,7 +28,6 @@ public struct CoordinatorChatView: View {
         self.projectName = projectName
         self.store = store
         self.router = router
-        self.showsFloatingDockInset = showsFloatingDockInset
         let initLs = store.snapshotsByHostId[host.id]?.lsOnline ?? true
         self._viewModel = State(
             initialValue: CoordinatorChatViewModel(
@@ -78,116 +75,120 @@ public struct CoordinatorChatView: View {
 
     private var composerPlaceholder: String {
         if !viewModel.isControlRole {
-            return "只读观战模式：不支持向总控发送消息"
+            return "只读观战模式"
         }
         if viewModel.waitingForUserLocked {
-            return "总控正在等待桌面端审批（已锁定输入）"
+            return "等待桌面审批中"
         }
         if !viewModel.lsOnline {
-            return "桌面端 Antigravity 离线（可派发 Codex / Claude 线程）"
+            return "桌面端离线 / 可派发线程"
         }
         return "Ask anything..."
     }
 
+    private var headerSubtitleText: String {
+        if !viewModel.isControlRole {
+            return "\(host.name) / 只读观战"
+        }
+        if viewModel.waitingForUserLocked {
+            return "\(host.name) / 等待桌面审批"
+        }
+        return "\(host.name) / \(viewModel.lsOnline ? "在线" : "桌面端离线")"
+    }
+
     public var body: some View {
-        VStack(spacing: 0) {
-            CoordinatorStateBanner(
-                hostName: host.name,
-                lsOnline: viewModel.lsOnline,
-                waitingForUserLocked: viewModel.waitingForUserLocked,
-                isControlRole: viewModel.isControlRole,
-                isCanceling: viewModel.isCanceling,
-                onShowWaitingDetail: { isWaitingDetailPresented = true },
-                onEmergencyCancel: {
-                    Task { await viewModel.emergencyCancel() }
-                }
-            )
-            .padding(.horizontal, 14)
-            .padding(.top, 6)
-
-            if let uncertain = viewModel.uncertainSendState {
-                uncertainSendCard(uncertain)
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
-            }
-
-            if let statusMsg = viewModel.statusMessage {
-                APTSectionCard(padding: 10, borderColor: theme.accent.opacity(0.35), background: theme.accentSoft) {
-                    Text(statusMsg)
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.textPrimary)
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-            }
-
-            if let errMsg = viewModel.errorMessage {
-                APTSectionCard(padding: 10, borderColor: theme.danger.opacity(0.4), background: theme.dangerSoft) {
-                    Text(errMsg)
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.danger)
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-            }
-
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        if viewModel.items.isEmpty && !viewModel.isLoading {
-                            APTSectionCard(padding: 16) {
-                                Text("暂无总控对话记录，您可以在下方输入指令、附加图片/文件或派发隔离线程。")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(theme.textSecondary)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if !viewModel.lsOnline || viewModel.waitingForUserLocked {
+                        CoordinatorStateBanner(
+                            hostName: host.name,
+                            lsOnline: viewModel.lsOnline,
+                            waitingForUserLocked: viewModel.waitingForUserLocked,
+                            isControlRole: viewModel.isControlRole,
+                            isCanceling: viewModel.isCanceling,
+                            onShowWaitingDetail: { isWaitingDetailPresented = true },
+                            onEmergencyCancel: {
+                                Task { await viewModel.emergencyCancel() }
                             }
-                        } else {
-                            ForEach(viewModel.items) { item in
-                                TranscriptRowView(
-                                    item: item,
-                                    host: host,
-                                    scopeKey: scopeKey,
-                                    store: store,
-                                    onOpenFile: { uri, label, category in
-                                        router.openStreamingResource(
-                                            hostId: host.id,
-                                            scopeKey: scopeKey,
-                                            uri: uri,
-                                            displayName: label,
-                                            categoryHint: category
-                                        )
-                                    },
-                                    onOpenThread: { ref in
-                                        router.openConversationOrThreadReference(
-                                            store: store,
-                                            hostId: host.id,
-                                            scopeKey: scopeKey,
-                                            coordinatorId: coordinatorId,
-                                            reference: ref
-                                        )
-                                    },
-                                    onOpenWebURL: { url in
-                                        router.externalSafariURL = url
-                                    }
-                                )
-                                .id(item.id)
-                            }
+                        )
+                    }
+
+                    if let uncertain = viewModel.uncertainSendState {
+                        uncertainSendCard(uncertain)
+                    }
+
+                    if let statusMsg = viewModel.statusMessage {
+                        APTSectionCard(padding: 10, borderColor: theme.accent.opacity(0.35), background: theme.accentSoft) {
+                            Text(statusMsg)
+                                .font(.system(size: 12))
+                                .foregroundStyle(theme.textPrimary)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                }
-                .onChange(of: viewModel.items.count) { _, _ in
-                    if let lastId = viewModel.items.last?.id {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(lastId, anchor: .bottom)
+
+                    if let errMsg = viewModel.errorMessage {
+                        APTSectionCard(padding: 10, borderColor: theme.danger.opacity(0.4), background: theme.dangerSoft) {
+                            Text(errMsg)
+                                .font(.system(size: 12))
+                                .foregroundStyle(theme.danger)
+                        }
+                    }
+
+                    if viewModel.items.isEmpty && !viewModel.isLoading {
+                        APTSectionCard(padding: 16) {
+                            Text("暂无总控对话记录，您可以在下方输入指令、附加图片/文件或派发隔离线程。")
+                                .font(.system(size: 13))
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                    } else {
+                        ForEach(viewModel.items) { item in
+                            TranscriptRowView(
+                                item: item,
+                                host: host,
+                                scopeKey: scopeKey,
+                                store: store,
+                                onOpenFile: { uri, label, category in
+                                    router.openStreamingResource(
+                                        hostId: host.id,
+                                        scopeKey: scopeKey,
+                                        uri: uri,
+                                        displayName: label,
+                                        categoryHint: category
+                                    )
+                                },
+                                onOpenThread: { ref in
+                                    router.openConversationOrThreadReference(
+                                        store: store,
+                                        hostId: host.id,
+                                        scopeKey: scopeKey,
+                                        coordinatorId: coordinatorId,
+                                        reference: ref
+                                    )
+                                },
+                                onOpenWebURL: { url in
+                                    router.openExternalWebURL(url)
+                                }
+                            )
+                            .id(item.id)
                         }
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
-            .refreshable {
-                await viewModel.loadMessages(refresh: true)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: viewModel.items.count) { _, _ in
+                if let lastId = viewModel.items.last?.id {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo(lastId, anchor: .bottom)
+                    }
+                }
             }
-
+        }
+        .refreshable {
+            await viewModel.loadMessages(refresh: true)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             LiquidGlassComposerView(
                 text: $viewModel.composerText,
                 selectedSlash: $viewModel.selectedSlashCommand,
@@ -226,12 +227,23 @@ public struct CoordinatorChatView: View {
                 }
             )
             .padding(.horizontal, 12)
-            .padding(.top, 6)
+            .padding(.top, 8)
             .padding(.bottom, 8)
+            .background(
+                LinearGradient(
+                    colors: [
+                        theme.canvas.opacity(0.0),
+                        theme.canvas.opacity(0.55),
+                        theme.canvas.opacity(0.84)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea(edges: .bottom)
+            )
         }
         .background(theme.canvas.ignoresSafeArea())
-        .navigationTitle(projectName)
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(APTChatNavHeaderModifier(title: projectName, subtitle: headerSubtitleText))
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if viewModel.liveState.isRunning && viewModel.isControlRole && viewModel.lsOnline {
@@ -297,22 +309,28 @@ public struct CoordinatorChatView: View {
                 List {
                     Section("实时状态") {
                         LabeledContent("RunState", value: viewModel.liveState.runState.isEmpty ? "RUN_STATE_WAITING_FOR_USER" : viewModel.liveState.runState)
+                            .listRowBackground(theme.card)
                         if let stepTitle = viewModel.liveState.currentStepTitle, !stepTitle.isEmpty {
                             LabeledContent("当前步骤", value: stepTitle)
+                                .listRowBackground(theme.card)
                         }
                         if let tool = viewModel.liveState.activeToolLabel, !tool.isEmpty {
                             LabeledContent("活跃工具", value: tool)
+                                .listRowBackground(theme.card)
                         }
                         if !viewModel.activeActivity.isEmpty {
                             LabeledContent("活动提示", value: viewModel.activeActivity)
+                                .listRowBackground(theme.card)
                         }
                     }
                     Section {
                         Text("此状态通常来自桌面端 IDE 中的文件写入审批、命令确认或用户提问；请在宿主机桌面端完成确认，或使用上方「紧急取消」。")
                             .font(.system(size: 13))
                             .foregroundStyle(theme.textSecondary)
+                            .listRowBackground(theme.card)
                     }
                 }
+                .aptThemedListSurface(theme)
                 .navigationTitle("等待桌面端审批详情")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -365,5 +383,47 @@ public struct CoordinatorChatView: View {
                 }
             }
         }
+    }
+}
+
+private struct APTChatNavHeaderModifier: ViewModifier {
+    @Environment(\.aptTheme) private var theme
+    let title: String
+    let subtitle: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content
+                .navigationTitle(title)
+                .navigationSubtitle(subtitle)
+                .navigationBarTitleDisplayMode(.inline)
+        } else {
+            legacyHeader(content)
+        }
+        #else
+        legacyHeader(content)
+        #endif
+    }
+
+    private func legacyHeader(_ content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(title)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
     }
 }

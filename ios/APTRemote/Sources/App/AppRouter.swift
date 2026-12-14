@@ -324,6 +324,14 @@ public final class AppRouter {
         dispatchSheetContext = context
     }
 
+    public func openExternalWebURL(_ url: URL) {
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return
+        }
+        externalSafariURL = url
+    }
+
     public func openConversationOrThreadReference(
         store: MultiHostStore,
         hostId: UUID,

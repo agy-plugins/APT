@@ -16,7 +16,6 @@ public struct HostFilesBrowserSheet: View {
     @State private var response: FilesListResponse?
     @State private var isLoading = false
     @State private var errorMessage: String?
-    @State private var previewTarget: StreamingResourceRequest?
 
     public init(
         host: HostProfile,
@@ -47,11 +46,13 @@ public struct HostFilesBrowserSheet: View {
                                     Task { await loadDirectory(uri: root.uri) }
                                 } label: {
                                     Text(root.label)
-                                        .font(.system(size: 12, weight: isActive ? .semibold : .medium))
+                                        .font(.system(size: 12.5, weight: isActive ? .semibold : .medium))
                                         .foregroundStyle(isActive ? Color.white : theme.textPrimary)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .frame(minHeight: 36)
                                         .background(Capsule().fill(isActive ? theme.accentSolid : theme.elevated))
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -59,7 +60,7 @@ public struct HostFilesBrowserSheet: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                     }
-                    Divider().background(theme.border)
+                    APTHairlineDivider()
                 }
 
                 if isLoading && response == nil {
@@ -99,6 +100,7 @@ public struct HostFilesBrowserSheet: View {
                                     .foregroundStyle(theme.textSecondary)
                                     .lineLimit(2)
                             }
+                            .listRowBackground(theme.card)
 
                             if let parent = resp.parentUri {
                                 Button {
@@ -107,7 +109,10 @@ public struct HostFilesBrowserSheet: View {
                                     Label("返回上级目录", systemImage: "arrow.uturn.backward")
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(theme.accent)
+                                        .frame(minHeight: 40, alignment: .leading)
+                                        .contentShape(Rectangle())
                                 }
+                                .listRowBackground(theme.card)
                             }
                         }
 
@@ -122,7 +127,7 @@ public struct HostFilesBrowserSheet: View {
                                         if entry.isDirectory {
                                             Task { await loadDirectory(uri: entry.uri) }
                                         } else {
-                                            previewTarget = StreamingResourceRequest(
+                                            let req = StreamingResourceRequest(
                                                 hostId: host.id,
                                                 scopeKey: scopeKey,
                                                 uri: entry.uri,
@@ -130,16 +135,20 @@ public struct HostFilesBrowserSheet: View {
                                                 mimeTypeHint: entry.mimeType,
                                                 categoryHint: entry.resolvedCategory
                                             )
+                                            onSelectFile(req)
                                         }
                                     } label: {
                                         fileEntryRow(entry)
                                     }
                                     .buttonStyle(.plain)
+                                    .listRowBackground(theme.card)
                                 }
                             }
                         }
+                        .listRowBackground(theme.card)
                     }
                     .listStyle(.insetGrouped)
+                    .aptThemedListSurface(theme)
                 }
             }
             .background(theme.canvas.ignoresSafeArea())
@@ -161,9 +170,6 @@ public struct HostFilesBrowserSheet: View {
         }
         .task {
             await loadDirectory(uri: currentUri)
-        }
-        .sheet(item: $previewTarget) { target in
-            HostFileStreamSheet(request: target, host: host, store: store)
         }
     }
 
@@ -201,10 +207,11 @@ public struct HostFilesBrowserSheet: View {
 
             Spacer()
 
-            Image(systemName: entry.isDirectory ? "chevron.right" : "play.circle")
+            Image(systemName: (!entry.isDirectory && (cat == .video || cat == .audio)) ? "play.circle" : "chevron.right")
                 .font(.system(size: 13))
                 .foregroundStyle(theme.textMuted)
         }
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
 

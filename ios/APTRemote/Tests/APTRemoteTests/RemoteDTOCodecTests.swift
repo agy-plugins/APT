@@ -398,6 +398,29 @@ final class RemoteDTOCodecTests: XCTestCase {
         XCTAssertTrue(advResp.ok)
         XCTAssertEqual(advResp.sentCount, 1)
     }
+
+    func testRemoteSideThreadAndAttachmentRoundTripCodable() throws {
+        // 验证 RemoteSideThreadDTO（含 displayId 别名 CodingKey）完整支持 Encode 与 Decode 往返
+        let legacyAliasJSON = #"{"threadId":"t-9","displayId":"thr-009","conversationId":"conv-9","title":"渲染检查","status":"running","engine":"codex"}"#
+        let decoded = try decoder.decode(RemoteSideThreadDTO.self, from: Data(legacyAliasJSON.utf8))
+        XCTAssertEqual(decoded.threadId, "t-9")
+        XCTAssertEqual(decoded.localId, "thr-009")
+        XCTAssertEqual(decoded.conversationId, "conv-9")
+
+        let encodedData = try JSONEncoder().encode(decoded)
+        let redecoded = try decoder.decode(RemoteSideThreadDTO.self, from: encodedData)
+        XCTAssertEqual(redecoded, decoded)
+
+        let att = RemoteMessageAttachmentDTO(
+            name: "shot.png",
+            mimeType: "image/png",
+            uri: "file:///C:/repo/shot.png",
+            category: "image"
+        )
+        let attData = try JSONEncoder().encode(att)
+        let redecodedAtt = try decoder.decode(RemoteMessageAttachmentDTO.self, from: attData)
+        XCTAssertEqual(redecodedAtt, att)
+    }
 }
 
 private final class NonHTTPResponseURLProtocol: URLProtocol {

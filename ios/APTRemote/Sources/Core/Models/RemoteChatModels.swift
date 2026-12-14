@@ -87,6 +87,16 @@ public struct RemoteSideThreadDTO: Codable, Sendable, Identifiable, Equatable {
         self.status = try c.decodeIfPresent(String.self, forKey: .status) ?? "idle"
         self.engine = try c.decodeIfPresent(String.self, forKey: .engine) ?? "antigravity"
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(threadId, forKey: .threadId)
+        try c.encode(localId, forKey: .localId)
+        try c.encode(conversationId, forKey: .conversationId)
+        try c.encode(title, forKey: .title)
+        try c.encode(status, forKey: .status)
+        try c.encode(engine, forKey: .engine)
+    }
 }
 
 /// 铁律：严禁定义 customAgentSpec / model / reasoningEffort / effort / cascadeConfig 等越权字段

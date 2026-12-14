@@ -359,7 +359,7 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
         XCTAssertTrue((threadVM.errorMessage ?? "").contains("升级桌面端 APT 插件"))
     }
 
-    // MARK: - 5. HostFileStreamURLBuilder + AVURLAsset Header 零令牌泄漏构造
+    // MARK: - 5. HostFileStreamURLBuilder + AVAssetResourceLoaderDelegate 零令牌泄漏与 Redirect 防护
 
     func testHostFileStreamURLAndAVURLAssetKeepTokenStrictlyInHeaders() throws {
         let hostId = UUID()
@@ -373,23 +373,90 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
             uri: "file:///C:/repo/final_2k_preview.mp4"
         )
         XCTAssertEqual(streamURL.path, "/_r/api/v1/files/stream")
-        XCTAssertFalse(streamURL.absoluteString.contains("aptr_"), "Stream URL query/path must NEVER contain plaintext token")
+        XCTAssertFalse(streamURL.absoluteString.contains(secretToken), "Stream URL query/path must NEVER contain plaintext token")
 
-        let asset = try HostFileStreamURLBuilder.makeAVURLAsset(
+        // 包含 "aptr_" 的合法文件名不应被 assertNoTokenLeak 误杀
+        let benignFileURL = try HostFileStreamURLBuilder.buildStreamURL(
+            host: host,
+            scopeKey: "/repo/apt",
+            uri: "file:///C:/repo/aptr_notes.md"
+        )
+        HostFileStreamURLBuilder.assertNoTokenLeak(in: benignFileURL, token: secretToken)
+
+        let (asset, loader) = try HostFileStreamURLBuilder.makeAuthenticatedAVURLAsset(
             host: host,
             scopeKey: "/repo/apt",
             uri: "file:///C:/repo/final_2k_preview.mp4",
+            mimeTypeHint: "video/mp4",
             tokenVault: vault
         )
-        XCTAssertEqual(asset.url, streamURL)
-        XCTAssertFalse(asset.url.absoluteString.contains("aptr_"))
+        defer { loader.invalidate() }
+        XCTAssertEqual(asset.url.scheme, HostFileStreamURLBuilder.customStreamHTTPSScheme)
+        XCTAssertFalse(asset.url.absoluteString.contains(secretToken))
+        XCTAssertTrue(asset.resourceLoader.delegate === loader)
+        XCTAssertEqual(HostFileStreamURLBuilder.resolveOriginalURL(from: asset.url), streamURL)
+
+        XCTAssertEqual(AuthenticatedAVAssetResourceLoader.parseTotalLength(fromContentRange: "bytes 0-1/1048576"), 1_048_576)
+        XCTAssertNil(AuthenticatedAVAssetResourceLoader.parseTotalLength(fromContentRange: "bytes 0-1/*"))
 
         let listURL = try HostFileStreamURLBuilder.buildListURL(host: host, scopeKey: "/repo/apt", uri: nil)
         XCTAssertEqual(listURL.path, "/_r/api/v1/files/list")
-        XCTAssertFalse(listURL.absoluteString.contains("aptr_"))
+        XCTAssertFalse(listURL.absoluteString.contains(secretToken))
 
         let headers = HostFileStreamURLBuilder.buildAuthHeaders(token: secretToken)
         XCTAssertEqual(headers["Authorization"], "Bearer \(secretToken)")
         XCTAssertEqual(headers["X-APT-Remote-Client"], "ios")
+    }
+
+    // MARK: - 6. R1 安全与校验加固门禁（非 http(s) 拦截 / 原子附件校验 / 表格内联胶囊 / >4MB 预检）
+
+    func testR1SecurityAndValidationFixes() throws {
+        // 1. 非 http(s) 链接绝不产出外部 .link，也不写入 AppRouter.externalSafariURL
+        let dangerMD = ##"参考 [目录](#toc)、[本地说明](README.md) 与 [危险协议](javascript:alert(1)) 以及 [官网](https://example.com/docs)"##
+        let parsedDanger = MarkdownBlockParser.parse(dangerMD)
+        guard case .paragraph(let inlines) = parsedDanger.first else {
+            return XCTFail("Expected paragraph block")
+        }
+        let externalLinks = inlines.compactMap { item -> String? in
+            if case .link(_, let url) = item { return url }
+            return nil
+        }
+        XCTAssertEqual(externalLinks, ["https://example.com/docs"])
+
+        let router = AppRouter()
+        router.openExternalWebURL(try XCTUnwrap(URL(string: "javascript:alert(1)")))
+        XCTAssertNil(router.externalSafariURL)
+        router.openExternalWebURL(try XCTUnwrap(URL(string: "mailto:test@example.com")))
+        XCTAssertNil(router.externalSafariURL)
+        let safeURL = try XCTUnwrap(URL(string: "https://example.com/docs"))
+        router.openExternalWebURL(safeURL)
+        XCTAssertEqual(router.externalSafariURL, safeURL)
+
+        // 2. GFM 表格单元格内必须保留 .fileChip / .threadRefChip 可点击实体
+        let tableMD = ##"""
+        | 产物 | 线程 |
+        | :--- | :--- |
+        | [schema.sql](file:///repo/schema.sql) | thr-1014 |
+        """##
+        let tableBlocks = MarkdownBlockParser.parse(tableMD)
+        guard case .table(_, _, let rows) = tableBlocks.first, let row0 = rows.first else {
+            return XCTFail("Expected GFM table with 1 row")
+        }
+        XCTAssertTrue(row0[0].contains { if case .fileChip = $0 { return true }; return false })
+        XCTAssertTrue(row0[1].contains { if case .threadRefChip("thr-1014") = $0 { return true }; return false })
+
+        // 3. 原子校验追加附件：超限失败时不污染已有列表
+        let fiveDrafts = (1...5).map { i in
+            DraftAttachment(name: "item-\(i).txt", mimeType: "text/plain", rawData: Data("ok".utf8))
+        }
+        let extraDraft = DraftAttachment(name: "item-6.txt", mimeType: "text/plain", rawData: Data("overflow".utf8))
+        XCTAssertThrowsError(try AttachmentPayloadBuilder.appendValidatedDraft(extraDraft, to: fiveDrafts))
+
+        // 4. prepareFileDraft 在读入 Data 前预检 fileSizeKey，>4MB 普通文件立即报错
+        let bigTempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("apt-oversize-\(UUID().uuidString).log")
+        FileManager.default.createFile(atPath: bigTempURL.path, contents: Data(count: 4 * 1024 * 1024 + 512))
+        defer { try? FileManager.default.removeItem(at: bigTempURL) }
+        XCTAssertThrowsError(try AttachmentPayloadBuilder.prepareFileDraft(from: bigTempURL))
     }
 }

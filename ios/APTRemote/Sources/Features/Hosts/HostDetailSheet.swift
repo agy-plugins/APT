@@ -44,6 +44,7 @@ public struct HostDetailSheet: View {
                         LabeledContent("最近延迟", value: "\(lat) ms")
                     }
                 }
+                .listRowBackground(theme.card)
 
                 Section("重命名备注") {
                     HStack {
@@ -54,6 +55,7 @@ public struct HostDetailSheet: View {
                         .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
+                .listRowBackground(theme.card)
 
                 if snapshot?.status == .unauthorized || store.unauthorizedHostIds.contains(host.id) {
                     Section {
@@ -67,6 +69,7 @@ public struct HostDetailSheet: View {
                                 .foregroundStyle(theme.warn)
                         }
                     }
+                    .listRowBackground(theme.card)
                 }
 
                 Section("已授权设备") {
@@ -111,6 +114,7 @@ public struct HostDetailSheet: View {
                         }
                     }
                 }
+                .listRowBackground(theme.card)
 
                 Section("凭证与注销") {
                     Button(role: .destructive) {
@@ -143,7 +147,9 @@ public struct HostDetailSheet: View {
                         Label("仅从本地移除宿主机配置", systemImage: "trash")
                     }
                 }
+                .listRowBackground(theme.card)
             }
+            .aptThemedListSurface(theme)
             .navigationTitle("宿主机管理")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

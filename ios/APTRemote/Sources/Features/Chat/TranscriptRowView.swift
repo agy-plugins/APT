@@ -118,7 +118,7 @@ public struct TranscriptRowView: View {
 
             // Reference Screenshot 1 clean footer action bar
             if let raw = item.text, !raw.isEmpty {
-                HStack(spacing: 14) {
+                HStack(spacing: 6) {
                     Button {
                         UIPasteboard.general.string = raw
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -128,33 +128,39 @@ public struct TranscriptRowView: View {
                             copiedAssistantText = false
                         }
                     } label: {
-                        HStack(spacing: 3) {
+                        HStack(spacing: 4) {
                             Image(systemName: copiedAssistantText ? "checkmark" : "doc.on.doc")
-                                .font(.system(size: 11.5))
+                                .font(.system(size: 12))
                             if copiedAssistantText {
                                 Text("已复制")
-                                    .font(.system(size: 11))
+                                    .font(.system(size: 11.5))
                             }
                         }
                         .foregroundStyle(copiedAssistantText ? theme.ok : theme.textMuted)
+                        .frame(minWidth: 36, minHeight: 36)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("复制回复")
 
                     ShareLink(item: raw) {
                         Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 12))
                             .foregroundStyle(theme.textMuted)
+                            .frame(minWidth: 36, minHeight: 36)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("分享回复")
 
                     if let formattedTime = formattedShortTime(item.createdAt) {
                         Text(formattedTime)
-                            .font(.system(size: 11))
+                            .font(.system(size: 11.5))
                             .foregroundStyle(theme.textMuted)
+                            .padding(.leading, 4)
                     }
 
                     Spacer()
                 }
-                .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -367,15 +373,27 @@ public struct TranscriptRowView: View {
         }
     }
 
+    private static let isoWithFractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    private static let isoStandard: ISO8601DateFormatter = {
+        ISO8601DateFormatter()
+    }()
+
+    private static let hourMinuteFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
     private func formattedShortTime(_ raw: String?) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = iso.date(from: raw) ?? ISO8601DateFormatter().date(from: raw) else {
+        guard let date = Self.isoWithFractional.date(from: raw) ?? Self.isoStandard.date(from: raw) else {
             return nil
         }
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm"
-        return fmt.string(from: date)
+        return Self.hourMinuteFormatter.string(from: date)
     }
 }

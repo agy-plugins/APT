@@ -98,11 +98,9 @@ public struct LiquidGlassComposerView: View {
         }
         .sheet(isPresented: $isCameraPresented) {
             CameraCapturePicker(
-                onImageCaptured: { image in
+                onImageCaptured: { data in
                     isCameraPresented = false
-                    if let data = image.jpegData(compressionQuality: 0.88) {
-                        appendPreparedImage(data: data, name: "camera_\(Int(Date().timeIntervalSince1970)).jpg")
-                    }
+                    appendPreparedImage(data: data, name: "camera_\(Int(Date().timeIntervalSince1970)).jpg")
                 },
                 onCancel: {
                     isCameraPresented = false
@@ -115,7 +113,12 @@ public struct LiquidGlassComposerView: View {
             allowedContentTypes: [.pdf, .plainText, .sourceCode, .json, .data, .image, .movie],
             allowsMultipleSelection: true
         ) { result in
-            handleImportedFiles(result)
+            switch result {
+            case .failure(let err):
+                onAttachmentError("选取文件失败：\(err.localizedDescription)")
+            case .success(let urls):
+                Task { await importFiles(urls) }
+            }
         }
         .alert("当前设备不支持相机拍照", isPresented: $isCameraUnavailableAlert) {
             Button("从相册选择") { isPhotosPickerPresented = true }
@@ -153,32 +156,36 @@ public struct LiquidGlassComposerView: View {
                                         .font(.system(size: 12, weight: .medium))
                                         .foregroundStyle(theme.textPrimary)
                                         .lineLimit(1)
-                                        .frame(maxWidth: 120, alignment: .leading)
+                                        .frame(maxWidth: 140, alignment: .leading)
                                 }
                             }
-                            .padding(.vertical, 3)
+                            .frame(minHeight: 36)
+                            .padding(.horizontal, 4)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
 
-                if isControlRole && showSlashCommands {
-                    ForEach([LeadingSlashCommand.goal, .plan, .grillMe]) { cmd in
-                        let isActive = selectedSlash == cmd
-                        Button {
-                            selectedSlash = isActive ? .none : cmd
-                        } label: {
-                            Text(cmd.badgeLabel)
+                if isControlRole && showSlashCommands && selectedSlash != .none {
+                    Button {
+                        selectedSlash = .none
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(selectedSlash.badgeLabel)
                                 .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(isActive ? Color.white : theme.textSecondary)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4)
-                                .background(Capsule().fill(isActive ? theme.accentSolid : theme.elevated))
-                                .overlay(Capsule().strokeBorder(theme.border, lineWidth: 0.75))
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9.5, weight: .bold))
                         }
-                        .buttonStyle(.plain)
-                        .disabled(inputDisabled)
+                        .foregroundStyle(theme.accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .frame(minHeight: 32)
+                        .background(Capsule().fill(theme.accentSoft))
+                        .contentShape(Capsule())
                     }
+                    .buttonStyle(.plain)
+                    .disabled(inputDisabled)
                 }
             }
             .padding(.horizontal, 4)
@@ -232,13 +239,15 @@ public struct LiquidGlassComposerView: View {
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 16))
-                                .foregroundStyle(Color.white, Color.black.opacity(0.72))
+                                .foregroundStyle(Color.white, Color.black.opacity(0.75))
+                                .padding(10)
+                                .contentShape(Circle())
                         }
-                        .offset(x: 5, y: -5)
+                        .offset(x: 15, y: -15)
                         .accessibilityLabel("移除附件 \(att.name)")
                     }
-                    .padding(.top, 5)
-                    .padding(.trailing, 5)
+                    .padding(.top, 6)
+                    .padding(.trailing, 6)
                 }
             }
             .padding(.horizontal, 4)
@@ -246,7 +255,7 @@ public struct LiquidGlassComposerView: View {
     }
 
     private var composerCapsule: some View {
-        HStack(alignment: .bottom, spacing: 8) {
+        HStack(alignment: .bottom, spacing: 4) {
             if isControlRole {
                 Menu {
                     Button {
@@ -281,6 +290,27 @@ public struct LiquidGlassComposerView: View {
                         Label("选取文件 / PDF / 代码", systemImage: "doc.badge.plus")
                     }
 
+                    if showSlashCommands {
+                        Menu {
+                            ForEach([LeadingSlashCommand.goal, .plan, .grillMe]) { cmd in
+                                Button {
+                                    selectedSlash = (selectedSlash == cmd) ? .none : cmd
+                                } label: {
+                                    if selectedSlash == cmd {
+                                        Label(cmd.badgeLabel, systemImage: "checkmark")
+                                    } else {
+                                        Text(cmd.badgeLabel)
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label(
+                                selectedSlash == .none ? "斜杠模式 (/goal, /plan)" : "模式：\(selectedSlash.badgeLabel)",
+                                systemImage: "command"
+                            )
+                        }
+                    }
+
                     if let onDispatchThread {
                         Divider()
                         Button(action: onDispatchThread) {
@@ -289,21 +319,22 @@ public struct LiquidGlassComposerView: View {
                     }
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 17, weight: .medium))
+                        .font(.system(size: 18, weight: .regular))
                         .foregroundStyle(theme.textPrimary)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(theme.elevated.opacity(0.65)))
+                        .frame(minWidth: 42, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .disabled(inputDisabled || isSending)
-                .accessibilityLabel("添加附件或派发线程")
+                .accessibilityLabel("添加附件、斜杠模式或派发线程")
             }
 
             TextField(sendDisabledReason ?? placeholder, text: $text, axis: .vertical)
                 .lineLimit(1...5)
-                .font(.system(size: 15))
+                .font(.system(size: 15.5))
                 .foregroundStyle(theme.textPrimary)
                 .disabled(!isControlRole || inputDisabled)
-                .padding(.vertical, 6)
+                .padding(.vertical, 9)
+                .frame(minHeight: 44)
 
             Button(action: onSend) {
                 ZStack {
@@ -320,15 +351,17 @@ public struct LiquidGlassComposerView: View {
                             .foregroundStyle(sendDisabled ? theme.textMuted : Color.white)
                     }
                 }
+                .frame(minWidth: 42, minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(sendDisabled)
             .accessibilityLabel("发送消息")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
         .aptLiquidGlassRoundedRect(
-            cornerRadius: 25,
+            cornerRadius: 26,
             fallbackFill: theme.card,
             fallbackBorder: theme.strongBorder
         )
@@ -361,30 +394,26 @@ public struct LiquidGlassComposerView: View {
         }
     }
 
-    private func handleImportedFiles(_ result: Result<[URL], Error>) {
-        switch result {
-        case .failure(let err):
-            onAttachmentError("选取文件失败：\(err.localizedDescription)")
-        case .success(let urls):
-            var working = attachments
-            for url in urls {
-                do {
-                    let draft = try AttachmentPayloadBuilder.prepareFileDraft(from: url)
-                    working.append(draft)
-                    try AttachmentPayloadBuilder.validateDrafts(working)
-                } catch {
-                    onAttachmentError(error.localizedDescription)
-                    break
-                }
+    private func importFiles(_ urls: [URL]) async {
+        var working = attachments
+        for url in urls {
+            do {
+                let draft = try await Task.detached(priority: .userInitiated) {
+                    try AttachmentPayloadBuilder.prepareFileDraft(from: url)
+                }.value
+                working = try AttachmentPayloadBuilder.appendValidatedDraft(draft, to: working)
+            } catch {
+                onAttachmentError(error.localizedDescription)
+                break
             }
-            attachments = working
         }
+        attachments = working
     }
 }
 
 private struct CameraCapturePicker: UIViewControllerRepresentable {
-    let onImageCaptured: @MainActor (UIImage) -> Void
-    let onCancel: @MainActor () -> Void
+    let onImageCaptured: @MainActor @Sendable (Data) -> Void
+    let onCancel: @MainActor @Sendable () -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onImageCaptured: onImageCaptured, onCancel: onCancel)
@@ -399,32 +428,39 @@ private struct CameraCapturePicker: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
 
-    @MainActor
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let onImageCaptured: @MainActor (UIImage) -> Void
-        let onCancel: @MainActor () -> Void
+        let onImageCaptured: @MainActor @Sendable (Data) -> Void
+        let onCancel: @MainActor @Sendable () -> Void
 
         init(
-            onImageCaptured: @escaping @MainActor (UIImage) -> Void,
-            onCancel: @escaping @MainActor () -> Void
+            onImageCaptured: @escaping @MainActor @Sendable (Data) -> Void,
+            onCancel: @escaping @MainActor @Sendable () -> Void
         ) {
             self.onImageCaptured = onImageCaptured
             self.onCancel = onCancel
         }
 
-        func imagePickerController(
+        nonisolated func imagePickerController(
             _ picker: UIImagePickerController,
             didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
         ) {
-            if let img = info[.originalImage] as? UIImage {
-                onImageCaptured(img)
-            } else {
-                onCancel()
+            let captured = onImageCaptured
+            let cancelled = onCancel
+            let jpegData = (info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.88)
+            Task { @MainActor in
+                if let jpegData {
+                    captured(jpegData)
+                } else {
+                    cancelled()
+                }
             }
         }
 
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            onCancel()
+        nonisolated func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            let cancelled = onCancel
+            Task { @MainActor in
+                cancelled()
+            }
         }
     }
 }

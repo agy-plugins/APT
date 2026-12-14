@@ -11,6 +11,8 @@ public struct StreamingPDFView: UIViewRepresentable {
 
     public func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
+        view.backgroundColor = .clear
+        view.isOpaque = false
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
@@ -49,19 +51,18 @@ public struct QuickLookStreamView: UIViewControllerRepresentable {
         try? FileManager.default.removeItem(at: parentDir)
     }
 
-    @MainActor
-    public final class Coordinator: NSObject, QLPreviewControllerDataSource {
+    public final class Coordinator: NSObject, QLPreviewControllerDataSource, Sendable {
         let fileURL: URL
 
         init(fileURL: URL) {
             self.fileURL = fileURL
         }
 
-        public func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+        nonisolated public func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
             1
         }
 
-        public func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+        nonisolated public func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
             fileURL as NSURL
         }
     }

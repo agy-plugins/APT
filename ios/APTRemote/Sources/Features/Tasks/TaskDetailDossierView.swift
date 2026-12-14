@@ -79,10 +79,6 @@ public struct TaskDetailDossierView: View {
                     }
                 }
 
-                if let copiedToast {
-                    APTStatusPill(copiedToast, tone: .ok, systemImage: "doc.on.clipboard")
-                }
-
                 summaryCard
 
                 Picker("档案分段", selection: $selectedSection) {
@@ -105,6 +101,28 @@ public struct TaskDetailDossierView: View {
             .padding(.bottom, 40)
         }
         .background(theme.canvas.ignoresSafeArea())
+        .overlay(alignment: .top) {
+            if let copiedToast {
+                HStack(spacing: 6) {
+                    Image(systemName: "doc.on.clipboard")
+                        .font(.system(size: 11.5))
+                    Text(copiedToast)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .foregroundStyle(theme.ok)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border)
+                .padding(.top, 10)
+                .padding(.horizontal, 16)
+                .task(id: copiedToast) {
+                    try? await Task.sleep(for: .seconds(2.0))
+                    self.copiedToast = nil
+                }
+            }
+        }
         .navigationTitle(viewModel.task?.localId ?? taskId)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -277,7 +295,7 @@ public struct TaskDetailDossierView: View {
             }
         } else {
             let todos = viewModel.dossier?.todos ?? []
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 if todos.isEmpty {
                     APTSectionCard {
                         Text("当前路线图暂无待办条目。")
@@ -285,50 +303,64 @@ public struct TaskDetailDossierView: View {
                             .foregroundStyle(theme.textSecondary)
                     }
                 } else {
-                    ForEach(todos) { todo in
-                        APTSectionCard(padding: 11) {
-                            HStack(alignment: .top, spacing: 10) {
-                                Button {
-                                    guard viewModel.canMutateOfflineSafe else { return }
-                                    let gen = UIImpactFeedbackGenerator(style: .light)
-                                    gen.impactOccurred()
-                                    Task { await viewModel.toggleTodo(todo) }
-                                } label: {
-                                    Image(systemName: todo.checked ? "checkmark.square.fill" : "square")
-                                        .font(.system(size: 19))
-                                        .foregroundStyle(todo.checked ? theme.ok : theme.textSecondary)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(!viewModel.canMutateOfflineSafe || viewModel.isMutating)
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(todo.text)
-                                        .font(.system(size: 13.5))
-                                        .strikethrough(todo.checked)
-                                        .foregroundStyle(todo.checked ? theme.textMuted : theme.textPrimary)
-                                    if let sec = todo.sectionHeading, !sec.isEmpty {
-                                        Text(sec)
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(theme.textMuted)
-                                    }
-                                }
-
-                                Spacer()
-
-                                if !todo.checked && viewModel.isControlRole {
+                    APTSectionCard(padding: 0) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(todos.enumerated()), id: \.element.id) { idx, todo in
+                                HStack(alignment: .center, spacing: 6) {
                                     Button {
-                                        advanceTargetTodo = todo
+                                        guard viewModel.canMutateOfflineSafe else { return }
+                                        let gen = UIImpactFeedbackGenerator(style: .light)
+                                        gen.impactOccurred()
+                                        Task { await viewModel.toggleTodo(todo) }
                                     } label: {
-                                        Text("推进")
-                                            .font(.system(size: 11.5, weight: .semibold))
-                                            .padding(.horizontal, 9)
-                                            .padding(.vertical, 5)
-                                            .background(Capsule().fill(viewModel.canRunCoordinatorActions ? theme.accentSoft : theme.elevated))
-                                            .overlay(Capsule().strokeBorder(theme.border, lineWidth: 1))
-                                            .foregroundStyle(viewModel.canRunCoordinatorActions ? theme.accent : theme.textMuted)
+                                        Image(systemName: todo.checked ? "checkmark.square.fill" : "square")
+                                            .font(.system(size: 19))
+                                            .foregroundStyle(todo.checked ? theme.ok : theme.textSecondary)
+                                            .frame(minWidth: 44, minHeight: 44)
+                                            .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
-                                    .disabled(!viewModel.canRunCoordinatorActions)
+                                    .disabled(!viewModel.canMutateOfflineSafe || viewModel.isMutating)
+
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(todo.text)
+                                            .font(.system(size: 13.5))
+                                            .strikethrough(todo.checked)
+                                            .foregroundStyle(todo.checked ? theme.textMuted : theme.textPrimary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        if let sec = todo.sectionHeading, !sec.isEmpty {
+                                            Text(sec)
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(theme.textMuted)
+                                        }
+                                    }
+                                    .padding(.vertical, 10)
+
+                                    Spacer(minLength: 4)
+
+                                    if !todo.checked && viewModel.isControlRole {
+                                        Button {
+                                            advanceTargetTodo = todo
+                                        } label: {
+                                            Text("推进")
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .padding(.horizontal, 12)
+                                                .frame(minHeight: 34)
+                                                .background(Capsule().fill(viewModel.canRunCoordinatorActions ? theme.accentSoft : theme.elevated))
+                                                .foregroundStyle(viewModel.canRunCoordinatorActions ? theme.accent : theme.textMuted)
+                                                .contentShape(Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .frame(minHeight: 44)
+                                        .padding(.trailing, 10)
+                                        .disabled(!viewModel.canRunCoordinatorActions)
+                                    }
+                                }
+                                .padding(.leading, 4)
+                                .padding(.trailing, !todo.checked && viewModel.isControlRole ? 2 : 12)
+
+                                if idx < todos.count - 1 {
+                                    APTHairlineDivider(leadingInset: 50)
                                 }
                             }
                         }
@@ -341,13 +373,19 @@ public struct TaskDetailDossierView: View {
                             TextField("新增路线图待办（LS 离线亦可用）…", text: $newTodoText)
                                 .font(.system(size: 13.5))
                                 .textFieldStyle(.plain)
-                            Button("添加") {
+                                .frame(minHeight: 36)
+                            Button {
                                 let text = newTodoText
                                 newTodoText = ""
                                 Task { await viewModel.addTodo(text: text) }
+                            } label: {
+                                Text("添加")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(theme.accent)
+                                    .padding(.horizontal, 8)
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(theme.accent)
                             .disabled(newTodoText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isMutating)
                         }
                     }
@@ -375,13 +413,20 @@ public struct TaskDetailDossierView: View {
                 }
             }
         } else {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 if !activeThreads.isEmpty {
                     Text("活跃线程 (\(activeThreads.count))")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(theme.textSecondary)
-                    ForEach(activeThreads) { th in
-                        linkedThreadRow(th)
+                    APTSectionCard(padding: 0) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(activeThreads.enumerated()), id: \.element.id) { idx, th in
+                                linkedThreadRow(th)
+                                if idx < activeThreads.count - 1 {
+                                    APTHairlineDivider(leadingInset: 14)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -389,9 +434,16 @@ public struct TaskDetailDossierView: View {
                     Text("已归档线程 (\(archivedThreads.count))")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(theme.textMuted)
-                        .padding(.top, 4)
-                    ForEach(archivedThreads) { th in
-                        linkedThreadRow(th)
+                        .padding(.top, 2)
+                    APTSectionCard(padding: 0) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(archivedThreads.enumerated()), id: \.element.id) { idx, th in
+                                linkedThreadRow(th)
+                                if idx < archivedThreads.count - 1 {
+                                    APTHairlineDivider(leadingInset: 14)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -408,38 +460,43 @@ public struct TaskDetailDossierView: View {
                 titleHint: th.title.isEmpty ? th.localId : th.title
             )
         } label: {
-            APTSectionCard(padding: 11) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        LivePulseDot(
-                            color: th.runState == "RUN_STATE_RUNNING" ? theme.ok : (th.archived ? theme.textMuted : theme.accent),
-                            isAnimating: th.runState == "RUN_STATE_RUNNING",
-                            size: 6
-                        )
-                        APTStatusPill(th.localId, tone: .accent, isMonospaced: true)
-                        APTStatusPill(th.engine, tone: .neutral, isMonospaced: true)
-                        if !th.branch.isEmpty {
-                            APTStatusPill(th.branch, tone: .neutral, isMonospaced: true)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            LivePulseDot(
+                                color: th.runState == "RUN_STATE_RUNNING" ? theme.ok : (th.archived ? theme.textMuted : theme.accent),
+                                isAnimating: th.runState == "RUN_STATE_RUNNING",
+                                size: 6
+                            )
+                            APTStatusPill(th.localId, tone: .accent, isMonospaced: true)
+                            APTStatusPill(th.engine, tone: .neutral, isMonospaced: true)
+                            if !th.branch.isEmpty {
+                                APTStatusPill(th.branch, tone: .neutral, isMonospaced: true)
+                            }
                         }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11))
-                            .foregroundStyle(theme.textMuted)
                     }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.textMuted)
+                }
 
-                    Text(th.title)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(theme.textPrimary)
-                        .multilineTextAlignment(.leading)
+                Text(th.title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+                    .multilineTextAlignment(.leading)
 
-                    if !th.summary.isEmpty {
-                        Text(th.summary)
-                            .font(.system(size: 12))
-                            .foregroundStyle(theme.textSecondary)
-                            .lineLimit(2)
-                    }
+                if !th.summary.isEmpty {
+                    Text(th.summary)
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.textSecondary)
+                        .lineLimit(2)
                 }
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(minHeight: 48, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -454,31 +511,39 @@ public struct TaskDetailDossierView: View {
                     .foregroundStyle(theme.textSecondary)
             }
         } else {
-            VStack(spacing: 8) {
-                ForEach(docs) { doc in
-                    Button {
-                        handleDocTap(doc)
-                    } label: {
-                        APTSectionCard(padding: 11) {
+            APTSectionCard(padding: 0) {
+                VStack(spacing: 0) {
+                    ForEach(Array(docs.enumerated()), id: \.element.id) { idx, doc in
+                        Button {
+                            handleDocTap(doc)
+                        } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: doc.kind == "url" || doc.target.hasPrefix("http") ? "safari" : "doc.text")
                                     .font(.system(size: 15))
                                     .foregroundStyle(theme.accent)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(doc.title)
-                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(theme.textPrimary)
                                     Text(doc.target)
-                                        .font(.system(size: 11, design: .monospaced))
+                                        .font(.system(size: 11.5, design: .monospaced))
                                         .foregroundStyle(theme.textMuted)
                                         .lineLimit(1)
                                 }
-                                Spacer()
+                                Spacer(minLength: 4)
                                 APTStatusPill(doc.kind, tone: .neutral, isMonospaced: true)
                             }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 11)
+                            .frame(minHeight: 48)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        if idx < docs.count - 1 {
+                            APTHairlineDivider(leadingInset: 38)
                         }
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
@@ -488,7 +553,7 @@ public struct TaskDetailDossierView: View {
         if let url = URL(string: doc.target),
            let scheme = url.scheme?.lowercased(),
            (scheme == "https" || scheme == "http") {
-            router.externalSafariURL = url
+            router.openExternalWebURL(url)
             return
         }
         UIPasteboard.general.string = doc.target

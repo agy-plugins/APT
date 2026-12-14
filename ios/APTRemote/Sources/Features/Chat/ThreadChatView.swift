@@ -47,109 +47,109 @@ public struct ThreadChatView: View {
 
     private var placeholderText: String {
         if !viewModel.isControlRole {
-            return "只读观战模式：仅支持查看子线程实时转录"
+            return "只读观战模式"
         }
         if viewModel.isUnsupportedLegacyHost {
-            return "宿主机桌面插件升级后解锁子线程直接回复"
+            return "升级桌面端后可回复"
         }
         if viewModel.waitingForUserLocked {
-            return "子线程正在等待桌面端人工审批"
+            return "等待桌面端审批中"
         }
         if viewModel.requiresLsForSend && !viewModel.lsOnline {
             return "桌面端 Antigravity 离线"
         }
-        return "向 \(viewModel.localId) 追加指令或附件..."
+        return "Ask anything..."
+    }
+
+    private var threadSubtitleText: String {
+        let stateLabel = viewModel.liveState.isRunning ? "运行中" : host.name
+        let engineLabel = viewModel.engine.isEmpty ? "" : " / \(viewModel.engine)"
+        return "\(viewModel.localId)\(engineLabel) / \(stateLabel)"
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            threadStatusStrip
-
-            if let errMsg = viewModel.errorMessage {
-                APTSectionCard(padding: 10, borderColor: theme.warn.opacity(0.45), background: theme.warnSoft) {
-                    Text(errMsg)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(theme.textPrimary)
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-            }
-
-            if let statusMsg = viewModel.statusMessage {
-                APTSectionCard(padding: 10, borderColor: theme.accent.opacity(0.35), background: theme.accentSoft) {
-                    Text(statusMsg)
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.textPrimary)
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-            }
-
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        if viewModel.isLoading && viewModel.messages.isEmpty {
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                Text("正在从 \(host.name) 实时拉取子线程转录…")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(theme.textSecondary)
-                            }
-                            .padding(.vertical, 20)
-                        } else if viewModel.messages.isEmpty {
-                            APTSectionCard(padding: 16) {
-                                Text("暂无子线程对话记录。")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(theme.textSecondary)
-                            }
-                        } else {
-                            ForEach(viewModel.messages) { item in
-                                TranscriptRowView(
-                                    item: item,
-                                    host: host,
-                                    scopeKey: scopeKey,
-                                    store: store,
-                                    onOpenFile: { uri, label, category in
-                                        router.openStreamingResource(
-                                            hostId: host.id,
-                                            scopeKey: scopeKey,
-                                            uri: uri,
-                                            displayName: label,
-                                            categoryHint: category
-                                        )
-                                    },
-                                    onOpenThread: { ref in
-                                        router.openConversationOrThreadReference(
-                                            store: store,
-                                            hostId: host.id,
-                                            scopeKey: scopeKey,
-                                            coordinatorId: coordinatorId,
-                                            reference: ref
-                                        )
-                                    },
-                                    onOpenWebURL: { url in
-                                        router.externalSafariURL = url
-                                    }
-                                )
-                                .id(item.id)
-                            }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if let errMsg = viewModel.errorMessage {
+                        APTSectionCard(padding: 10, borderColor: theme.warn.opacity(0.45), background: theme.warnSoft) {
+                            Text(errMsg)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(theme.textPrimary)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                }
-                .onChange(of: viewModel.messages.count) { _, _ in
-                    if let lastId = viewModel.messages.last?.id {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(lastId, anchor: .bottom)
+
+                    if let statusMsg = viewModel.statusMessage {
+                        APTSectionCard(padding: 10, borderColor: theme.accent.opacity(0.35), background: theme.accentSoft) {
+                            Text(statusMsg)
+                                .font(.system(size: 12))
+                                .foregroundStyle(theme.textPrimary)
+                        }
+                    }
+
+                    if viewModel.isLoading && viewModel.messages.isEmpty {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在从 \(host.name) 实时拉取子线程转录…")
+                                .font(.system(size: 13))
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                        .padding(.vertical, 20)
+                    } else if viewModel.messages.isEmpty {
+                        APTSectionCard(padding: 16) {
+                            Text("暂无子线程对话记录。")
+                                .font(.system(size: 13))
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                    } else {
+                        ForEach(viewModel.messages) { item in
+                            TranscriptRowView(
+                                item: item,
+                                host: host,
+                                scopeKey: scopeKey,
+                                store: store,
+                                onOpenFile: { uri, label, category in
+                                    router.openStreamingResource(
+                                        hostId: host.id,
+                                        scopeKey: scopeKey,
+                                        uri: uri,
+                                        displayName: label,
+                                        categoryHint: category
+                                    )
+                                },
+                                onOpenThread: { ref in
+                                    router.openConversationOrThreadReference(
+                                        store: store,
+                                        hostId: host.id,
+                                        scopeKey: scopeKey,
+                                        coordinatorId: coordinatorId,
+                                        reference: ref
+                                    )
+                                },
+                                onOpenWebURL: { url in
+                                    router.openExternalWebURL(url)
+                                }
+                            )
+                            .id(item.id)
                         }
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
-            .refreshable {
-                await viewModel.loadMessages()
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: viewModel.messages.count) { _, _ in
+                if let lastId = viewModel.messages.last?.id {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo(lastId, anchor: .bottom)
+                    }
+                }
             }
-
+        }
+        .refreshable {
+            await viewModel.loadMessages()
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             LiquidGlassComposerView(
                 text: $viewModel.composerText,
                 selectedSlash: $viewModel.selectedSlashCommand,
@@ -170,12 +170,23 @@ public struct ThreadChatView: View {
                 }
             )
             .padding(.horizontal, 12)
-            .padding(.top, 6)
+            .padding(.top, 8)
             .padding(.bottom, 8)
+            .background(
+                LinearGradient(
+                    colors: [
+                        theme.canvas.opacity(0.0),
+                        theme.canvas.opacity(0.55),
+                        theme.canvas.opacity(0.84)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea(edges: .bottom)
+            )
         }
         .background(theme.canvas.ignoresSafeArea())
-        .navigationTitle(viewModel.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(APTThreadNavHeaderModifier(title: viewModel.title, subtitle: threadSubtitleText))
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
@@ -210,30 +221,46 @@ public struct ThreadChatView: View {
             }
         }
     }
+}
 
-    private var threadStatusStrip: some View {
-        HStack(spacing: 6) {
-            APTStatusPill(
-                viewModel.localId,
-                tone: .accent,
-                isPulsing: viewModel.liveState.isRunning,
-                isMonospaced: true
-            )
-            APTStatusPill(viewModel.engine, tone: .neutral, isMonospaced: true)
-            APTStatusPill(host.name, tone: .neutral)
-            Spacer()
-            if !viewModel.status.isEmpty {
-                APTStatusPill(
-                    viewModel.liveState.isRunning ? "运行中" : viewModel.status,
-                    tone: viewModel.liveState.isRunning ? .ok : .neutral
-                )
+private struct APTThreadNavHeaderModifier: ViewModifier {
+    @Environment(\.aptTheme) private var theme
+    let title: String
+    let subtitle: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content
+                .navigationTitle(title)
+                .navigationSubtitle(subtitle)
+                .navigationBarTitleDisplayMode(.inline)
+        } else {
+            legacyHeader(content)
+        }
+        #else
+        legacyHeader(content)
+        #endif
+    }
+
+    private func legacyHeader(_ content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(title)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
             }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(theme.shell.opacity(0.6))
-        .overlay(alignment: .bottom) {
-            Divider().background(theme.border)
-        }
     }
 }

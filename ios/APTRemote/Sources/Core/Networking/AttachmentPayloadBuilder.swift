@@ -143,11 +143,24 @@ public enum AttachmentPayloadBuilder {
         defer {
             if needsStop { fileURL.stopAccessingSecurityScopedResource() }
         }
+        let mime = inferMimeType(for: fileURL)
+        let category = HostFileCategory.infer(uri: fileURL.absoluteString, mimeType: mime, name: fileName)
+        if let resourceValues = try? fileURL.resourceValues(forKeys: [.fileSizeKey]),
+           let fileSize = resourceValues.fileSize {
+            if category == .image {
+                // 防止超巨型原图（> 50 MB）一次性读入导致主线程/内存峰值异常
+                guard fileSize <= 50 * 1024 * 1024 else {
+                    throw AttachmentValidationError.singleFileTooLarge(name: fileName, maxBytes: maxSingleFileBytes)
+                }
+            } else {
+                guard fileSize <= maxSingleFileBytes else {
+                    throw AttachmentValidationError.singleFileTooLarge(name: fileName, maxBytes: maxSingleFileBytes)
+                }
+            }
+        }
         guard let data = try? Data(contentsOf: fileURL) else {
             throw AttachmentValidationError.unreadableFile(name: fileName)
         }
-        let mime = inferMimeType(for: fileURL)
-        let category = HostFileCategory.infer(uri: fileURL.absoluteString, mimeType: mime, name: fileName)
         if category == .image {
             return try prepareImageDraft(from: data, preferredName: fileName)
         }
@@ -161,6 +174,15 @@ public enum AttachmentPayloadBuilder {
             category: category,
             previewImageData: nil
         )
+    }
+
+    public static func appendValidatedDraft(
+        _ draft: DraftAttachment,
+        to existing: [DraftAttachment]
+    ) throws -> [DraftAttachment] {
+        let candidate = existing + [draft]
+        try validateDrafts(candidate)
+        return candidate
     }
 
     public static func inferMimeType(for url: URL) -> String {

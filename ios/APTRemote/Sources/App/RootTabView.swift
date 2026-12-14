@@ -77,7 +77,10 @@ public struct RootTabView: View {
                         store: store,
                         onSelectFile: { req in
                             router.filesBrowserContext = nil
-                            router.activeStreamingResource = req
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(160))
+                                router.activeStreamingResource = req
+                            }
                         }
                     )
                 }
@@ -100,7 +103,7 @@ public struct RootTabView: View {
                 }
             }
             .sheet(item: Binding(
-                get: { router.externalSafariURL.map(IdentifiableURL.init(url:)) },
+                get: { router.externalSafariURL.flatMap(IdentifiableURL.init(url:)) },
                 set: { router.externalSafariURL = $0?.url }
             )) { wrapper in
                 SafariSheetView(url: wrapper.url)
@@ -176,7 +179,6 @@ public struct RootTabView: View {
             Text(dest.title)
         } icon: {
             Image(systemName: isSelected ? dest.activeSystemImage : dest.systemImage)
-                .symbolEffect(.bounce, value: isSelected)
         }
     }
 
@@ -188,7 +190,7 @@ public struct RootTabView: View {
             InboxView(store: store, router: router)
                 .navigationTitle("收件箱")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { rootToolbarContent }
+                .toolbar { inboxAndBoardToolbar }
                 .navigationDestination(for: AppPushRoute.self) { route in
                     pushDestinationView(for: route)
                 }
@@ -203,7 +205,11 @@ public struct RootTabView: View {
             TasksListView(store: store, router: router)
                 .navigationTitle("任务")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { rootToolbarContent }
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        toolbarHostStatusButton
+                    }
+                }
                 .navigationDestination(for: AppPushRoute.self) { route in
                     pushDestinationView(for: route)
                 }
@@ -218,7 +224,19 @@ public struct RootTabView: View {
             rootCoordinatorChatView
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        hostSwitcherPillButton
+                        Button {
+                            router.isHostSwitcherPresented = true
+                        } label: {
+                            Image(systemName: "desktopcomputer")
+                                .overlay(alignment: .bottomTrailing) {
+                                    Circle()
+                                        .fill(activeHostDotColor)
+                                        .frame(width: 7, height: 7)
+                                        .overlay(Circle().stroke(theme.canvas, lineWidth: 1))
+                                        .offset(x: 3, y: 2)
+                                }
+                        }
+                        .accessibilityLabel("切换宿主机终端")
                     }
                 }
                 .navigationDestination(for: AppPushRoute.self) { route in
@@ -232,7 +250,11 @@ public struct RootTabView: View {
             BoardContainerView(store: store, router: router)
                 .navigationTitle("APT 看板")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { rootToolbarContent }
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        toolbarHostStatusButton
+                    }
+                }
         }
     }
 
@@ -248,8 +270,7 @@ public struct RootTabView: View {
                     coordinatorId: proj.coordinatorId,
                     projectName: proj.projectName,
                     store: store,
-                    router: router,
-                    showsFloatingDockInset: false
+                    router: router
                 )
                 .id("\(host.id.uuidString)::\(proj.coordinatorId)")
             } else {
@@ -304,8 +325,7 @@ public struct RootTabView: View {
                     coordinatorId: coordinatorId,
                     projectName: projectName,
                     store: store,
-                    router: router,
-                    showsFloatingDockInset: false
+                    router: router
                 )
                 .toolbar(.hidden, for: .tabBar)
             } else {
@@ -332,16 +352,15 @@ public struct RootTabView: View {
     }
 
     @ToolbarContentBuilder
-    private var rootToolbarContent: some ToolbarContent {
+    private var inboxAndBoardToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            hostSwitcherPillButton
+            toolbarHostStatusButton
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if let host = store.activeHost,
                host.role == .control,
                let proj = (store.snapshotsByHostId[host.id]?.projects.first { $0.scopeKey == store.activeScopeKey }
-                    ?? store.snapshotsByHostId[host.id]?.projects.first),
-               router.selectedDestination != .board {
+                    ?? store.snapshotsByHostId[host.id]?.projects.first) {
                 Button {
                     router.presentDispatchSheet(
                         context: DispatchSheetContext(
@@ -366,7 +385,26 @@ public struct RootTabView: View {
         }
     }
 
-    private var hostSwitcherPillButton: some View {
+    private var toolbarHostStatusText: String {
+        if store.showAllHostsSummary {
+            return "全部终端"
+        }
+        let hostName = activeHostSnapshot?.hostName ?? store.activeHost?.name ?? "选择宿主机"
+        switch activeHostSnapshot?.status {
+        case .online:
+            return "\(hostName) 已连接"
+        case .lsOffline:
+            return "\(hostName) 离线"
+        case .syncing:
+            return "\(hostName) 同步中"
+        case .unreachable, .unauthorized, .rateLimited:
+            return "\(hostName) 异常"
+        case nil:
+            return hostName
+        }
+    }
+
+    private var toolbarHostStatusButton: some View {
         Button {
             router.isHostSwitcherPresented = true
         } label: {
@@ -376,7 +414,7 @@ public struct RootTabView: View {
                     isAnimating: activeHostSnapshot?.status == .online,
                     size: 6
                 )
-                Text(store.showAllHostsSummary ? "全部终端" : (activeHostSnapshot?.hostName ?? store.activeHost?.name ?? "选择宿主机"))
+                Text(toolbarHostStatusText)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(theme.textPrimary)
                     .lineLimit(1)
@@ -388,19 +426,22 @@ public struct RootTabView: View {
                         .padding(.vertical, 1.5)
                         .background(Capsule().fill(theme.elevated))
                 }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(theme.textMuted)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border, interactive: true)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .accessibilityLabel("切换宿主机终端")
     }
 }
 
 private struct IdentifiableURL: Identifiable {
     var id: String { url.absoluteString }
     let url: URL
+
+    init?(url: URL) {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        self.url = url
+    }
 }

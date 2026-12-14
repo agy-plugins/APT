@@ -3,6 +3,7 @@ import SwiftUI
 public struct HostSwitcherSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.aptTheme) private var theme
+    @Environment(\.colorScheme) private var systemColorScheme
 
     public let store: MultiHostStore
     public let router: AppRouter
@@ -96,6 +97,7 @@ public struct HostSwitcherSheet: View {
                         }
                     }
                 }
+                .listRowBackground(theme.card)
 
                 if store.hosts.count > 1 {
                     Section {
@@ -112,6 +114,7 @@ public struct HostSwitcherSheet: View {
                     } footer: {
                         Text("默认关闭：切换某终端后严格 100% 隔离收件箱、任务、总控、看板与角标；开启后可跨终端合并查看待决策与任务。")
                     }
+                    .listRowBackground(theme.card)
                 }
 
                 Section("界面主题预设（原生与看板实时同步）") {
@@ -121,7 +124,7 @@ public struct HostSwitcherSheet: View {
                         } label: {
                             HStack {
                                 Circle()
-                                    .fill(preset.palette.accent)
+                                    .fill(preset.palette(for: systemColorScheme).accent)
                                     .frame(width: 12, height: 12)
                                 Text(preset.displayName)
                                     .foregroundStyle(theme.textPrimary)
@@ -132,18 +135,23 @@ public struct HostSwitcherSheet: View {
                                         .foregroundStyle(theme.accent)
                                 }
                             }
+                            .frame(minHeight: 36)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .listRowBackground(theme.card)
 
                 #if DEBUG && APT_ALLOW_LOOPBACK_HTTP
                 Section("开发者调试选项（仅 Debug 构建可见）") {
                     Toggle("允许回环明文 HTTP (localhost / 127.0.0.1)", isOn: $allowLoopbackHTTP)
                         .font(.system(size: 13.5))
                 }
+                .listRowBackground(theme.card)
                 #endif
             }
+            .aptThemedListSurface(theme)
             .navigationTitle("宿主机与项目")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

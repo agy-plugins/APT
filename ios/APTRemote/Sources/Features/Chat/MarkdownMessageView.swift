@@ -110,9 +110,8 @@ public struct MarkdownMessageView: View {
             )
 
         case .divider:
-            Divider()
-                .background(theme.border)
-                .padding(.vertical, 2)
+            APTHairlineDivider()
+                .padding(.vertical, 3)
         }
     }
 
@@ -138,7 +137,7 @@ public struct MarkdownMessageView: View {
         case .codeBlock(let language, let code):
             MarkdownCodeBlockView(language: language, code: code)
         case .divider:
-            Divider().background(theme.border)
+            APTHairlineDivider()
         default:
             EmptyView()
         }
@@ -154,243 +153,394 @@ public struct MarkdownMessageView: View {
     }
 
     @ViewBuilder
-    private func inlineView(_ inlines: [MarkdownInline], fontSize: CGFloat, weight: Font.Weight) -> some View {
-        let hasPills = inlines.contains { $0.isInteractivePill }
-        if !hasPills {
-            Text(buildAttributedString(inlines: inlines, fontSize: fontSize, baseWeight: weight))
-                .foregroundStyle(theme.textPrimary)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        } else {
-            let tokens = tokenizeForFlow(inlines)
-            InlineWrapFlowLayout(horizontalSpacing: 2, verticalSpacing: 4) {
-                ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in
-                    renderFlowToken(token, fontSize: fontSize, baseWeight: weight)
-                }
-            }
+    private func inlineView(
+        _ inlines: [MarkdownInline],
+        fontSize: CGFloat,
+        weight: Font.Weight,
+        fillWidth: Bool = true
+    ) -> some View {
+        MarkdownRichTextView(
+            inlines: inlines,
+            fontSize: fontSize,
+            baseWeight: weight == .bold ? .bold : (weight == .semibold ? .semibold : .regular),
+            theme: theme,
+            maxPreferredWidth: nil,
+            fillWidth: fillWidth,
+            onOpenFile: onOpenFile,
+            onOpenThread: onOpenThread,
+            onOpenWebURL: onOpenWebURL
+        )
+        .frame(maxWidth: fillWidth ? .infinity : nil, alignment: .leading)
+    }
+}
+
+private enum MarkdownRichAction: Sendable {
+    case file(uri: String, label: String, category: HostFileCategory)
+    case thread(target: String)
+    case web(url: URL)
+}
+
+@MainActor
+private struct MarkdownRichTextView: UIViewRepresentable {
+    let inlines: [MarkdownInline]
+    let fontSize: CGFloat
+    let baseWeight: UIFont.Weight
+    let theme: APTThemePalette
+    let maxPreferredWidth: CGFloat?
+    let fillWidth: Bool
+    let onOpenFile: (String, String, HostFileCategory) -> Void
+    let onOpenThread: (String) -> Void
+    let onOpenWebURL: (URL) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> UITextView {
+        let tv = UITextView()
+        tv.backgroundColor = .clear
+        tv.isOpaque = false
+        tv.isEditable = false
+        tv.isScrollEnabled = false
+        tv.isSelectable = true
+        tv.dataDetectorTypes = []
+        tv.linkTextAttributes = [:]
+        tv.textContainerInset = UIEdgeInsets(top: 1, left: 0, bottom: 1, right: 0)
+        tv.textContainer.lineFragmentPadding = 0
+        tv.textContainer.lineBreakMode = .byWordWrapping
+        tv.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        tv.setContentHuggingPriority(.required, for: .vertical)
+        tv.delegate = context.coordinator
+        return tv
+    }
+
+    func updateUIView(_ uiView: UITextView, context: Context) {
+        context.coordinator.onOpenFile = onOpenFile
+        context.coordinator.onOpenThread = onOpenThread
+        context.coordinator.onOpenWebURL = onOpenWebURL
+
+        let signature = "\(fontSize)::\(baseWeight.rawValue)::\(theme.isDark)::\(theme.textPrimaryHex)::\(theme.accentHex)::\(inlinesKey)"
+        if context.coordinator.lastSignature != signature {
+            let built = buildAttributedContent()
+            context.coordinator.actions = built.actions
+            context.coordinator.lastSignature = signature
+            uiView.attributedText = built.attributedString
+            uiView.invalidateIntrinsicContentSize()
         }
     }
 
-    private enum InlineFlowToken {
-        case text(String, bold: Bool, italic: Bool, strike: Bool)
-        case code(String)
-        case fileChip(label: String, uri: String, category: HostFileCategory)
-        case conversationChip(label: String, target: String)
-        case threadRefChip(threadId: String)
-        case link(label: String, url: String)
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        let fallbackMax = maxPreferredWidth ?? 360
+        let targetWidth: CGFloat
+        if let proposedWidth = proposal.width, proposedWidth.isFinite, proposedWidth > 1 {
+            targetWidth = maxPreferredWidth.map { min(proposedWidth, $0) } ?? proposedWidth
+        } else {
+            let intrinsic = uiView.sizeThatFits(
+                CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+            )
+            targetWidth = min(max(ceil(intrinsic.width), 24), fallbackMax)
+        }
+
+        let measured = uiView.sizeThatFits(
+            CGSize(width: targetWidth, height: CGFloat.greatestFiniteMagnitude)
+        )
+        let finalWidth = fillWidth ? targetWidth : min(targetWidth, max(1, ceil(measured.width)))
+        return CGSize(width: finalWidth, height: max(ceil(measured.height), fontSize + 4))
     }
 
-    private func tokenizeForFlow(_ inlines: [MarkdownInline]) -> [InlineFlowToken] {
-        var out: [InlineFlowToken] = []
+    private var inlinesKey: String {
+        inlines.map { item -> String in
+            switch item {
+            case .text(let s): return "t:\(s)"
+            case .bold(let s): return "b:\(s)"
+            case .italic(let s): return "i:\(s)"
+            case .strikethrough(let s): return "s:\(s)"
+            case .code(let s): return "c:\(s)"
+            case .fileChip(let l, let u, let cat): return "f:\(l)|\(u)|\(cat.rawValue)"
+            case .conversationChip(let l, let t): return "v:\(l)|\(t)"
+            case .threadRefChip(let tid): return "r:\(tid)"
+            case .link(let l, let u): return "l:\(l)|\(u)"
+            }
+        }.joined(separator: "\u{1F}")
+    }
+
+    private func buildAttributedContent() -> (attributedString: NSAttributedString, actions: [Int: MarkdownRichAction]) {
+        let result = NSMutableAttributedString()
+        var actions: [Int: MarkdownRichAction] = [:]
+        var nextActionIndex = 0
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 4.5
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.lineBreakStrategy = .standard
+
+        let baseFont = UIFont.systemFont(ofSize: fontSize, weight: baseWeight)
+        let primaryColor = UIColor(theme.textPrimary)
+        let elevatedBg = UIColor(theme.elevated)
+
+        func registerAction(_ action: MarkdownRichAction) -> URL? {
+            let idx = nextActionIndex
+            nextActionIndex += 1
+            actions[idx] = action
+            return URL(string: "apt-inline://action/\(idx)")
+        }
+
+        func appendPlain(_ text: String, font: UIFont, strike: Bool = false) {
+            guard !text.isEmpty else { return }
+            var attrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: primaryColor,
+                .paragraphStyle: paragraph,
+            ]
+            if strike {
+                attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+            }
+            result.append(NSAttributedString(string: text, attributes: attrs))
+        }
+
+        func appendPill(
+            badgeText: String?,
+            symbolName: String,
+            label: String,
+            fgColor: UIColor,
+            bgColor: UIColor,
+            monospaced: Bool,
+            actionURL: URL?
+        ) {
+            if !result.string.isEmpty {
+                let last = result.string.last
+                if last == "\u{200A}" || last == "]" || last == ")" {
+                    result.append(NSAttributedString(string: "\u{2009}", attributes: [
+                        .font: baseFont,
+                        .paragraphStyle: paragraph,
+                    ]))
+                }
+            }
+
+            let pillFontSize = max(12.0, fontSize - 0.5)
+            let pillFont: UIFont = monospaced
+                ? .monospacedSystemFont(ofSize: pillFontSize, weight: .semibold)
+                : .systemFont(ofSize: pillFontSize, weight: .semibold)
+
+            var pillAttrs: [NSAttributedString.Key: Any] = [
+                .font: pillFont,
+                .foregroundColor: fgColor,
+                .backgroundColor: bgColor,
+                .paragraphStyle: paragraph,
+            ]
+            if let actionURL {
+                pillAttrs[.link] = actionURL
+            }
+
+            result.append(NSAttributedString(string: "\u{200A}", attributes: pillAttrs))
+
+            if let badgeImage = makeInlineBadgeImage(
+                badgeText: badgeText,
+                symbolName: symbolName,
+                color: fgColor,
+                capHeight: pillFont.capHeight
+            ) {
+                let attachment = NSTextAttachment()
+                attachment.image = badgeImage
+                let yOffset = (pillFont.capHeight - badgeImage.size.height) * 0.5 - 0.5
+                attachment.bounds = CGRect(
+                    x: 0,
+                    y: yOffset,
+                    width: badgeImage.size.width,
+                    height: badgeImage.size.height
+                )
+                let iconRun = NSMutableAttributedString(attachment: attachment)
+                iconRun.addAttributes(pillAttrs, range: NSRange(location: 0, length: iconRun.length))
+                result.append(iconRun)
+                result.append(NSAttributedString(string: "\u{200A}", attributes: pillAttrs))
+            }
+
+            result.append(NSAttributedString(string: "\(label)\u{200A}", attributes: pillAttrs))
+        }
+
         for inline in inlines {
             switch inline {
             case .text(let s):
-                for part in splitTextForWrapping(s) {
-                    out.append(.text(part, bold: false, italic: false, strike: false))
-                }
+                appendPlain(s, font: baseFont)
+
             case .bold(let s):
-                for part in splitTextForWrapping(s) {
-                    out.append(.text(part, bold: true, italic: false, strike: false))
-                }
+                appendPlain(s, font: .systemFont(ofSize: fontSize, weight: .semibold))
+
             case .italic(let s):
-                for part in splitTextForWrapping(s) {
-                    out.append(.text(part, bold: false, italic: true, strike: false))
-                }
+                appendPlain(s, font: .italicSystemFont(ofSize: fontSize))
+
             case .strikethrough(let s):
-                for part in splitTextForWrapping(s) {
-                    out.append(.text(part, bold: false, italic: false, strike: true))
-                }
+                appendPlain(s, font: baseFont, strike: true)
+
             case .code(let s):
-                out.append(.code(s))
+                let codeFont = UIFont.monospacedSystemFont(ofSize: max(12.0, fontSize - 1.5), weight: .medium)
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: codeFont,
+                    .foregroundColor: primaryColor,
+                    .backgroundColor: elevatedBg,
+                    .paragraphStyle: paragraph,
+                ]
+                result.append(NSAttributedString(string: "\u{200A}\(s)\u{200A}", attributes: attrs))
+
             case .fileChip(let label, let uri, let category):
-                out.append(.fileChip(label: label, uri: uri, category: category))
-            case .conversationChip(let label, let target):
-                out.append(.conversationChip(label: label, target: target))
-            case .threadRefChip(let tid):
-                out.append(.threadRefChip(threadId: tid))
-            case .link(let label, let url):
-                out.append(.link(label: label, url: url))
-            }
-        }
-        return out
-    }
-
-    private func splitTextForWrapping(_ input: String) -> [String] {
-        var chunks: [String] = []
-        var current = ""
-        for ch in input {
-            if ch == "\n" {
-                if !current.isEmpty {
-                    chunks.append(current)
-                    current = ""
-                }
-                continue
-            }
-            if ch.isWhitespace {
-                current.append(ch)
-                chunks.append(current)
-                current = ""
-            } else if isCJKScalar(ch) {
-                if !current.isEmpty {
-                    chunks.append(current)
-                    current = ""
-                }
-                chunks.append(String(ch))
-            } else {
-                current.append(ch)
-            }
-        }
-        if !current.isEmpty {
-            chunks.append(current)
-        }
-        return chunks
-    }
-
-    private func isCJKScalar(_ ch: Character) -> Bool {
-        for scalar in ch.unicodeScalars {
-            let v = scalar.value
-            if (0x4E00...0x9FFF).contains(v) || (0x3000...0x303F).contains(v) || (0xFF00...0xFFEF).contains(v) {
-                return true
-            }
-        }
-        return false
-    }
-
-    @ViewBuilder
-    private func renderFlowToken(_ token: InlineFlowToken, fontSize: CGFloat, baseWeight: Font.Weight) -> some View {
-        switch token {
-        case .text(let s, let bold, let italic, let strike):
-            Text(s)
-                .font(.system(size: fontSize, weight: bold ? .semibold : baseWeight))
-                .italic(italic)
-                .strikethrough(strike)
-                .foregroundStyle(theme.textPrimary)
-
-        case .code(let code):
-            Text(code)
-                .font(.system(size: max(12, fontSize - 2), weight: .medium, design: .monospaced))
-                .foregroundStyle(theme.textPrimary)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1.5)
-                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(theme.elevated))
-
-        case .fileChip(let label, let uri, let category):
-            Button {
-                onOpenFile(uri, label, category)
-            } label: {
-                HStack(spacing: 4) {
-                    if let badge = category.shortBadgeText {
-                        Text(badge)
-                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                    } else {
-                        Image(systemName: category.systemImage)
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    Text(label)
-                        .font(.system(size: max(12.5, fontSize - 1), weight: .semibold))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(category.pillForeground(isDark: theme.isDark))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(category.pillBackground(isDark: theme.isDark))
+                let fg = UIColor(category.pillForeground(isDark: theme.isDark))
+                let bg = UIColor(category.pillBackground(isDark: theme.isDark))
+                let actionURL = registerAction(.file(uri: uri, label: label, category: category))
+                appendPill(
+                    badgeText: category.shortBadgeText,
+                    symbolName: category.systemImage,
+                    label: label,
+                    fgColor: fg,
+                    bgColor: bg,
+                    monospaced: false,
+                    actionURL: actionURL
                 )
+
+            case .conversationChip(let label, let target):
+                let fgColor = UIColor(theme.isDark ? Color(hex: 0xFBBF24) : Color(hex: 0xB45309))
+                let bgColor = fgColor.withAlphaComponent(theme.isDark ? 0.18 : 0.13)
+                let actionURL = registerAction(.thread(target: target))
+                appendPill(
+                    badgeText: nil,
+                    symbolName: "arrow.up.right",
+                    label: label,
+                    fgColor: fgColor,
+                    bgColor: bgColor,
+                    monospaced: true,
+                    actionURL: actionURL
+                )
+
+            case .threadRefChip(let threadId):
+                let fgColor = UIColor(theme.isDark ? Color(hex: 0xFBBF24) : Color(hex: 0xB45309))
+                let bgColor = fgColor.withAlphaComponent(theme.isDark ? 0.18 : 0.13)
+                let actionURL = registerAction(.thread(target: threadId))
+                appendPill(
+                    badgeText: nil,
+                    symbolName: "arrow.up.right",
+                    label: threadId,
+                    fgColor: fgColor,
+                    bgColor: bgColor,
+                    monospaced: true,
+                    actionURL: actionURL
+                )
+
+            case .link(let label, let urlStr):
+                if let parsed = URL(string: urlStr),
+                   let scheme = parsed.scheme?.lowercased(),
+                   scheme == "http" || scheme == "https" {
+                    let fgColor = UIColor(theme.accent)
+                    let bgColor = UIColor(theme.accentSoft)
+                    let actionURL = registerAction(.web(url: parsed))
+                    appendPill(
+                        badgeText: nil,
+                        symbolName: "arrow.up.right",
+                        label: label,
+                        fgColor: fgColor,
+                        bgColor: bgColor,
+                        monospaced: false,
+                        actionURL: actionURL
+                    )
+                } else {
+                    appendPlain(label, font: baseFont)
+                }
             }
-            .buttonStyle(.plain)
+        }
 
-        case .conversationChip(let label, let target):
-            threadCapsuleButton(label: label, target: target, fontSize: fontSize)
+        return (result, actions)
+    }
 
-        case .threadRefChip(let threadId):
-            threadCapsuleButton(label: threadId, target: threadId, fontSize: fontSize)
+    private func makeInlineBadgeImage(
+        badgeText: String?,
+        symbolName: String,
+        color: UIColor,
+        capHeight: CGFloat
+    ) -> UIImage? {
+        if let badgeText, !badgeText.isEmpty {
+            let badgeFont = UIFont.monospacedSystemFont(ofSize: max(9.5, fontSize * 0.68), weight: .bold)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: badgeFont,
+                .foregroundColor: color,
+            ]
+            let measured = (badgeText as NSString).size(withAttributes: attrs)
+            let canvasSize = CGSize(width: ceil(measured.width) + 2, height: max(ceil(measured.height), ceil(capHeight) + 2))
+            let renderer = UIGraphicsImageRenderer(size: canvasSize)
+            return renderer.image { _ in
+                let y = (canvasSize.height - measured.height) * 0.5
+                (badgeText as NSString).draw(at: CGPoint(x: 1, y: y), withAttributes: attrs)
+            }
+        }
 
-        case .link(let label, let urlStr):
-            Button {
-                if let url = URL(string: urlStr) {
+        let cfg = UIImage.SymbolConfiguration(pointSize: max(10.5, fontSize * 0.78), weight: .semibold)
+        return UIImage(systemName: symbolName, withConfiguration: cfg)?
+            .withTintColor(color, renderingMode: .alwaysOriginal)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var actions: [Int: MarkdownRichAction] = [:]
+        var lastSignature: String = ""
+        var onOpenFile: (String, String, HostFileCategory) -> Void = { _, _, _ in }
+        var onOpenThread: (String) -> Void = { _ in }
+        var onOpenWebURL: (URL) -> Void = { _ in }
+
+        func textView(
+            _ textView: UITextView,
+            primaryActionFor textItem: UITextItem,
+            defaultAction: UIAction
+        ) -> UIAction? {
+            let linkURL: URL?
+            switch textItem.content {
+            case .link(let url):
+                linkURL = url
+            case .textAttachment:
+                let loc = textItem.range.location
+                if loc >= 0 && loc < textView.attributedText.length {
+                    linkURL = textView.attributedText.attribute(.link, at: loc, effectiveRange: nil) as? URL
+                } else {
+                    linkURL = nil
+                }
+            default:
+                linkURL = nil
+            }
+
+            guard let url = linkURL else {
+                return defaultAction
+            }
+
+            if url.scheme?.lowercased() == "apt-inline",
+               let indexStr = url.pathComponents.last,
+               let index = Int(indexStr),
+               let action = actions[index] {
+                return UIAction { [weak self] _ in
+                    Task { @MainActor in
+                        self?.dispatch(action)
+                    }
+                }
+            }
+
+            if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+                return UIAction { [weak self] _ in
+                    Task { @MainActor in
+                        self?.onOpenWebURL(url)
+                    }
+                }
+            }
+
+            return UIAction { _ in }
+        }
+
+        private func dispatch(_ action: MarkdownRichAction) {
+            switch action {
+            case .file(let uri, let label, let category):
+                onOpenFile(uri, label, category)
+            case .thread(let target):
+                onOpenThread(target)
+            case .web(let url):
+                if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
                     onOpenWebURL(url)
                 }
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 10, weight: .bold))
-                    Text(label)
-                        .font(.system(size: max(12.5, fontSize - 1), weight: .medium))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(theme.accent)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(theme.accentSoft)
-                )
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private func threadCapsuleButton(label: String, target: String, fontSize: CGFloat) -> some View {
-        let fg = theme.isDark ? Color(hex: 0xFBBF24) : Color(hex: 0xB45309)
-        let bg = fg.opacity(theme.isDark ? 0.16 : 0.12)
-        return Button {
-            onOpenThread(target)
-        } label: {
-            HStack(spacing: 3.5) {
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 10.5, weight: .bold))
-                Text(label)
-                    .font(.system(size: max(12.5, fontSize - 1), weight: .semibold, design: .monospaced))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(fg)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2.5)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(bg)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func buildAttributedString(
-        inlines: [MarkdownInline],
-        fontSize: CGFloat,
-        baseWeight: Font.Weight
-    ) -> AttributedString {
-        var combined = AttributedString()
-        for inline in inlines {
-            switch inline {
-            case .text(let s):
-                var part = AttributedString(s)
-                part.font = .system(size: fontSize, weight: baseWeight)
-                combined += part
-            case .bold(let s):
-                var part = AttributedString(s)
-                part.font = .system(size: fontSize, weight: .semibold)
-                combined += part
-            case .italic(let s):
-                var part = AttributedString(s)
-                part.font = .system(size: fontSize, weight: baseWeight).italic()
-                combined += part
-            case .strikethrough(let s):
-                var part = AttributedString(s)
-                part.font = .system(size: fontSize, weight: baseWeight)
-                part.strikethroughStyle = .single
-                combined += part
-            case .code(let code):
-                var part = AttributedString(" \(code) ")
-                part.font = .system(size: max(12, fontSize - 2), weight: .medium, design: .monospaced)
-                part.backgroundColor = theme.elevated
-                combined += part
-            default:
-                break
             }
         }
-        return combined
     }
 }
 
@@ -425,14 +575,17 @@ private struct MarkdownCodeBlockView: View {
                             .font(.system(size: 11, weight: .medium))
                     }
                     .foregroundStyle(copied ? theme.ok : theme.textSecondary)
+                    .frame(minHeight: 36)
+                    .padding(.horizontal, 6)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 11)
-            .padding(.vertical, 7)
+            .padding(.vertical, 4)
             .background(theme.elevated)
 
-            Divider().background(theme.border)
+            APTHairlineDivider()
 
             ScrollView(.horizontal, showsIndicators: true) {
                 Text(code)
@@ -471,11 +624,10 @@ private struct MarkdownTableView: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 0) {
-                // Header row
                 HStack(spacing: 0) {
                     ForEach(0..<columnCount, id: \.self) { col in
                         let cellInlines = col < headers.count ? headers[col] : []
-                        cellText(cellInlines, isHeader: true)
+                        cellView(cellInlines, isHeader: true)
                             .frame(minWidth: 92, maxWidth: 220, alignment: frameAlignment(col))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
@@ -484,11 +636,11 @@ private struct MarkdownTableView: View {
                 .background(theme.elevated)
 
                 ForEach(Array(rows.enumerated()), id: \.offset) { rowIdx, row in
-                    Divider().background(theme.border)
+                    APTHairlineDivider()
                     HStack(spacing: 0) {
                         ForEach(0..<columnCount, id: \.self) { col in
                             let cellInlines = col < row.count ? row[col] : []
-                            cellText(cellInlines, isHeader: false)
+                            cellView(cellInlines, isHeader: false)
                                 .frame(minWidth: 92, maxWidth: 220, alignment: frameAlignment(col))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 7)
@@ -514,79 +666,17 @@ private struct MarkdownTableView: View {
         }
     }
 
-    private func cellText(_ inlines: [MarkdownInline], isHeader: Bool) -> some View {
-        let label = inlines.map { inline -> String in
-            switch inline {
-            case .text(let s), .bold(let s), .italic(let s), .strikethrough(let s), .code(let s):
-                return s
-            case .fileChip(let l, _, _), .conversationChip(let l, _), .link(let l, _):
-                return l
-            case .threadRefChip(let tid):
-                return tid
-            }
-        }.joined()
-        return Text(label)
-            .font(.system(size: 12.5, weight: isHeader ? .semibold : .regular))
-            .foregroundStyle(theme.textPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-private struct InlineWrapFlowLayout: Layout {
-    let horizontalSpacing: CGFloat
-    let verticalSpacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var currentX: CGFloat = 0
-        var currentY: CGFloat = 0
-        var lineHeight: CGFloat = 0
-        var totalWidth: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if currentX > 0 && currentX + size.width > maxWidth {
-                totalWidth = max(totalWidth, currentX)
-                currentX = 0
-                currentY += lineHeight + verticalSpacing
-                lineHeight = 0
-            }
-            currentX += size.width + horizontalSpacing
-            lineHeight = max(lineHeight, size.height)
-        }
-        totalWidth = max(totalWidth, currentX)
-        return CGSize(width: proposal.width ?? totalWidth, height: currentY + lineHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var currentX = bounds.minX
-        var currentY = bounds.minY
-        var lineHeight: CGFloat = 0
-        var lineItems: [(subview: LayoutSubview, size: CGSize, x: CGFloat)] = []
-
-        func flushLine() {
-            for item in lineItems {
-                let yOffset = (lineHeight - item.size.height) / 2.0
-                item.subview.place(
-                    at: CGPoint(x: item.x, y: currentY + yOffset),
-                    proposal: ProposedViewSize(item.size)
-                )
-            }
-            lineItems.removeAll()
-        }
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if currentX > bounds.minX && currentX + size.width > bounds.maxX {
-                flushLine()
-                currentX = bounds.minX
-                currentY += lineHeight + verticalSpacing
-                lineHeight = 0
-            }
-            lineItems.append((subview, size, currentX))
-            currentX += size.width + horizontalSpacing
-            lineHeight = max(lineHeight, size.height)
-        }
-        flushLine()
+    private func cellView(_ inlines: [MarkdownInline], isHeader: Bool) -> some View {
+        MarkdownRichTextView(
+            inlines: inlines,
+            fontSize: 12.5,
+            baseWeight: isHeader ? .semibold : .regular,
+            theme: theme,
+            maxPreferredWidth: 200,
+            fillWidth: false,
+            onOpenFile: onOpenFile,
+            onOpenThread: onOpenThread,
+            onOpenWebURL: onOpenWebURL
+        )
     }
 }

@@ -19,12 +19,20 @@ public struct ThreadInboxRowView: View {
         item.project.coordinatorLive?.waitingForUserLocked == true || item.project.waitingThreadCount > 0
     }
 
+    private static let isoWithFractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    private static let isoStandard: ISO8601DateFormatter = {
+        ISO8601DateFormatter()
+    }()
+
     private var relativeUpdatedText: String {
         let raw = item.project.updatedAt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return "" }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date = iso.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
+        let date = Self.isoWithFractional.date(from: raw) ?? Self.isoStandard.date(from: raw)
         guard let date else { return "" }
         let seconds = max(0, Int(Date().timeIntervalSince(date)))
         if seconds < 60 { return "刚刚" }
@@ -44,6 +52,8 @@ public struct ThreadInboxRowView: View {
                         isAnimating: isRunning,
                         size: 5.5
                     )
+                    .padding(2)
+                    .background(Circle().fill(theme.canvas))
                     .offset(x: 4, y: 4)
                 }
             }

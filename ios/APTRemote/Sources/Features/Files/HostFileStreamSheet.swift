@@ -10,6 +10,99 @@ public struct HostFileStreamSheet: View {
     public let host: HostProfile
     public let store: MultiHostStore
     public let onOpenThread: ((String) -> Void)?
+    public let onOpenWebURL: ((URL) -> Void)?
+
+    @State private var pushedRequest: StreamingResourceRequest?
+    @State private var internalSafariURL: StreamIdentifiableURL?
+
+    public init(
+        request: StreamingResourceRequest,
+        host: HostProfile,
+        store: MultiHostStore,
+        onOpenThread: ((String) -> Void)? = nil,
+        onOpenWebURL: ((URL) -> Void)? = nil
+    ) {
+        self.request = request
+        self.host = host
+        self.store = store
+        self.onOpenThread = onOpenThread
+        self.onOpenWebURL = onOpenWebURL
+    }
+
+    public var body: some View {
+        NavigationStack {
+            HostFileStreamDetailView(
+                request: request,
+                host: host,
+                store: store,
+                onOpenFile: { nextReq in
+                    pushedRequest = nextReq
+                },
+                onOpenThread: { tid in
+                    dismiss()
+                    onOpenThread?(tid)
+                },
+                onOpenWebURL: { url in
+                    openSafeWebURL(url)
+                }
+            )
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .navigationDestination(item: $pushedRequest) { nextReq in
+                HostFileStreamDetailView(
+                    request: nextReq,
+                    host: host,
+                    store: store,
+                    onOpenFile: { nestedReq in
+                        pushedRequest = nestedReq
+                    },
+                    onOpenThread: { tid in
+                        dismiss()
+                        onOpenThread?(tid)
+                    },
+                    onOpenWebURL: { url in
+                        openSafeWebURL(url)
+                    }
+                )
+            }
+            .sheet(item: $internalSafariURL) { item in
+                SafariSheetView(url: item.url)
+                    .ignoresSafeArea()
+            }
+        }
+    }
+
+    private func openSafeWebURL(_ url: URL) {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            return
+        }
+        if let onOpenWebURL {
+            dismiss()
+            onOpenWebURL(url)
+        } else {
+            internalSafariURL = StreamIdentifiableURL(url: url)
+        }
+    }
+}
+
+private struct StreamIdentifiableURL: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+@MainActor
+private struct HostFileStreamDetailView: View {
+    @Environment(\.aptTheme) private var theme
+
+    let request: StreamingResourceRequest
+    let host: HostProfile
+    let store: MultiHostStore
+    let onOpenFile: (StreamingResourceRequest) -> Void
+    let onOpenThread: (String) -> Void
+    let onOpenWebURL: (URL) -> Void
 
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -21,25 +114,12 @@ public struct HostFileStreamSheet: View {
     @State private var showRawMarkdownSource = false
     @State private var copiedNotice: String?
 
-    public init(
-        request: StreamingResourceRequest,
-        host: HostProfile,
-        store: MultiHostStore,
-        onOpenThread: ((String) -> Void)? = nil
-    ) {
-        self.request = request
-        self.host = host
-        self.store = store
-        self.onOpenThread = onOpenThread
-    }
-
     private var category: HostFileCategory {
         request.resolvedCategory
     }
 
-    public var body: some View {
-        NavigationStack {
-            Group {
+    var body: some View {
+        Group {
                 if category == .video || category == .audio {
                     StreamingVideoPlayerView(
                         host: host,
@@ -101,9 +181,6 @@ public struct HostFileStreamSheet: View {
             .navigationTitle(request.displayName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
-                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if category == .markdown, loadedText != nil {
                         Button {
@@ -142,15 +219,19 @@ public struct HostFileStreamSheet: View {
             }
             .overlay(alignment: .top) {
                 if let copiedNotice {
-                    APTStatusPill(copiedNotice, tone: .ok, systemImage: "checkmark.circle.fill")
-                        .padding(.top, 8)
-                        .task {
-                            try? await Task.sleep(for: .seconds(1.5))
+                    Text(copiedNotice)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(theme.ok)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border)
+                        .padding(.top, 10)
+                        .task(id: copiedNotice) {
+                            try? await Task.sleep(for: .seconds(1.6))
                             self.copiedNotice = nil
                         }
                 }
             }
-        }
         .task(id: request.id) {
             if category != .video && category != .audio {
                 await loadResource()
@@ -173,12 +254,26 @@ public struct HostFileStreamSheet: View {
                 if category == .markdown && !showRawMarkdownSource {
                     MarkdownMessageView(
                         markdown: text,
-                        onOpenFile: { _, _, _ in },
-                        onOpenThread: { tid in
-                            dismiss()
-                            onOpenThread?(tid)
+                        onOpenFile: { rawTarget, displayName, mimeType in
+                            let trimmed = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !trimmed.isEmpty else { return }
+                            onOpenFile(
+                                StreamingResourceRequest(
+                                    hostId: host.id,
+                                    scopeKey: request.scopeKey,
+                                    uri: trimmed,
+                                    displayName: displayName,
+                                    mimeTypeHint: mimeType,
+                                    categoryHint: HostFileCategory.classify(uri: trimmed, mimeType: mimeType)
+                                )
+                            )
                         },
-                        onOpenWebURL: { _ in }
+                        onOpenThread: { tid in
+                            onOpenThread(tid)
+                        },
+                        onOpenWebURL: { url in
+                            onOpenWebURL(url)
+                        }
                     )
                 } else {
                     ScrollView(.horizontal, showsIndicators: true) {
@@ -197,6 +292,12 @@ public struct HostFileStreamSheet: View {
     }
 
     private func loadResource() async {
+        cleanupTempFiles()
+        shareFileURL = nil
+        quickLookURL = nil
+        loadedImage = nil
+        loadedPDFData = nil
+        loadedText = nil
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
@@ -248,10 +349,21 @@ public struct HostFileStreamSheet: View {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("apt-stream-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let safeName = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
-        let url = dir.appendingPathComponent(safeName.isEmpty ? "preview.dat" : safeName, isDirectory: false)
+        let rawLast = (name as NSString).lastPathComponent
+        var safeName = rawLast
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .replacingOccurrences(of: "\0", with: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        while safeName.hasPrefix(".") {
+            safeName.removeFirst()
+        }
+        if safeName.isEmpty || safeName == "." || safeName == ".." {
+            safeName = "preview.dat"
+        }
+        let url = dir.appendingPathComponent(safeName, isDirectory: false)
         do {
-            try data.write(to: url, options: [.atomic])
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
             return url
         } catch {
             return nil

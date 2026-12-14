@@ -112,7 +112,7 @@ public struct APTThemePalette: Sendable, Equatable {
                 elevatedHex: "#26262D",
                 textPrimaryHex: "#ECEEF4",
                 textSecondaryHex: "#A1A1AA",
-                textMutedHex: "#71717A",
+                textMutedHex: "#8E8E98",
                 borderCss: "rgba(255,255,255,0.085)",
                 accentHex: "#818CF8",
                 accentSolidHex: "#6366F1",
@@ -125,7 +125,7 @@ public struct APTThemePalette: Sendable, Equatable {
                 strongBorder: Color.white.opacity(0.16),
                 textPrimary: Color(hex: 0xECEEF4),
                 textSecondary: Color(hex: 0xA1A1AA),
-                textMuted: Color(hex: 0x71717A),
+                textMuted: Color(hex: 0x8E8E98),
                 accent: Color(hex: 0x818CF8),
                 accentSolid: Color(hex: 0x6366F1),
                 accentSoft: Color(hex: 0x818CF8).opacity(0.15),
@@ -192,8 +192,8 @@ public struct APTThemePalette: Sendable, Equatable {
                 border: Color(hex: 0xD6F5E6).opacity(0.09),
                 strongBorder: Color(hex: 0xD6F5E6).opacity(0.18),
                 textPrimary: Color(hex: 0xECFDF5),
-                textSecondary: Color(hex: 0xA7F3D0).opacity(0.80),
-                textMuted: Color(hex: 0x6EE7B7).opacity(0.58),
+                textSecondary: Color(hex: 0xA7F3D0).opacity(0.84),
+                textMuted: Color(hex: 0x6EE7B7).opacity(0.76),
                 accent: Color(hex: 0x34D399),
                 accentSolid: Color(hex: 0x10B981),
                 accentSoft: Color(hex: 0x34D399).opacity(0.15),
@@ -250,7 +250,7 @@ public struct APTThemePalette: Sendable, Equatable {
         elevatedHex: "#F2F4F8",
         textPrimaryHex: "#14161C",
         textSecondaryHex: "#4B5262",
-        textMutedHex: "#838B9C",
+        textMutedHex: "#646D80",
         borderCss: "rgba(15,23,42,0.08)",
         accentHex: "#2563EB",
         accentSolidHex: "#2563EB",
@@ -263,16 +263,16 @@ public struct APTThemePalette: Sendable, Equatable {
         strongBorder: Color(hex: 0x0F172A).opacity(0.14),
         textPrimary: Color(hex: 0x14161C),
         textSecondary: Color(hex: 0x4B5262),
-        textMuted: Color(hex: 0x838B9C),
+        textMuted: Color(hex: 0x646D80),
         accent: Color(hex: 0x2563EB),
         accentSolid: Color(hex: 0x2563EB),
         accentSoft: Color(hex: 0x2563EB).opacity(0.10),
-        ok: Color(hex: 0x16A34A),
-        okSoft: Color(hex: 0x16A34A).opacity(0.12),
+        ok: Color(hex: 0x15803D),
+        okSoft: Color(hex: 0x15803D).opacity(0.12),
         warn: Color(hex: 0xB45309),
         warnSoft: Color(hex: 0xF59E0B).opacity(0.13),
-        danger: Color(hex: 0xEF4444),
-        dangerSoft: Color(hex: 0xEF4444).opacity(0.11)
+        danger: Color(hex: 0xDC2626),
+        dangerSoft: Color(hex: 0xDC2626).opacity(0.11)
     )
 
     private static let adaptiveDark = APTThemePalette(
@@ -284,7 +284,7 @@ public struct APTThemePalette: Sendable, Equatable {
         elevatedHex: "#1D212E",
         textPrimaryHex: "#F3F5FA",
         textSecondaryHex: "#A3ACC0",
-        textMutedHex: "#6F788E",
+        textMutedHex: "#8A94AA",
         borderCss: "rgba(255,255,255,0.08)",
         accentHex: "#60A5FA",
         accentSolidHex: "#3B82F6",
@@ -297,7 +297,7 @@ public struct APTThemePalette: Sendable, Equatable {
         strongBorder: Color.white.opacity(0.15),
         textPrimary: Color(hex: 0xF3F5FA),
         textSecondary: Color(hex: 0xA3ACC0),
-        textMuted: Color(hex: 0x6F788E),
+        textMuted: Color(hex: 0x8A94AA),
         accent: Color(hex: 0x60A5FA),
         accentSolid: Color(hex: 0x3B82F6),
         accentSoft: Color(hex: 0x60A5FA).opacity(0.15),
@@ -403,6 +403,8 @@ public struct APTProjectMonogramBadge: View {
         let colors = colorPair
         Text(initials)
             .font(.system(size: size * 0.40, weight: .bold, design: .rounded))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
             .foregroundStyle(colors.fg)
             .frame(width: size, height: size)
             .background(
@@ -412,7 +414,29 @@ public struct APTProjectMonogramBadge: View {
     }
 }
 
+public struct APTHairlineDivider: View {
+    @Environment(\.aptTheme) private var theme
+    private let leadingInset: CGFloat
+
+    public init(leadingInset: CGFloat = 0) {
+        self.leadingInset = leadingInset
+    }
+
+    public var body: some View {
+        Rectangle()
+            .fill(theme.border)
+            .frame(height: 0.5)
+            .padding(.leading, leadingInset)
+    }
+}
+
 public extension View {
+    func aptThemedListSurface(_ theme: APTThemePalette) -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .background(theme.canvas.ignoresSafeArea())
+    }
+
     @ViewBuilder
     func aptLiquidGlassCapsule(
         fallbackFill: Color,
@@ -429,14 +453,34 @@ public extension View {
         } else {
             self
                 .background(.ultraThinMaterial, in: Capsule(style: .continuous))
-                .background(Capsule(style: .continuous).fill(fallbackFill.opacity(0.55)))
-                .overlay(Capsule(style: .continuous).strokeBorder(fallbackBorder, lineWidth: 1))
+                .background(Capsule(style: .continuous).fill(fallbackFill.opacity(0.28)))
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.38), fallbackBorder],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.75
+                        )
+                )
         }
         #else
         self
             .background(.ultraThinMaterial, in: Capsule(style: .continuous))
-            .background(Capsule(style: .continuous).fill(fallbackFill.opacity(0.55)))
-            .overlay(Capsule(style: .continuous).strokeBorder(fallbackBorder, lineWidth: 1))
+            .background(Capsule(style: .continuous).fill(fallbackFill.opacity(0.28)))
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.38), fallbackBorder],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.75
+                    )
+            )
         #endif
     }
 
@@ -452,14 +496,34 @@ public extension View {
         } else {
             self
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(fallbackFill.opacity(0.65)))
-                .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(fallbackBorder, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(fallbackFill.opacity(0.30)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.34), fallbackBorder],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.75
+                        )
+                )
         }
         #else
         self
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(fallbackFill.opacity(0.65)))
-            .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(fallbackBorder, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(fallbackFill.opacity(0.30)))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.34), fallbackBorder],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.75
+                    )
+            )
         #endif
     }
 

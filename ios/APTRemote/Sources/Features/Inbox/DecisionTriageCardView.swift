@@ -71,7 +71,7 @@ public struct DecisionTriageCardView: View {
 
     private var triggerDisplayLabel: String {
         if isCustomModeSelected {
-            return "✎ 自定义补充指令…"
+            return "自定义补充指令…"
         }
         if let opt = selectedOption {
             return opt.label
@@ -107,19 +107,28 @@ public struct DecisionTriageCardView: View {
                 // Header: dec-NNN amber badge + project pill + host name + open chat button
                 HStack(spacing: 6) {
                     APTStatusPill(badgeLabel, tone: .warn, systemImage: "exclamationmark.circle.fill", isMonospaced: true)
+                        .fixedSize()
                     APTStatusPill(decision.projectName, tone: .neutral)
-                    Spacer()
-                    Text(item.hostName)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(theme.textMuted)
+                        .layoutPriority(-1)
+                    Spacer(minLength: 4)
+                    if store.showAllHostsSummary {
+                        Text(item.hostName)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(theme.textMuted)
+                            .lineLimit(1)
+                    }
                     Button {
                         onInspectChat()
                     } label: {
                         Image(systemName: "arrow.up.right.square")
-                            .font(.system(size: 13.5))
+                            .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(theme.textMuted)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .padding(.vertical, -8)
+                    .padding(.trailing, -10)
                     .accessibilityLabel("前往总控会话")
                 }
 
@@ -136,13 +145,15 @@ public struct DecisionTriageCardView: View {
                 }
 
                 if let branch = decision.branch, !branch.isEmpty {
-                    HStack(spacing: 6) {
-                        APTStatusPill(branch, tone: .accent, systemImage: "arrow.triangle.branch", isMonospaced: true)
-                        if let ahead = decision.aheadCount, ahead > 0 {
-                            APTStatusPill("+\(ahead) commit", tone: .ok, isMonospaced: true)
-                        }
-                        if let localId = decision.threadLocalId, !localId.isEmpty {
-                            APTStatusPill(localId, tone: .neutral, isMonospaced: true)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            APTStatusPill(branch, tone: .accent, systemImage: "arrow.triangle.branch", isMonospaced: true)
+                            if let ahead = decision.aheadCount, ahead > 0 {
+                                APTStatusPill("+\(ahead) commit", tone: .ok, isMonospaced: true)
+                            }
+                            if let localId = decision.threadLocalId, !localId.isEmpty {
+                                APTStatusPill(localId, tone: .neutral, isMonospaced: true)
+                            }
                         }
                     }
                 }
@@ -177,7 +188,7 @@ public struct DecisionTriageCardView: View {
     @ViewBuilder
     private var planBControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Plan B: Single-row compact dropdown trigger + primary "执行" confirmation button
+            // Plan B: Single-row compact dropdown trigger + primary "执行" confirmation button (only when option is selected)
             HStack(spacing: 8) {
                 Button {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
@@ -185,8 +196,13 @@ public struct DecisionTriageCardView: View {
                     }
                 } label: {
                     HStack(spacing: 6) {
+                        if isCustomModeSelected {
+                            Image(systemName: "square.and.pencil")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(theme.accent)
+                        }
                         Text(triggerDisplayLabel)
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(theme.textPrimary)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -195,9 +211,8 @@ public struct DecisionTriageCardView: View {
                             .font(.system(size: 10.5, weight: .bold))
                             .foregroundStyle(theme.textMuted)
                     }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 9.5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(theme.elevated)
@@ -206,38 +221,42 @@ public struct DecisionTriageCardView: View {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(isDropdownExpanded ? theme.accent.opacity(0.45) : theme.strongBorder, lineWidth: 1)
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(isResolving)
                 .accessibilityLabel("选择决策方案")
 
-                Button {
-                    Task { await executeCurrentSelection() }
-                } label: {
-                    HStack(spacing: 4) {
-                        if isResolving {
-                            ProgressView()
-                                .scaleEffect(0.7)
-                                .tint(.white)
-                        } else {
-                            Text(isCustomModeSelected ? "发送" : "执行")
-                                .font(.system(size: 13, weight: .semibold))
+                if !isCustomModeSelected {
+                    Button {
+                        Task { await executeCurrentSelection() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if isResolving {
+                                ProgressView()
+                                    .scaleEffect(0.7)
+                                    .tint(.white)
+                            } else {
+                                Text("执行")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                            }
                         }
+                        .foregroundStyle(isExecuteEnabled ? Color.white : theme.textMuted)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 44)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(isExecuteEnabled ? theme.accentSolid : theme.elevated)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(isExecuteEnabled ? Color.clear : theme.border, lineWidth: 1)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .foregroundStyle(isExecuteEnabled ? Color.white : theme.textMuted)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9.5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(isExecuteEnabled ? theme.accentSolid : theme.elevated)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(isExecuteEnabled ? Color.clear : theme.border, lineWidth: 1)
-                    )
+                    .buttonStyle(.plain)
+                    .disabled(!isExecuteEnabled)
                 }
-                .buttonStyle(.plain)
-                .disabled(!isExecuteEnabled)
             }
 
             // Expanded multi-line option panel (never lineLimit(1) truncated!)
@@ -254,22 +273,20 @@ public struct DecisionTriageCardView: View {
                         } label: {
                             HStack(alignment: .top, spacing: 8) {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 5) {
-                                        Text(opt.label)
-                                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                                            .foregroundStyle(isEnabled ? (isSelected ? theme.accent : theme.textPrimary) : theme.textMuted)
-                                            .multilineTextAlignment(.leading)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
+                                    Text(opt.label)
+                                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                                        .foregroundStyle(isEnabled ? (isSelected ? theme.accent : theme.textPrimary) : theme.textMuted)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
 
-                                    if idx == 0 && opt.style == "primary" {
-                                        Text("推荐方案")
-                                            .font(.system(size: 10.5, weight: .semibold))
-                                            .foregroundStyle(theme.accent)
-                                    } else if !isEnabled {
+                                    if !isEnabled {
                                         Text(opt.executable ? "需桌面端 Antigravity LS 在线" : "当前不可执行")
-                                            .font(.system(size: 10.5))
+                                            .font(.system(size: 11))
                                             .foregroundStyle(theme.warn)
+                                    } else if idx == 0 && opt.style == "primary" {
+                                        Text("推荐方案")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(theme.accent)
                                     }
                                 }
 
@@ -283,20 +300,21 @@ public struct DecisionTriageCardView: View {
                                 }
                             }
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 8.5)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .background(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .fill(isSelected ? theme.accentSoft : Color.clear)
                             )
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .disabled(!isEnabled)
                     }
 
                     if decision.canSendToCoordinator {
-                        Divider()
-                            .background(theme.border)
-                            .padding(.vertical, 2)
+                        APTHairlineDivider()
+                            .padding(.vertical, 3)
 
                         let customEnabled = Self.isCustomReplyEnabled(for: decision)
                         Button {
@@ -310,12 +328,12 @@ public struct DecisionTriageCardView: View {
                                     .font(.system(size: 12.5))
                                     .foregroundStyle(customEnabled ? theme.accent : theme.textMuted)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("✎ 自定义补充指令…")
+                                    Text("自定义补充指令…")
                                         .font(.system(size: 13, weight: isCustomModeSelected ? .semibold : .medium))
                                         .foregroundStyle(customEnabled ? (isCustomModeSelected ? theme.accent : theme.textPrimary) : theme.textMuted)
                                     if !decision.lsOnline {
                                         Text("需桌面端 Antigravity LS 在线")
-                                            .font(.system(size: 10.5))
+                                            .font(.system(size: 11))
                                             .foregroundStyle(theme.warn)
                                     }
                                 }
@@ -327,12 +345,13 @@ public struct DecisionTriageCardView: View {
                                 }
                             }
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 8.5)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .background(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .fill(isCustomModeSelected ? theme.accentSoft : Color.clear)
                             )
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(!customEnabled)
@@ -349,7 +368,7 @@ public struct DecisionTriageCardView: View {
                 )
             }
 
-            // Inline custom reply text bar
+            // Inline custom reply text bar (sole CTA inside this bar when custom mode is active)
             if isCustomModeSelected {
                 VStack(alignment: .leading, spacing: 8) {
                     TextField(
@@ -366,7 +385,7 @@ public struct DecisionTriageCardView: View {
                     .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(theme.border, lineWidth: 1))
 
                     HStack(spacing: 8) {
-                        Button("收起") {
+                        Button {
                             withAnimation(.easeInOut(duration: 0.18)) {
                                 customReplyText = ""
                                 selection = Self.defaultSelection(for: decision)
@@ -374,21 +393,33 @@ public struct DecisionTriageCardView: View {
                                     selection = nil
                                 }
                             }
+                        } label: {
+                            Text("收起")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(theme.textSecondary)
+                                .padding(.horizontal, 10)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(theme.textSecondary)
+                        .buttonStyle(.plain)
 
                         Spacer()
 
                         Button {
                             Task { await executeCurrentSelection() }
                         } label: {
-                            Text("发送补充指令")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6.5)
-                                .background(Capsule().fill(isExecuteEnabled ? theme.accentSolid : theme.elevated))
-                                .foregroundStyle(isExecuteEnabled ? Color.white : theme.textMuted)
+                            HStack(spacing: 5) {
+                                if isResolving {
+                                    ProgressView().scaleEffect(0.7).tint(.white)
+                                }
+                                Text("发送补充指令")
+                                    .font(.system(size: 13, weight: .semibold))
+                            }
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 44)
+                            .background(Capsule().fill(isExecuteEnabled ? theme.accentSolid : theme.elevated))
+                            .foregroundStyle(isExecuteEnabled ? Color.white : theme.textMuted)
+                            .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                         .disabled(!isExecuteEnabled)
@@ -430,6 +461,7 @@ public struct DecisionTriageCardView: View {
 
     @discardableResult
     private func triggerResolve(option: DecisionOptionDTO?, customMessage: String?) async -> Bool {
+        guard !isResolving else { return false }
         guard let host = store.hosts.first(where: { $0.id == item.hostId }) else { return false }
         isResolving = true
         errorMessage = nil

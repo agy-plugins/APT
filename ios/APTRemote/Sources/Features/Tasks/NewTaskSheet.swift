@@ -50,17 +50,21 @@ public struct NewTaskSheet: View {
                         }
                     }
                 }
+                .listRowBackground(theme.card)
 
                 Section("任务定义（LS 离线亦可创建）") {
                     TextField("任务标题（必填）", text: $title)
                     TextField("关联 Issue（如 #95）", text: $issueRef)
                     TextField("标签（逗号分隔，如 v3.x, security）", text: $labelsText)
                 }
+                .listRowBackground(theme.card)
 
                 Section("背景 / 目标说明") {
                     TextEditor(text: $summary)
                         .frame(minHeight: 90)
+                        .scrollContentBackground(.hidden)
                 }
+                .listRowBackground(theme.card)
 
                 if let errorMessage {
                     Section {
@@ -68,8 +72,10 @@ public struct NewTaskSheet: View {
                             .foregroundStyle(theme.danger)
                             .font(.system(size: 12.5))
                     }
+                    .listRowBackground(theme.card)
                 }
             }
+            .aptThemedListSurface(theme)
             .navigationTitle("新建任务")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -76,7 +76,7 @@ public struct TasksListView: View {
 
     public var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 14) {
                 headerControls
 
                 if filteredTasks.isEmpty {
@@ -85,45 +85,55 @@ public struct TasksListView: View {
                             Text("当前筛选下暂无任务")
                                 .font(.system(size: 14.5, weight: .semibold))
                                 .foregroundStyle(theme.textPrimary)
-                            Text("点击右上角「新建」即可在当前终端建立任务档案（即使桌面端 LS 离线也支持创建）。")
+                            Text(canCreateTask
+                                 ? "点击右上角「+」即可在当前终端建立任务档案（即使桌面端 LS 离线也支持创建）。"
+                                 : "当前终端为只读观战角色，可切换控制端宿主机后创建任务。")
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(theme.textSecondary)
                         }
                     }
                 } else {
-                    ForEach(filteredTasks) { item in
-                        TaskCardView(
-                            item: item,
-                            onOpenTask: {
-                                store.selectScope(
-                                    hostId: item.hostId,
-                                    scopeKey: item.task.scopeKey,
-                                    coordinatorId: item.task.coordinatorId
-                                )
-                                router.pushTaskDetail(
-                                    hostId: item.hostId,
-                                    scopeKey: item.task.scopeKey,
-                                    coordinatorId: item.task.coordinatorId,
-                                    taskId: item.task.taskKey
-                                )
-                            },
-                            onAdvanceNextTodo: { todoText in
-                                quickAdvanceTarget = QuickAdvanceContext(item: item, todoText: todoText)
-                            },
-                            onOpenCoordinator: {
-                                store.selectScope(
-                                    hostId: item.hostId,
-                                    scopeKey: item.task.scopeKey,
-                                    coordinatorId: item.task.coordinatorId
-                                )
-                                router.pushChatDetail(
-                                    hostId: item.hostId,
-                                    scopeKey: item.task.scopeKey,
-                                    coordinatorId: item.task.coordinatorId,
-                                    projectName: item.task.projectName
-                                )
+                    VStack(spacing: 0) {
+                        ForEach(Array(filteredTasks.enumerated()), id: \.element.id) { idx, item in
+                            TaskCardView(
+                                item: item,
+                                showsHostBadge: store.showAllHostsSummary,
+                                onOpenTask: {
+                                    store.selectScope(
+                                        hostId: item.hostId,
+                                        scopeKey: item.task.scopeKey,
+                                        coordinatorId: item.task.coordinatorId
+                                    )
+                                    router.pushTaskDetail(
+                                        hostId: item.hostId,
+                                        scopeKey: item.task.scopeKey,
+                                        coordinatorId: item.task.coordinatorId,
+                                        taskId: item.task.taskKey
+                                    )
+                                },
+                                onAdvanceNextTodo: { todoText in
+                                    quickAdvanceTarget = QuickAdvanceContext(item: item, todoText: todoText)
+                                },
+                                onOpenThread: { th in
+                                    store.selectScope(
+                                        hostId: item.hostId,
+                                        scopeKey: item.task.scopeKey,
+                                        coordinatorId: item.task.coordinatorId
+                                    )
+                                    router.pushThreadDetail(
+                                        hostId: item.hostId,
+                                        scopeKey: item.task.scopeKey,
+                                        coordinatorId: item.task.coordinatorId,
+                                        threadId: th.threadId,
+                                        titleHint: th.title.isEmpty ? th.localId : th.title
+                                    )
+                                }
+                            )
+
+                            if idx < filteredTasks.count - 1 {
+                                APTHairlineDivider()
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -132,6 +142,25 @@ public struct TasksListView: View {
             .padding(.bottom, 16)
         }
         .background(theme.canvas.ignoresSafeArea())
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if canCreateTask {
+                    Button {
+                        isNewTaskPresented = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("新建任务")
+                }
+
+                Button {
+                    router.presentPairSheet()
+                } label: {
+                    Image(systemName: "qrcode.viewfinder")
+                }
+                .accessibilityLabel("扫码配对")
+            }
+        }
         .refreshable {
             await store.refreshAllHosts(reason: .manual)
         }
@@ -242,28 +271,12 @@ public struct TasksListView: View {
                 }
             }
 
-            HStack {
-                Picker("任务状态", selection: $selectedStatusFilter) {
-                    ForEach(StatusFilter.allCases) { st in
-                        Text(st.rawValue).tag(st)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                if canCreateTask {
-                    Button {
-                        isNewTaskPresented = true
-                    } label: {
-                        Label("新建", systemImage: "plus")
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 7)
-                            .background(Capsule().fill(theme.accentSolid))
-                            .foregroundStyle(Color.white)
-                    }
-                    .buttonStyle(.plain)
+            Picker("任务状态", selection: $selectedStatusFilter) {
+                ForEach(StatusFilter.allCases) { st in
+                    Text(st.rawValue).tag(st)
                 }
             }
+            .pickerStyle(.segmented)
         }
     }
 }

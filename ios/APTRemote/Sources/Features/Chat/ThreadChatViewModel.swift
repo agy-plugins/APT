@@ -176,6 +176,9 @@ public final class ThreadChatViewModel {
             if err.isUnsupportedEndpoint404 {
                 self.isUnsupportedLegacyHost = true
                 self.errorMessage = err.friendlyV2FeatureMessage(featureName: "子线程消息发送", apiRevision: host.apiRevision)
+            } else if case .idempotencyConflict(_, let msg) = err {
+                await idempotencyManager.invalidateOnConflict(hostId: host.id, coordinatorId: targetScopeId)
+                self.errorMessage = msg.isEmpty ? "检测到消息正文或附件已变更，请重新点击发送以使用新请求 ID。" : msg
             } else {
                 self.errorMessage = err.localizedDescription
             }

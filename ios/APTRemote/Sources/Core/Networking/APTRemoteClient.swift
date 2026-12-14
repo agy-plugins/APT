@@ -384,13 +384,47 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
         guard let token = try tokenVault.loadToken(for: host.id), !token.isEmpty else {
             throw APTRemoteError.missingToken(host.id)
         }
+        HostFileStreamURLBuilder.assertNoTokenLeak(in: streamURL, token: token)
+
         let effectiveTimeout = max(30, requestTimeoutSec)
         var req = URLRequest(url: streamURL, timeoutInterval: effectiveTimeout)
         req.httpMethod = "GET"
         req.setValue("ios", forHTTPHeaderField: "X-APT-Remote-Client")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
-        let (data, response) = try await performDataRequest(req, timeoutSeconds: effectiveTimeout)
+        let streamDelegate = BoundedStreamTaskDelegate(maxBytes: maxBytes)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req, delegate: streamDelegate)
+        } catch let urlErr as URLError {
+            if streamDelegate.didExceedMaxBytes {
+                throw APTRemoteError.serverError(
+                    statusCode: 413,
+                    code: "stream_too_large",
+                    message: "文件体积超过在线预览上限（\(maxBytes / (1024 * 1024)) MB），请尝试视频流式播放或桌面端查看。",
+                    envelope: nil
+                )
+            }
+            if streamDelegate.didBlockRedirect {
+                throw APTRemoteError.forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截")
+            }
+            if urlErr.code == .timedOut {
+                throw APTRemoteError.timeout(seconds: Int(effectiveTimeout))
+            }
+            throw APTRemoteError.transport(urlErr.localizedDescription)
+        } catch {
+            if streamDelegate.didExceedMaxBytes {
+                throw APTRemoteError.serverError(
+                    statusCode: 413,
+                    code: "stream_too_large",
+                    message: "文件体积超过在线预览上限（\(maxBytes / (1024 * 1024)) MB），请尝试视频流式播放或桌面端查看。",
+                    envelope: nil
+                )
+            }
+            throw APTRemoteError.transport(error.localizedDescription)
+        }
+
         guard let http = response as? HTTPURLResponse else {
             throw APTRemoteError.transport("非 HTTP 响应")
         }
@@ -694,6 +728,74 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
             return .serverError(statusCode: statusCode, code: code, message: message, envelope: envelope)
         default:
             return .serverError(statusCode: statusCode, code: code, message: message, envelope: envelope)
+        }
+    }
+}
+
+private final class BoundedStreamTaskDelegate: NSObject, URLSessionDataDelegate, URLSessionTaskDelegate, @unchecked Sendable {
+    private let maxBytes: Int
+    private let lock = NSLock()
+    private var accumulatedBytes = 0
+    private var _didExceedMaxBytes = false
+    private var _didBlockRedirect = false
+
+    init(maxBytes: Int) {
+        self.maxBytes = maxBytes
+        super.init()
+    }
+
+    var didExceedMaxBytes: Bool {
+        lock.withLock { _didExceedMaxBytes }
+    }
+
+    var didBlockRedirect: Bool {
+        lock.withLock { _didBlockRedirect }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        lock.withLock { _didBlockRedirect = true }
+        return nil
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse
+    ) async -> URLSession.ResponseDisposition {
+        if let http = response as? HTTPURLResponse {
+            if (300...399).contains(http.statusCode) {
+                lock.withLock { _didBlockRedirect = true }
+                return .cancel
+            }
+            if (200...299).contains(http.statusCode),
+               http.expectedContentLength > Int64(maxBytes) {
+                lock.withLock { _didExceedMaxBytes = true }
+                return .cancel
+            }
+        }
+        return .allow
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive data: Data
+    ) {
+        let exceeded = lock.withLock { () -> Bool in
+            accumulatedBytes += data.count
+            if accumulatedBytes > maxBytes {
+                _didExceedMaxBytes = true
+                return true
+            }
+            return false
+        }
+        if exceeded {
+            dataTask.cancel()
         }
     }
 }

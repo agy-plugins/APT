@@ -438,7 +438,7 @@ public enum MarkdownBlockParser {
                     let cat = HostFileCategory.infer(uri: target, name: label)
                     result.append(.fileChip(label: label, uri: target, category: cat))
                 } else {
-                    result.append(.link(label: label, url: target))
+                    result.append(.text(label))
                 }
                 idx = parsedLink.nextIndex
                 continue

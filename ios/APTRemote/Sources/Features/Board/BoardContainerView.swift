@@ -71,23 +71,6 @@ public struct BoardContainerView: View {
                !store.unauthorizedHostIds.contains(host.id) {
                 let info = activeScopeInfo
 
-                boardToolbarBar(host: host, scopeKey: info.scopeKey, projectName: info.projectName)
-
-                if let copiedFileNotice {
-                    HStack(spacing: 6) {
-                        Image(systemName: "doc.on.clipboard")
-                            .font(.system(size: 11.5))
-                        Text("已打开并复制路径：\(copiedFileNotice)")
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .lineLimit(1)
-                        Spacer()
-                    }
-                    .foregroundStyle(theme.ok)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(theme.okSoft)
-                }
-
                 if let loadErrorMessage {
                     APTSectionCard(padding: 12, borderColor: theme.danger.opacity(0.4), background: theme.dangerSoft) {
                         HStack {
@@ -160,14 +143,62 @@ public struct BoardContainerView: View {
                         .background(theme.canvas.opacity(0.88))
                     }
                 }
+                .overlay(alignment: .top) {
+                    if let copiedFileNotice {
+                        HStack(spacing: 6) {
+                            Image(systemName: "doc.on.clipboard")
+                                .font(.system(size: 11.5))
+                            Text("已打开：\(copiedFileNotice)")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .foregroundStyle(theme.ok)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border)
+                        .padding(.top, 10)
+                        .padding(.horizontal, 16)
+                        .task(id: copiedFileNotice) {
+                            try? await Task.sleep(for: .seconds(2.0))
+                            self.copiedFileNotice = nil
+                        }
+                    }
+                }
+                .toolbar {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        if !info.scopeKey.isEmpty {
+                            Button {
+                                let ctx = HostFilesBrowserContext(
+                                    hostId: host.id,
+                                    scopeKey: info.scopeKey,
+                                    projectName: info.projectName
+                                )
+                                if isInspectorMode {
+                                    inspectorFilesContext = ctx
+                                } else {
+                                    router.filesBrowserContext = ctx
+                                }
+                            } label: {
+                                Image(systemName: "folder")
+                            }
+                            .accessibilityLabel("工作区文件")
+                        }
+
+                        Button {
+                            isReady = false
+                            loadErrorMessage = nil
+                            reloadNonce += 1
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .accessibilityLabel("重载看板")
+                    }
+                }
                 .onChange(of: host.id) { _, _ in
                     isReady = false
                     loadErrorMessage = nil
                     copiedFileNotice = nil
-                }
-                .onChange(of: store.activeHostId) { _, _ in
-                    copiedFileNotice = nil
-                    loadErrorMessage = nil
                 }
             } else {
                 APTSectionCard(padding: 20) {
@@ -193,6 +224,13 @@ public struct BoardContainerView: View {
             }
         }
         .background(theme.canvas.ignoresSafeArea())
+        .onChange(of: store.activeHostId) { _, _ in
+            isReady = false
+            copiedFileNotice = nil
+            loadErrorMessage = nil
+            inspectorStreamingResource = nil
+            inspectorFilesContext = nil
+        }
         .sheet(item: $inspectorStreamingResource) { req in
             if let host = store.hosts.first(where: { $0.id == req.hostId }) {
                 HostFileStreamSheet(request: req, host: host, store: store) { threadRef in
@@ -218,65 +256,13 @@ public struct BoardContainerView: View {
                     store: store,
                     onSelectFile: { req in
                         inspectorFilesContext = nil
-                        inspectorStreamingResource = req
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(160))
+                            inspectorStreamingResource = req
+                        }
                     }
                 )
             }
-        }
-    }
-
-    private func boardToolbarBar(host: HostProfile, scopeKey: String, projectName: String) -> some View {
-        HStack(spacing: 8) {
-            APTStatusPill("Zero-Fork", tone: .accent, systemImage: "lock.shield", isMonospaced: true)
-            Text("\(host.name) / \(projectName)")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(theme.textPrimary)
-                .lineLimit(1)
-            if host.role == .readonly {
-                APTStatusPill("只读快照", tone: .neutral)
-            }
-            Spacer()
-
-            if !scopeKey.isEmpty {
-                Button {
-                    let ctx = HostFilesBrowserContext(
-                        hostId: host.id,
-                        scopeKey: scopeKey,
-                        projectName: projectName
-                    )
-                    if isInspectorMode {
-                        inspectorFilesContext = ctx
-                    } else {
-                        router.filesBrowserContext = ctx
-                    }
-                } label: {
-                    Image(systemName: "folder")
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(theme.textSecondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("工作区文件")
-            }
-
-            Button {
-                isReady = false
-                loadErrorMessage = nil
-                reloadNonce += 1
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(theme.textSecondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("重载看板")
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(theme.shell.opacity(0.65))
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(theme.border)
-                .frame(height: 0.75)
         }
     }
 }

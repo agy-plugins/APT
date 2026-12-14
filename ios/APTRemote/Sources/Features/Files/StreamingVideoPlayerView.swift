@@ -13,8 +13,10 @@ public struct StreamingVideoPlayerView: View {
     public let tokenVault: TokenVaultProtocol
 
     @State private var player: AVPlayer?
+    @State private var resourceLoader: AuthenticatedAVAssetResourceLoader?
     @State private var loadError: String?
     @State private var isPreparing = true
+    @State private var isBuffering = true
 
     public init(
         host: HostProfile,
@@ -46,9 +48,35 @@ public struct StreamingVideoPlayerView: View {
                 .padding(16)
                 Spacer()
             } else if let player {
-                AVPlayerControllerRepresentable(player: player)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .ignoresSafeArea(edges: .bottom)
+                ZStack {
+                    AVPlayerControllerRepresentable(player: player)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea(edges: .bottom)
+
+                    if isBuffering {
+                        VStack(spacing: 10) {
+                            ProgressView()
+                                .tint(theme.textPrimary)
+                            Text("正在缓冲 HTTP 206 视频流…")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(theme.textPrimary)
+                            Text(displayName)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(theme.textSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 14)
+                        .aptLiquidGlassRoundedRect(
+                            cornerRadius: 18,
+                            fallbackFill: theme.card,
+                            fallbackBorder: theme.border
+                        )
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                    }
+                }
             } else {
                 Spacer()
                 VStack(spacing: 10) {
@@ -67,25 +95,40 @@ public struct StreamingVideoPlayerView: View {
             await prepareAndMonitorPlayer()
         }
         .onDisappear {
-            player?.pause()
-            player?.replaceCurrentItem(with: nil)
-            player = nil
+            tearDownPlayer()
         }
     }
 
+    private func tearDownPlayer() {
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil
+        resourceLoader?.invalidate()
+        resourceLoader = nil
+    }
+
     private func prepareAndMonitorPlayer() async {
+        tearDownPlayer()
         isPreparing = true
+        isBuffering = true
         loadError = nil
         do {
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try? AVAudioSession.sharedInstance().setActive(true)
 
-            let asset = try HostFileStreamURLBuilder.makeAVURLAsset(
+            let errorHolder = VideoStreamErrorHolder()
+            let (asset, loader) = try HostFileStreamURLBuilder.makeAuthenticatedAVURLAsset(
                 host: host,
                 scopeKey: scopeKey,
                 uri: uri,
-                tokenVault: tokenVault
+                tokenVault: tokenVault,
+                onError: { err in
+                    Task { @MainActor in
+                        errorHolder.error = err
+                    }
+                }
             )
+            self.resourceLoader = loader
             let item = AVPlayerItem(asset: asset)
             let avPlayer = AVPlayer(playerItem: item)
             self.player = avPlayer
@@ -93,6 +136,15 @@ public struct StreamingVideoPlayerView: View {
             isPreparing = false
 
             while !Task.isCancelled {
+                if let remoteError = errorHolder.error {
+                    self.loadError = remoteError.friendlyV2FeatureMessage(
+                        featureName: "视频实时串流",
+                        apiRevision: host.apiRevision
+                    )
+                    self.isBuffering = false
+                    tearDownPlayer()
+                    break
+                }
                 if item.status == .failed {
                     let rawMsg = item.error?.localizedDescription ?? "无法播放该媒体流"
                     let nsErr = item.error as NSError?
@@ -102,21 +154,33 @@ public struct StreamingVideoPlayerView: View {
                     } else {
                         self.loadError = rawMsg
                     }
+                    self.isBuffering = false
+                    tearDownPlayer()
                     break
                 }
                 if item.status == .readyToPlay {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        self.isBuffering = false
+                    }
                     break
                 }
-                try? await Task.sleep(for: .milliseconds(250))
+                try? await Task.sleep(for: .milliseconds(200))
             }
         } catch let err as APTRemoteError {
             isPreparing = false
+            isBuffering = false
             loadError = err.friendlyV2FeatureMessage(featureName: "视频实时串流", apiRevision: host.apiRevision)
         } catch {
             isPreparing = false
+            isBuffering = false
             loadError = error.localizedDescription
         }
     }
+}
+
+@MainActor
+private final class VideoStreamErrorHolder {
+    var error: APTRemoteError?
 }
 
 private struct AVPlayerControllerRepresentable: UIViewControllerRepresentable {

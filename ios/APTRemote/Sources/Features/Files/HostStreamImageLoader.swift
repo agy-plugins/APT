@@ -148,6 +148,8 @@ public struct ZoomableStreamImageView: View {
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
     @State private var savedToast: String?
+    @State private var savedIsError = false
+    @State private var saveCoordinator = PhotoAlbumSaveCoordinator()
 
     public init(image: UIImage, title: String) {
         self.image = image
@@ -155,8 +157,8 @@ public struct ZoomableStreamImageView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .bottom) {
-            GeometryReader { geo in
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
@@ -168,6 +170,7 @@ public struct ZoomableStreamImageView: View {
                             .onChanged { value in
                                 let next = lastScale * value.magnification
                                 scale = min(5.0, max(1.0, next))
+                                offset = clampOffset(offset, scale: scale, viewport: geo.size)
                             }
                             .onEnded { _ in
                                 lastScale = scale
@@ -178,6 +181,12 @@ public struct ZoomableStreamImageView: View {
                                         offset = .zero
                                         lastOffset = .zero
                                     }
+                                } else {
+                                    let clamped = clampOffset(offset, scale: scale, viewport: geo.size)
+                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                                        offset = clamped
+                                        lastOffset = clamped
+                                    }
                                 }
                             }
                     )
@@ -185,13 +194,15 @@ public struct ZoomableStreamImageView: View {
                         DragGesture()
                             .onChanged { value in
                                 guard scale > 1.05 else { return }
-                                offset = CGSize(
+                                let proposed = CGSize(
                                     width: lastOffset.width + value.translation.width,
                                     height: lastOffset.height + value.translation.height
                                 )
+                                offset = clampOffset(proposed, scale: scale, viewport: geo.size)
                             }
                             .onEnded { _ in
-                                lastOffset = offset
+                                lastOffset = clampOffset(offset, scale: scale, viewport: geo.size)
+                                offset = lastOffset
                             }
                     )
                     .onTapGesture(count: 2) {
@@ -204,39 +215,101 @@ public struct ZoomableStreamImageView: View {
                             } else {
                                 scale = 2.5
                                 lastScale = 2.5
+                                offset = clampOffset(offset, scale: 2.5, viewport: geo.size)
+                                lastOffset = offset
                             }
                         }
                     }
-            }
 
-            HStack(spacing: 12) {
-                Text("\(Int(image.size.width))×\(Int(image.size.height))")
-                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(theme.textSecondary)
-
-                Spacer()
-
-                if let savedToast {
-                    Text(savedToast)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(theme.ok)
-                }
-
-                Button {
-                    UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    savedToast = "已保存至相册"
-                } label: {
-                    Label("保存相册", systemImage: "square.and.arrow.down")
-                        .font(.system(size: 12, weight: .semibold))
+                HStack(spacing: 10) {
+                    Text("\(Int(image.size.width))×\(Int(image.size.height))")
+                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                         .foregroundStyle(theme.textPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 40)
+                        .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border)
+
+                    Spacer()
+
+                    if let savedToast {
+                        Text(savedToast)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(savedIsError ? theme.danger : theme.ok)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border)
+                            .task(id: savedToast) {
+                                try? await Task.sleep(for: .seconds(2.2))
+                                self.savedToast = nil
+                            }
+                    }
+
+                    Button {
+                        saveCoordinator.save(image) { errorText in
+                            if let errorText {
+                                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                                savedIsError = true
+                                savedToast = "保存失败：\(errorText)"
+                            } else {
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                savedIsError = false
+                                savedToast = "已保存至相册"
+                            }
+                        }
+                    } label: {
+                        Label("保存相册", systemImage: "square.and.arrow.down")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 44)
+                            .contentShape(Capsule())
+                    }
+                    .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border, interactive: true)
                 }
-                .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border, interactive: true)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
+        }
+    }
+
+    private func clampOffset(_ proposed: CGSize, scale: CGFloat, viewport: CGSize) -> CGSize {
+        guard scale > 1.01 else { return .zero }
+        let maxX = max(0, (viewport.width * (scale - 1.0)) * 0.5 + 24)
+        let maxY = max(0, (viewport.height * (scale - 1.0)) * 0.5 + 24)
+        return CGSize(
+            width: min(maxX, max(-maxX, proposed.width)),
+            height: min(maxY, max(-maxY, proposed.height))
+        )
+    }
+}
+
+@MainActor
+private final class PhotoAlbumSaveCoordinator: NSObject {
+    private var completion: ((String?) -> Void)?
+
+    func save(_ image: UIImage, completion: @escaping (String?) -> Void) {
+        self.completion = completion
+        UIImageWriteToSavedPhotosAlbum(
+            image,
+            self,
+            #selector(handleImage(_:didFinishSavingWithError:contextInfo:)),
+            nil
+        )
+    }
+
+    @objc nonisolated private func handleImage(
+        _ image: UIImage,
+        didFinishSavingWithError error: NSError?,
+        contextInfo: UnsafeMutableRawPointer?
+    ) {
+        let errorText = error?.localizedDescription
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let cb = self.completion
+            self.completion = nil
+            cb?(errorText)
         }
     }
 }

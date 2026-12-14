@@ -104,16 +104,16 @@ jobs:
               key=runtime_sort_key,
               reverse=True,
           )
-          for target_name in ['iPhone 17 Pro', 'iPhone 17', 'iPhone 16 Pro', 'iPhone 16', 'iPhone 15 Pro']:
-              for rt in ios_runtimes:
-                  for dev in devices_map.get(rt, []):
-                      if dev.get('isAvailable') and dev.get('name') == target_name:
+          preferred_names = ['iPhone 17 Pro', 'iPhone 17', 'iPhone 16 Pro', 'iPhone 16', 'iPhone 15 Pro']
+          for rt in ios_runtimes:
+              avail = [d for d in devices_map.get(rt, []) if d.get('isAvailable')]
+              for target_name in preferred_names:
+                  for dev in avail:
+                      if dev.get('name') == target_name:
                           print(dev['udid'])
                           raise SystemExit(0)
-
-          for rt in ios_runtimes:
-              for dev in devices_map.get(rt, []):
-                  if dev.get('isAvailable') and 'iPhone' in dev.get('name', ''):
+              for dev in avail:
+                  if 'iPhone' in dev.get('name', ''):
                       print(dev['udid'])
                       raise SystemExit(0)
 

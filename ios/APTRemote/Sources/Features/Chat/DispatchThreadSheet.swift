@@ -44,6 +44,7 @@ public struct DispatchThreadSheet: View {
                         }
                     }
                 }
+                .listRowBackground(theme.card)
 
                 if !lsOnline {
                     Section {
@@ -52,6 +53,7 @@ public struct DispatchThreadSheet: View {
                             detail: "Antigravity 引擎离线时不可用（503 LS_OFFLINE）；您仍可显式选择 Codex CLI 或 Claude Code 派发独立工作线程。"
                         )
                     }
+                    .listRowBackground(theme.card)
                 }
 
                 Section("线程参数") {
@@ -77,6 +79,7 @@ public struct DispatchThreadSheet: View {
                         }
                     }
                 }
+                .listRowBackground(theme.card)
 
                 Section("Git 分支（可选）") {
                     TextField("指定分支名（留空自动生成）", text: $branch)
@@ -86,11 +89,14 @@ public struct DispatchThreadSheet: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
+                .listRowBackground(theme.card)
 
                 Section("任务提示词（必填）") {
                     TextEditor(text: $prompt)
                         .frame(minHeight: 110)
+                        .scrollContentBackground(.hidden)
                 }
+                .listRowBackground(theme.card)
 
                 if let errorMessage {
                     Section {
@@ -98,8 +104,10 @@ public struct DispatchThreadSheet: View {
                             .font(.system(size: 12.5))
                             .foregroundStyle(theme.danger)
                     }
+                    .listRowBackground(theme.card)
                 }
             }
+            .aptThemedListSurface(theme)
             .navigationTitle("派发工作线程")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
