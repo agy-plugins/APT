@@ -2856,7 +2856,7 @@
         `APT Managed: ${publicOrigin} -> ${localTarget}`,
       remoteTsRewrittenHostHint:
         'Tailscale Serve forwards requests to 127.0.0.1 with a rewritten local Host header, so allowRewrittenLocalHost is required.',
-      remoteTsErrorActionLink: 'Open Tailscale DNS Admin ↗',
+      remoteTsErrorActionLink: 'Open Tailscale Admin ↗',
     },
 
     'zh-CN': {
@@ -5526,7 +5526,7 @@
         `APT 已托管：${publicOrigin} -> ${localTarget}`,
       remoteTsRewrittenHostHint:
         'Tailscale Serve 会将本地转发 Host 改写为 127.0.0.1，因此需勾选 allowRewrittenLocalHost 以避免 403 forbidden_host。',
-      remoteTsErrorActionLink: '前往 Tailscale DNS 后台开启 ↗',
+      remoteTsErrorActionLink: '前往 Tailscale 后台开启 ↗',
     },
 
     'zh-TW': {
@@ -8196,7 +8196,7 @@
         `APT 已託管：${publicOrigin} -> ${localTarget}`,
       remoteTsRewrittenHostHint:
         'Tailscale Serve 會將本機轉發 Host 改寫為 127.0.0.1，因此需勾選 allowRewrittenLocalHost 以避免 403 forbidden_host。',
-      remoteTsErrorActionLink: '前往 Tailscale DNS 後台啟用 ↗',
+      remoteTsErrorActionLink: '前往 Tailscale 後台啟用 ↗',
     },
   };
 
@@ -31049,6 +31049,39 @@
   let remoteTailscaleProbeLoading = false;
   let remoteTailscaleProbeReqSeq = 0;
   let remoteTailscaleLastError = '';
+  let remoteRewrittenHostTouchedByUser = false;
+
+  function invalidateRemoteTailscaleProbeState() {
+    remoteTailscaleProbeReqSeq += 1;
+    remoteTailscaleProbeLoading = false;
+    remoteTailscaleLastError = '';
+  }
+
+  function canAutoCheckRewrittenLocalHost() {
+    if (
+      typeof elRemoteAccessAllowRewrittenHost === 'undefined' ||
+      !elRemoteAccessAllowRewrittenHost ||
+      elRemoteAccessAllowRewrittenHost.checked
+    ) {
+      return false;
+    }
+    if (typeof remoteRewrittenHostTouchedByUser !== 'undefined' && remoteRewrittenHostTouchedByUser) {
+      return false;
+    }
+    const savedCfg =
+      typeof remoteAccessStatusData !== 'undefined' ? remoteAccessStatusData?.config || null : null;
+    if (savedCfg?.enabled) return false;
+    const savedProxy = String(savedCfg?.trustedProxy || '').trim().toLowerCase();
+    const savedOrigin = String(savedCfg?.publicOrigin || '').trim();
+    if (
+      savedCfg &&
+      savedCfg.allowRewrittenLocalHost === false &&
+      (savedProxy === 'tailscale' || Boolean(savedOrigin))
+    ) {
+      return false;
+    }
+    return true;
+  }
 
   function clearRemotePairCountdownTimer() {
     if (remotePairCountdownTimer) {
@@ -31309,7 +31342,9 @@
     if (
       typeof elRemoteAccessAllowRewrittenHost !== 'undefined' &&
       elRemoteAccessAllowRewrittenHost &&
-      !elRemoteAccessAllowRewrittenHost.checked
+      (typeof canAutoCheckRewrittenLocalHost === 'function'
+        ? canAutoCheckRewrittenLocalHost()
+        : !elRemoteAccessAllowRewrittenHost.checked && !remoteAccessStatusData?.config?.enabled)
     ) {
       elRemoteAccessAllowRewrittenHost.checked = true;
       remoteAccessDirtyByUser = true;
@@ -31477,7 +31512,9 @@
           if (
             typeof elRemoteAccessAllowRewrittenHost !== 'undefined' &&
             elRemoteAccessAllowRewrittenHost &&
-            !elRemoteAccessAllowRewrittenHost.checked
+            (typeof canAutoCheckRewrittenLocalHost === 'function'
+              ? canAutoCheckRewrittenLocalHost()
+              : !elRemoteAccessAllowRewrittenHost.checked && !remoteAccessStatusData?.config?.enabled)
           ) {
             elRemoteAccessAllowRewrittenHost.checked = true;
           }
@@ -31506,14 +31543,20 @@
     }
   }
 
-  async function probeRemoteTailscale({ autoFill = false } = {}) {
-    if (!supportsRemoteAccessGateway()) return null;
+  async function probeRemoteTailscale({ autoFill = false, silentError = false } = {}) {
+    const allowed =
+      typeof supportsRemoteTailscaleServe === 'function'
+        ? supportsRemoteTailscaleServe()
+        : supportsRemoteAccessGateway();
+    if (!allowed) return null;
     const isProjectScope = typeof settingsScope !== 'undefined' && settingsScope === 'project';
     if (isProjectScope) return null;
 
     const reqSeq = ++remoteTailscaleProbeReqSeq;
     remoteTailscaleProbeLoading = true;
-    remoteTailscaleLastError = '';
+    if (!silentError) {
+      remoteTailscaleLastError = '';
+    }
     if (typeof renderRemoteTailscaleAssist === 'function') {
       renderRemoteTailscaleAssist();
     }
@@ -31545,9 +31588,12 @@
       const res = await requestRemoteAccessApi(path, { method: 'GET', timeoutMs: 10000 });
       if (reqSeq !== remoteTailscaleProbeReqSeq) return null;
       if (!res.ok || !res.json?.probe) {
-        remoteTailscaleLastError = String(res.json?.error || L().remoteTsSummaryProbeErr);
+        if (!silentError) {
+          remoteTailscaleLastError = String(res.json?.error || L().remoteTsSummaryProbeErr);
+        }
         return null;
       }
+      remoteTailscaleLastError = '';
       remoteTailscaleProbeData = res.json.probe;
       if (autoFill && typeof applyTailscaleProbeAutoFill === 'function') {
         applyTailscaleProbeAutoFill(remoteTailscaleProbeData);
@@ -31555,7 +31601,9 @@
       return remoteTailscaleProbeData;
     } catch (err) {
       if (reqSeq !== remoteTailscaleProbeReqSeq) return null;
-      remoteTailscaleLastError = String(err?.message || L().remoteTsSummaryProbeErr);
+      if (!silentError) {
+        remoteTailscaleLastError = String(err?.message || L().remoteTsSummaryProbeErr);
+      }
       return null;
     } finally {
       if (reqSeq === remoteTailscaleProbeReqSeq) {
@@ -31683,6 +31731,9 @@
     };
 
     if (syncInputs && !remoteAccessDirtyByUser) {
+      if (typeof remoteRewrittenHostTouchedByUser !== 'undefined') {
+        remoteRewrittenHostTouchedByUser = false;
+      }
       if (elRemoteAccessEnabled) elRemoteAccessEnabled.checked = Boolean(cfg.enabled);
       syncRemoteAccessEnabledSwitchUi();
       if (elRemoteAccessPublicOrigin) elRemoteAccessPublicOrigin.value = String(cfg.publicOrigin || '');
@@ -31817,7 +31868,67 @@
         return;
       }
       remoteAccessDirtyByUser = false;
+      if (typeof remoteRewrittenHostTouchedByUser !== 'undefined') {
+        remoteRewrittenHostTouchedByUser = false;
+      }
+      if (typeof remoteTailscaleLastError !== 'undefined') {
+        remoteTailscaleLastError = '';
+      }
+      const savedCfg = res.json?.config || payload;
+      const savedManaged = res.json?.managedTailscaleServe || null;
+      const savedProxy = String(savedCfg?.trustedProxy || 'none').trim().toLowerCase();
+      if (typeof remoteTailscaleProbeData !== 'undefined' && remoteTailscaleProbeData) {
+        let savedTargetPort = 443;
+        try {
+          const parsedSavedOrigin = new URL(String(savedCfg?.publicOrigin || '').trim());
+          if (parsedSavedOrigin.protocol === 'https:' && parsedSavedOrigin.port) {
+            const p = Number(parsedSavedOrigin.port);
+            if (Number.isInteger(p) && p >= 1 && p <= 65535) {
+              savedTargetPort = p;
+            }
+          }
+        } catch {
+          savedTargetPort = 443;
+        }
+        if (savedProxy !== 'tailscale') {
+          remoteTailscaleProbeData = {
+            ...remoteTailscaleProbeData,
+            targetHttpsPort: savedTargetPort,
+            portConflict: false,
+            alreadyMappedByApt: false,
+          };
+        } else if (savedManaged?.managed) {
+          const managedPort = Number(savedManaged.httpsPort || savedTargetPort);
+          remoteTailscaleProbeData = {
+            ...remoteTailscaleProbeData,
+            targetHttpsPort: managedPort,
+            portConflict: false,
+            existingTarget: savedManaged.localTarget || remoteTailscaleProbeData.existingTarget || '',
+            alreadyMappedByApt: true,
+          };
+        } else {
+          const portChanged = Number(remoteTailscaleProbeData.targetHttpsPort || 443) !== savedTargetPort;
+          remoteTailscaleProbeData = {
+            ...remoteTailscaleProbeData,
+            targetHttpsPort: savedTargetPort,
+            portConflict: false,
+            ...(portChanged ? { existingTarget: '' } : {}),
+            alreadyMappedByApt: false,
+          };
+        }
+      }
       renderRemoteAccessCard(true);
+      const isProjectScopeAfterSave = typeof settingsScope !== 'undefined' && settingsScope === 'project';
+      const tsServeSupported =
+        typeof supportsRemoteTailscaleServe === 'function' ? supportsRemoteTailscaleServe() : false;
+      if (
+        savedProxy === 'tailscale' &&
+        tsServeSupported &&
+        !isProjectScopeAfterSave &&
+        typeof probeRemoteTailscale === 'function'
+      ) {
+        void probeRemoteTailscale({ autoFill: false, silentError: true });
+      }
       const t = L();
       const msg = res.json?.config?.enabled
         ? t.remoteAccessSavedOnToast(res.json?.runtime?.origin || res.json?.config?.publicOrigin || '')
@@ -32045,16 +32156,30 @@
       const evtName = el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input';
       el.addEventListener(evtName, () => {
         remoteAccessDirtyByUser = true;
+        if (el === elRemoteAccessAllowRewrittenHost && typeof remoteRewrittenHostTouchedByUser !== 'undefined') {
+          remoteRewrittenHostTouchedByUser = true;
+        }
         if (el === elRemoteAccessEnabled) {
           syncRemoteAccessEnabledSwitchUi();
         }
         if (el === elRemoteAccessTrustedProxy) {
+          if (typeof invalidateRemoteTailscaleProbeState === 'function') {
+            invalidateRemoteTailscaleProbeState();
+          } else if (typeof remoteTailscaleProbeReqSeq !== 'undefined') {
+            remoteTailscaleProbeReqSeq += 1;
+            if (typeof remoteTailscaleProbeLoading !== 'undefined') remoteTailscaleProbeLoading = false;
+            if (typeof remoteTailscaleLastError !== 'undefined') remoteTailscaleLastError = '';
+          }
+          if (typeof setRemoteAccessCardError === 'function') {
+            setRemoteAccessCardError('');
+          }
           const nextProxy = String(el.value || '').trim().toLowerCase();
           if (nextProxy === 'tailscale') {
             if (
-              !elRemoteAccessEnabled?.checked &&
               elRemoteAccessAllowRewrittenHost &&
-              !elRemoteAccessAllowRewrittenHost.checked
+              (typeof canAutoCheckRewrittenLocalHost === 'function'
+                ? canAutoCheckRewrittenLocalHost()
+                : !elRemoteAccessEnabled?.checked && !elRemoteAccessAllowRewrittenHost.checked)
             ) {
               elRemoteAccessAllowRewrittenHost.checked = true;
             }
@@ -54417,9 +54542,16 @@
   }
 
   function openSettingsScreen(opts = {}) {
-    if (typeof remoteTailscaleProbeReqSeq !== 'undefined') remoteTailscaleProbeReqSeq += 1;
-    if (typeof remoteTailscaleProbeLoading !== 'undefined') remoteTailscaleProbeLoading = false;
-    if (typeof remoteTailscaleLastError !== 'undefined') remoteTailscaleLastError = '';
+    if (typeof invalidateRemoteTailscaleProbeState === 'function') {
+      invalidateRemoteTailscaleProbeState();
+    } else {
+      if (typeof remoteTailscaleProbeReqSeq !== 'undefined') remoteTailscaleProbeReqSeq += 1;
+      if (typeof remoteTailscaleProbeLoading !== 'undefined') remoteTailscaleProbeLoading = false;
+      if (typeof remoteTailscaleLastError !== 'undefined') remoteTailscaleLastError = '';
+    }
+    if (typeof remoteRewrittenHostTouchedByUser !== 'undefined') {
+      remoteRewrittenHostTouchedByUser = false;
+    }
     if (typeof setRemoteAccessCardError === 'function') {
       setRemoteAccessCardError('');
     }
@@ -54605,9 +54737,16 @@
 
   function closeSettingsScreen() {
     remoteAccessDirtyByUser = false;
-    if (typeof remoteTailscaleProbeReqSeq !== 'undefined') remoteTailscaleProbeReqSeq += 1;
-    if (typeof remoteTailscaleProbeLoading !== 'undefined') remoteTailscaleProbeLoading = false;
-    if (typeof remoteTailscaleLastError !== 'undefined') remoteTailscaleLastError = '';
+    if (typeof remoteRewrittenHostTouchedByUser !== 'undefined') {
+      remoteRewrittenHostTouchedByUser = false;
+    }
+    if (typeof invalidateRemoteTailscaleProbeState === 'function') {
+      invalidateRemoteTailscaleProbeState();
+    } else {
+      if (typeof remoteTailscaleProbeReqSeq !== 'undefined') remoteTailscaleProbeReqSeq += 1;
+      if (typeof remoteTailscaleProbeLoading !== 'undefined') remoteTailscaleProbeLoading = false;
+      if (typeof remoteTailscaleLastError !== 'undefined') remoteTailscaleLastError = '';
+    }
     if (typeof setRemoteAccessCardError === 'function') {
       setRemoteAccessCardError('');
     }
@@ -74337,6 +74476,11 @@
       wdDirtyByUser = false;
       codexDirtyByUser = false;
       claudeDirtyByUser = false;
+      if (typeof invalidateRemoteTailscaleProbeState === 'function') {
+        invalidateRemoteTailscaleProbeState();
+      } else if (typeof remoteTailscaleProbeReqSeq !== 'undefined') {
+        remoteTailscaleProbeReqSeq += 1;
+      }
       if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
       if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
@@ -74358,6 +74502,11 @@
       wdDirtyByUser = false;
       codexDirtyByUser = false;
       claudeDirtyByUser = false;
+      if (typeof invalidateRemoteTailscaleProbeState === 'function') {
+        invalidateRemoteTailscaleProbeState();
+      } else if (typeof remoteTailscaleProbeReqSeq !== 'undefined') {
+        remoteTailscaleProbeReqSeq += 1;
+      }
       if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
       if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;

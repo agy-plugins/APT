@@ -4018,6 +4018,22 @@ async function syncRemoteGatewayFromConfigUnlocked(
     };
   }
 
+  if (normalized.trustedProxy === 'tailscale' && normalized.autoManageTailscaleServe) {
+    const configuredBindHost = String(normalized.host || '').trim();
+    if (configuredBindHost !== '127.0.0.1') {
+      await stopRemoteGatewayUnlocked();
+      await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
+      lastRemoteGatewayError =
+        'Tailscale Serve 自动托管仅支持绑定 IPv4 回环地址 127.0.0.1（不支持 ::1 / localhost 等其它地址）。';
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: 'tailscale_serve_requires_ipv4_loopback',
+        error: lastRemoteGatewayError,
+      };
+    }
+  }
+
   await stopRemoteGatewayUnlocked();
   const gw = createRemoteGateway({
     stateDir,
@@ -4051,9 +4067,28 @@ async function syncRemoteGatewayFromConfigUnlocked(
 
   if (normalized.trustedProxy === 'tailscale' && normalized.autoManageTailscaleServe) {
     const gwStatus = typeof gw.getStatus === 'function' ? gw.getStatus() : null;
+    const actualBindHost = String(gwStatus?.host || normalized.host || '').trim();
+    if (actualBindHost !== '127.0.0.1') {
+      try {
+        await gw.stop();
+      } catch {
+        // Ignore stop error during fail-closed rollback
+      }
+      await stopRemoteGatewayUnlocked();
+      await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
+      lastRemoteGatewayError =
+        'Tailscale Serve 自动托管仅支持网关实际绑定 IPv4 127.0.0.1。';
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: 'tailscale_serve_requires_ipv4_loopback',
+        error: lastRemoteGatewayError,
+      };
+    }
     const boundLocalPort = Number(gwStatus?.port || normalized.port || 47821);
     const { applyManagedTailscaleServe } = await import('../../lib/remote/tailscale-serve.mjs');
     const tsRes = await applyManagedTailscaleServe({
+      localHost: actualBindHost,
       localPort: boundLocalPort,
       publicOrigin: normalized.publicOrigin,
       stateDir,

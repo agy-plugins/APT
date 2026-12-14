@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { join, resolve } from 'node:path';
@@ -14,6 +14,7 @@ import {
   cleanupManagedTailscaleServe,
   extractSafeTailscaleActionUrl,
   getManagedTailscaleServePath,
+  parseServeStatusText,
   probeTailscaleEnvironment,
   readManagedTailscaleServeState,
   resolveTailscaleCliPath,
@@ -441,6 +442,90 @@ test('probeTailscaleEnvironment covers Running/free, CertDomains:null, port conf
   assert.equal(probeMissing.installed, false);
   assert.equal(probeMissing.running, false);
   assert.equal(probeMissing.errorCode, 'tailscale_not_installed');
+
+  // 6. P1-2: root Redirect handler pointing to identical target URL is NOT APT-managed
+  const probeRedirect = await probeTailscaleEnvironment({
+    localPort: 47821,
+    publicOrigin: 'https://work.tail8a674a.ts.net',
+    stateDir,
+    deps: {
+      runTailscale: async (args) => {
+        if (args[0] === 'status') {
+          return {
+            ok: true,
+            stdout: JSON.stringify({
+              BackendState: 'Running',
+              Self: { HostName: 'Work', DNSName: 'work.tail8a674a.ts.net.' },
+              CertDomains: ['work.tail8a674a.ts.net'],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          stdout: JSON.stringify({
+            TCP: { '443': { HTTPS: true } },
+            Web: {
+              'work.tail8a674a.ts.net:443': {
+                Handlers: { '/': { Redirect: 'http://127.0.0.1:47821' } },
+              },
+            },
+          }),
+        };
+      },
+    },
+  });
+  assert.equal(probeRedirect.ok, true);
+  assert.equal(probeRedirect.alreadyMappedByApt, false);
+  assert.equal(probeRedirect.portConflict, true);
+
+  // 7. P2-1: text fallback handles IPv6 brackets, http:// schemes, and unknown non-empty handler lines fail-closed
+  const parsedEdgeText = parseServeStatusText([
+    'https://[fd7a:115c:a1e0::1]:8443 (tailnet only)',
+    '|-- / proxy http://127.0.0.1:3001',
+    'http://work.tail8a674a.ts.net:8080',
+    '|-- / proxy http://127.0.0.1:8081',
+    'https://work.tail8a674a.ts.net (tailnet only)',
+    '|-- / proxy http://127.0.0.1:47821',
+    '|-- /custom some-future-handler http://127.0.0.1:9000',
+  ].join('\n'));
+  assert.ok(parsedEdgeText.has(8443), 'IPv6 bracket HTTPS port must be parsed');
+  assert.ok(parsedEdgeText.has(8080), 'http:// scheme port must be conservatively tracked');
+  assert.equal(parsedEdgeText.get(8080).hasHttpScheme, true);
+  assert.equal(parsedEdgeText.get(443).hasUnknownRule, true);
+
+  const probeUnknownHandler = await probeTailscaleEnvironment({
+    localPort: 47821,
+    publicOrigin: 'https://work.tail8a674a.ts.net',
+    stateDir,
+    deps: {
+      runTailscale: async (args) => {
+        if (args[0] === 'status') {
+          return {
+            ok: true,
+            stdout: JSON.stringify({
+              BackendState: 'Running',
+              Self: { HostName: 'Work', DNSName: 'work.tail8a674a.ts.net.' },
+              CertDomains: ['work.tail8a674a.ts.net'],
+            }),
+          };
+        }
+        if (args[0] === 'serve' && args.includes('--json')) {
+          return { ok: false, exitCode: 1, stderr: 'unknown flag: --json' };
+        }
+        return {
+          ok: true,
+          stdout: [
+            'https://work.tail8a674a.ts.net (tailnet only)',
+            '|-- / proxy http://127.0.0.1:47821',
+            '|-- /api custom-directive foo',
+          ].join('\n'),
+        };
+      },
+    },
+  });
+  assert.equal(probeUnknownHandler.ok, true);
+  assert.equal(probeUnknownHandler.alreadyMappedByApt, false);
+  assert.equal(probeUnknownHandler.portConflict, true);
 });
 
 test('applyManagedTailscaleServe & cleanupManagedTailscaleServe enforce ownership, fail-closed conflicts, port switch cleanup, and symlink guard', async (t) => {
@@ -649,6 +734,106 @@ test('applyManagedTailscaleServe & cleanupManagedTailscaleServe enforce ownershi
     // Windows without Developer Mode may forbid symlink creation with EPERM; skip only symlink creation in that case
     if (err?.code !== 'EPERM') throw err;
   }
+
+  // 9. P1-1: Refuse non-127.0.0.1 bind host (::1 / [::1] / localhost) fail-closed before invoking CLI
+  try {
+    unlinkSync(ownershipFile);
+  } catch {
+    // Ignore missing test file
+  }
+  for (const badHost of ['::1', '[::1]', 'localhost', '0.0.0.0', '']) {
+    calls.length = 0;
+    const nonIpv4Res = await applyManagedTailscaleServe({
+      localHost: badHost,
+      localPort: 47821,
+      publicOrigin: 'https://box.tail8a674a.ts.net',
+      stateDir,
+      deps: { runTailscale: mockRunner },
+    });
+    assert.equal(nonIpv4Res.ok, false);
+    assert.equal(nonIpv4Res.errorCode, 'tailscale_serve_requires_ipv4_loopback');
+    assert.equal(calls.length, 0);
+  }
+
+  // 10. P1-2: Refuse overwriting & cleaning up a Redirect rule sharing exact APT localTarget
+  serveMap = {
+    TCP: { '443': { HTTPS: true } },
+    Web: { 'box.tail8a674a.ts.net:443': { Handlers: { '/': { Redirect: 'http://127.0.0.1:47821' } } } },
+  };
+  const redirectConflict = await applyManagedTailscaleServe({
+    localPort: 47821,
+    publicOrigin: 'https://box.tail8a674a.ts.net',
+    stateDir,
+    deps: { runTailscale: mockRunner },
+  });
+  assert.equal(redirectConflict.ok, false);
+  assert.equal(redirectConflict.errorCode, 'tailscale_serve_port_conflict');
+
+  // 11. P1-3: Port switch aborts WITHOUT overwriting ownership if old port cleanup fails
+  serveMap = {};
+  const initPort9443 = await applyManagedTailscaleServe({
+    localPort: 47821,
+    publicOrigin: 'https://box.tail8a674a.ts.net:9443',
+    stateDir,
+    deps: { runTailscale: mockRunner },
+  });
+  assert.equal(initPort9443.ok, true);
+  calls.length = 0;
+  const failOldCleanupRunner = async (args) => {
+    calls.push(args);
+    if (args[0] === 'serve' && args[2] === 'off') {
+      return { ok: false, exitCode: 1, stderr: 'Permission denied turning off 9443' };
+    }
+    return mockRunner(args);
+  };
+  const failedSwitch = await applyManagedTailscaleServe({
+    localPort: 47821,
+    publicOrigin: 'https://box.tail8a674a.ts.net:47822',
+    stateDir,
+    deps: { runTailscale: failOldCleanupRunner },
+  });
+  assert.equal(failedSwitch.ok, false);
+  assert.equal(failedSwitch.uncleanedPort, 9443);
+  assert.equal(calls.some((c) => c.includes('--bg')), false, 'Must NOT apply new port if old cleanup failed');
+  const preservedState = readManagedTailscaleServeState(stateDir);
+  assert.equal(preservedState?.httpsPort, 9443, 'Ownership file must remain at 9443 on old-port cleanup failure');
+  await cleanupManagedTailscaleServe({ stateDir, deps: { runTailscale: mockRunner } });
+
+  // 12. P2-3: Strict post-apply verification fails if target port is missing after serve --bg,
+  // and CLI error text strips ANSI escapes / control chars and caps length <= 300
+  const missingVerifyRunner = async (args) => {
+    if (args[0] === 'serve' && args[1] === '--bg') {
+      return { ok: true, stdout: '' };
+    }
+    return mockRunner(args);
+  };
+  const verifyMissingRes = await applyManagedTailscaleServe({
+    localPort: 47821,
+    publicOrigin: 'https://box.tail8a674a.ts.net:9443',
+    stateDir,
+    deps: { runTailscale: missingVerifyRunner },
+  });
+  assert.equal(verifyMissingRes.ok, false);
+  assert.equal(verifyMissingRes.errorCode, 'tailscale_serve_verify_missing_port');
+  assert.equal(readManagedTailscaleServeState(stateDir), null);
+
+  const noisyAnsiStderr = `\u001b[31mError:\u001b[0m \u001b]8;;https://login.tailscale.com/f/serve?node=abc\u0007\u001b]8;;\u0007 Enable serve via https://login.tailscale.com/f/serve?node=abc ` + 'x'.repeat(450);
+  const ansiRunner = async (args) => {
+    if (args[0] === 'serve' && args[1] === '--bg') {
+      return { ok: false, exitCode: 1, stderr: noisyAnsiStderr };
+    }
+    return mockRunner(args);
+  };
+  const ansiErrRes = await applyManagedTailscaleServe({
+    localPort: 47821,
+    publicOrigin: 'https://box.tail8a674a.ts.net:9443',
+    stateDir,
+    deps: { runTailscale: ansiRunner },
+  });
+  assert.equal(ansiErrRes.ok, false);
+  assert.equal(ansiErrRes.actionUrl, 'https://login.tailscale.com/f/serve?node=abc');
+  assert.ok(ansiErrRes.error.length <= 300);
+  assert.equal(/[\u0000-\u001f\u007f]/.test(ansiErrRes.error), false);
 });
 
 test('Sidecar integration: zero static import, probe host-only/remote 403, fail-closed rollback, unchanged skip, disable/proxy-switch/reset cleanup, exit persistence', async (t) => {
@@ -936,6 +1121,29 @@ test('Sidecar integration: zero static import, probe host-only/remote 403, fail-
   assert.equal(resetRes.ok, true);
   assert.equal(tsCalls.some((c) => c.join(' ') === 'serve --https=8443 off'), true);
   assert.equal(readManagedTailscaleServeState(stateDir), null);
+
+  // P1-1 Sidecar: Refuse non-127.0.0.1 bind host (::1 & localhost) with fail-closed rollback
+  for (const nonIpv4Host of ['::1', 'localhost']) {
+    tsCalls.length = 0;
+    const ipv6Fail = await invoke('POST', '/api/remote_access_save', {
+      remoteAccess: {
+        enabled: true,
+        host: nonIpv4Host,
+        port: 0,
+        publicOrigin: 'https://mac.tail8a674a.ts.net:8443',
+        trustedProxy: 'tailscale',
+        allowRewrittenLocalHost: true,
+        autoManageTailscaleServe: true,
+        hostName: 'Mac',
+      },
+    });
+    assert.equal(ipv6Fail.ok, false);
+    assert.equal(ipv6Fail.statusCode, 400);
+    assert.equal(ipv6Fail.errorCode, 'tailscale_serve_requires_ipv4_loopback');
+    assert.equal(ipv6Fail.config.enabled, false);
+    assert.equal(loadSettings().remoteAccess.enabled, false);
+    assert.equal(tsCalls.some((c) => c.includes('--bg')), false);
+  }
 });
 
 test('Frontend UI VM & static hygiene: Tailscale Serve Assistant, 3-locale symmetry, reqSeq race guard, actionUrl whitelist, and no innerHTML', async () => {
@@ -1252,6 +1460,7 @@ test('Frontend UI VM & static hygiene: Tailscale Serve Assistant, 3-locale symme
     let remoteTailscaleProbeLoading = false;
     let remoteTailscaleProbeReqSeq = 0;
     let remoteTailscaleLastError = '';
+    let remoteRewrittenHostTouchedByUser = false;
     const openRemoteAccessPairModal = () => {};
     const loadRemoteAccessSettingsData = () => {};
     const openRevokeAllRemoteDevicesModal = () => {};
@@ -1261,6 +1470,8 @@ test('Frontend UI VM & static hygiene: Tailscale Serve Assistant, 3-locale symme
     const elBtnModalRemoteCopyUrl = null;
     ${extractFn('supportsRemoteAccessGateway')}
     ${extractFn('supportsRemoteTailscaleServe')}
+    ${extractFn('invalidateRemoteTailscaleProbeState')}
+    ${extractFn('canAutoCheckRewrittenLocalHost')}
     ${extractFn('sanitizeTailscaleActionUrl')}
     ${extractFn('requestRemoteAccessApi')}
     ${extractFn('setRemoteAccessCardError')}
@@ -1283,10 +1494,19 @@ test('Frontend UI VM & static hygiene: Tailscale Serve Assistant, 3-locale symme
     globalThis.__ui = {
       probeRemoteTailscale,
       renderRemoteTailscaleAssist,
+      renderRemoteAccessCard,
       saveRemoteAccessSettings,
       setRemoteAccessCardError,
       collectRemoteAccessFormPayload,
       sanitizeTailscaleActionUrl,
+      invalidateRemoteTailscaleProbeState,
+      supportsRemoteTailscaleServe,
+      setStatusData: (next) => { remoteAccessStatusData = next; },
+      setSettingsScope: (next) => { settingsScope = next; },
+      setCapabilities: (caps) => {
+        serverCapabilities.clear();
+        for (const c of caps) serverCapabilities.add(c);
+      },
       getProbeLoading: () => remoteTailscaleProbeLoading,
     };
   `;
@@ -1397,4 +1617,117 @@ test('Frontend UI VM & static hygiene: Tailscale Serve Assistant, 3-locale symme
   assert.equal(errLink.getAttribute('href'), 'https://login.tailscale.com/admin/dns');
   assert.equal(errLink.getAttribute('target'), '_blank');
   assert.equal(errLink.getAttribute('rel'), 'noopener noreferrer');
+
+  // Visual polish checks: CSS overflow wrapping & generic admin link text & dropdown change clears error
+  const managedCssBlock = cssSrc.match(/\.remote-ts-managed\s*\{[^}]*\}/)?.[0] || '';
+  assert.equal(managedCssBlock.includes('word-break: break-all'), false);
+  assert.equal(managedCssBlock.includes('overflow-wrap: anywhere'), true);
+  assert.equal(i18nObj.en.remoteTsErrorActionLink, 'Open Tailscale Admin ↗');
+  assert.equal(i18nObj['zh-CN'].remoteTsErrorActionLink, '前往 Tailscale 后台开启 ↗');
+  assert.equal(i18nObj['zh-TW'].remoteTsErrorActionLink, '前往 Tailscale 後台啟用 ↗');
+
+  els.get('remote-access-trusted-proxy').value = 'none';
+  await els.get('remote-access-trusted-proxy').trigger('change');
+  assert.equal(els.get('remote-access-err').hidden, true, 'Switching trustedProxy must clear stale save error');
+
+  // 4. P1-4: Saved allowRewrittenLocalHost=false preference must NOT be overwritten; reqSeq invalidates stale in-flight response on scope/proxy switch
+  sandbox.__ui.setStatusData({
+    config: {
+      enabled: false,
+      trustedProxy: 'tailscale',
+      publicOrigin: 'https://demopc.tail8a674a.ts.net',
+      allowRewrittenLocalHost: false,
+      autoManageTailscaleServe: true,
+    },
+    runtime: {},
+    managedTailscaleServe: null,
+  });
+  els.get('remote-access-trusted-proxy').value = 'tailscale';
+  els.get('remote-access-public-origin').value = 'https://demopc.tail8a674a.ts.net';
+  els.get('remote-access-allow-rewritten-host').checked = false;
+  sandbox.__ui.renderRemoteAccessCard(true);
+  await sandbox.__ui.probeRemoteTailscale({ autoFill: true });
+  assert.equal(
+    els.get('remote-access-allow-rewritten-host').checked,
+    false,
+    'Explicitly saved allowRewrittenLocalHost=false must NOT be overwritten',
+  );
+
+  // Manual user uncheck on current form also blocks async autoFill re-check
+  sandbox.__ui.setStatusData({ config: { enabled: false, trustedProxy: 'none', allowRewrittenLocalHost: false }, runtime: {}, managedTailscaleServe: null });
+  sandbox.__ui.renderRemoteAccessCard(true);
+  els.get('remote-access-allow-rewritten-host').checked = false;
+  await els.get('remote-access-allow-rewritten-host').trigger('change');
+  await sandbox.__ui.probeRemoteTailscale({ autoFill: true });
+  assert.equal(els.get('remote-access-allow-rewritten-host').checked, false, 'Manual uncheck in form must be respected');
+
+  // reqSeq invalidation cancels in-flight probe on scope switch
+  deferredFirstProbe = 'DEFER';
+  probeCallCount = 0;
+  const pStaleBeforeSwitch = sandbox.__ui.probeRemoteTailscale({ autoFill: false });
+  assert.equal(sandbox.__ui.getProbeLoading(), true);
+  sandbox.__ui.invalidateRemoteTailscaleProbeState();
+  assert.equal(sandbox.__ui.getProbeLoading(), false);
+  deferredFirstProbe({
+    ok: true,
+    installed: true,
+    running: true,
+    dnsName: 'demopc.tail8a674a.ts.net',
+    httpsCertsEnabled: false,
+  });
+  await pStaleBeforeSwitch;
+  assert.notEqual(els.get('remote-ts-badge').textContent, '需开 HTTPS 证书');
+
+  // 5. P2-2: Capability gating hides assist & prevents 404 probe; post-save clears stale port conflict badge
+  deferredFirstProbe = null;
+  const callsBeforeCapOff = probeUrls.length;
+  sandbox.__ui.setCapabilities(['remote_access_gateway']);
+  assert.equal(sandbox.__ui.supportsRemoteTailscaleServe(), false);
+  sandbox.__ui.renderRemoteAccessCard(false);
+  assert.equal(els.get('remote-tailscale-assist').hidden, true);
+  assert.equal(await sandbox.__ui.probeRemoteTailscale({ autoFill: true }), null);
+  assert.equal(probeUrls.length, callsBeforeCapOff);
+
+  // Restore capability & simulate save succeeding on :8443 after an earlier :443 conflict
+  sandbox.__ui.setCapabilities(['remote_access_gateway', 'remote_access_tailscale_serve']);
+  els.get('remote-access-trusted-proxy').value = 'tailscale';
+  els.get('remote-access-public-origin').value = 'https://demopc.tail8a674a.ts.net';
+  await sandbox.__ui.probeRemoteTailscale({ autoFill: false });
+  assert.equal(els.get('remote-ts-badge').textContent, '端口冲突');
+
+  const okFetchPrev = sandbox.window.sidecar.fetch;
+  sandbox.window.sidecar.fetch = async (url, init) => {
+    if (url === '/api/remote_access_save') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          config: {
+            enabled: true,
+            host: '127.0.0.1',
+            port: 47821,
+            trustedProxy: 'tailscale',
+            publicOrigin: 'https://demopc.tail8a674a.ts.net:8443',
+            allowRewrittenLocalHost: true,
+            autoManageTailscaleServe: true,
+          },
+          runtime: { running: true, origin: 'http://127.0.0.1:47821', host: '127.0.0.1', port: 47821 },
+          managedTailscaleServe: {
+            managed: true,
+            httpsPort: 8443,
+            localTarget: 'http://127.0.0.1:47821',
+            publicOrigin: 'https://demopc.tail8a674a.ts.net:8443',
+          },
+        }),
+      };
+    }
+    return okFetchPrev(url, init);
+  };
+  els.get('remote-access-enabled').checked = true;
+  els.get('remote-access-public-origin').value = 'https://demopc.tail8a674a.ts.net:8443';
+  await sandbox.__ui.saveRemoteAccessSettings();
+  for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(els.get('remote-ts-badge').textContent, '已就绪', 'Successful save must sync badge & clear stale conflict');
+  assert.equal(els.get('remote-ts-managed-summary').hidden, false);
 });

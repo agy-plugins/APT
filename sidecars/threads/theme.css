@@ -25623,7 +25623,6 @@ button.pt-gantt-src-tag.is-clickable:hover {
   font-family: var(--pt-mono);
   font-size: 11px;
   line-height: 1.45;
-  word-break: break-all;
   overflow-wrap: anywhere;
 }
 
