@@ -429,47 +429,57 @@ public enum MarkdownBlockParser {
 
     public static func parseInlines(_ input: String, depth: Int = 0) -> [MarkdownInline] {
         guard !input.isEmpty else { return [] }
-        let preIndex = MarkdownInlinePreIndex(input: input)
+        let preIndex = MarkdownInlinePreIndex(input: input, includeEmphasis: depth < maxInlineRecursionDepth)
         return parseInlines(input, depth: depth, preIndex: preIndex)
     }
 
     private struct MarkdownInlinePreIndex {
-        let nextBacktickByOpen: [String.Index: String.Index]
-        let nextRightBracketByOpen: [String.Index: String.Index]
+        struct IndexedTarget {
+            let index: String.Index
+            let lineEnd: String.Index
+        }
+
+        let nextBacktickByOpen: [String.Index: IndexedTarget]
+        let nextRightBracketByOpen: [String.Index: IndexedTarget]
         let matchingCloseParen: [String.Index: String.Index]
         let emphasisPairsByDelimiter: [String: [String.Index: Range<String.Index>]]
 
-        init(input: String) {
-            var ticks: [String.Index: String.Index] = [:]
-            var brackets: [String.Index: String.Index] = [:]
+        init(input: String, includeEmphasis: Bool = true) {
+            var ticks: [String.Index: IndexedTarget] = [:]
+            var brackets: [String.Index: IndexedTarget] = [:]
             var hasDoubleStar = false
             var hasDoubleUnderscore = false
             var hasDoubleTilde = false
 
             var lastTick: String.Index?
             var lastRightBracket: String.Index?
+            var currentLineEnd: String.Index = input.endIndex
             var prevCh: Character?
 
-            // 逆序单遍扫描 O(n)：预构建反引号配对起点、`[` -> 最近 `]` 与定界符存在标记
+            // 逆序单遍扫描 O(n)：预构建反引号配对、`[` -> 最近 `]`、当前行尾 `\n` 与定界符存在标记
             for i in input.indices.reversed() {
                 let ch = input[i]
-                if ch == "`" {
+                if ch == "\n" {
+                    currentLineEnd = i
+                } else if ch == "`" {
                     if let lastTick {
-                        ticks[i] = lastTick
+                        ticks[i] = IndexedTarget(index: lastTick, lineEnd: currentLineEnd)
                     }
                     lastTick = i
                 } else if ch == "[" {
                     if let lastRightBracket {
-                        brackets[i] = lastRightBracket
+                        brackets[i] = IndexedTarget(index: lastRightBracket, lineEnd: currentLineEnd)
                     }
                 } else if ch == "]" {
                     lastRightBracket = i
-                } else if ch == "*" && prevCh == "*" {
-                    hasDoubleStar = true
-                } else if ch == "_" && prevCh == "_" {
-                    hasDoubleUnderscore = true
-                } else if ch == "~" && prevCh == "~" {
-                    hasDoubleTilde = true
+                } else if includeEmphasis {
+                    if ch == "*" && prevCh == "*" {
+                        hasDoubleStar = true
+                    } else if ch == "_" && prevCh == "_" {
+                        hasDoubleUnderscore = true
+                    } else if ch == "~" && prevCh == "~" {
+                        hasDoubleTilde = true
+                    }
                 }
                 prevCh = ch
             }
@@ -493,35 +503,37 @@ public enum MarkdownBlockParser {
             self.matchingCloseParen = parens
 
             var pairs: [String: [String.Index: Range<String.Index>]] = [:]
-            if hasDoubleStar {
-                pairs["**"] = MarkdownBlockParser.buildEmphasisPairs(
-                    for: "**",
-                    delimChar: "*",
-                    in: input,
-                    nextBacktickByOpen: ticks,
-                    nextRightBracketByOpen: brackets,
-                    matchingCloseParen: parens
-                )
-            }
-            if hasDoubleUnderscore {
-                pairs["__"] = MarkdownBlockParser.buildEmphasisPairs(
-                    for: "__",
-                    delimChar: "_",
-                    in: input,
-                    nextBacktickByOpen: ticks,
-                    nextRightBracketByOpen: brackets,
-                    matchingCloseParen: parens
-                )
-            }
-            if hasDoubleTilde {
-                pairs["~~"] = MarkdownBlockParser.buildEmphasisPairs(
-                    for: "~~",
-                    delimChar: "~",
-                    in: input,
-                    nextBacktickByOpen: ticks,
-                    nextRightBracketByOpen: brackets,
-                    matchingCloseParen: parens
-                )
+            if includeEmphasis {
+                if hasDoubleStar {
+                    pairs["**"] = MarkdownBlockParser.buildEmphasisPairs(
+                        for: "**",
+                        delimChar: "*",
+                        in: input,
+                        nextBacktickByOpen: ticks,
+                        nextRightBracketByOpen: brackets,
+                        matchingCloseParen: parens
+                    )
+                }
+                if hasDoubleUnderscore {
+                    pairs["__"] = MarkdownBlockParser.buildEmphasisPairs(
+                        for: "__",
+                        delimChar: "_",
+                        in: input,
+                        nextBacktickByOpen: ticks,
+                        nextRightBracketByOpen: brackets,
+                        matchingCloseParen: parens
+                    )
+                }
+                if hasDoubleTilde {
+                    pairs["~~"] = MarkdownBlockParser.buildEmphasisPairs(
+                        for: "~~",
+                        delimChar: "~",
+                        in: input,
+                        nextBacktickByOpen: ticks,
+                        nextRightBracketByOpen: brackets,
+                        matchingCloseParen: parens
+                    )
+                }
             }
             self.emphasisPairsByDelimiter = pairs
         }
@@ -559,7 +571,7 @@ public enum MarkdownBlockParser {
             }
 
             // 2. Inline code `...` (O(1) 查表)
-            if ch == "`", let closeIdx = preIndex.nextBacktickByOpen[idx] {
+            if ch == "`", let closeIdx = preIndex.nextBacktickByOpen[idx]?.index {
                 let afterOpen = input.index(after: idx)
                 let codeText = String(input[afterOpen..<closeIdx])
                 if !codeText.isEmpty {
@@ -583,22 +595,25 @@ public enum MarkdownBlockParser {
 
             // 3. Markdown link [label](target) (O(1) 预索引配对查表)
             if ch == "[", let parsedLink = matchMarkdownLinkFast(in: input, from: idx, preIndex: preIndex) {
-                flushBuffer()
                 let label = parsedLink.label
                 let target = parsedLink.target
                 if target.hasPrefix("file:///") || target.hasPrefix("file://") {
+                    flushBuffer()
                     let cat = HostFileCategory.infer(uri: target, name: label)
                     result.append(.fileChip(label: label, uri: target, category: cat))
                 } else if target.hasPrefix("conversation://") {
+                    flushBuffer()
                     let convTarget = String(target.dropFirst("conversation://".count))
                     result.append(.conversationChip(label: label, target: convTarget))
                 } else if target.lowercased().hasPrefix("http://") || target.lowercased().hasPrefix("https://") {
+                    flushBuffer()
                     result.append(.link(label: label, url: target))
                 } else if looksLikeWorkspaceFilePath(target) {
+                    flushBuffer()
                     let cat = HostFileCategory.infer(uri: target, name: label)
                     result.append(.fileChip(label: label, uri: target, category: cat))
                 } else {
-                    result.append(.text(label))
+                    buffer.append(label)
                 }
                 idx = parsedLink.nextIndex
                 continue
@@ -735,8 +750,8 @@ public enum MarkdownBlockParser {
         for delimiter: String,
         delimChar: Character,
         in input: String,
-        nextBacktickByOpen: [String.Index: String.Index],
-        nextRightBracketByOpen: [String.Index: String.Index],
+        nextBacktickByOpen: [String.Index: MarkdownInlinePreIndex.IndexedTarget],
+        nextRightBracketByOpen: [String.Index: MarkdownInlinePreIndex.IndexedTarget],
         matchingCloseParen: [String.Index: String.Index]
     ) -> [String.Index: Range<String.Index>] {
         var pairs: [String.Index: Range<String.Index>] = [:]
@@ -750,7 +765,9 @@ public enum MarkdownBlockParser {
                 cursor = next < input.endIndex ? input.index(after: next) : next
                 continue
             }
-            if ch == "`", let closeTick = nextBacktickByOpen[cursor] {
+            if ch == "`",
+               let closeTick = nextBacktickByOpen[cursor]?.index,
+               closeTick > input.index(after: cursor) {
                 cursor = input.index(after: closeTick)
                 continue
             }
@@ -758,8 +775,9 @@ public enum MarkdownBlockParser {
                 in: input,
                 from: cursor,
                 nextRightBracketByOpen: nextRightBracketByOpen,
-                matchingCloseParen: matchingCloseParen
-            ) {
+                matchingCloseParen: matchingCloseParen,
+                singleLineOnly: false
+            )?.nextIndex {
                 cursor = linkEnd
                 continue
             }
@@ -869,20 +887,32 @@ public enum MarkdownBlockParser {
             }
             if ch == "\\" {
                 let next = input.index(after: cursor)
+                if next < input.endIndex, input[next] == "\n" {
+                    return (nil, next)
+                }
                 cursor = next < input.endIndex ? input.index(after: next) : next
                 continue
             }
-            if ch == "`", let closeTick = preIndex.nextBacktickByOpen[cursor] {
-                cursor = input.index(after: closeTick)
+            if ch == "`",
+               let tick = preIndex.nextBacktickByOpen[cursor],
+               tick.index > input.index(after: cursor) {
+                if tick.index >= tick.lineEnd {
+                    return (nil, tick.lineEnd)
+                }
+                cursor = input.index(after: tick.index)
                 continue
             }
-            if ch == "[", let linkEnd = matchMarkdownLinkEndFast(
+            if ch == "[", let linkRes = matchMarkdownLinkEndFast(
                 in: input,
                 from: cursor,
                 nextRightBracketByOpen: preIndex.nextRightBracketByOpen,
-                matchingCloseParen: preIndex.matchingCloseParen
+                matchingCloseParen: preIndex.matchingCloseParen,
+                singleLineOnly: true
             ) {
-                cursor = linkEnd
+                if linkRes.crossedNewline {
+                    return (nil, linkRes.lineEnd)
+                }
+                cursor = linkRes.nextIndex
                 continue
             }
             if ch == "*" {
@@ -905,14 +935,17 @@ public enum MarkdownBlockParser {
     private static func matchMarkdownLinkEndFast(
         in input: String,
         from start: String.Index,
-        nextRightBracketByOpen: [String.Index: String.Index],
-        matchingCloseParen: [String.Index: String.Index]
-    ) -> String.Index? {
-        guard let closeBracket = nextRightBracketByOpen[start] else { return nil }
+        nextRightBracketByOpen: [String.Index: MarkdownInlinePreIndex.IndexedTarget],
+        matchingCloseParen: [String.Index: String.Index],
+        singleLineOnly: Bool
+    ) -> (nextIndex: String.Index, crossedNewline: Bool, lineEnd: String.Index)? {
+        guard let bracketTarget = nextRightBracketByOpen[start] else { return nil }
+        let closeBracket = bracketTarget.index
         let afterCloseBracket = input.index(after: closeBracket)
         guard afterCloseBracket < input.endIndex, input[afterCloseBracket] == "(" else { return nil }
         guard let closeParen = matchingCloseParen[afterCloseBracket] else { return nil }
-        return input.index(after: closeParen)
+        let crossed = singleLineOnly && closeBracket >= bracketTarget.lineEnd
+        return (input.index(after: closeParen), crossed, bracketTarget.lineEnd)
     }
 
     private static func matchMarkdownLinkFast(
@@ -920,7 +953,7 @@ public enum MarkdownBlockParser {
         from start: String.Index,
         preIndex: MarkdownInlinePreIndex
     ) -> (label: String, target: String, nextIndex: String.Index)? {
-        guard let closeBracket = preIndex.nextRightBracketByOpen[start] else { return nil }
+        guard let closeBracket = preIndex.nextRightBracketByOpen[start]?.index else { return nil }
         let afterCloseBracket = input.index(after: closeBracket)
         guard afterCloseBracket < input.endIndex, input[afterCloseBracket] == "(" else { return nil }
         guard let closeParen = preIndex.matchingCloseParen[afterCloseBracket] else { return nil }
@@ -1022,12 +1055,22 @@ public enum MarkdownBlockParser {
 
     private static func mergeAdjacentText(_ items: [MarkdownInline]) -> [MarkdownInline] {
         var merged: [MarkdownInline] = []
+        merged.reserveCapacity(items.count)
+        var pendingText = ""
+
         for item in items {
-            if case .text(let s) = item, case .text(let prev)? = merged.last {
-                merged[merged.count - 1] = .text(prev + s)
+            if case .text(let s) = item {
+                pendingText.append(s)
             } else {
+                if !pendingText.isEmpty {
+                    merged.append(.text(pendingText))
+                    pendingText = ""
+                }
                 merged.append(item)
             }
+        }
+        if !pendingText.isEmpty {
+            merged.append(.text(pendingText))
         }
         return merged
     }

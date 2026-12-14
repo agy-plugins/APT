@@ -439,23 +439,45 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
         let parsedMixedLinksValid = MarkdownBlockParser.parseInlines(mixedUnclosedLinksBeforeValid)
         let parsedOuterItalicLinks = MarkdownBlockParser.parseInlines(mixedOuterItalicAndLinks)
         let parsedOuterBoldLinks = MarkdownBlockParser.parseInlines(mixedOuterBoldAndLinks)
-        let parsedTripleTail = MarkdownBlockParser.parseInlines(mixedBoldWithTripleStarTail)
+        let mixedTripleTail = MarkdownBlockParser.parseInlines(mixedBoldWithTripleStarTail)
         let parsedQuadChain = MarkdownBlockParser.parseInlines(mixedQuadStarChain)
-        XCTAssertLessThan(Date().timeIntervalSince(parseStart), 2.0)
+        let multilineItalicBacktick = String(repeating: "*a ", count: 5_000) + "`span\ncross` x*"
+        let multilineItalicLink = String(repeating: "*a ", count: 5_000) + "[label\ncont](https://example.com)x*"
+        let multilineItalicEscapedNL = String(repeating: "*a ", count: 5_000) + "\\\nx*"
+        let downgradedLinksChain = String(repeating: "[section](anchor)", count: 5_000)
+
+        let parsedMultilineBacktick = MarkdownBlockParser.parseInlines(multilineItalicBacktick)
+        let parsedMultilineLink = MarkdownBlockParser.parseInlines(multilineItalicLink)
+        let parsedMultilineEscaped = MarkdownBlockParser.parseInlines(multilineItalicEscapedNL)
+        let parsedDowngradedLinks = MarkdownBlockParser.parseInlines(downgradedLinksChain)
+
+        XCTAssertLessThan(Date().timeIntervalSince(parseStart), 3.0)
         XCTAssertFalse(parsedStress.isEmpty)
         XCTAssertTrue(parsedMixedItalic.contains(.bold([.text("结论")])))
         XCTAssertFalse(parsedMixedLinks.isEmpty)
         XCTAssertTrue(parsedMixedLinksValid.contains(.link(label: "ok", url: "https://example.com")))
         XCTAssertFalse(parsedOuterItalicLinks.isEmpty)
         XCTAssertFalse(parsedOuterBoldLinks.isEmpty)
-        XCTAssertFalse(parsedTripleTail.isEmpty)
+        XCTAssertEqual(mixedTripleTail.last, .bold([.text("*x z")]))
         XCTAssertFalse(parsedQuadChain.isEmpty)
+        XCTAssertFalse(parsedMultilineBacktick.contains { if case .italic = $0 { return true }; return false })
+        XCTAssertFalse(parsedMultilineLink.contains { if case .italic = $0 { return true }; return false })
+        XCTAssertFalse(parsedMultilineEscaped.contains { if case .italic = $0 { return true }; return false })
+        XCTAssertEqual(parsedDowngradedLinks.count, 1)
 
-        // 精确 AST 产物校验：括号前导内嵌加粗不得提前误截断外层加粗 (thr-1043 P2-2 / thr-1044 P2-1)
+        // 精确 AST 产物校验：括号前导内嵌加粗与空双反引号 `` 奇偶同构 (thr-1043 P2-2 / thr-1049 P2-2)
         let nestedParenBold = MarkdownBlockParser.parseInlines("**外 (**内**) 尾**")
         XCTAssertEqual(
             nestedParenBold,
             [.bold([.text("外 ("), .bold([.text("内")]), .text(") 尾")])]
+        )
+        XCTAssertEqual(
+            MarkdownBlockParser.parseInlines("**outer `` a ` tail**"),
+            [.bold([.text("outer `"), .code(" a "), .text(" tail")])]
+        )
+        XCTAssertEqual(
+            MarkdownBlockParser.parseInlines("**outer `` a** ` tail**"),
+            [.bold([.text("outer `"), .code(" a** "), .text(" tail")])]
         )
     }
 
