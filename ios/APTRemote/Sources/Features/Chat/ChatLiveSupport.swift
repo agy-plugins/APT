@@ -21,10 +21,16 @@ public struct OptimisticDeduplicationBaseline: Sendable, Equatable {
 
 public struct ChatScrollGeometryMetrics: Equatable, Sendable {
     public let isNearBottom: Bool
+    public let isBeyondSuppressZone: Bool
     public let viewportHeightBucket: Int
 
-    public init(isNearBottom: Bool, viewportHeightBucket: Int) {
+    public init(
+        isNearBottom: Bool,
+        isBeyondSuppressZone: Bool = false,
+        viewportHeightBucket: Int
+    ) {
         self.isNearBottom = isNearBottom
+        self.isBeyondSuppressZone = isBeyondSuppressZone
         self.viewportHeightBucket = viewportHeightBucket
     }
 }
@@ -433,6 +439,7 @@ public final class ChatScrollTracker {
     public static let bottomAnchorId = "chat-bottom-anchor"
     public static let nearBottomThreshold: CGFloat = 140
     public static let keyboardShrinkThreshold: CGFloat = 48
+    public static let suppressZoneDistanceThreshold: CGFloat = nearBottomThreshold + keyboardShrinkThreshold
 
     public private(set) var isNearBottom: Bool = true
     public private(set) var hasUnseenBottomContent: Bool = false
@@ -474,6 +481,22 @@ public final class ChatScrollTracker {
         ) <= nearBottomThreshold
     }
 
+    public static func isBeyondSuppressZone(
+        contentHeight: CGFloat,
+        containerHeight: CGFloat,
+        contentOffsetY: CGFloat,
+        topInset: CGFloat,
+        bottomInset: CGFloat
+    ) -> Bool {
+        distanceFromBottom(
+            contentHeight: contentHeight,
+            containerHeight: containerHeight,
+            contentOffsetY: contentOffsetY,
+            topInset: topInset,
+            bottomInset: bottomInset
+        ) > suppressZoneDistanceThreshold
+    }
+
     public static func visibleViewportHeight(
         containerHeight: CGFloat,
         topInset: CGFloat,
@@ -506,7 +529,7 @@ public final class ChatScrollTracker {
         let refHeight = referenceViewportHeightBucket ?? oldMetrics.viewportHeightBucket
         let newHeight = newMetrics.viewportHeightBucket
 
-        if newHeight > refHeight || newHeight == oldMetrics.viewportHeightBucket {
+        if newHeight > refHeight || newHeight >= oldMetrics.viewportHeightBucket {
             referenceViewportHeightBucket = newHeight
             updateNearBottom(newMetrics.isNearBottom)
             return
@@ -517,6 +540,10 @@ public final class ChatScrollTracker {
             if cumulativeShrink > Self.keyboardShrinkThreshold {
                 referenceViewportHeightBucket = newHeight
                 onReanchor()
+            } else if newMetrics.isBeyondSuppressZone {
+                // 在 <= 48pt 小幅收缩区间内，距底已超出 140 + 48 = 188pt 说明用户主动上滑脱离抑制区，必须解除锁定
+                referenceViewportHeightBucket = newHeight
+                updateNearBottom(false)
             } else {
                 // 软键盘平滑动画期间单帧收缩通常仅 8~25pt，抑制因 bottomInset 增大引起的瞬时 false 误写，
                 // 保留参考高度以累计总收缩量，超过 48pt 时触发吸底重锚。
@@ -627,7 +654,7 @@ public struct ChatScrollGeometryTrackerModifier: ViewModifier {
     public func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content.onScrollGeometryChange(for: ChatScrollGeometryMetrics.self) { geo in
-                let nearBottom = ChatScrollTracker.isNearBottom(
+                let distance = ChatScrollTracker.distanceFromBottom(
                     contentHeight: geo.contentSize.height,
                     containerHeight: geo.containerSize.height,
                     contentOffsetY: geo.contentOffset.y,
@@ -640,7 +667,8 @@ public struct ChatScrollGeometryTrackerModifier: ViewModifier {
                     bottomInset: geo.contentInsets.bottom
                 )
                 return ChatScrollGeometryMetrics(
-                    isNearBottom: nearBottom,
+                    isNearBottom: distance <= ChatScrollTracker.nearBottomThreshold,
+                    isBeyondSuppressZone: distance > ChatScrollTracker.suppressZoneDistanceThreshold,
                     viewportHeightBucket: Int(visibleHeight.rounded())
                 )
             } action: { oldMetrics, newMetrics in

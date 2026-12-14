@@ -1260,7 +1260,7 @@ final class CoordinatorStateMachineTests: XCTestCase {
         // 1. 跨两轮轮询持久化消费集合：先仅落盘首条 u-dup-1，下一轮追加 t-dup-1 时绝不二次消费 u-dup-1 (thr-1079 P0-1 / P1-1)
         client.sendHandler = { _, req in
             let json = ##"""
-            {"ok":true,"sent":true,"deduplicated":false,"clientRequestId":"\#(req.clientRequestId)","coordinatorId":"\#(req.coordinatorId)","sentAt":"2026-12-14T00:00:00Z"}
+            {"ok":true,"sent":true,"deduplicated":false,"clientRequestId":"\##(req.clientRequestId)","coordinatorId":"\##(req.coordinatorId)","sentAt":"2026-12-14T00:00:00Z"}
             """##
             return try JSONDecoder().decode(CoordinatorSendResponse.self, from: Data(json.utf8))
         }
@@ -1441,5 +1441,49 @@ final class CoordinatorStateMachineTests: XCTestCase {
         )
         XCTAssertEqual(reanchorCount, 1)
         XCTAssertFalse(tracker.isNearBottom)
+
+        // 4. 小幅稳态收缩（<= 48pt）后再主动上滑超过 188pt（isBeyondSuppressZone=true）或局部回弹时，绝不锁死 isNearBottom = true (thr-1082 P2-1)
+        let recoveryTracker = ChatScrollTracker()
+        var recoveryReanchors = 0
+        recoveryTracker.processScrollGeometry(
+            oldMetrics: ChatScrollGeometryMetrics(isNearBottom: true, viewportHeightBucket: 700),
+            newMetrics: ChatScrollGeometryMetrics(isNearBottom: true, viewportHeightBucket: 675),
+            onReanchor: { recoveryReanchors += 1 }
+        )
+        XCTAssertEqual(recoveryReanchors, 0)
+        XCTAssertTrue(recoveryTracker.isNearBottom)
+
+        // 局部回弹（675 -> 685，仍 < 700）应立即刷新参考高度与近底状态
+        recoveryTracker.processScrollGeometry(
+            oldMetrics: ChatScrollGeometryMetrics(isNearBottom: true, viewportHeightBucket: 675),
+            newMetrics: ChatScrollGeometryMetrics(isNearBottom: false, isBeyondSuppressZone: false, viewportHeightBucket: 685),
+            onReanchor: { recoveryReanchors += 1 }
+        )
+        XCTAssertFalse(recoveryTracker.isNearBottom, "局部回弹（>= oldHeight）必须立刻解除近底抑制")
+
+        // 重新回到底部后先发生 <= 48pt 小缩进（700 -> 680），即使后续微缩 1pt 且距离超过 188pt（isBeyondSuppressZone=true）也必须解锁
+        let suppressZoneTracker = ChatScrollTracker()
+        var suppressZoneReanchors = 0
+        suppressZoneTracker.processScrollGeometry(
+            oldMetrics: ChatScrollGeometryMetrics(isNearBottom: true, viewportHeightBucket: 700),
+            newMetrics: ChatScrollGeometryMetrics(isNearBottom: true, viewportHeightBucket: 680),
+            onReanchor: { suppressZoneReanchors += 1 }
+        )
+        suppressZoneTracker.processScrollGeometry(
+            oldMetrics: ChatScrollGeometryMetrics(isNearBottom: true, isBeyondSuppressZone: false, viewportHeightBucket: 680),
+            newMetrics: ChatScrollGeometryMetrics(isNearBottom: false, isBeyondSuppressZone: true, viewportHeightBucket: 679),
+            onReanchor: { suppressZoneReanchors += 1 }
+        )
+        XCTAssertEqual(suppressZoneReanchors, 0)
+        XCTAssertFalse(suppressZoneTracker.isNearBottom, "超出 188pt 抑制区即使伴随微缩也必须解除 isNearBottom 锁定")
+        XCTAssertTrue(
+            ChatScrollTracker.isBeyondSuppressZone(
+                contentHeight: 2000,
+                containerHeight: 800,
+                contentOffsetY: 1160,
+                topInset: 104,
+                bottomInset: 150
+            )
+        )
     }
 }
