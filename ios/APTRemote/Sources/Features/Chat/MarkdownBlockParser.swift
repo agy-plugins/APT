@@ -916,16 +916,21 @@ public enum MarkdownBlockParser {
                 continue
             }
             if ch == "*" {
-                let next = input.index(after: cursor)
-                if next < input.endIndex, input[next] == "*" {
-                    // 跳过内层 **...** 的成对双星号，避免提前截断外层斜体
-                    cursor = input.index(after: next)
-                    continue
+                let runStart = cursor
+                var runEnd = input.index(after: runStart)
+                var runLen = 1
+                while runEnd < input.endIndex, input[runEnd] == "*" {
+                    runEnd = input.index(after: runEnd)
+                    runLen += 1
                 }
-                let prevChar = input[input.index(before: cursor)]
-                if !prevChar.isWhitespace {
-                    return (cursor..<next, nil)
+                let prevIsNonWhitespace = runStart > input.startIndex
+                    && !input[input.index(before: runStart)].isWhitespace
+                if prevIsNonWhitespace && (runLen == 1 || runLen % 2 == 1) {
+                    return (runStart..<input.index(after: runStart), nil)
                 }
+                // 空白前导（如 " ***x"）或偶数长度（如 "**"/"****"）整体跳过，避免劈开残余 `*`
+                cursor = runEnd
+                continue
             }
             cursor = input.index(after: cursor)
         }

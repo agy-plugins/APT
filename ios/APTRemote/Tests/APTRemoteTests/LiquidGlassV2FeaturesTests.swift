@@ -335,6 +335,10 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
         let nestedRefs = MarkdownBlockParser.extractReferences(from: nestedChipsMD)
         XCTAssertEqual(nestedRefs.fileURIs, ["file:///C:/repo/arch.md"])
         XCTAssertEqual(nestedRefs.threadRefs, ["thr-1029"])
+        XCTAssertEqual(HostFileCategory.infer(uri: "file:///C:/repo/design.md", name: "设计方案"), .markdown)
+        XCTAssertEqual(HostFileCategory.infer(uri: "file:///C:/repo/App.swift", name: "源码 v1.2"), .code)
+        XCTAssertEqual(HostFileCategory.infer(uri: "file:///C:/repo/clip.mp4", name: "成片预览"), .video)
+        XCTAssertEqual(HostFileCategory.infer(uri: "file:///repo/blob/123", name: "report.pdf"), .pdf)
 
         // 3. 删除线嵌套加粗/斜体与超深嵌套（> 4 层）安全终止不崩溃
         let strikeInlines = MarkdownBlockParser.parseInlines("~~**旧方案 *v1***~~")
@@ -478,6 +482,19 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
         XCTAssertEqual(
             MarkdownBlockParser.parseInlines("**outer `` a** ` tail**"),
             [.bold([.text("outer `"), .code(" a** "), .text(" tail")])]
+        )
+        XCTAssertEqual(
+            MarkdownBlockParser.parseInlines("*x ***y**"),
+            [.text("*x "), .bold([.text("*y")])]
+        )
+        XCTAssertEqual(
+            MarkdownBlockParser.parseInlines("***hello***"),
+            [.bold([.italic([.text("hello")])])]
+        )
+        XCTAssertEqual(MarkdownBlockParser.parseInlines("***"), [.text("***")])
+        XCTAssertEqual(
+            MarkdownBlockParser.parseInlines("*a **b** c*"),
+            [.italic([.text("a "), .bold([.text("b")]), .text(" c")])]
         )
     }
 

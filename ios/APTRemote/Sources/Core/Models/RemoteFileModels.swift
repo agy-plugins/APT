@@ -35,7 +35,21 @@ public enum HostFileCategory: String, Codable, Sendable, Equatable, CaseIterable
         if lowerMime == "text/markdown" || lowerMime == "text/x-markdown" { return .markdown }
         if lowerMime == "application/sql" || lowerMime == "text/x-sql" { return .sql }
 
-        let ext = Self.fileExtension(from: name ?? uri)
+        let nameExt = name.map { Self.fileExtension(from: $0) } ?? ""
+        if !nameExt.isEmpty, let matched = Self.category(forExtension: nameExt) {
+            return matched
+        }
+        let uriExt = Self.fileExtension(from: uri)
+        if !uriExt.isEmpty, let matched = Self.category(forExtension: uriExt) {
+            return matched
+        }
+        if lowerMime.hasPrefix("text/") || lowerMime.contains("json") || lowerMime.contains("xml") {
+            return .text
+        }
+        return .binary
+    }
+
+    private static func category(forExtension ext: String) -> HostFileCategory? {
         switch ext {
         case "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tiff", "svg", "ico":
             return .image
@@ -56,10 +70,7 @@ public enum HostFileCategory: String, Codable, Sendable, Equatable, CaseIterable
         case "txt", "log", "csv", "tsv", "env", "ini", "conf", "gitignore":
             return .text
         default:
-            if lowerMime.hasPrefix("text/") || lowerMime.contains("json") || lowerMime.contains("xml") {
-                return .text
-            }
-            return .binary
+            return nil
         }
     }
 
