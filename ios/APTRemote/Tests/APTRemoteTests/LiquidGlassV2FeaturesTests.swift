@@ -639,7 +639,7 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
         //    即使调用方未显式调用 invalidate()，loader 离开作用域即同步释放（deinit 收尾）
         weak var weakLoader: AuthenticatedAVAssetResourceLoader?
         var inheritedProtocolClass = false
-        autoreleasepool {
+        try autoreleasepool {
             let cfg = URLSessionConfiguration.ephemeral
             cfg.protocolClasses = [StreamBoundedURLProtocol.self]
             let injectedSession = URLSession(configuration: cfg)

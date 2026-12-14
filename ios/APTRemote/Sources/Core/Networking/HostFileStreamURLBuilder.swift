@@ -164,7 +164,8 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
     private var isInvalidated = false
 
     internal func usesProtocolClass(_ protocolClass: AnyClass) -> Bool {
-        (ownedSession?.configuration.protocolClasses ?? []).contains { $0 == protocolClass }
+        let session = lock.withLock { ownedSession }
+        return (session?.configuration.protocolClasses ?? []).contains { $0 == protocolClass }
     }
 
     public init(
