@@ -2400,6 +2400,7 @@ test('shell.js forwards sinceStamp, preserves rendered DOM on unchanged=true, an
   const msgUrls = [];
   const timers = [];
   let msgStep = 0;
+  let deferredSlowPollResolve = null;
 
   const docMock = {
     hidden: false,
@@ -2454,7 +2455,10 @@ test('shell.js forwards sinceStamp, preserves rendered DOM on unchanged=true, an
             lsOnline: true,
             waitingForUserLocked: false,
             liveState: { runState: 'RUN_STATE_RUNNING', isRunning: true },
-            messages: [{ id: 'u1', kind: 'user', role: 'user', text: 'Initial message' }],
+            messages: [
+              { id: 'u1', kind: 'user', text: 'Initial message' },
+              { id: 't1', kind: 'trace', title: 'ReadFile', text: 'Inspecting files' },
+            ],
           }),
         };
       }
@@ -2471,6 +2475,23 @@ test('shell.js forwards sinceStamp, preserves rendered DOM on unchanged=true, an
           }),
         };
       }
+      if (msgStep === 3) {
+        // Hold step 3 in flight to test monotonic sequence against manual forceFull refresh (step 4)
+        return await new Promise((resolve) => {
+          deferredSlowPollResolve = () =>
+            resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                ok: true,
+                unchanged: true,
+                stamp: 'm1_stale_stamp',
+                lsOnline: true,
+                liveState: { runState: 'RUN_STATE_RUNNING', isRunning: true, waitingForUserLocked: false },
+              }),
+            });
+        });
+      }
       return {
         ok: true,
         status: 200,
@@ -2481,8 +2502,10 @@ test('shell.js forwards sinceStamp, preserves rendered DOM on unchanged=true, an
           lsOnline: true,
           liveState: { runState: 'RUN_STATE_IDLE', isRunning: false, waitingForUserLocked: false },
           messages: [
-            { id: 'u1', kind: 'user', role: 'user', text: 'Initial message' },
-            { id: 'a1', kind: 'reply', role: 'assistant', text: 'Done!' },
+            { id: 'u1', kind: 'user', text: 'Initial message' },
+            { id: 't1', kind: 'trace', title: 'ReadFile', text: 'Inspecting files' },
+            { id: 'u2', kind: 'user', text: '', attachments: [{ name: 'pic.png' }] },
+            { id: 'a1', kind: 'assistant', text: 'Done!' },
           ],
         }),
       };
@@ -2522,10 +2545,14 @@ test('shell.js forwards sinceStamp, preserves rendered DOM on unchanged=true, an
   assert.equal(msgUrls.length, 1);
   assert.equal(msgUrls[0].includes('sinceStamp='), false);
   const renderedInitialChildren = elements.get('chat-messages').children;
-  assert.equal(renderedInitialChildren.length, 1);
+  assert.equal(renderedInitialChildren.length, 2);
+  assert.equal(renderedInitialChildren[0].className, 'pt-msg-item is-user');
+  assert.equal(renderedInitialChildren[0].children[0].children[0].textContent, '用户');
+  assert.equal(renderedInitialChildren[1].className, 'pt-msg-item is-tool');
+  assert.equal(renderedInitialChildren[1].children[0].children[0].textContent, 'ReadFile');
 
   // Trigger poll timer -> must pass sinceStamp=m1_initial_stamp and keep existing chat-messages DOM intact on unchanged=true
-  const nextTimer = timers.find((tm) => !tm.cleared);
+  let nextTimer = timers.find((tm) => !tm.cleared);
   assert.ok(nextTimer);
   await nextTimer.fn();
   await flushAsync();
@@ -2536,10 +2563,35 @@ test('shell.js forwards sinceStamp, preserves rendered DOM on unchanged=true, an
   assert.equal(elements.get('chat-coord-state').textContent, 'IDLE');
   assert.equal(elements.get('shell-ls-text').textContent, 'LS 离线');
 
-  // Manual refresh button forces full reload without sinceStamp
+  // Start slow poll #3 without awaiting, then click manual refresh #4 (forceFull) while #3 is in flight
+  nextTimer = timers.filter((tm) => !tm.cleared).pop();
+  assert.ok(nextTimer);
+  const slowPollPromise = nextTimer.fn();
+  await flushAsync();
+  assert.equal(typeof deferredSlowPollResolve, 'function');
+
   await elements.get('chat-refresh-btn')._listeners.click();
   await flushAsync();
-  assert.equal(msgUrls.length, 3);
-  assert.equal(msgUrls[2].includes('sinceStamp='), false);
-  assert.equal(elements.get('chat-messages').children.length, 2);
+  assert.equal(msgUrls.length, 4);
+  assert.equal(msgUrls[3].includes('sinceStamp='), false);
+  const refreshedCards = elements.get('chat-messages').children;
+  assert.equal(refreshedCards.length, 4);
+  assert.equal(refreshedCards[0].className, 'pt-msg-item is-user');
+  assert.equal(refreshedCards[1].className, 'pt-msg-item is-tool');
+  assert.equal(refreshedCards[2].className, 'pt-msg-item is-user');
+  assert.equal(refreshedCards[2].children[1].textContent, '[附件] pic.png');
+  assert.equal(refreshedCards[3].className, 'pt-msg-item is-assistant');
+  assert.equal(refreshedCards[3].children[0].children[0].textContent, '总控');
+
+  // Now resolve stale slow poll #3 -> must NOT clobber m1_refreshed_stamp or IDLE state
+  deferredSlowPollResolve();
+  await slowPollPromise;
+  await flushAsync();
+  assert.equal(elements.get('chat-coord-state').textContent, 'IDLE');
+
+  nextTimer = timers.filter((tm) => !tm.cleared).pop();
+  assert.ok(nextTimer);
+  await nextTimer.fn();
+  await flushAsync();
+  assert.match(msgUrls[msgUrls.length - 1], /sinceStamp=m1_refreshed_stamp/);
 });

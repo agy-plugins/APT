@@ -49,6 +49,7 @@
   let activeCoordinatorId = '';
   let activeWorkspacePath = '';
   let activeMessagesStamp = '';
+  let loadMessagesSeq = 0;
   let lsOnline = true;
   let waitingForUserLocked = false;
   let coordRunning = false;
@@ -194,6 +195,7 @@
     authenticated = Boolean(ok);
     if (!authenticated) {
       csrfToken = '';
+      loadMessagesSeq += 1;
       activeMessagesStamp = '';
       stopPolling();
       if (els.unauthGate) els.unauthGate.hidden = false;
@@ -310,6 +312,7 @@
     if (!target) {
       activeCoordinatorId = '';
       activeWorkspacePath = '';
+      loadMessagesSeq += 1;
       activeMessagesStamp = '';
       renderProjectSelector();
       return;
@@ -318,6 +321,7 @@
     activeCoordinatorId = target.coordinatorId;
     activeWorkspacePath = target.workspacePath || target.repoRoot || '';
     if (changed) {
+      loadMessagesSeq += 1;
       activeMessagesStamp = '';
     }
     renderProjectSelector();
@@ -391,14 +395,33 @@
 
     for (const item of list) {
       const card = document.createElement('article');
-      const role = String(item.role || item.type || 'assistant').toLowerCase();
-      card.className = `pt-msg-item is-${role === 'user' ? 'user' : role === 'tool' ? 'tool' : 'assistant'}`;
+      const rawKind = String(item.kind || item.role || item.type || 'assistant').toLowerCase();
+      const isUser = rawKind === 'user';
+      const isTool =
+        rawKind === 'tool' ||
+        rawKind === 'trace' ||
+        rawKind === 'task_result' ||
+        rawKind === 'steps_card' ||
+        rawKind === 'thought' ||
+        rawKind === 'note' ||
+        rawKind === 'subagent' ||
+        rawKind === 'subagent_reply' ||
+        rawKind === 'task_brief' ||
+        rawKind === 'assignment' ||
+        rawKind === 'checkpoint' ||
+        rawKind === 'timer';
+      const roleClass = isUser ? 'user' : isTool ? 'tool' : 'assistant';
+      card.className = `pt-msg-item is-${roleClass}`;
 
       const meta = document.createElement('div');
       meta.className = 'pt-msg-meta';
       const roleSpan = document.createElement('span');
       roleSpan.className = 'pt-msg-role';
-      roleSpan.textContent = role === 'user' ? '用户' : role === 'tool' ? (item.toolName || '工具调用') : '总控';
+      roleSpan.textContent = isUser
+        ? '用户'
+        : isTool
+          ? item.toolName || item.title || item.activeHeader || '工具调用'
+          : '总控';
       meta.appendChild(roleSpan);
 
       const ts = formatTurnTime(item.createdAt || item.created_at);
@@ -411,7 +434,18 @@
 
       const body = document.createElement('div');
       body.className = 'pt-msg-body';
-      body.textContent = String(item.text || item.content || item.summary || '').trim() || '(空消息)';
+      const rawText = String(
+        item.text || item.content || item.summary || item.output || item.taskText || item.activeHeader || '',
+      ).trim();
+      const attNames = Array.isArray(item.attachments)
+        ? item.attachments.map((a) => String((a && (a.name || a.path)) || '').trim()).filter(Boolean)
+        : [];
+      const traceFallback =
+        !rawText && Array.isArray(item.events) && item.events.length
+          ? `工具轨迹 (${item.events.length}步)`
+          : '';
+      body.textContent =
+        rawText || traceFallback || (attNames.length ? `[附件] ${attNames.join(', ')}` : '(空消息)');
 
       card.appendChild(meta);
       card.appendChild(body);
@@ -430,6 +464,7 @@
       activeMessagesStamp = '';
     }
     const reqCoordId = activeCoordinatorId;
+    const reqSeq = ++loadMessagesSeq;
     try {
       let url = `/_r/api/v1/coordinator/messages?coordinatorId=${encodeURIComponent(reqCoordId)}&limit=80&compact=1`;
       if (activeMessagesStamp) {
@@ -438,7 +473,9 @@
       const res = await apiFetch(url);
       if (!res.ok) return;
       const data = await res.json().catch(() => null);
-      if (!data || !authenticated || activeCoordinatorId !== reqCoordId) return;
+      if (!data || !authenticated || activeCoordinatorId !== reqCoordId || reqSeq !== loadMessagesSeq) {
+        return;
+      }
       if (typeof data.lsOnline === 'boolean') {
         renderLsStatus(data.lsOnline);
       }

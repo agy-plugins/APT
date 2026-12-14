@@ -1573,73 +1573,9 @@ test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk 
   const coordFullFile = join(coordTxDir, 'transcript_full.jsonl');
   writeFileSync(coordTxFile, `${coordEntries.map((e) => JSON.stringify(e)).join('\n')}\n`, 'utf8');
 
-  // Setup real AGY and Codex worker threads on disk
-  upsertThreadInDb(db, {
-    threadId: agyThreadId,
-    localId: 'thr-002',
-    projectSeq: 2,
-    workspaceKey: scopeKey,
-    projectId: 'proj-v1-1',
-    coordinatorId: coordId,
-    conversationId: agyConvId,
-    title: 'AGY Stamp Worker',
-    engine: 'antigravity',
-    runState: 'RUN_STATE_RUNNING',
-    archived: false,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  });
-  const agyTxDir = join(convDir, agyConvId, '.system_generated', 'logs');
-  mkdirSync(agyTxDir, { recursive: true });
-  const agyTxFile = join(agyTxDir, 'transcript.jsonl');
-  writeFileSync(
-    agyTxFile,
-    [
-      JSON.stringify({
-        step_index: 0,
-        type: 'USER_INPUT',
-        content: 'Initial worker prompt',
-        created_at: nowIso,
-      }),
-      JSON.stringify({
-        step_index: 1,
-        type: 'PLANNER_RESPONSE',
-        content: 'Initial worker reply ' + 'y'.repeat(1500),
-        created_at: nowIso,
-      }),
-    ].join('\n') + '\n',
-    'utf8',
-  );
-
-  upsertThreadInDb(db, {
-    threadId: codexThreadId,
-    localId: 'thr-003',
-    projectSeq: 3,
-    workspaceKey: scopeKey,
-    projectId: 'proj-v1-1',
-    coordinatorId: coordId,
-    conversationId: '33333333-3333-4333-8333-333333333333',
-    title: 'Codex Stamp Worker',
-    engine: 'codex',
-    runState: 'RUN_STATE_RUNNING',
-    archived: false,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  });
-  const codexEventsDir = join(stateDir, 'codex-runs', codexThreadId);
-  mkdirSync(codexEventsDir, { recursive: true });
-  const codexEventsFile = join(codexEventsDir, 'events.jsonl');
-  writeFileSync(
-    codexEventsFile,
-    [
-      JSON.stringify({ type: 'pt.turn_input', ts: nowIso, text: 'Codex task 1' }),
-      JSON.stringify({ type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'Codex reply 1' } }),
-      JSON.stringify({ type: 'turn.completed', ts: nowIso }),
-    ].join('\n') + '\n',
-    'utf8',
-  );
-
+  // Setup real AGY and Codex worker threads in Step 6 below so Steps 1-5 measure baseline sideThreads overhead accurately
   let lsOnline = true;
+  let codexMockAlive = false;
   let mockLiveState = {
     conversationId: coordId,
     runState: 'RUN_STATE_IDLE',
@@ -1657,6 +1593,7 @@ test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk 
     allowRewrittenLocalHost: true,
     apiV1Deps: {
       probeLsOnline: async () => lsOnline,
+      isCodexThreadProcessRunning: () => codexMockAlive,
       probeCoordinatorLiveState: async (cid) =>
         cid === coordId
           ? { ...mockLiveState }
@@ -1894,25 +1831,51 @@ test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk 
 
   const beforeIdx50 = await callJson({
     port: addr.port,
-    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&beforeIndex=50&sinceStamp=${stamp3}`,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=20&compact=1&beforeIndex=50&sinceStamp=${stamp3}`,
     headers: iosHeaders,
   });
   assert.equal(beforeIdx50.json.unchanged, false);
   assert.notEqual(beforeIdx50.json.stamp, stamp3);
+  assert.equal(beforeIdx50.json.messages.length, 20);
+  assert.equal(beforeIdx50.json.hasMore, true);
+  assert.equal(beforeIdx50.json.messages[0].text, 'Turn 16: analyze module 16');
+  assert.ok(beforeIdx50.json.messages[19].text.startsWith('Detailed analysis output #25:'));
 
   const beforeIdx50Hit = await callJson({
     port: addr.port,
-    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&beforeIndex=50&sinceStamp=${beforeIdx50.json.stamp}`,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=20&compact=1&beforeIndex=50&sinceStamp=${beforeIdx50.json.stamp}`,
     headers: iosHeaders,
   });
   assert.equal(beforeIdx50Hit.json.unchanged, true);
 
   const beforeIdx30 = await callJson({
     port: addr.port,
-    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&beforeIndex=30&sinceStamp=${beforeIdx50.json.stamp}`,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=20&compact=1&beforeIndex=30&sinceStamp=${beforeIdx50.json.stamp}`,
     headers: iosHeaders,
   });
   assert.equal(beforeIdx30.json.unchanged, false);
+  assert.equal(beforeIdx30.json.messages.length, 20);
+  assert.equal(beforeIdx30.json.hasMore, true);
+  assert.equal(beforeIdx30.json.messages[0].text, 'Turn 6: analyze module 6');
+  assert.ok(beforeIdx30.json.messages[19].text.startsWith('Detailed analysis output #15:'));
+
+  const beforeIdx15 = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=20&compact=1&beforeIndex=15&sinceStamp=${beforeIdx30.json.stamp}`,
+    headers: iosHeaders,
+  });
+  assert.equal(beforeIdx15.json.unchanged, false);
+  assert.equal(beforeIdx15.json.messages.length, 15);
+  assert.equal(beforeIdx15.json.hasMore, false);
+  assert.equal(beforeIdx15.json.messages[0].text, 'Turn 1: analyze module 1');
+
+  const badBeforeIdx = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=20&beforeIndex=-1`,
+    headers: iosHeaders,
+  });
+  assert.equal(badBeforeIdx.status, 400);
+  assert.equal(badBeforeIdx.json.errorCode, 'invalid_request');
 
   writeFileSync(coordFullFile, `${JSON.stringify({ step_index: 80, type: 'USER_INPUT', content: 'full' })}\n`, 'utf8');
   const fullChanged = await callJson({
@@ -1923,6 +1886,71 @@ test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk 
   assert.equal(fullChanged.json.unchanged, false);
 
   // 6. Real /_r/api/v1/thread/messages sinceStamp shortcut & invalidation for AGY and Codex worker threads
+  upsertThreadInDb(db, {
+    threadId: agyThreadId,
+    localId: 'thr-002',
+    projectSeq: 2,
+    workspaceKey: scopeKey,
+    projectId: 'proj-v1-1',
+    coordinatorId: coordId,
+    conversationId: agyConvId,
+    title: 'AGY Stamp Worker',
+    engine: 'antigravity',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  const agyTxDir = join(convDir, agyConvId, '.system_generated', 'logs');
+  mkdirSync(agyTxDir, { recursive: true });
+  const agyTxFile = join(agyTxDir, 'transcript.jsonl');
+  writeFileSync(
+    agyTxFile,
+    [
+      JSON.stringify({
+        step_index: 0,
+        type: 'USER_INPUT',
+        content: 'Initial worker prompt',
+        created_at: nowIso,
+      }),
+      JSON.stringify({
+        step_index: 1,
+        type: 'PLANNER_RESPONSE',
+        content: 'Initial worker reply ' + 'y'.repeat(1500),
+        created_at: nowIso,
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  upsertThreadInDb(db, {
+    threadId: codexThreadId,
+    localId: 'thr-003',
+    projectSeq: 3,
+    workspaceKey: scopeKey,
+    projectId: 'proj-v1-1',
+    coordinatorId: coordId,
+    conversationId: '33333333-3333-4333-8333-333333333333',
+    title: 'Codex Stamp Worker',
+    engine: 'codex',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  const codexEventsDir = join(stateDir, 'codex-runs', codexThreadId);
+  mkdirSync(codexEventsDir, { recursive: true });
+  const codexEventsFile = join(codexEventsDir, 'events.jsonl');
+  writeFileSync(
+    codexEventsFile,
+    [
+      JSON.stringify({ type: 'pt.turn_input', ts: nowIso, text: 'Codex task 1' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'Codex reply 1' } }),
+      JSON.stringify({ type: 'turn.completed', ts: nowIso }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
   lsOnline = false; // Skip live LS TCP connect to 127.0.0.1:1 while still testing full disk stat + store.mjs path
   for (const workerCase of [
     {
@@ -1973,6 +2001,9 @@ test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk 
     const wStamp = thrFirst.json.stamp;
 
     // Update runState in SQLite without changing disk transcript/events -> sinceStamp hits AND returns updated liveState
+    if (workerCase.engine === 'codex') {
+      codexMockAlive = true;
+    }
     updateThreadFieldsOptimistic(
       db,
       workerCase.threadId,
@@ -2166,4 +2197,500 @@ test('tsk-091 Stream A: coordinatorPendingMessages bounded LRU (64 convs x 16 ms
   assert.equal(expiredRes.json.unchanged, false, 'TTL expiry must invalidate sinceStamp');
   assert.equal(expiredRes.json.messages.length, 0, 'Expired pending entries must be purged');
   assert.notEqual(expiredRes.json.stamp, beforeExpireStamp);
+});
+
+test('tsk-091 thr-1077 P0/P1/P2 fixes: unchanged control fields, consecutive identical & pure-image dedup, readonly & CLI orphan convergence, probe->stat TOCTOU, and worker stamps', async (t) => {
+  const { convDir, stateDir, db, projects } = setupV1Env(t, { projectCount: 1 });
+  const scopeKey = projects[0].scopeKey;
+  const coordId = projects[0].coordId;
+  const nowIso = new Date().toISOString();
+  const coordTxDir = join(convDir, coordId, '.system_generated', 'logs');
+  mkdirSync(coordTxDir, { recursive: true });
+  const coordTxFile = join(coordTxDir, 'transcript.jsonl');
+
+  const pngBytes = Buffer.from(
+    '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+    'hex',
+  );
+  const histPngPath = join(convDir, coordId, '.system_generated', 'uploads', 'hist_img.png');
+  mkdirSync(join(convDir, coordId, '.system_generated', 'uploads'), { recursive: true });
+  writeFileSync(histPngPath, pngBytes);
+
+  // History already has "1" (step-0) and pure-image attachment (step-2)
+  writeFileSync(
+    coordTxFile,
+    [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>1</USER_REQUEST>', created_at: nowIso }),
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', content: 'Ack first 1', created_at: nowIso }),
+      JSON.stringify({
+        step_index: 2,
+        type: 'USER_INPUT',
+        content: '',
+        media: [{ mimeType: 'image/png', uri: `file:///${histPngPath.replace(/\\/g, '/')}`, description: 'hist_img.png' }],
+        created_at: nowIso,
+      }),
+      JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', content: 'Ack historical image', created_at: nowIso }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  // Worker threads: Antigravity + Codex
+  const agyThreadId = 'thr-fix-agy';
+  const agyConvId = '55555555-5555-4555-8555-555555555555';
+  upsertThreadInDb(db, {
+    threadId: agyThreadId,
+    localId: 'thr-001',
+    projectSeq: 1,
+    workspaceKey: scopeKey,
+    projectId: 'proj-v1-1',
+    coordinatorId: coordId,
+    conversationId: agyConvId,
+    title: 'AGY Live Ctrl',
+    engine: 'antigravity',
+    runState: 'RUN_STATE_RUNNING',
+    bucket: 'waiting',
+    waitingReason: 'user_input',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  const agyTxDir = join(convDir, agyConvId, '.system_generated', 'logs');
+  mkdirSync(agyTxDir, { recursive: true });
+  const agyTxFile = join(agyTxDir, 'transcript.jsonl');
+  writeFileSync(
+    agyTxFile,
+    [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Worker s0', created_at: nowIso }),
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', content: 'Worker a1', created_at: nowIso }),
+      JSON.stringify({ step_index: 2, type: 'USER_INPUT', content: 'Worker s2', created_at: nowIso }),
+      JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', content: 'Worker a3', created_at: nowIso }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  const codexThreadId = 'thr-fix-codex';
+  upsertThreadInDb(db, {
+    threadId: codexThreadId,
+    localId: 'thr-002',
+    projectSeq: 2,
+    workspaceKey: scopeKey,
+    projectId: 'proj-v1-1',
+    coordinatorId: coordId,
+    conversationId: '66666666-6666-4666-8666-666666666666',
+    title: 'Codex Orphan',
+    engine: 'codex',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+    codex: { turnSeq: 1, pid: 999999 },
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  const codexEventsDir = join(stateDir, 'codex-runs', codexThreadId);
+  mkdirSync(codexEventsDir, { recursive: true });
+  writeFileSync(
+    join(codexEventsDir, 'events.jsonl'),
+    [
+      JSON.stringify({ type: 'pt.turn_input', ts: nowIso, text: 'Run task' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'Done task' } }),
+      JSON.stringify({ type: 'turn.completed', ts: nowIso }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  let coordProbeState = {
+    conversationId: coordId,
+    runState: 'RUN_STATE_RUNNING',
+    isRunning: true,
+    activeToolLabel: 'Running analysis',
+  };
+  let workerProbeState = {
+    conversationId: agyConvId,
+    runState: 'RUN_STATE_RUNNING',
+    isRunning: true,
+    activeToolLabel: 'ReadFile',
+  };
+  let coordProbeCalls = [];
+  let onNextCoordProbeAppendStep = false;
+  let codexProcessAlive = true;
+
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      probeLsOnline: async () => true,
+      probeCoordinatorLiveState: async (cid, opts = {}) => {
+        if (cid === coordId) {
+          coordProbeCalls.push({ forceRefresh: Boolean(opts.forceRefresh) });
+          if (onNextCoordProbeAppendStep) {
+            onNextCoordProbeAppendStep = false;
+            writeFileSync(
+              coordTxFile,
+              `${JSON.stringify({
+                step_index: 99,
+                type: 'PLANNER_RESPONSE',
+                content: 'Probe-settled final answer',
+                created_at: new Date().toISOString(),
+              })}\n`,
+              { flag: 'a', encoding: 'utf8' },
+            );
+            coordProbeState = {
+              conversationId: coordId,
+              runState: 'RUN_STATE_IDLE',
+              isRunning: false,
+              activeToolLabel: '',
+            };
+          }
+          return { ...coordProbeState };
+        }
+        if (cid === agyConvId) {
+          return { ...workerProbeState };
+        }
+        return { conversationId: cid, runState: 'RUN_STATE_IDLE', isRunning: false };
+      },
+      getCachedCoordinatorLiveState: (cid) =>
+        cid === coordId ? { ...coordProbeState } : { ...workerProbeState },
+      sendUserCascadeMessage: async () => ({ ok: true }),
+      isCodexThreadProcessRunning: () => codexProcessAlive,
+    },
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  const ctrlPair = gateway.authStore.createPairingSession({
+    hostName: 'Fix-Host',
+    origin: addr.origin,
+    apiRev: 44,
+    role: 'control',
+  });
+  const ctrlHeaders = {
+    Authorization: `Bearer ${gateway.authStore.redeemPairing({ pairToken: ctrlPair.pairToken, deviceName: 'Ctrl' }).token}`,
+    'X-APT-Remote-Client': 'ios',
+  };
+  const roPair = gateway.authStore.createPairingSession({
+    hostName: 'Fix-Host',
+    origin: addr.origin,
+    apiRev: 44,
+    role: 'readonly',
+  });
+  const roHeaders = {
+    Authorization: `Bearer ${gateway.authStore.redeemPairing({ pairToken: roPair.pairToken, deviceName: 'Ro' }).token}`,
+    'X-APT-Remote-Client': 'ios',
+  };
+
+  // [P0-1] & [P1-2] unchanged=true carries status, runState, waitingForUserLocked, activeActivity across transitions & readonly
+  const coordInit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&compact=1`,
+    headers: ctrlHeaders,
+  });
+  assert.equal(coordInit.json.unchanged, false);
+  const coordStamp0 = coordInit.json.stamp;
+
+  coordProbeState = {
+    conversationId: coordId,
+    runState: 'RUN_STATE_WAITING_FOR_USER',
+    isRunning: false,
+    activeToolLabel: '',
+  };
+  const coordWaitHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&compact=1&refresh=1&sinceStamp=${coordStamp0}`,
+    headers: roHeaders,
+  });
+  assert.equal(coordWaitHit.json.unchanged, true);
+  assert.equal(coordWaitHit.json.status, 'waiting');
+  assert.equal(coordWaitHit.json.runState, 'RUN_STATE_WAITING_FOR_USER');
+  assert.equal(coordWaitHit.json.waitingForUserLocked, true);
+  assert.equal(coordWaitHit.json.activeActivity, '');
+  assert.equal(coordProbeCalls[coordProbeCalls.length - 1].forceRefresh, false, 'readonly must never pass forceRefresh=true');
+
+  // Same check via /thread/messages?threadId=<coordId>
+  const coordViaThrInit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${coordId}&limit=80&compact=1`,
+    headers: roHeaders,
+  });
+  assert.equal(coordViaThrInit.json.unchanged, false);
+
+  coordProbeState = {
+    conversationId: coordId,
+    runState: 'RUN_STATE_RUNNING',
+    isRunning: true,
+    activeToolLabel: 'Searching logs',
+  };
+  const coordViaThrHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${coordId}&limit=80&compact=1&sinceStamp=${coordViaThrInit.json.stamp}`,
+    headers: roHeaders,
+  });
+  assert.equal(coordViaThrHit.json.unchanged, true);
+  assert.equal(coordViaThrHit.json.status, 'running');
+  assert.equal(coordViaThrHit.json.runState, 'RUN_STATE_RUNNING');
+  assert.equal(coordViaThrHit.json.waitingForUserLocked, false);
+  assert.equal(coordViaThrHit.json.activeActivity, 'Searching logs');
+
+  // AGY worker thread: RUNNING -> WAITING_FOR_USER -> IDLE (overriding stale bucket='waiting') with readonly token
+  const agyInit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${agyThreadId}&compact=1`,
+    headers: roHeaders,
+  });
+  const agyStamp0 = agyInit.json.stamp;
+
+  workerProbeState = {
+    conversationId: agyConvId,
+    runState: 'RUN_STATE_WAITING_FOR_USER',
+    isRunning: false,
+    activeToolLabel: '',
+  };
+  const agyWaitHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${agyThreadId}&compact=1&sinceStamp=${agyStamp0}`,
+    headers: roHeaders,
+  });
+  assert.equal(agyWaitHit.json.unchanged, true);
+  assert.equal(agyWaitHit.json.status, 'waiting');
+  assert.equal(agyWaitHit.json.runState, 'RUN_STATE_WAITING_FOR_USER');
+  assert.equal(agyWaitHit.json.waitingForUserLocked, true);
+  assert.equal(agyWaitHit.json.activeActivity, '');
+
+  workerProbeState = {
+    conversationId: agyConvId,
+    runState: 'RUN_STATE_IDLE',
+    isRunning: false,
+    activeToolLabel: '',
+  };
+  const agyIdleHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${agyThreadId}&compact=1&sinceStamp=${agyStamp0}`,
+    headers: roHeaders,
+  });
+  assert.equal(agyIdleHit.json.unchanged, true);
+  assert.equal(agyIdleHit.json.status, 'idle');
+  assert.equal(agyIdleHit.json.runState, 'RUN_STATE_IDLE');
+  assert.equal(agyIdleHit.json.waitingForUserLocked, false);
+
+  // [P1-4] Worker thread beforeIndex slicing
+  const agyPage = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${agyThreadId}&limit=2&beforeIndex=3&compact=1`,
+    headers: roHeaders,
+  });
+  assert.equal(agyPage.status, 200);
+  assert.equal(agyPage.json.messages.length, 2);
+  assert.equal(agyPage.json.messages[0].text, 'Worker a1');
+  assert.equal(agyPage.json.messages[1].text, 'Worker s2');
+  assert.equal(agyPage.json.hasMore, true);
+
+  const agyPageStart = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${agyThreadId}&limit=2&beforeIndex=1&compact=1`,
+    headers: roHeaders,
+  });
+  assert.equal(agyPageStart.json.messages.length, 1);
+  assert.equal(agyPageStart.json.messages[0].text, 'Worker s0');
+  assert.equal(agyPageStart.json.hasMore, false);
+
+  // [P1-2] Codex orphan exit bypasses sinceStamp once to converge RUN_STATE_IDLE
+  const codexAliveSeed = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${codexThreadId}&compact=1`,
+    headers: ctrlHeaders,
+  });
+  assert.equal(codexAliveSeed.status, 200);
+  // Restore RUNNING in SQLite to simulate a CLI child that was alive when stamp was issued and then exited
+  updateThreadFieldsOptimistic(
+    db,
+    codexThreadId,
+    (cur) => ({ ...cur, runState: 'RUN_STATE_RUNNING' }),
+    { nowIso: new Date().toISOString() },
+  );
+  const codexRunningHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${codexThreadId}&compact=1&sinceStamp=${codexAliveSeed.json.stamp}`,
+    headers: ctrlHeaders,
+  });
+  assert.equal(codexRunningHit.json.unchanged, true);
+  assert.equal(codexRunningHit.json.status, 'running');
+
+  codexProcessAlive = false;
+  const codexExitConverge = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${codexThreadId}&compact=1&sinceStamp=${codexAliveSeed.json.stamp}`,
+    headers: ctrlHeaders,
+  });
+  assert.equal(codexExitConverge.json.unchanged, false, 'Dead CLI process must bypass sinceStamp so syncStatus runs');
+  assert.equal(codexExitConverge.json.runState, 'RUN_STATE_IDLE');
+  assert.equal(codexExitConverge.json.liveState.isRunning, false);
+  assert.equal(codexExitConverge.json.waitingForUserLocked, false);
+  assert.equal(codexExitConverge.json.bucket, 'waiting');
+  assert.equal(codexExitConverge.json.status, 'waiting');
+
+  // [P1-1] Rapid consecutive "1", "1" & repeat pure-image send with historical matches already on disk
+  coordProbeState = {
+    conversationId: coordId,
+    runState: 'RUN_STATE_IDLE',
+    isRunning: false,
+    activeToolLabel: '',
+  };
+  for (const [reqId, body] of [
+    ['req-one-1', { coordinatorId: coordId, clientRequestId: 'req-one-1', message: '1' }],
+    ['req-one-2', { coordinatorId: coordId, clientRequestId: 'req-one-2', message: '1' }],
+    [
+      'req-img-2',
+      {
+        coordinatorId: coordId,
+        clientRequestId: 'req-img-2',
+        message: '',
+        attachments: [{ kind: 'image', name: 'new_img.png', mimeType: 'image/png', dataBase64: pngBytes.toString('base64') }],
+      },
+    ],
+  ]) {
+    const r = await callJson({ port: addr.port, method: 'POST', path: '/_r/api/v1/coordinator/send', headers: ctrlHeaders, body });
+    assert.equal(r.status, 200, `Failed sending ${reqId}`);
+  }
+
+  const allPendingRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&compact=1`,
+    headers: ctrlHeaders,
+  });
+  const onesBeforeFlush = allPendingRes.json.messages.filter((m) => m.kind === 'user' && m.text === '1');
+  const imgsBeforeFlush = allPendingRes.json.messages.filter(
+    (m) => m.kind === 'user' && Array.isArray(m.attachments) && m.attachments.some((a) => a.category === 'image' || a.isImage),
+  );
+  assert.equal(onesBeforeFlush.length, 3, 'Historical "1" must not swallow 2 new pending "1" sends');
+  assert.equal(onesBeforeFlush.filter((m) => m.pending === true).length, 2);
+  assert.equal(imgsBeforeFlush.length, 2, 'Historical pure image must not swallow new pure-image send');
+  assert.equal(imgsBeforeFlush.filter((m) => m.pending === true).length, 1);
+
+  // Flush ONLY first "1" -> second "1" stays visible across multiple GET polls
+  writeFileSync(
+    coordTxFile,
+    `${JSON.stringify({ step_index: 4, type: 'USER_INPUT', content: '<USER_REQUEST>1</USER_REQUEST>', created_at: new Date().toISOString() })}\n`,
+    { flag: 'a', encoding: 'utf8' },
+  );
+  const partialPass1 = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&compact=1`,
+    headers: ctrlHeaders,
+  });
+  const onesPass1 = partialPass1.json.messages.filter((m) => m.kind === 'user' && m.text === '1');
+  assert.equal(onesPass1.length, 3);
+  assert.equal(onesPass1.filter((m) => m.pending === true).length, 1, 'Pass 1 must keep second "1" pending');
+
+  // Pass 2 (still before req-one-2 flushes) -> consumedStepIndices prevents step-4 from swallowing second "1"
+  const partialPass2 = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&compact=1`,
+    headers: ctrlHeaders,
+  });
+  const onesPass2 = partialPass2.json.messages.filter((m) => m.kind === 'user' && m.text === '1');
+  assert.equal(onesPass2.length, 3);
+  assert.equal(onesPass2.filter((m) => m.pending === true).length, 1, 'Pass 2 must NOT lose remaining pending "1"');
+  const midStamp = partialPass2.json.stamp;
+
+  // Flush second "1" + pure image -> zero pending left, exact counts preserved
+  const newPngPath = join(convDir, coordId, '.system_generated', 'uploads', 'new_img.png');
+  writeFileSync(newPngPath, pngBytes);
+  writeFileSync(
+    coordTxFile,
+    [
+      JSON.stringify({ step_index: 5, type: 'USER_INPUT', content: '<USER_REQUEST>1</USER_REQUEST>', created_at: new Date().toISOString() }),
+      JSON.stringify({
+        step_index: 6,
+        type: 'USER_INPUT',
+        content: '',
+        media: [{ mimeType: 'image/png', uri: `file:///${newPngPath.replace(/\\/g, '/')}`, description: 'new_img.png' }],
+        created_at: new Date().toISOString(),
+      }),
+    ].join('\n') + '\n',
+    { flag: 'a', encoding: 'utf8' },
+  );
+  const allFlushedRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&compact=1&sinceStamp=${midStamp}`,
+    headers: ctrlHeaders,
+  });
+  assert.equal(allFlushedRes.json.unchanged, false);
+  const onesFinal = allFlushedRes.json.messages.filter((m) => m.kind === 'user' && m.text === '1');
+  const imgsFinal = allFlushedRes.json.messages.filter(
+    (m) => m.kind === 'user' && Array.isArray(m.attachments) && m.attachments.some((a) => a.category === 'image' || a.isImage),
+  );
+  assert.equal(onesFinal.length, 3);
+  assert.equal(onesFinal.filter((m) => m.pending === true).length, 0);
+  assert.equal(imgsFinal.length, 2);
+  assert.equal(imgsFinal.filter((m) => m.pending === true).length, 0);
+  const preToctouStamp = allFlushedRes.json.stamp;
+
+  // [P1-3] TOCTOU check: transcript updated DURING probeCoordinatorLiveState must be returned immediately
+  onNextCoordProbeAppendStep = true;
+  const toctouRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&compact=1&sinceStamp=${preToctouStamp}`,
+    headers: ctrlHeaders,
+  });
+  assert.equal(toctouRes.json.unchanged, false, 'File written during probeCoordinatorLiveState must bust sinceStamp in same poll');
+  assert.ok(toctouRes.json.messages.some((m) => String(m.text || '').includes('Probe-settled final answer')));
+
+  // [P2-2] Worker thread turnSeq / canceledAt / pending quote content invalidates stamp
+  updateThreadFieldsOptimistic(
+    db,
+    agyThreadId,
+    (cur) => ({
+      ...cur,
+      pendingUserMessages: [{ id: 'pm-q', text: 'check quote', quotes: [{ label: 'Q', text: 'alpha' }], createdAt: nowIso }],
+    }),
+    { nowIso: new Date().toISOString() },
+  );
+  const quoteRes1 = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${agyThreadId}&compact=1`,
+    headers: ctrlHeaders,
+  });
+  updateThreadFieldsOptimistic(
+    db,
+    agyThreadId,
+    (cur) => ({
+      ...cur,
+      pendingUserMessages: [{ id: 'pm-q', text: 'check quote', quotes: [{ label: 'Q', text: 'beta' }], createdAt: nowIso }],
+    }),
+    { nowIso: new Date().toISOString() },
+  );
+  const quoteRes2 = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${agyThreadId}&compact=1&sinceStamp=${quoteRes1.json.stamp}`,
+    headers: ctrlHeaders,
+  });
+  assert.equal(quoteRes2.json.unchanged, false, 'Pending quote text change must invalidate worker stamp');
+
+  updateThreadFieldsOptimistic(
+    db,
+    agyThreadId,
+    (cur) => ({ ...cur, canceledAt: new Date().toISOString(), pendingUserMessages: [] }),
+    { nowIso: new Date().toISOString() },
+  );
+  const canceledHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${agyThreadId}&compact=1&sinceStamp=${quoteRes2.json.stamp}`,
+    headers: ctrlHeaders,
+  });
+  assert.equal(canceledHit.json.unchanged, false, 'canceledAt change must invalidate worker stamp');
+
+  // Verify turnSeq change on Codex thread invalidates stamp too
+  updateThreadFieldsOptimistic(
+    db,
+    codexThreadId,
+    (cur) => ({ ...cur, codex: { ...(cur.codex || {}), turnSeq: 2 } }),
+    { nowIso: new Date().toISOString() },
+  );
+  const codexTurnSeqRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${codexThreadId}&compact=1&sinceStamp=${codexAliveSeed.json.stamp}`,
+    headers: ctrlHeaders,
+  });
+  assert.equal(codexTurnSeqRes.json.unchanged, false, 'Codex turnSeq increment must invalidate stamp');
 });
