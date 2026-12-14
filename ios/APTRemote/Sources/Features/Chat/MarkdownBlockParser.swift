@@ -8,9 +8,9 @@ public enum MarkdownTableAlignment: Equatable, Sendable {
 
 public enum MarkdownInline: Equatable, Sendable {
     case text(String)
-    case bold(String)
-    case italic(String)
-    case strikethrough(String)
+    case bold([MarkdownInline])
+    case italic([MarkdownInline])
+    case strikethrough([MarkdownInline])
     case code(String)
     case link(label: String, url: String)
     case fileChip(label: String, uri: String, category: HostFileCategory)
@@ -21,7 +21,9 @@ public enum MarkdownInline: Equatable, Sendable {
         switch self {
         case .fileChip, .conversationChip, .threadRefChip, .link:
             return true
-        case .text, .bold, .italic, .strikethrough, .code:
+        case .bold(let children), .italic(let children), .strikethrough(let children):
+            return children.contains(where: \.isInteractivePill)
+        case .text, .code:
             return false
         }
     }
@@ -99,6 +101,8 @@ public enum MarkdownBlockParser {
         }
     }
 
+    public static let maxInlineRecursionDepth = 4
+
     private static func collectInlines(_ inlines: [MarkdownInline], files: inout [String], threads: inout [String]) {
         for inline in inlines {
             switch inline {
@@ -108,7 +112,9 @@ public enum MarkdownBlockParser {
                 if !threads.contains(target) { threads.append(target) }
             case .threadRefChip(let tid):
                 if !threads.contains(tid) { threads.append(tid) }
-            default:
+            case .bold(let children), .italic(let children), .strikethrough(let children):
+                collectInlines(children, files: &files, threads: &threads)
+            case .text, .code, .link:
                 break
             }
         }
@@ -374,7 +380,8 @@ public enum MarkdownBlockParser {
 
     // MARK: - Inline Parser
 
-    public static func parseInlines(_ input: String) -> [MarkdownInline] {
+    public static func parseInlines(_ input: String, depth: Int = 0) -> [MarkdownInline] {
+        guard !input.isEmpty else { return [] }
         var result: [MarkdownInline] = []
         var buffer = ""
         var idx = input.startIndex
@@ -412,6 +419,9 @@ public enum MarkdownBlockParser {
                         } else if codeText.hasPrefix("conversation://") {
                             let target = String(codeText.dropFirst("conversation://".count))
                             result.append(.conversationChip(label: target, target: target))
+                        } else if let thrMatch = matchThreadRef(in: codeText, from: codeText.startIndex),
+                                  thrMatch.nextIndex == codeText.endIndex {
+                            result.append(.threadRefChip(threadId: thrMatch.threadId))
                         } else {
                             result.append(.code(codeText))
                         }
@@ -444,18 +454,21 @@ public enum MarkdownBlockParser {
                 continue
             }
 
-            // 4. Bold **...** or __...__
-            if (ch == "*" || ch == "_"),
+            // 4. Bold **...** or __...__ (受 maxInlineRecursionDepth 限制防止深层畸形嵌套)
+            if depth < maxInlineRecursionDepth,
+               (ch == "*" || ch == "_"),
                let second = input.index(idx, offsetBy: 1, limitedBy: input.endIndex),
                second < input.endIndex,
                input[second] == ch {
                 let delimiter = String(repeating: ch, count: 2)
                 let afterOpen = input.index(after: second)
-                if let range = input[afterOpen...].range(of: delimiter) {
+                if afterOpen < input.endIndex,
+                   let range = findClosingEmphasisDelimiter(delimiter, in: input, from: afterOpen) {
                     let inner = String(input[afterOpen..<range.lowerBound])
                     if !inner.isEmpty {
                         flushBuffer()
-                        result.append(.bold(inner))
+                        let parsedChildren = parseInlines(inner, depth: depth + 1)
+                        result.append(.bold(parsedChildren.isEmpty ? [.text(inner)] : parsedChildren))
                         idx = range.upperBound
                         continue
                     }
@@ -463,32 +476,38 @@ public enum MarkdownBlockParser {
             }
 
             // 5. Strikethrough ~~...~~
-            if ch == "~",
+            if depth < maxInlineRecursionDepth,
+               ch == "~",
                let second = input.index(idx, offsetBy: 1, limitedBy: input.endIndex),
                second < input.endIndex,
                input[second] == "~" {
                 let afterOpen = input.index(after: second)
-                if let range = input[afterOpen...].range(of: "~~") {
+                if afterOpen < input.endIndex,
+                   let range = findClosingEmphasisDelimiter("~~", in: input, from: afterOpen) {
                     let inner = String(input[afterOpen..<range.lowerBound])
                     if !inner.isEmpty {
                         flushBuffer()
-                        result.append(.strikethrough(inner))
+                        let parsedChildren = parseInlines(inner, depth: depth + 1)
+                        result.append(.strikethrough(parsedChildren.isEmpty ? [.text(inner)] : parsedChildren))
                         idx = range.upperBound
                         continue
                     }
                 }
             }
 
-            // 6. Italic *...* (or _..._ at word boundary)
-            if ch == "*" {
+            // 6. Italic *...*
+            if depth < maxInlineRecursionDepth, ch == "*" {
                 let afterOpen = input.index(after: idx)
-                if afterOpen < input.endIndex, input[afterOpen] != " ",
-                   let closeIdx = input[afterOpen...].firstIndex(of: "*") {
-                    let inner = String(input[afterOpen..<closeIdx])
+                if afterOpen < input.endIndex,
+                   input[afterOpen] != " ",
+                   input[afterOpen] != "*",
+                   let range = findClosingItalicStar(in: input, from: afterOpen) {
+                    let inner = String(input[afterOpen..<range.lowerBound])
                     if !inner.isEmpty && !inner.contains("\n") {
                         flushBuffer()
-                        result.append(.italic(inner))
-                        idx = input.index(after: closeIdx)
+                        let parsedChildren = parseInlines(inner, depth: depth + 1)
+                        result.append(.italic(parsedChildren.isEmpty ? [.text(inner)] : parsedChildren))
+                        idx = range.upperBound
                         continue
                     }
                 }
@@ -542,6 +561,126 @@ public enum MarkdownBlockParser {
 
         flushBuffer()
         return mergeAdjacentText(result)
+    }
+
+    private static func findClosingEmphasisDelimiter(
+        _ delimiter: String,
+        in input: String,
+        from afterOpen: String.Index
+    ) -> Range<String.Index>? {
+        var cursor = afterOpen
+        var nesting = 0
+        var sawNonDelimContent = false
+        let delimChar = delimiter.first
+
+        while cursor < input.endIndex {
+            let ch = input[cursor]
+            if ch == "\\" {
+                sawNonDelimContent = true
+                let next = input.index(after: cursor)
+                cursor = next < input.endIndex ? input.index(after: next) : next
+                continue
+            }
+            if ch == "`" {
+                sawNonDelimContent = true
+                let afterTick = input.index(after: cursor)
+                if let closeTick = input[afterTick...].firstIndex(of: "`") {
+                    cursor = input.index(after: closeTick)
+                    continue
+                }
+            }
+            if ch == "[", let link = matchMarkdownLink(in: input, from: cursor) {
+                sawNonDelimContent = true
+                cursor = link.nextIndex
+                continue
+            }
+
+            if input[cursor...].hasPrefix(delimiter) {
+                let delimEnd = input.index(cursor, offsetBy: delimiter.count)
+                let prevChar: Character? = cursor > input.startIndex ? input[input.index(before: cursor)] : nil
+                let nextChar: Character? = delimEnd < input.endIndex ? input[delimEnd] : nil
+                let isPrevBlank = (cursor == afterOpen) || (prevChar?.isWhitespace ?? true)
+                let isNextBlank = (nextChar == nil) || (nextChar?.isWhitespace ?? true)
+
+                if !sawNonDelimContent || (isPrevBlank && !isNextBlank) {
+                    nesting += 1
+                    cursor = delimEnd
+                    continue
+                }
+
+                // 若遇到 `***`（如 ***hello*** 或 **bold *italic***），且第 3 个星号后为空白或结尾，让给内层斜体匹配
+                if delimiter == "**", nesting == 0, nextChar == "*" {
+                    let afterThree = input.index(after: delimEnd)
+                    let threeFollowedByNonWord = afterThree == input.endIndex
+                        || (!input[afterThree].isLetter && !input[afterThree].isNumber && input[afterThree] != "*")
+                    if threeFollowedByNonWord {
+                        cursor = input.index(after: cursor)
+                        continue
+                    }
+                }
+
+                if !isPrevBlank {
+                    if nesting > 0 {
+                        nesting -= 1
+                        cursor = delimEnd
+                        continue
+                    }
+                    return cursor..<delimEnd
+                }
+
+                // 忽略两侧均为空白的孤立 ` ** `
+                cursor = delimEnd
+                continue
+            }
+
+            if ch != delimChar {
+                sawNonDelimContent = true
+            }
+            cursor = input.index(after: cursor)
+        }
+
+        return nil
+    }
+
+    private static func findClosingItalicStar(
+        in input: String,
+        from afterOpen: String.Index
+    ) -> Range<String.Index>? {
+        var cursor = afterOpen
+        while cursor < input.endIndex {
+            let ch = input[cursor]
+            if ch == "\n" { return nil }
+            if ch == "\\" {
+                let next = input.index(after: cursor)
+                cursor = next < input.endIndex ? input.index(after: next) : next
+                continue
+            }
+            if ch == "`" {
+                let afterTick = input.index(after: cursor)
+                if let closeTick = input[afterTick...].firstIndex(of: "`") {
+                    cursor = input.index(after: closeTick)
+                    continue
+                }
+            }
+            if ch == "[", let link = matchMarkdownLink(in: input, from: cursor) {
+                cursor = link.nextIndex
+                continue
+            }
+            if ch == "*" {
+                let next = input.index(after: cursor)
+                if next < input.endIndex, input[next] == "*" {
+                    // 跳过内层 **...** 的成对双星号，避免提前截断外层斜体
+                    cursor = input.index(after: next)
+                    continue
+                }
+                let prevChar = input[input.index(before: cursor)]
+                if !prevChar.isWhitespace {
+                    return cursor..<next
+                }
+            }
+            cursor = input.index(after: cursor)
+        }
+        return nil
     }
 
     private static func matchMarkdownLink(

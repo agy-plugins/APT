@@ -73,6 +73,9 @@ public final class CoordinatorChatViewModel {
     public private(set) var uncertainSendState: UncertainSendState?
     public private(set) var statusMessage: String?
     public private(set) var errorMessage: String?
+    public private(set) var transientBanner: ChatFeedbackBanner?
+    public private(set) var cancelFeedbackToken: Int = 0
+    public private(set) var cancelFeedbackKind: ChatFeedbackKind = .info
 
     public var composerText: String = ""
     public var selectedSlashCommand: LeadingSlashCommand = .none
@@ -116,7 +119,41 @@ public final class CoordinatorChatViewModel {
     }
 
     public func reportAttachmentError(_ message: String) {
-        errorMessage = message
+        presentFeedback(kind: .error, message: message, autoDismissSeconds: nil, haptic: false)
+    }
+
+    public func dismissTransientBanner(matching id: UUID? = nil) {
+        if let id, transientBanner?.id != id {
+            return
+        }
+        transientBanner = nil
+    }
+
+    private func presentFeedback(
+        kind: ChatFeedbackKind,
+        message: String,
+        autoDismissSeconds: TimeInterval? = nil,
+        isProgress: Bool = false,
+        haptic: Bool = false
+    ) {
+        switch kind {
+        case .info, .success:
+            statusMessage = message
+            errorMessage = nil
+        case .warning, .error:
+            errorMessage = message
+            statusMessage = nil
+        }
+        transientBanner = ChatFeedbackBanner(
+            kind: kind,
+            message: message,
+            autoDismissSeconds: autoDismissSeconds,
+            isProgress: isProgress
+        )
+        if haptic {
+            cancelFeedbackKind = kind
+            cancelFeedbackToken += 1
+        }
     }
 
     public func loadMessages(refresh: Bool = false) async {
@@ -145,18 +182,28 @@ public final class CoordinatorChatViewModel {
                 if landed {
                     await idempotencyManager.markDelivered(hostId: host.id, coordinatorId: coordinatorId)
                     uncertainSendState = nil
-                    statusMessage = "已核对总控转录：上一条消息已确认送达。"
+                    presentFeedback(
+                        kind: .success,
+                        message: "已核对总控转录：上一条消息已确认送达。",
+                        autoDismissSeconds: 3,
+                        haptic: false
+                    )
+                }
+            } else if errorMessage != nil {
+                errorMessage = nil
+                if transientBanner?.kind == .error || transientBanner?.kind == .warning {
+                    transientBanner = nil
                 }
             }
         } catch let err as APTRemoteError {
             if case .lsOffline(let msg, _) = err {
                 self.lsOnline = false
-                self.errorMessage = msg
+                presentFeedback(kind: .error, message: msg, autoDismissSeconds: nil, haptic: false)
             } else {
-                self.errorMessage = err.localizedDescription
+                presentFeedback(kind: .error, message: err.localizedDescription, autoDismissSeconds: nil, haptic: false)
             }
         } catch {
-            self.errorMessage = error.localizedDescription
+            presentFeedback(kind: .error, message: error.localizedDescription, autoDismissSeconds: nil, haptic: false)
         }
     }
 
@@ -197,7 +244,12 @@ public final class CoordinatorChatViewModel {
     @discardableResult
     public func confirmBusySendAnyway() async -> Bool {
         guard let busy = busyConfirmation, busy.allowsSendAnyway else {
-            errorMessage = "当前总控处于明确运行态，仅支持先停再发。"
+            presentFeedback(
+                kind: .error,
+                message: "当前总控处于明确运行态，仅支持先停再发。",
+                autoDismissSeconds: nil,
+                haptic: true
+            )
             return false
         }
         return await executeSend(
@@ -226,10 +278,15 @@ public final class CoordinatorChatViewModel {
     }
 
     public func emergencyCancel(forceTree: Bool = false) async {
-        guard isControlRole else { return }
+        guard isControlRole, !isCanceling else { return }
         isCanceling = true
-        errorMessage = nil
-        statusMessage = nil
+        presentFeedback(
+            kind: .info,
+            message: "正在停止总控…",
+            autoDismissSeconds: nil,
+            isProgress: true,
+            haptic: true
+        )
         defer { isCanceling = false }
         do {
             let res = try await client.cancelCoordinator(
@@ -241,17 +298,38 @@ public final class CoordinatorChatViewModel {
                 )
             )
             waitingForUserLocked = false
-            statusMessage = res.alreadyIdle ? "总控已处于空闲态。" : "已向总控发送取消指令。"
+            let successText = res.alreadyIdle ? "总控已停止" : "已发送停止指令"
+            presentFeedback(
+                kind: .success,
+                message: successText,
+                autoDismissSeconds: 3,
+                isProgress: false,
+                haptic: true
+            )
             await loadMessages(refresh: true)
         } catch let err as APTRemoteError {
+            let reason: String
             if case .lsOffline(let msg, _) = err {
                 lsOnline = false
-                errorMessage = msg
+                reason = msg.isEmpty ? err.localizedDescription : msg
             } else {
-                errorMessage = err.localizedDescription
+                reason = err.localizedDescription
             }
+            presentFeedback(
+                kind: .error,
+                message: "停止失败：\(reason)",
+                autoDismissSeconds: nil,
+                isProgress: false,
+                haptic: true
+            )
         } catch {
-            errorMessage = error.localizedDescription
+            presentFeedback(
+                kind: .error,
+                message: "停止失败：\(error.localizedDescription)",
+                autoDismissSeconds: nil,
+                isProgress: false,
+                haptic: true
+            )
         }
     }
 
@@ -263,16 +341,16 @@ public final class CoordinatorChatViewModel {
         clearDraftOnSuccess: Bool
     ) async -> Bool {
         guard isControlRole else {
-            errorMessage = "当前设备为只读观战模式，无法发送消息。"
+            presentFeedback(kind: .error, message: "当前设备为只读观战模式，无法发送消息。", autoDismissSeconds: nil)
             return false
         }
         guard !waitingForUserLocked else {
-            errorMessage = "总控正在等待桌面端人工审批或确认（无远程应答接口）。"
+            presentFeedback(kind: .error, message: "总控正在等待桌面端人工审批或确认（无远程应答接口）。", autoDismissSeconds: nil)
             return false
         }
 
         guard message.utf8.count <= 65_536 else {
-            errorMessage = "消息体积超过 64 KB（65536 字节）限制，请精简后发送。"
+            presentFeedback(kind: .error, message: "消息体积超过 64 KB（65536 字节）限制，请精简后发送。", autoDismissSeconds: nil)
             return false
         }
 
@@ -284,13 +362,16 @@ public final class CoordinatorChatViewModel {
                 uploadAttachments = try AttachmentPayloadBuilder.buildUploadDTOs(from: attachments)
             }
         } catch {
-            errorMessage = error.localizedDescription
+            presentFeedback(kind: .error, message: error.localizedDescription, autoDismissSeconds: nil)
             return false
         }
 
         isSending = true
         errorMessage = nil
         statusMessage = nil
+        if transientBanner?.kind == .error {
+            transientBanner = nil
+        }
         defer { isSending = false }
 
         let req = CoordinatorSendRequest(
@@ -313,7 +394,19 @@ public final class CoordinatorChatViewModel {
                 draftAttachments = []
             }
             if res.idempotentReplay == true || res.verifiedViaTranscript == true {
-                statusMessage = "总控已确认接收该请求（幂等安全校验通过）。"
+                presentFeedback(
+                    kind: .success,
+                    message: "总控已确认接收该请求（幂等安全校验通过）。",
+                    autoDismissSeconds: 3,
+                    haptic: forceMode == .cancelAndSend
+                )
+            } else if forceMode == .cancelAndSend {
+                presentFeedback(
+                    kind: .success,
+                    message: "已停止上一回合并发送消息。",
+                    autoDismissSeconds: 3,
+                    haptic: true
+                )
             }
             await loadMessages(refresh: true)
             return true
@@ -322,7 +415,7 @@ public final class CoordinatorChatViewModel {
             case .lsOffline(let msg, _):
                 self.lsOnline = false
                 self.busyConfirmation = nil
-                self.errorMessage = msg
+                presentFeedback(kind: .error, message: msg, autoDismissSeconds: nil, haptic: forceMode != .none)
 
             case .coordinatorWaitingForUser(let env):
                 self.waitingForUserLocked = true
@@ -330,7 +423,12 @@ public final class CoordinatorChatViewModel {
                     self.liveState = live
                 }
                 self.busyConfirmation = nil
-                self.errorMessage = env.error ?? "总控正在等待桌面端人工审批或确认（无远程应答接口）。"
+                presentFeedback(
+                    kind: .error,
+                    message: env.error ?? "总控正在等待桌面端人工审批或确认（无远程应答接口）。",
+                    autoDismissSeconds: nil,
+                    haptic: forceMode != .none
+                )
 
             case .coordinatorBusy(let env):
                 let rs = env.runState ?? env.liveState?.runState ?? "UNKNOWN"
@@ -341,16 +439,31 @@ public final class CoordinatorChatViewModel {
                     runState: rs,
                     liveState: env.liveState
                 )
+                if forceMode != .none {
+                    let msg = (env.error?.isEmpty == false)
+                        ? (env.error ?? "")
+                        : "总控仍在忙碌中，尚未完成停止，请稍后再试或点击顶部停止按钮。"
+                    presentFeedback(kind: .error, message: msg, autoDismissSeconds: nil, haptic: true)
+                }
 
             case .duplicateInFlight(_, let msg):
-                self.statusMessage = msg.isEmpty ? "同请求正在投递中，正在刷新核对…" : msg
+                presentFeedback(
+                    kind: .info,
+                    message: msg.isEmpty ? "同请求正在投递中，正在刷新核对…" : msg,
+                    autoDismissSeconds: 3
+                )
                 await loadMessages(refresh: true)
 
             case .idempotencyConflict(_, let msg):
                 await idempotencyManager.invalidateOnConflict(hostId: host.id, coordinatorId: coordinatorId)
                 self.busyConfirmation = nil
                 self.uncertainSendState = nil
-                self.errorMessage = msg.isEmpty ? "检测到消息正文或附件已变更，请重新点击发送以使用新请求 ID。" : msg
+                presentFeedback(
+                    kind: .error,
+                    message: msg.isEmpty ? "检测到消息正文或附件已变更，请重新点击发送以使用新请求 ID。" : msg,
+                    autoDismissSeconds: nil,
+                    haptic: true
+                )
 
             case .coordinatorSendUncertain(_, _, let msg):
                 self.busyConfirmation = nil
@@ -360,34 +473,69 @@ public final class CoordinatorChatViewModel {
                     attachments: attachments,
                     errorMessage: msg
                 )
+                presentFeedback(
+                    kind: .warning,
+                    message: "送达状态未确认：\(msg)",
+                    autoDismissSeconds: nil,
+                    haptic: forceMode != .none
+                )
 
             case .timeout(let seconds):
                 self.busyConfirmation = nil
+                let timeoutMsg = "发送请求超时（\(seconds) 秒），送达状态未确认"
                 self.uncertainSendState = UncertainSendState(
                     clientRequestId: clientRequestId,
                     message: message,
                     attachments: attachments,
-                    errorMessage: "发送请求超时（\(seconds) 秒），送达状态未确认"
+                    errorMessage: timeoutMsg
                 )
+                presentFeedback(kind: .error, message: timeoutMsg, autoDismissSeconds: nil, haptic: true)
 
             case .transport(let detail):
                 self.busyConfirmation = nil
+                let transportMsg = "网络连接中断（\(detail)），送达状态未确认"
                 self.uncertainSendState = UncertainSendState(
                     clientRequestId: clientRequestId,
                     message: message,
                     attachments: attachments,
-                    errorMessage: "网络连接中断（\(detail)），送达状态未确认"
+                    errorMessage: transportMsg
                 )
+                presentFeedback(kind: .error, message: transportMsg, autoDismissSeconds: nil, haptic: true)
 
             case .serverError(let status, _, _, _) where !attachments.isEmpty && (status == 400 || status == 404 || status == 413):
-                self.errorMessage = "当前宿主机 APT 桌面插件可能为旧版本（rev \(host.apiRevision)），暂不支持携带图片/文件附件发送；升级桌面插件即可解锁。"
+                presentFeedback(
+                    kind: .error,
+                    message: "当前宿主机 APT 桌面插件可能为旧版本（rev \(host.apiRevision)），暂不支持携带图片/文件附件发送；升级桌面插件即可解锁。",
+                    autoDismissSeconds: nil,
+                    haptic: true
+                )
+
+            case .serverError(let status, let code, let message, _):
+                let detail: String
+                if code == "CANCEL_CONFIRMATION_FAILED" {
+                    let base = message.isEmpty ? "总控未能确认停止（HTTP \(status)）" : message
+                    detail = "先停再发失败：\(base)"
+                } else {
+                    detail = message.isEmpty ? "服务端错误（HTTP \(status) / \(code)）" : message
+                }
+                presentFeedback(kind: .error, message: detail, autoDismissSeconds: nil, haptic: true)
 
             default:
-                self.errorMessage = err.localizedDescription
+                presentFeedback(
+                    kind: .error,
+                    message: err.localizedDescription,
+                    autoDismissSeconds: nil,
+                    haptic: forceMode != .none
+                )
             }
             return false
         } catch {
-            self.errorMessage = error.localizedDescription
+            presentFeedback(
+                kind: .error,
+                message: error.localizedDescription,
+                autoDismissSeconds: nil,
+                haptic: forceMode != .none
+            )
             return false
         }
     }

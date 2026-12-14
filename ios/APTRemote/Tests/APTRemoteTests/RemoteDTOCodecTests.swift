@@ -421,6 +421,59 @@ final class RemoteDTOCodecTests: XCTestCase {
         let redecodedAtt = try decoder.decode(RemoteMessageAttachmentDTO.self, from: attData)
         XCTAssertEqual(redecodedAtt, att)
     }
+
+    func testCompactMessagesQueryAndDualItemsMessagesCompatibility() async throws {
+        let hostId = UUID()
+        let vault = InMemoryTokenVault(initialTokens: [hostId: "aptr_valid_token_123456789012345678901234"])
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let client = APTRemoteClient(tokenVault: vault, session: URLSession(configuration: config))
+        let host = HostProfile(id: hostId, name: "Home", origin: "https://home.tailnet.ts.net", role: .control, deviceId: "dev_1")
+
+        let capturedURLs = LockedBox<[URL]>([])
+        StubURLProtocol.handlerBox.set { req in
+            if let url = req.url {
+                capturedURLs.mutate { $0.append(url) }
+            }
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if req.url?.path == "/_r/api/v1/coordinator/messages" {
+                let json = #"{"ok":true,"scopeKey":"k1","coordinatorId":"c1","projectName":"APT","lsOnline":true,"waitingForUserLocked":false,"liveState":{"runState":"RUN_STATE_IDLE","isRunning":false},"items":[{"id":"m1","kind":"assistant","text":"Compact OK"}]}"#
+                return (resp, Data(json.utf8))
+            }
+            let threadJson = #"{"ok":true,"hostName":"Home","lsOnline":true,"scopeKey":"k1","coordinatorId":"c1","threadId":"thr-1","localId":"thr-1","messages":[{"id":"tm1","kind":"assistant","text":"Thread OK"}]}"#
+            return (resp, Data(threadJson.utf8))
+        }
+        defer { StubURLProtocol.handlerBox.set(nil) }
+
+        let coordRes = try await client.fetchCoordinatorMessages(host: host, scopeKey: "k1", coordinatorId: "c1", limit: 80, refresh: false)
+        XCTAssertEqual(coordRes.items.first?.text, "Compact OK")
+
+        let threadRes = try await client.fetchThreadMessages(host: host, scopeKey: "k1", threadId: "thr-1", limit: 80)
+        XCTAssertEqual(threadRes.messages.first?.text, "Thread OK")
+
+        let urls = capturedURLs.get()
+        XCTAssertEqual(urls.count, 2)
+        for url in urls {
+            let comps = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+            XCTAssertTrue(
+                comps.queryItems?.contains(URLQueryItem(name: "compact", value: "1")) == true,
+                "GET \(url.path) must explicitly include compact=1"
+            )
+        }
+
+        // 兼容旧版服务端只返回 messages（不含 items）以及新版只返回 items 的情况
+        let legacyCoord = try decoder.decode(
+            CoordinatorMessagesResponse.self,
+            from: Data(#"{"ok":true,"scopeKey":"k1","coordinatorId":"c1","projectName":"APT","lsOnline":true,"waitingForUserLocked":false,"liveState":{"runState":"RUN_STATE_IDLE","isRunning":false},"messages":[{"id":"legacy1","kind":"assistant","text":"Legacy messages"}]}"#.utf8)
+        )
+        XCTAssertEqual(legacyCoord.items.first?.text, "Legacy messages")
+
+        let compactThread = try decoder.decode(
+            ThreadMessagesResponse.self,
+            from: Data(#"{"ok":true,"hostName":"Home","lsOnline":true,"scopeKey":"k1","coordinatorId":"c1","threadId":"thr-1","items":[{"id":"ti1","kind":"assistant","text":"Compact thread items"}]}"#.utf8)
+        )
+        XCTAssertEqual(compactThread.messages.first?.text, "Compact thread items")
+    }
 }
 
 private final class NonHTTPResponseURLProtocol: URLProtocol {

@@ -252,6 +252,7 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
     ) async throws -> CoordinatorMessagesResponse {
         var items = buildScopeQueryItems(scopeKey: scopeKey, coordinatorId: coordinatorId)
         items.append(URLQueryItem(name: "limit", value: String(min(200, max(1, limit)))))
+        items.append(URLQueryItem(name: "compact", value: "1"))
         if refresh {
             items.append(URLQueryItem(name: "refresh", value: "1"))
         }
@@ -317,6 +318,7 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
             URLQueryItem(name: "scopeKey", value: scopeKey),
             URLQueryItem(name: "threadId", value: threadId),
             URLQueryItem(name: "limit", value: String(min(200, max(1, limit)))),
+            URLQueryItem(name: "compact", value: "1"),
         ]
         return try await authenticatedGet(host: host, path: "/_r/api/v1/thread/messages", queryItems: items)
     }
@@ -614,6 +616,7 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
         var request = URLRequest(url: requestURL, timeoutInterval: effectiveTimeout)
         request.httpMethod = method
         request.setValue("ios", forHTTPHeaderField: "X-APT-Remote-Client")
+        // URLSession 自动协商 Accept-Encoding: gzip, deflate 并透明解压服务端 gzip 响应
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let bearerToken, !bearerToken.isEmpty {
             request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")

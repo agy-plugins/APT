@@ -77,14 +77,106 @@ final class MultiHostAggregationTests: XCTestCase {
 
         XCTAssertEqual(store.snapshotsByHostId[hostA.id]?.status, .online)
         XCTAssertEqual(store.snapshotsByHostId[hostC.id]?.status, .lsOffline)
+        // 第 1 次超时受 2 次连续失败防抖保护，不立即触发 .unreachable，保留此前缓存元数据
+        XCTAssertEqual(store.consecutiveFailureCount(for: hostB.id), 1)
+        XCTAssertNotEqual(store.snapshotsByHostId[hostB.id]?.status, .unreachable)
+        XCTAssertEqual(store.snapshotsByHostId[hostB.id]?.projects.first?.projectName, "CachedProjB")
+
+        // 第 2 次连续超时达到阈值 (= 2)，才标记 .unreachable，且依然保留缓存项目元数据
+        await store.refreshAllHosts(reason: .timer)
+        XCTAssertEqual(store.consecutiveFailureCount(for: hostB.id), 2)
         XCTAssertEqual(store.snapshotsByHostId[hostB.id]?.status, .unreachable)
-        // 挂起主机超时后仍保留此前缓存的项目元数据，绝不空白
         XCTAssertEqual(store.snapshotsByHostId[hostB.id]?.projects.first?.projectName, "CachedProjB")
         XCTAssertEqual(store.aggregatedProjects.count, 3)
 
         // SWR 落盘内容绝对不含任何令牌
         let persistedText = try String(contentsOf: tempDir.appendingPathComponent("snapshots.json"), encoding: .utf8)
         XCTAssertFalse(persistedText.contains("aptr_"))
+    }
+
+    func testConsecutiveFailureDebounceAndSuccessResetAndAdaptivePollingBackoff() async {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("apt-debounce-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let host = HostProfile(id: UUID(), name: "Aliyun-Relay-PC", origin: "https://shawn.ts.net", role: .control, deviceId: "d1")
+        let authHost = HostProfile(id: UUID(), name: "Expired-PC", origin: "https://expired.ts.net", role: .control, deviceId: "d2")
+        let cache = NonSensitiveSWRStore(directoryURL: tempDir)
+        cache.saveHosts([host, authHost])
+
+        enum Mode: Sendable {
+            case online
+            case timeout
+            case unauthorized
+        }
+        let hostModeBox = LockedBox<Mode>(.online)
+
+        let client = MockAPTRemoteClient()
+        client.summaryHandler = { target in
+            if target.id == authHost.id {
+                throw APTRemoteError.unauthorized(code: "unauthorized", message: "Token expired")
+            }
+            switch hostModeBox.get() {
+            case .online:
+                return HostSummaryResponse(
+                    hostName: "Aliyun-Relay-PC",
+                    lsOnline: true,
+                    apiRevision: 44,
+                    projectCount: 1,
+                    projects: [ProjectSummaryDTO(scopeKey: "/repo/apt", coordinatorId: "c1", projectName: "APT")]
+                )
+            case .timeout:
+                throw APTRemoteError.timeout(seconds: 10)
+            case .unauthorized:
+                throw APTRemoteError.unauthorized(code: "unauthorized", message: "Expired")
+            }
+        }
+
+        let store = MultiHostStore(client: client, tokenVault: InMemoryTokenVault(), cacheStore: cache)
+        store.hydrateFromSWR()
+
+        // 先建立健康在线态，同时验证 401 无需防抖立即标记 .unauthorized
+        await store.refreshAllHosts(reason: .coldStart)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .online)
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 0)
+        XCTAssertEqual(store.snapshotsByHostId[authHost.id]?.status, .unauthorized)
+
+        // 第 1 次超时抖动：保持 .online 与 lsOnline == true，不误报不可达
+        hostModeBox.set(.timeout)
+        await store.refreshAllHosts(reason: .timer)
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 1)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .online)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.lsOnline, true)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.projects.first?.projectName, "APT")
+
+        // 第 2 次连续超时：触发 .unreachable
+        await store.refreshAllHosts(reason: .timer)
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 2)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .unreachable)
+
+        // 随后成功一次：立即归零 consecutiveFailureCount 并恢复 .online
+        hostModeBox.set(.online)
+        await store.refreshAllHosts(reason: .timer)
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 0)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .online)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.lsOnline, true)
+
+        // 轮询退避节奏校验：空闲总控页不高频打中继，单次瞬时抖动快速重试，长期不可达退避
+        XCTAssertEqual(
+            MultiHostStore.adaptivePollingIntervalSeconds(destination: .chat, isAnyCoordinatorRunning: false, hasRunningThreads: false),
+            18
+        )
+        XCTAssertEqual(
+            MultiHostStore.adaptivePollingIntervalSeconds(destination: .chat, isAnyCoordinatorRunning: true, hasRunningThreads: false),
+            12
+        )
+        XCTAssertEqual(
+            MultiHostStore.adaptivePollingIntervalSeconds(destination: .chat, isAnyCoordinatorRunning: false, hasRunningThreads: false, hasTransientFailure: true),
+            6
+        )
+        XCTAssertEqual(
+            MultiHostStore.adaptivePollingIntervalSeconds(destination: .inbox, isAnyCoordinatorRunning: false, hasRunningThreads: false, hasUnreachableHost: true),
+            27
+        )
     }
 
     func testRateLimit429IsolatesOnlyAffectedHost() async {

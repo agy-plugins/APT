@@ -277,6 +277,91 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
         XCTAssertEqual(refs.threadRefs, ["uuid-conv-9", "thr-009"])
     }
 
+    func testNestedInlineMarkdownParsesBoldCodeThreadFileChipsAndBoundsRecursion() throws {
+        // 1. **`3,057,160` 字节** 精确解析为 .bold([.code("3,057,160"), .text(" 字节")])，零裸反引号
+        let sizeInlines = MarkdownBlockParser.parseInlines("**`3,057,160` 字节**")
+        XCTAssertEqual(sizeInlines, [.bold([.code("3,057,160"), .text(" 字节")])])
+
+        let theme = APTThemePreset.t3Light.palette
+        let sizeBuilt = MarkdownAttributedBuilder.build(
+            inlines: sizeInlines,
+            fontSize: 15,
+            baseWeight: .regular,
+            theme: theme
+        )
+        XCTAssertFalse(sizeBuilt.attributedString.string.contains("`"), "渲染后字符串绝不应残留裸反引号")
+        XCTAssertTrue(sizeBuilt.attributedString.string.contains("3,057,160"))
+        XCTAssertTrue(sizeBuilt.attributedString.string.contains(" 字节"))
+
+        let codeRange = (sizeBuilt.attributedString.string as NSString).range(of: "3,057,160")
+        XCTAssertNotEqual(codeRange.location, NSNotFound)
+        let codeFont = try XCTUnwrap(sizeBuilt.attributedString.attribute(.font, at: codeRange.location, effectiveRange: nil) as? UIFont)
+        XCTAssertTrue(codeFont.fontDescriptor.symbolicTraits.contains(.traitBold))
+        XCTAssertTrue(
+            codeFont.fontDescriptor.symbolicTraits.contains(.traitMonoSpace)
+                || codeFont.fontName.lowercased().contains("mono")
+        )
+
+        let suffixRange = (sizeBuilt.attributedString.string as NSString).range(of: " 字节")
+        XCTAssertNotEqual(suffixRange.location, NSNotFound)
+        let suffixFont = try XCTUnwrap(sizeBuilt.attributedString.attribute(.font, at: suffixRange.location, effectiveRange: nil) as? UIFont)
+        XCTAssertTrue(suffixFont.fontDescriptor.symbolicTraits.contains(.traitBold))
+
+        // 2. **`thr-1029`** 精确解析为加粗可点击线程胶囊，**[名称](file:///...)** 精确解析为加粗文件胶囊
+        let nestedChipsMD = "**`thr-1029`** 与 **[架构文档](file:///C:/repo/arch.md)**"
+        let chipInlines = MarkdownBlockParser.parseInlines(nestedChipsMD)
+        XCTAssertEqual(
+            chipInlines,
+            [
+                .bold([.threadRefChip(threadId: "thr-1029")]),
+                .text(" 与 "),
+                .bold([.fileChip(label: "架构文档", uri: "file:///C:/repo/arch.md", category: .markdown)]),
+            ]
+        )
+
+        let chipBuilt = MarkdownAttributedBuilder.build(
+            inlines: chipInlines,
+            fontSize: 15,
+            baseWeight: .regular,
+            theme: theme
+        )
+        XCTAssertEqual(chipBuilt.actions.count, 2)
+        let thrRange = (chipBuilt.attributedString.string as NSString).range(of: "thr-1029")
+        XCTAssertNotEqual(thrRange.location, NSNotFound)
+        XCTAssertNotNil(chipBuilt.attributedString.attribute(.link, at: thrRange.location, effectiveRange: nil))
+        let thrFont = try XCTUnwrap(chipBuilt.attributedString.attribute(.font, at: thrRange.location, effectiveRange: nil) as? UIFont)
+        XCTAssertTrue(thrFont.fontDescriptor.symbolicTraits.contains(.traitBold))
+
+        let nestedRefs = MarkdownBlockParser.extractReferences(from: nestedChipsMD)
+        XCTAssertEqual(nestedRefs.fileURIs, ["file:///C:/repo/arch.md"])
+        XCTAssertEqual(nestedRefs.threadRefs, ["thr-1029"])
+
+        // 3. 删除线嵌套加粗/斜体与超深嵌套（> 4 层）安全终止不崩溃
+        let strikeInlines = MarkdownBlockParser.parseInlines("~~**旧方案 *v1***~~")
+        XCTAssertEqual(
+            strikeInlines,
+            [.strikethrough([.bold([.text("旧方案 "), .italic([.text("v1")])])])]
+        )
+
+        let deepInput = String(repeating: "**", count: 8) + "deep-leaf" + String(repeating: "**", count: 8)
+        let deepInlines = MarkdownBlockParser.parseInlines(deepInput)
+        XCTAssertFalse(deepInlines.isEmpty)
+        let mixedDeep = MarkdownBlockParser.parseInlines("**a *b ~~c **d *e ~~f~~ e* d** c~~ b* a**")
+        XCTAssertFalse(mixedDeep.isEmpty)
+        func measureDepth(_ nodes: [MarkdownInline]) -> Int {
+            nodes.map { node -> Int in
+                switch node {
+                case .bold(let c), .italic(let c), .strikethrough(let c):
+                    return 1 + measureDepth(c)
+                default:
+                    return 0
+                }
+            }.max() ?? 0
+        }
+        XCTAssertLessThanOrEqual(measureDepth(deepInlines), MarkdownBlockParser.maxInlineRecursionDepth)
+        XCTAssertLessThanOrEqual(measureDepth(mixedDeep), MarkdownBlockParser.maxInlineRecursionDepth)
+    }
+
     // MARK: - 4. 附件校验、压缩与幂等哈希 + 线程直连 404 优雅降级
 
     func testAttachmentBuilderLimitsAndCoordinatorEmptyTextWithAttachmentsAndThreadFallback() async throws {

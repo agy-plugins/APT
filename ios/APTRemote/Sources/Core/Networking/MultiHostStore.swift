@@ -60,12 +60,14 @@ private enum HostPollOutcome: Sendable {
 public final class MultiHostStore {
     public static let activeHostStorageKey = "apt.remote.activeHostId"
     public static let showAllHostsStorageKey = "apt.remote.showAllHostsSummary"
+    public static let unreachableFailureThreshold = 2
 
     public private(set) var hosts: [HostProfile] = []
     public private(set) var snapshotsByHostId: [UUID: HostRuntimeSnapshot] = [:]
     public private(set) var decisionsByHostId: [UUID: [RemoteDecisionDTO]] = [:]
     public private(set) var tasksByHostId: [UUID: [RemoteTaskDTO]] = [:]
     public private(set) var lastPollErrorByHostId: [UUID: APTRemoteError] = [:]
+    public private(set) var consecutiveFailureCountByHostId: [UUID: Int] = [:]
     public private(set) var cooldownUntilByHostId: [UUID: Date] = [:]
     public private(set) var unauthorizedHostIds: Set<UUID> = []
 
@@ -101,7 +103,7 @@ public final class MultiHostStore {
         tokenVault: TokenVaultProtocol = KeychainTokenVault(),
         cacheStore: NonSensitiveSWRStore = NonSensitiveSWRStore(),
         idempotencyManager: IdempotencyKeyManager = IdempotencyKeyManager(),
-        perHostTimeout: Duration = .seconds(4),
+        perHostTimeout: Duration = .seconds(10),
         userDefaults: UserDefaults = .standard
     ) {
         self.client = client
@@ -267,6 +269,10 @@ public final class MultiHostStore {
         return max(1, Int(ceil(until.timeIntervalSince(now))))
     }
 
+    public func consecutiveFailureCount(for hostId: UUID) -> Int {
+        consecutiveFailureCountByHostId[hostId] ?? 0
+    }
+
     // MARK: - Lifecycle & SWR Hydration
 
     public func hydrateFromSWR() {
@@ -382,6 +388,7 @@ public final class MultiHostStore {
         unauthorizedHostIds.remove(resolvedId)
         cooldownUntilByHostId.removeValue(forKey: resolvedId)
         lastPollErrorByHostId.removeValue(forKey: resolvedId)
+        consecutiveFailureCountByHostId.removeValue(forKey: resolvedId)
         activeHostId = resolvedId
         cacheStore.saveHosts(hosts)
 
@@ -405,6 +412,7 @@ public final class MultiHostStore {
         tasksByHostId.removeValue(forKey: hostId)
         cooldownUntilByHostId.removeValue(forKey: hostId)
         lastPollErrorByHostId.removeValue(forKey: hostId)
+        consecutiveFailureCountByHostId.removeValue(forKey: hostId)
         unauthorizedHostIds.remove(hostId)
         if activeHostId == hostId {
             activeHostId = hosts.first?.id
@@ -441,7 +449,7 @@ public final class MultiHostStore {
         }
     }
 
-    // MARK: - Concurrent Multi-Host Aggregation (withTaskGroup + 4.0s Timeout + SWR)
+    // MARK: - Concurrent Multi-Host Aggregation (withTaskGroup + 10.0s Timeout + 2-Failure Debounce + SWR)
 
     public func refreshAllHosts(reason: RefreshReason) async {
         let now = Date()
@@ -479,12 +487,19 @@ public final class MultiHostStore {
         cacheStore.saveMetadataSnapshots(snapshotsByHostId)
     }
 
+    private nonisolated static func timeoutSecondsValue(_ timeout: Duration) -> Int {
+        let secs = Int(timeout.components.seconds)
+        let extra = timeout.components.attoseconds >= 500_000_000_000_000_000 ? 1 : 0
+        return max(1, secs + extra)
+    }
+
     private nonisolated static func fetchSingleHostWithTimeout(
         host: HostProfile,
         client: APTRemoteClientProtocol,
         timeout: Duration
     ) async -> HostPollOutcome {
-        await withTaskGroup(of: HostPollOutcome.self) { race in
+        let timeoutSec = timeoutSecondsValue(timeout)
+        return await withTaskGroup(of: HostPollOutcome.self) { race in
             race.addTask {
                 do {
                     let started = ContinuousClock.now
@@ -512,9 +527,9 @@ public final class MultiHostStore {
             }
             race.addTask {
                 try? await Task.sleep(for: timeout)
-                return .failure(.timeout(seconds: 4))
+                return .failure(.timeout(seconds: timeoutSec))
             }
-            let first = await race.next() ?? .failure(.timeout(seconds: 4))
+            let first = await race.next() ?? .failure(.timeout(seconds: timeoutSec))
             race.cancelAll()
             return first
         }
@@ -526,6 +541,7 @@ public final class MultiHostStore {
 
         switch outcome {
         case .success(let sum, let decs, let tks, let latencyMs):
+            consecutiveFailureCountByHostId[hostId] = 0
             lastPollErrorByHostId.removeValue(forKey: hostId)
             cooldownUntilByHostId.removeValue(forKey: hostId)
             unauthorizedHostIds.remove(hostId)
@@ -556,6 +572,7 @@ public final class MultiHostStore {
             lastPollErrorByHostId[hostId] = error
             switch error {
             case .unauthorized(_, let msg):
+                consecutiveFailureCountByHostId[hostId] = (consecutiveFailureCountByHostId[hostId] ?? 0) + 1
                 markHostUnauthorized(hostId, message: msg)
             case .rateLimited(let retryAfterSec, let msg):
                 let cooldownSeconds = TimeInterval(max(retryAfterSec, 10))
@@ -580,7 +597,33 @@ public final class MultiHostStore {
                     projects: prev?.projects ?? []
                 )
             default:
-                // 保留之前已同步的 SWR projects/元数据，不抹白页面
+                let failureCount = (consecutiveFailureCountByHostId[hostId] ?? 0) + 1
+                consecutiveFailureCountByHostId[hostId] = failureCount
+                if failureCount < Self.unreachableFailureThreshold {
+                    // 单次瞬时超时/抖动：保留上一次健康快照与在线状态，不立刻变红或弹出「暂时不可达」
+                    if prev == nil {
+                        snapshotsByHostId[hostId] = HostRuntimeSnapshot(
+                            hostId: hostId,
+                            hostName: host.name,
+                            status: .syncing,
+                            lsOnline: true,
+                            apiRevision: host.apiRevision,
+                            role: host.role,
+                            latencyMs: nil,
+                            lastSyncedAt: nil,
+                            cooldownUntil: nil,
+                            errorMessage: nil,
+                            projectCount: 0,
+                            activeThreadCount: 0,
+                            runningThreadCount: 0,
+                            pendingDecisionCount: 0,
+                            openTodoCount: 0,
+                            projects: []
+                        )
+                    }
+                    return
+                }
+                // 连续 >= 2 次失败：标记 .unreachable 并保留之前已同步的 SWR projects/元数据，不抹白页面
                 snapshotsByHostId[hostId] = HostRuntimeSnapshot(
                     hostId: hostId,
                     hostName: prev?.hostName ?? host.name,
@@ -605,6 +648,33 @@ public final class MultiHostStore {
 
     // MARK: - Foreground Adaptive Polling
 
+    public static func adaptivePollingIntervalSeconds(
+        destination: RootDestination,
+        isAnyCoordinatorRunning: Bool,
+        hasRunningThreads: Bool,
+        hasTransientFailure: Bool = false,
+        hasUnreachableHost: Bool = false
+    ) -> Double {
+        let base: Double
+        switch destination {
+        case .board:
+            // 让渡 300 req/min 限流配额给 WKWebView /api/state
+            return 30
+        case .chat:
+            // 对话页主体刷新由页面请求驱动，全局三联轮询降频为 12s(运行)/18s(空闲) 减轻 DERP 压力
+            base = isAnyCoordinatorRunning ? 12 : 18
+        case .inbox, .tasks:
+            base = (hasRunningThreads || isAnyCoordinatorRunning) ? 8 : 18
+        }
+        if hasTransientFailure {
+            return min(base, 6)
+        }
+        if hasUnreachableHost && !isAnyCoordinatorRunning && !hasRunningThreads {
+            return min(30, base * 1.5)
+        }
+        return base
+    }
+
     public func startAdaptivePolling(
         destinationProvider: @escaping @MainActor @Sendable () -> RootDestination,
         isActiveProvider: @escaping @MainActor @Sendable () -> Bool
@@ -619,16 +689,17 @@ public final class MultiHostStore {
                 }
                 let dest = destinationProvider()
                 let hasRunningThreads = self.snapshotsByHostId.values.contains { $0.runningThreadCount > 0 }
-                let intervalSec: Double
-                switch dest {
-                case .board:
-                    // 让渡 300 req/min 限流配额给 WKWebView /api/state
-                    intervalSec = 30
-                case .chat:
-                    intervalSec = self.isAnyCoordinatorRunning ? 4 : 8
-                case .inbox, .tasks:
-                    intervalSec = hasRunningThreads ? 6 : 15
+                let hasTransientFailure = self.consecutiveFailureCountByHostId.values.contains {
+                    $0 > 0 && $0 < Self.unreachableFailureThreshold
                 }
+                let hasUnreachableHost = self.snapshotsByHostId.values.contains { $0.status == .unreachable }
+                let intervalSec = Self.adaptivePollingIntervalSeconds(
+                    destination: dest,
+                    isAnyCoordinatorRunning: self.isAnyCoordinatorRunning,
+                    hasRunningThreads: hasRunningThreads,
+                    hasTransientFailure: hasTransientFailure,
+                    hasUnreachableHost: hasUnreachableHost
+                )
                 try? await Task.sleep(for: .seconds(intervalSec))
                 if Task.isCancelled || !isActiveProvider() { return }
                 await self.refreshAllHosts(reason: .timer)

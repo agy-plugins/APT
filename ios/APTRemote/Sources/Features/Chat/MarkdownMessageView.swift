@@ -174,10 +174,283 @@ public struct MarkdownMessageView: View {
     }
 }
 
-private enum MarkdownRichAction: Sendable {
+enum MarkdownRichAction: Sendable {
     case file(uri: String, label: String, category: HostFileCategory)
     case thread(target: String)
     case web(url: URL)
+}
+
+struct MarkdownInlineStyleContext: Sendable, Equatable {
+    var isBold: Bool = false
+    var isItalic: Bool = false
+    var isStrike: Bool = false
+}
+
+@MainActor
+enum MarkdownAttributedBuilder {
+    static func build(
+        inlines: [MarkdownInline],
+        fontSize: CGFloat,
+        baseWeight: UIFont.Weight,
+        theme: APTThemePalette
+    ) -> (attributedString: NSAttributedString, actions: [Int: MarkdownRichAction]) {
+        let result = NSMutableAttributedString()
+        var actions: [Int: MarkdownRichAction] = [:]
+        var nextActionIndex = 0
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 4.5
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.lineBreakStrategy = .standard
+
+        let baseFont = UIFont.systemFont(ofSize: fontSize, weight: baseWeight)
+        let primaryColor = UIColor(theme.textPrimary)
+        let elevatedBg = UIColor(theme.elevated)
+
+        func resolvedFont(size: CGFloat, defaultWeight: UIFont.Weight, monospaced: Bool, style: MarkdownInlineStyleContext) -> UIFont {
+            let effectiveWeight: UIFont.Weight = style.isBold ? .bold : defaultWeight
+            let base = monospaced
+                ? UIFont.monospacedSystemFont(ofSize: size, weight: effectiveWeight)
+                : UIFont.systemFont(ofSize: size, weight: effectiveWeight)
+            if style.isItalic {
+                var traits = base.fontDescriptor.symbolicTraits
+                traits.insert(.traitItalic)
+                if style.isBold {
+                    traits.insert(.traitBold)
+                }
+                if let desc = base.fontDescriptor.withSymbolicTraits(traits) {
+                    return UIFont(descriptor: desc, size: size)
+                }
+            }
+            return base
+        }
+
+        func registerAction(_ action: MarkdownRichAction) -> URL? {
+            let idx = nextActionIndex
+            nextActionIndex += 1
+            actions[idx] = action
+            return URL(string: "apt-inline://action/\(idx)")
+        }
+
+        func appendPlain(_ text: String, style: MarkdownInlineStyleContext) {
+            guard !text.isEmpty else { return }
+            let font = resolvedFont(size: fontSize, defaultWeight: baseWeight, monospaced: false, style: style)
+            var attrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: primaryColor,
+                .paragraphStyle: paragraph,
+            ]
+            if style.isStrike {
+                attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+            }
+            result.append(NSAttributedString(string: text, attributes: attrs))
+        }
+
+        func appendPill(
+            badgeText: String?,
+            symbolName: String,
+            label: String,
+            fgColor: UIColor,
+            bgColor: UIColor?,
+            monospaced: Bool,
+            style: MarkdownInlineStyleContext,
+            actionURL: URL?
+        ) {
+            if !result.string.isEmpty {
+                let last = result.string.last
+                if last == "\u{202F}" || last == "]" || last == ")" {
+                    result.append(NSAttributedString(string: "\u{2009}", attributes: [
+                        .font: baseFont,
+                        .paragraphStyle: paragraph,
+                    ]))
+                }
+            }
+
+            let pillFontSize = max(12.5, fontSize - 0.5)
+            let pillFont = resolvedFont(size: pillFontSize, defaultWeight: .semibold, monospaced: monospaced, style: style)
+
+            var pillAttrs: [NSAttributedString.Key: Any] = [
+                .font: pillFont,
+                .foregroundColor: fgColor,
+                .paragraphStyle: paragraph,
+            ]
+            if let bgColor {
+                pillAttrs[.backgroundColor] = bgColor
+            }
+            if style.isStrike {
+                pillAttrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+            }
+            if let actionURL {
+                pillAttrs[.link] = actionURL
+            }
+
+            if let badgeImage = makeInlineBadgeImage(
+                badgeText: badgeText,
+                symbolName: symbolName,
+                color: fgColor,
+                fontSize: fontSize,
+                capHeight: pillFont.capHeight
+            ) {
+                let attachment = NSTextAttachment()
+                attachment.image = badgeImage
+                let yOffset = (pillFont.capHeight - badgeImage.size.height) * 0.5 - 0.5
+                attachment.bounds = CGRect(
+                    x: 0,
+                    y: yOffset,
+                    width: badgeImage.size.width,
+                    height: badgeImage.size.height
+                )
+                let iconRun = NSMutableAttributedString(attachment: attachment)
+                iconRun.addAttributes(pillAttrs, range: NSRange(location: 0, length: iconRun.length))
+                result.append(iconRun)
+                // 使用不换行窄空格 \u{202F} + \u{2060} 严防行尾将图标与文件名拆断
+                result.append(NSAttributedString(string: "\u{202F}\u{2060}", attributes: pillAttrs))
+            }
+
+            let safeLabel = label.replacingOccurrences(of: " ", with: "\u{00A0}")
+            result.append(NSAttributedString(string: safeLabel, attributes: pillAttrs))
+        }
+
+        func appendInlines(_ items: [MarkdownInline], style: MarkdownInlineStyleContext) {
+            for inline in items {
+                switch inline {
+                case .text(let s):
+                    appendPlain(s, style: style)
+
+                case .bold(let children):
+                    var childStyle = style
+                    childStyle.isBold = true
+                    appendInlines(children, style: childStyle)
+
+                case .italic(let children):
+                    var childStyle = style
+                    childStyle.isItalic = true
+                    appendInlines(children, style: childStyle)
+
+                case .strikethrough(let children):
+                    var childStyle = style
+                    childStyle.isStrike = true
+                    appendInlines(children, style: childStyle)
+
+                case .code(let s):
+                    let codeFont = resolvedFont(
+                        size: max(12.0, fontSize - 1.5),
+                        defaultWeight: .medium,
+                        monospaced: true,
+                        style: style
+                    )
+                    var attrs: [NSAttributedString.Key: Any] = [
+                        .font: codeFont,
+                        .foregroundColor: primaryColor,
+                        .backgroundColor: elevatedBg.withAlphaComponent(0.75),
+                        .paragraphStyle: paragraph,
+                    ]
+                    if style.isStrike {
+                        attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                    }
+                    result.append(NSAttributedString(string: "\u{202F}\(s)\u{202F}", attributes: attrs))
+
+                case .fileChip(let label, let uri, let category):
+                    let fg = UIColor(category.pillForeground(isDark: theme.isDark))
+                    let actionURL = registerAction(.file(uri: uri, label: label, category: category))
+                    appendPill(
+                        badgeText: category.shortBadgeText,
+                        symbolName: category.systemImage,
+                        label: label,
+                        fgColor: fg,
+                        bgColor: nil,
+                        monospaced: false,
+                        style: style,
+                        actionURL: actionURL
+                    )
+
+                case .conversationChip(let label, let target):
+                    let fgColor = UIColor(theme.isDark ? Color(hex: 0xFBBF24) : Color(hex: 0xB45309))
+                    let actionURL = registerAction(.thread(target: target))
+                    appendPill(
+                        badgeText: nil,
+                        symbolName: "arrow.up.right",
+                        label: label,
+                        fgColor: fgColor,
+                        bgColor: nil,
+                        monospaced: true,
+                        style: style,
+                        actionURL: actionURL
+                    )
+
+                case .threadRefChip(let threadId):
+                    let fgColor = UIColor(theme.isDark ? Color(hex: 0xFBBF24) : Color(hex: 0xB45309))
+                    let actionURL = registerAction(.thread(target: threadId))
+                    appendPill(
+                        badgeText: nil,
+                        symbolName: "arrow.up.right",
+                        label: threadId,
+                        fgColor: fgColor,
+                        bgColor: nil,
+                        monospaced: true,
+                        style: style,
+                        actionURL: actionURL
+                    )
+
+                case .link(let label, let urlStr):
+                    if let parsed = URL(string: urlStr),
+                       let scheme = parsed.scheme?.lowercased(),
+                       scheme == "http" || scheme == "https" {
+                        let fgColor = UIColor(theme.accent)
+                        let actionURL = registerAction(.web(url: parsed))
+                        appendPill(
+                            badgeText: nil,
+                            symbolName: "arrow.up.right",
+                            label: label,
+                            fgColor: fgColor,
+                            bgColor: nil,
+                            monospaced: false,
+                            style: style,
+                            actionURL: actionURL
+                        )
+                    } else {
+                        appendPlain(label, style: style)
+                    }
+                }
+            }
+        }
+
+        let initialStyle = MarkdownInlineStyleContext(
+            isBold: baseWeight == .bold || baseWeight == .heavy || baseWeight == .black,
+            isItalic: false,
+            isStrike: false
+        )
+        appendInlines(inlines, style: initialStyle)
+
+        return (result, actions)
+    }
+
+    private static func makeInlineBadgeImage(
+        badgeText: String?,
+        symbolName: String,
+        color: UIColor,
+        fontSize: CGFloat,
+        capHeight: CGFloat
+    ) -> UIImage? {
+        if let badgeText, !badgeText.isEmpty {
+            let badgeFont = UIFont.monospacedSystemFont(ofSize: max(9.5, fontSize * 0.68), weight: .bold)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: badgeFont,
+                .foregroundColor: color,
+            ]
+            let measured = (badgeText as NSString).size(withAttributes: attrs)
+            let canvasSize = CGSize(width: ceil(measured.width) + 2, height: max(ceil(measured.height), ceil(capHeight) + 2))
+            let renderer = UIGraphicsImageRenderer(size: canvasSize)
+            return renderer.image { _ in
+                let y = (canvasSize.height - measured.height) * 0.5
+                (badgeText as NSString).draw(at: CGPoint(x: 1, y: y), withAttributes: attrs)
+            }
+        }
+
+        let cfg = UIImage.SymbolConfiguration(pointSize: max(10.5, fontSize * 0.78), weight: .semibold)
+        return UIImage(systemName: symbolName, withConfiguration: cfg)?
+            .withTintColor(color, renderingMode: .alwaysOriginal)
+    }
 }
 
 @MainActor
@@ -221,7 +494,12 @@ private struct MarkdownRichTextView: UIViewRepresentable {
 
         let signature = "\(fontSize)::\(baseWeight.rawValue)::\(theme.isDark)::\(theme.textPrimaryHex)::\(theme.accentHex)::\(inlinesKey)"
         if context.coordinator.lastSignature != signature {
-            let built = buildAttributedContent()
+            let built = MarkdownAttributedBuilder.build(
+                inlines: inlines,
+                fontSize: fontSize,
+                baseWeight: baseWeight,
+                theme: theme
+            )
             context.coordinator.actions = built.actions
             context.coordinator.lastSignature = signature
             uiView.attributedText = built.attributedString
@@ -278,12 +556,16 @@ private struct MarkdownRichTextView: UIViewRepresentable {
     }
 
     private var inlinesKey: String {
-        inlines.map { item -> String in
+        Self.makeInlinesKey(inlines)
+    }
+
+    private static func makeInlinesKey(_ items: [MarkdownInline]) -> String {
+        items.map { item -> String in
             switch item {
             case .text(let s): return "t:\(s)"
-            case .bold(let s): return "b:\(s)"
-            case .italic(let s): return "i:\(s)"
-            case .strikethrough(let s): return "s:\(s)"
+            case .bold(let children): return "b:[\(makeInlinesKey(children))]"
+            case .italic(let children): return "i:[\(makeInlinesKey(children))]"
+            case .strikethrough(let children): return "s:[\(makeInlinesKey(children))]"
             case .code(let s): return "c:\(s)"
             case .fileChip(let l, let u, let cat): return "f:\(l)|\(u)|\(cat.rawValue)"
             case .conversationChip(let l, let t): return "v:\(l)|\(t)"
@@ -291,215 +573,6 @@ private struct MarkdownRichTextView: UIViewRepresentable {
             case .link(let l, let u): return "l:\(l)|\(u)"
             }
         }.joined(separator: "\u{1F}")
-    }
-
-    private func buildAttributedContent() -> (attributedString: NSAttributedString, actions: [Int: MarkdownRichAction]) {
-        let result = NSMutableAttributedString()
-        var actions: [Int: MarkdownRichAction] = [:]
-        var nextActionIndex = 0
-
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 4.5
-        paragraph.lineBreakMode = .byWordWrapping
-        paragraph.lineBreakStrategy = .standard
-
-        let baseFont = UIFont.systemFont(ofSize: fontSize, weight: baseWeight)
-        let primaryColor = UIColor(theme.textPrimary)
-        let elevatedBg = UIColor(theme.elevated)
-
-        func registerAction(_ action: MarkdownRichAction) -> URL? {
-            let idx = nextActionIndex
-            nextActionIndex += 1
-            actions[idx] = action
-            return URL(string: "apt-inline://action/\(idx)")
-        }
-
-        func appendPlain(_ text: String, font: UIFont, strike: Bool = false) {
-            guard !text.isEmpty else { return }
-            var attrs: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: primaryColor,
-                .paragraphStyle: paragraph,
-            ]
-            if strike {
-                attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
-            }
-            result.append(NSAttributedString(string: text, attributes: attrs))
-        }
-
-        func appendPill(
-            badgeText: String?,
-            symbolName: String,
-            label: String,
-            fgColor: UIColor,
-            bgColor: UIColor?,
-            monospaced: Bool,
-            actionURL: URL?
-        ) {
-            if !result.string.isEmpty {
-                let last = result.string.last
-                if last == "\u{202F}" || last == "]" || last == ")" {
-                    result.append(NSAttributedString(string: "\u{2009}", attributes: [
-                        .font: baseFont,
-                        .paragraphStyle: paragraph,
-                    ]))
-                }
-            }
-
-            let pillFontSize = max(12.5, fontSize - 0.5)
-            let pillFont: UIFont = monospaced
-                ? .monospacedSystemFont(ofSize: pillFontSize, weight: .semibold)
-                : .systemFont(ofSize: pillFontSize, weight: .semibold)
-
-            var pillAttrs: [NSAttributedString.Key: Any] = [
-                .font: pillFont,
-                .foregroundColor: fgColor,
-                .paragraphStyle: paragraph,
-            ]
-            if let bgColor {
-                pillAttrs[.backgroundColor] = bgColor
-            }
-            if let actionURL {
-                pillAttrs[.link] = actionURL
-            }
-
-            if let badgeImage = makeInlineBadgeImage(
-                badgeText: badgeText,
-                symbolName: symbolName,
-                color: fgColor,
-                capHeight: pillFont.capHeight
-            ) {
-                let attachment = NSTextAttachment()
-                attachment.image = badgeImage
-                let yOffset = (pillFont.capHeight - badgeImage.size.height) * 0.5 - 0.5
-                attachment.bounds = CGRect(
-                    x: 0,
-                    y: yOffset,
-                    width: badgeImage.size.width,
-                    height: badgeImage.size.height
-                )
-                let iconRun = NSMutableAttributedString(attachment: attachment)
-                iconRun.addAttributes(pillAttrs, range: NSRange(location: 0, length: iconRun.length))
-                result.append(iconRun)
-                // 使用不换行窄空格 \u{202F} + \u{2060} 严防行尾将图标与文件名拆断
-                result.append(NSAttributedString(string: "\u{202F}\u{2060}", attributes: pillAttrs))
-            }
-
-            let safeLabel = label.replacingOccurrences(of: " ", with: "\u{00A0}")
-            result.append(NSAttributedString(string: safeLabel, attributes: pillAttrs))
-        }
-
-        for inline in inlines {
-            switch inline {
-            case .text(let s):
-                appendPlain(s, font: baseFont)
-
-            case .bold(let s):
-                appendPlain(s, font: .systemFont(ofSize: fontSize, weight: .semibold))
-
-            case .italic(let s):
-                appendPlain(s, font: .italicSystemFont(ofSize: fontSize))
-
-            case .strikethrough(let s):
-                appendPlain(s, font: baseFont, strike: true)
-
-            case .code(let s):
-                let codeFont = UIFont.monospacedSystemFont(ofSize: max(12.0, fontSize - 1.5), weight: .medium)
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: codeFont,
-                    .foregroundColor: primaryColor,
-                    .backgroundColor: elevatedBg.withAlphaComponent(0.75),
-                    .paragraphStyle: paragraph,
-                ]
-                result.append(NSAttributedString(string: "\u{202F}\(s)\u{202F}", attributes: attrs))
-
-            case .fileChip(let label, let uri, let category):
-                let fg = UIColor(category.pillForeground(isDark: theme.isDark))
-                let actionURL = registerAction(.file(uri: uri, label: label, category: category))
-                appendPill(
-                    badgeText: category.shortBadgeText,
-                    symbolName: category.systemImage,
-                    label: label,
-                    fgColor: fg,
-                    bgColor: nil,
-                    monospaced: false,
-                    actionURL: actionURL
-                )
-
-            case .conversationChip(let label, let target):
-                let fgColor = UIColor(theme.isDark ? Color(hex: 0xFBBF24) : Color(hex: 0xB45309))
-                let actionURL = registerAction(.thread(target: target))
-                appendPill(
-                    badgeText: nil,
-                    symbolName: "arrow.up.right",
-                    label: label,
-                    fgColor: fgColor,
-                    bgColor: nil,
-                    monospaced: true,
-                    actionURL: actionURL
-                )
-
-            case .threadRefChip(let threadId):
-                let fgColor = UIColor(theme.isDark ? Color(hex: 0xFBBF24) : Color(hex: 0xB45309))
-                let actionURL = registerAction(.thread(target: threadId))
-                appendPill(
-                    badgeText: nil,
-                    symbolName: "arrow.up.right",
-                    label: threadId,
-                    fgColor: fgColor,
-                    bgColor: nil,
-                    monospaced: true,
-                    actionURL: actionURL
-                )
-
-            case .link(let label, let urlStr):
-                if let parsed = URL(string: urlStr),
-                   let scheme = parsed.scheme?.lowercased(),
-                   scheme == "http" || scheme == "https" {
-                    let fgColor = UIColor(theme.accent)
-                    let actionURL = registerAction(.web(url: parsed))
-                    appendPill(
-                        badgeText: nil,
-                        symbolName: "arrow.up.right",
-                        label: label,
-                        fgColor: fgColor,
-                        bgColor: nil,
-                        monospaced: false,
-                        actionURL: actionURL
-                    )
-                } else {
-                    appendPlain(label, font: baseFont)
-                }
-            }
-        }
-
-        return (result, actions)
-    }
-
-    private func makeInlineBadgeImage(
-        badgeText: String?,
-        symbolName: String,
-        color: UIColor,
-        capHeight: CGFloat
-    ) -> UIImage? {
-        if let badgeText, !badgeText.isEmpty {
-            let badgeFont = UIFont.monospacedSystemFont(ofSize: max(9.5, fontSize * 0.68), weight: .bold)
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: badgeFont,
-                .foregroundColor: color,
-            ]
-            let measured = (badgeText as NSString).size(withAttributes: attrs)
-            let canvasSize = CGSize(width: ceil(measured.width) + 2, height: max(ceil(measured.height), ceil(capHeight) + 2))
-            let renderer = UIGraphicsImageRenderer(size: canvasSize)
-            return renderer.image { _ in
-                let y = (canvasSize.height - measured.height) * 0.5
-                (badgeText as NSString).draw(at: CGPoint(x: 1, y: y), withAttributes: attrs)
-            }
-        }
-
-        let cfg = UIImage.SymbolConfiguration(pointSize: max(10.5, fontSize * 0.78), weight: .semibold)
-        return UIImage(systemName: symbolName, withConfiguration: cfg)?
-            .withTintColor(color, renderingMode: .alwaysOriginal)
     }
 
     @MainActor

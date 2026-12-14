@@ -71,22 +71,6 @@ public struct ThreadChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    if let errMsg = viewModel.errorMessage {
-                        APTSectionCard(padding: 10, borderColor: theme.warn.opacity(0.45), background: theme.warnSoft) {
-                            Text(errMsg)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(theme.textPrimary)
-                        }
-                    }
-
-                    if let statusMsg = viewModel.statusMessage {
-                        APTSectionCard(padding: 10, borderColor: theme.accent.opacity(0.35), background: theme.accentSoft) {
-                            Text(statusMsg)
-                                .font(.system(size: 12))
-                                .foregroundStyle(theme.textPrimary)
-                        }
-                    }
-
                     if viewModel.isLoading && viewModel.messages.isEmpty {
                         HStack(spacing: 8) {
                             ProgressView()
@@ -148,6 +132,11 @@ public struct ThreadChatView: View {
         }
         .refreshable {
             await viewModel.loadMessages()
+        }
+        .overlay(alignment: .top) {
+            ChatFeedbackToastOverlay(banner: viewModel.transientBanner) { bannerId in
+                viewModel.dismissTransientBanner(matching: bannerId)
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             LiquidGlassComposerView(
@@ -212,7 +201,7 @@ public struct ThreadChatView: View {
             await viewModel.loadMessages()
             while !Task.isCancelled {
                 let isLive = viewModel.liveState.isRunning || viewModel.status.lowercased() == "running"
-                let intervalSec: Double = isLive ? 4.0 : 12.0
+                let intervalSec: Double = isLive ? 5.0 : 15.0
                 try? await Task.sleep(for: .seconds(intervalSec))
                 if Task.isCancelled || viewModel.isUnsupportedLegacyHost {
                     break
@@ -220,6 +209,10 @@ public struct ThreadChatView: View {
                 await viewModel.loadMessages(silent: true)
             }
         }
+        .aptChatFeedbackHaptics(
+            token: viewModel.cancelFeedbackToken,
+            kind: viewModel.cancelFeedbackKind
+        )
     }
 }
 

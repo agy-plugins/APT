@@ -118,22 +118,6 @@ public struct CoordinatorChatView: View {
                         uncertainSendCard(uncertain)
                     }
 
-                    if let statusMsg = viewModel.statusMessage {
-                        APTSectionCard(padding: 10, borderColor: theme.accent.opacity(0.35), background: theme.accentSoft) {
-                            Text(statusMsg)
-                                .font(.system(size: 12))
-                                .foregroundStyle(theme.textPrimary)
-                        }
-                    }
-
-                    if let errMsg = viewModel.errorMessage {
-                        APTSectionCard(padding: 10, borderColor: theme.danger.opacity(0.4), background: theme.dangerSoft) {
-                            Text(errMsg)
-                                .font(.system(size: 12))
-                                .foregroundStyle(theme.danger)
-                        }
-                    }
-
                     if viewModel.items.isEmpty && !viewModel.isLoading {
                         APTSectionCard(padding: 16) {
                             Text("暂无总控对话记录，您可以在下方输入指令、附加图片/文件或派发隔离线程。")
@@ -187,6 +171,11 @@ public struct CoordinatorChatView: View {
         }
         .refreshable {
             await viewModel.loadMessages(refresh: true)
+        }
+        .overlay(alignment: .top) {
+            ChatFeedbackToastOverlay(banner: viewModel.transientBanner) { bannerId in
+                viewModel.dismissTransientBanner(matching: bannerId)
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             LiquidGlassComposerView(
@@ -246,14 +235,25 @@ public struct CoordinatorChatView: View {
         .modifier(APTChatNavHeaderModifier(title: projectName, subtitle: headerSubtitleText))
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if viewModel.liveState.isRunning && viewModel.isControlRole && viewModel.lsOnline {
+                if (viewModel.liveState.isRunning || viewModel.isCanceling) && viewModel.isControlRole && viewModel.lsOnline {
                     Button {
                         Task { await viewModel.emergencyCancel() }
                     } label: {
-                        Image(systemName: "stop.circle.fill")
-                            .foregroundStyle(theme.danger)
+                        Group {
+                            if viewModel.isCanceling {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(theme.danger)
+                            } else {
+                                Image(systemName: "stop.circle.fill")
+                                    .foregroundStyle(theme.danger)
+                            }
+                        }
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .accessibilityLabel("停止总控")
+                    .disabled(viewModel.isCanceling)
+                    .accessibilityLabel(viewModel.isCanceling ? "正在停止总控" : "停止总控")
                 }
 
                 Button {
@@ -286,6 +286,10 @@ public struct CoordinatorChatView: View {
         .task(id: "\(host.id.uuidString)::\(coordinatorId)") {
             await viewModel.loadMessages(refresh: false)
         }
+        .aptChatFeedbackHaptics(
+            token: viewModel.cancelFeedbackToken,
+            kind: viewModel.cancelFeedbackKind
+        )
         .sheet(item: Binding(
             get: { viewModel.busyConfirmation },
             set: { if $0 == nil { viewModel.dismissBusyConfirmation() } }
@@ -293,6 +297,7 @@ public struct CoordinatorChatView: View {
             CoordinatorBusyConfirmSheet(
                 state: busyState,
                 isSending: viewModel.isSending,
+                errorMessage: viewModel.errorMessage,
                 onCancelAndSend: {
                     Task { await viewModel.confirmBusyCancelAndSend() }
                 },

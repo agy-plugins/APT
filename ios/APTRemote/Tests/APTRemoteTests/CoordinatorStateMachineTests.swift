@@ -251,4 +251,158 @@ final class CoordinatorStateMachineTests: XCTestCase {
         XCTAssertFalse(DecisionTriageCardView.isOptionEnabled(disabledOpt, decision: decision))
         XCTAssertTrue(DecisionTriageCardView.isOptionEnabled(enabledOpt, decision: decision))
     }
+
+    func testCancelFeedbackStatesAndBusyCancelConfirmationFailedNotSwallowed() async throws {
+        let client = MockAPTRemoteClient()
+        let (vm, dir) = makeViewModel(client: client)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // 1. emergencyCancel() 期间 isCanceling == true 且展示顶部悬浮加载提示；防连点拦截；完成后展示 3s 成功 Toast
+        struct StartGateState: Sendable {
+            var started = false
+            var waiter: CheckedContinuation<Void, Never>?
+        }
+        let startGate = LockedBox(StartGateState())
+        let cancelCallCount = LockedBox(0)
+        let releaseCancel = LockedBox<CheckedContinuation<CoordinatorCancelResponse, Error>?>(nil)
+
+        client.cancelHandler = { _, _ in
+            cancelCallCount.mutate { $0 += 1 }
+            return try await withCheckedThrowingContinuation { continuation in
+                releaseCancel.set(continuation)
+                let waiter = startGate.mutate { state -> CheckedContinuation<Void, Never>? in
+                    state.started = true
+                    let w = state.waiter
+                    state.waiter = nil
+                    return w
+                }
+                waiter?.resume()
+            }
+        }
+
+        let cancelTask = Task {
+            await vm.emergencyCancel()
+        }
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let alreadyStarted = startGate.mutate { state -> Bool in
+                if state.started {
+                    return true
+                }
+                state.waiter = waiter
+                return false
+            }
+            if alreadyStarted {
+                waiter.resume()
+            }
+        }
+
+        XCTAssertTrue(vm.isCanceling)
+        XCTAssertEqual(vm.transientBanner?.kind, .info)
+        XCTAssertEqual(vm.transientBanner?.isProgress, true)
+        XCTAssertEqual(vm.transientBanner?.message, "正在停止总控…")
+        XCTAssertGreaterThanOrEqual(vm.cancelFeedbackToken, 1)
+
+        // isCanceling == true 期间连点必须被防重拦截
+        await vm.emergencyCancel()
+        XCTAssertEqual(cancelCallCount.get(), 1)
+
+        let pendingCont = releaseCancel.mutate { c -> CheckedContinuation<CoordinatorCancelResponse, Error>? in
+            let copy = c
+            c = nil
+            return copy
+        }
+        pendingCont?.resume(
+            returning: try JSONDecoder().decode(
+                CoordinatorCancelResponse.self,
+                from: Data(#"{"ok":true,"canceled":true,"alreadyIdle":false,"coordinatorId":"coord-1"}"#.utf8)
+            )
+        )
+        await cancelTask.value
+
+        XCTAssertFalse(vm.isCanceling)
+        XCTAssertEqual(vm.transientBanner?.kind, .success)
+        XCTAssertEqual(vm.transientBanner?.message, "已发送停止指令")
+        XCTAssertEqual(vm.transientBanner?.autoDismissSeconds, 3)
+
+        // 2. alreadyIdle == true 时明确提示「总控已停止」
+        client.cancelHandler = { _, _ in
+            try JSONDecoder().decode(
+                CoordinatorCancelResponse.self,
+                from: Data(#"{"ok":true,"canceled":false,"alreadyIdle":true,"coordinatorId":"coord-1"}"#.utf8)
+            )
+        }
+        await vm.emergencyCancel()
+        XCTAssertEqual(vm.transientBanner?.kind, .success)
+        XCTAssertEqual(vm.transientBanner?.message, "总控已停止")
+        XCTAssertEqual(vm.transientBanner?.autoDismissSeconds, 3)
+
+        // 3. cancelCoordinator() 失败时弹出错误 Toast 且不自动消失（autoDismissSeconds == nil），支持手动关闭
+        client.cancelHandler = { _, _ in
+            throw APTRemoteError.serverError(statusCode: 500, code: "cancel_failed", message: "LS pipe closed", envelope: nil)
+        }
+        await vm.emergencyCancel()
+        XCTAssertFalse(vm.isCanceling)
+        XCTAssertEqual(vm.transientBanner?.kind, .error)
+        XCTAssertNil(vm.transientBanner?.autoDismissSeconds)
+        XCTAssertTrue((vm.transientBanner?.message ?? "").contains("停止失败："))
+        XCTAssertTrue((vm.transientBanner?.message ?? "").contains("LS pipe closed"))
+        let errBannerId = try XCTUnwrap(vm.transientBanner?.id)
+        vm.dismissTransientBanner(matching: errBannerId)
+        XCTAssertNil(vm.transientBanner)
+
+        // 4. confirmBusyCancelAndSend() 遇到 409 CANCEL_CONFIRMATION_FAILED 时绝不静默吞错
+        let sendPhase = LockedBox(0)
+        client.sendHandler = { _, _ in
+            let step = sendPhase.mutate { v -> Int in v += 1; return v }
+            if step == 1 {
+                throw APTRemoteError.coordinatorBusy(
+                    envelope: RemoteAPIErrorEnvelope(
+                        statusCode: 409,
+                        code: "COORDINATOR_BUSY",
+                        error: "Coordinator running",
+                        recommendedAction: "cancel_and_send",
+                        runState: "RUN_STATE_RUNNING"
+                    )
+                )
+            }
+            throw APTRemoteError.serverError(
+                statusCode: 409,
+                code: "CANCEL_CONFIRMATION_FAILED",
+                message: "总控未能停止，请稍后再试",
+                envelope: RemoteAPIErrorEnvelope(statusCode: 409, code: "CANCEL_CONFIRMATION_FAILED", error: "总控未能停止，请稍后再试")
+            )
+        }
+
+        vm.composerText = "Test cancel_and_send failure"
+        let firstAttempt = await vm.sendDraft()
+        XCTAssertFalse(firstAttempt)
+        XCTAssertNotNil(vm.busyConfirmation)
+
+        let cancelAndSendOk = await vm.confirmBusyCancelAndSend()
+        XCTAssertFalse(cancelAndSendOk)
+        XCTAssertTrue((vm.errorMessage ?? "").contains("总控未能停止"))
+        XCTAssertEqual(vm.transientBanner?.kind, .error)
+        XCTAssertNil(vm.transientBanner?.autoDismissSeconds)
+        XCTAssertTrue((vm.transientBanner?.message ?? "").contains("总控未能停止"))
+
+        // 5. ThreadChatViewModel 的顶部悬浮 Toast 与手动关闭同步
+        let idem = IdempotencyKeyManager(storageURL: dir.appendingPathComponent("thread-idem.json"))
+        let host = HostProfile(id: UUID(), name: "Host", origin: "https://h.ts.net", role: .control, deviceId: "d1")
+        let threadVM = ThreadChatViewModel(
+            host: host,
+            scopeKey: "/repo/a",
+            coordinatorId: "coord-1",
+            threadId: "thr-1031",
+            titleHint: "Stream 2",
+            initialLsOnline: true,
+            client: client,
+            idempotencyManager: idem
+        )
+        threadVM.reportAttachmentError("附件读取失败")
+        XCTAssertEqual(threadVM.transientBanner?.kind, .error)
+        XCTAssertEqual(threadVM.transientBanner?.message, "附件读取失败")
+        XCTAssertNil(threadVM.transientBanner?.autoDismissSeconds)
+        threadVM.dismissTransientBanner()
+        XCTAssertNil(threadVM.transientBanner)
+    }
 }

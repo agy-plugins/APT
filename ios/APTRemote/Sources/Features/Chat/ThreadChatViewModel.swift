@@ -19,9 +19,13 @@ public final class ThreadChatViewModel {
     public private(set) var messages: [TranscriptItemDTO] = []
     public private(set) var isLoading: Bool = false
     public private(set) var isSending: Bool = false
+    public private(set) var isCanceling: Bool = false
     public private(set) var isUnsupportedLegacyHost: Bool = false
     public private(set) var statusMessage: String?
     public private(set) var errorMessage: String?
+    public private(set) var transientBanner: ChatFeedbackBanner?
+    public private(set) var cancelFeedbackToken: Int = 0
+    public private(set) var cancelFeedbackKind: ChatFeedbackKind = .info
 
     public var composerText: String = ""
     public var selectedSlashCommand: LeadingSlashCommand = .none
@@ -76,7 +80,41 @@ public final class ThreadChatViewModel {
     }
 
     public func reportAttachmentError(_ message: String) {
-        errorMessage = message
+        presentFeedback(kind: .error, message: message, autoDismissSeconds: nil)
+    }
+
+    public func dismissTransientBanner(matching id: UUID? = nil) {
+        if let id, transientBanner?.id != id {
+            return
+        }
+        transientBanner = nil
+    }
+
+    private func presentFeedback(
+        kind: ChatFeedbackKind,
+        message: String,
+        autoDismissSeconds: TimeInterval? = nil,
+        isProgress: Bool = false,
+        haptic: Bool = false
+    ) {
+        switch kind {
+        case .info, .success:
+            statusMessage = message
+            errorMessage = nil
+        case .warning, .error:
+            errorMessage = message
+            statusMessage = nil
+        }
+        transientBanner = ChatFeedbackBanner(
+            kind: kind,
+            message: message,
+            autoDismissSeconds: autoDismissSeconds,
+            isProgress: isProgress
+        )
+        if haptic {
+            cancelFeedbackKind = kind
+            cancelFeedbackToken += 1
+        }
     }
 
     public func loadMessages(silent: Bool = false) async {
@@ -102,29 +140,36 @@ public final class ThreadChatViewModel {
             self.liveState = res.liveState
             self.messages = res.messages
             self.errorMessage = nil
+            if transientBanner?.kind == .error || transientBanner?.kind == .warning {
+                transientBanner = nil
+            }
         } catch let err as APTRemoteError {
             if err.isUnsupportedEndpoint404 {
                 self.isUnsupportedLegacyHost = true
-                self.errorMessage = err.friendlyV2FeatureMessage(featureName: "子线程实时对话", apiRevision: host.apiRevision)
+                presentFeedback(
+                    kind: .warning,
+                    message: err.friendlyV2FeatureMessage(featureName: "子线程实时对话", apiRevision: host.apiRevision),
+                    autoDismissSeconds: nil
+                )
             } else if case .lsOffline(let msg, _) = err {
                 self.lsOnline = false
-                self.errorMessage = msg
+                presentFeedback(kind: .error, message: msg, autoDismissSeconds: nil)
             } else {
-                self.errorMessage = err.localizedDescription
+                presentFeedback(kind: .error, message: err.localizedDescription, autoDismissSeconds: nil)
             }
         } catch {
-            self.errorMessage = error.localizedDescription
+            presentFeedback(kind: .error, message: error.localizedDescription, autoDismissSeconds: nil)
         }
     }
 
     @discardableResult
     public func sendDraft() async -> Bool {
         guard isControlRole else {
-            errorMessage = "当前设备为只读观战模式，无法发送消息。"
+            presentFeedback(kind: .error, message: "当前设备为只读观战模式，无法发送消息。", autoDismissSeconds: nil)
             return false
         }
         guard !inputDisabled else {
-            errorMessage = "当前子线程暂时无法接收消息。"
+            presentFeedback(kind: .error, message: "当前子线程暂时无法接收消息。", autoDismissSeconds: nil)
             return false
         }
         let text = composedDraftMessage
@@ -135,7 +180,7 @@ public final class ThreadChatViewModel {
         do {
             uploadDTOs = attachmentsSnapshot.isEmpty ? nil : try AttachmentPayloadBuilder.buildUploadDTOs(from: attachmentsSnapshot)
         } catch {
-            errorMessage = error.localizedDescription
+            presentFeedback(kind: .error, message: error.localizedDescription, autoDismissSeconds: nil)
             return false
         }
 
@@ -150,6 +195,9 @@ public final class ThreadChatViewModel {
         isSending = true
         errorMessage = nil
         statusMessage = nil
+        if transientBanner?.kind == .error {
+            transientBanner = nil
+        }
         defer { isSending = false }
 
         let req = ThreadSendRequest(
@@ -168,23 +216,38 @@ public final class ThreadChatViewModel {
             selectedSlashCommand = .none
             draftAttachments = []
             if res.idempotentReplay == true {
-                statusMessage = "子线程已确认接收（幂等校验通过）。"
+                presentFeedback(
+                    kind: .success,
+                    message: "子线程已确认接收（幂等校验通过）。",
+                    autoDismissSeconds: 3,
+                    haptic: true
+                )
             }
             await loadMessages(silent: true)
             return true
         } catch let err as APTRemoteError {
             if err.isUnsupportedEndpoint404 {
                 self.isUnsupportedLegacyHost = true
-                self.errorMessage = err.friendlyV2FeatureMessage(featureName: "子线程消息发送", apiRevision: host.apiRevision)
+                presentFeedback(
+                    kind: .warning,
+                    message: err.friendlyV2FeatureMessage(featureName: "子线程消息发送", apiRevision: host.apiRevision),
+                    autoDismissSeconds: nil,
+                    haptic: true
+                )
             } else if case .idempotencyConflict(_, let msg) = err {
                 await idempotencyManager.invalidateOnConflict(hostId: host.id, coordinatorId: targetScopeId)
-                self.errorMessage = msg.isEmpty ? "检测到消息正文或附件已变更，请重新点击发送以使用新请求 ID。" : msg
+                presentFeedback(
+                    kind: .error,
+                    message: msg.isEmpty ? "检测到消息正文或附件已变更，请重新点击发送以使用新请求 ID。" : msg,
+                    autoDismissSeconds: nil,
+                    haptic: true
+                )
             } else {
-                self.errorMessage = err.localizedDescription
+                presentFeedback(kind: .error, message: err.localizedDescription, autoDismissSeconds: nil, haptic: true)
             }
             return false
         } catch {
-            self.errorMessage = error.localizedDescription
+            presentFeedback(kind: .error, message: error.localizedDescription, autoDismissSeconds: nil, haptic: true)
             return false
         }
     }
