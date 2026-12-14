@@ -10,13 +10,16 @@ import {
   acquireScopedOperationLockInDb,
   closeStoreDb,
   openStoreDb,
+  updateThreadFieldsOptimistic,
   upsertCoordinator,
   upsertDecisionInDb,
   upsertTaskInDb,
   upsertThreadInDb,
 } from '../lib/db.mjs';
 import { resetLsEndpointCache } from '../lib/ls-client.mjs';
+import { resetCodexEventsCache } from '../lib/engines/codex-events.mjs';
 import { normalizeKey, resetCoordinatorLiveCache, resetStorePerfCaches } from '../lib/store.mjs';
+import { parseThreadTranscript, resetTranscriptCaches } from '../lib/transcript.mjs';
 import { createRemoteGateway } from '../lib/remote/gateway.mjs';
 
 function setupV1Env(t, { projectCount = 2 } = {}) {
@@ -169,6 +172,8 @@ function setupV1Env(t, { projectCount = 2 } = {}) {
     resetLsEndpointCache();
     resetStorePerfCaches();
     resetCoordinatorLiveCache();
+    resetTranscriptCaches();
+    resetCodexEventsCache();
     for (const [k, v] of Object.entries(prev)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
@@ -202,10 +207,12 @@ function callJson({ port, method = 'GET', path = '/', headers = {}, body = null 
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => {
-          const text = Buffer.concat(chunks).toString('utf8');
+          const buf = Buffer.concat(chunks);
+          const text = buf.toString('utf8');
           resolvePromise({
             status: res.statusCode,
             headers: res.headers,
+            rawBytes: buf.length,
             json: text ? JSON.parse(text) : null,
           });
         });
@@ -1517,4 +1524,646 @@ test('thr-1038 P2-8/P2-9: checkLsOnline coalesces rejected/failing probes cleanl
   assert.equal(cachedReadAfterRace.status, 200);
   assert.equal(cachedReadAfterRace.json.lsOnline, true, 'Older non-force probe must NEVER overwrite newer force probe result in lsProbeCache');
   assert.equal(seq2, 2);
+});
+
+test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk dedup + sinceStamp >99.5% bandwidth shortcut across coordinator and worker threads', async (t) => {
+  const { stateDir, convDir, projects, db } = setupV1Env(t, { projectCount: 1 });
+  const repoDir = projects[0].repoDir;
+  const scopeKey = projects[0].scopeKey;
+  const coordId = projects[0].coordId;
+  const agyThreadId = 'thr-v1-agy-stamp';
+  const agyConvId = 'conv-v1-agy-stamp';
+  const codexThreadId = 'thr-v1-codex-stamp';
+  const nowIso = new Date().toISOString();
+
+  // Workspace file and PNG fixture for attachment optimistic merge + flush dedup test
+  writeFileSync(join(repoDir, 'notes.md'), '# Notes\nPending check.\n', 'utf8');
+  const pngBuf = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+    0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41,
+    0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00,
+    0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+    0x42, 0x60, 0x82,
+  ]);
+  const pngDataUrl = `data:image/png;base64,${pngBuf.toString('base64')}`;
+
+  // Populate a large coordinator transcript (~200 KB compact payload, matching real mlb baseline) so bandwidth savings > 99.5%
+  const coordTxDir = join(convDir, coordId, '.system_generated', 'logs');
+  mkdirSync(coordTxDir, { recursive: true });
+  const coordEntries = [];
+  for (let i = 0; i < 40; i++) {
+    coordEntries.push({
+      step_index: i * 2,
+      type: 'USER_INPUT',
+      content: `<USER_REQUEST>Turn ${i + 1}: analyze module ${i + 1}</USER_REQUEST>`,
+      created_at: new Date(Date.now() - (40 - i) * 10_000).toISOString(),
+    });
+    coordEntries.push({
+      step_index: i * 2 + 1,
+      type: 'PLANNER_RESPONSE',
+      content: `Detailed analysis output #${i + 1}: ` + 'x'.repeat(5000),
+      created_at: new Date(Date.now() - (40 - i) * 10_000 + 1000).toISOString(),
+    });
+  }
+  const coordTxFile = join(coordTxDir, 'transcript.jsonl');
+  const coordFullFile = join(coordTxDir, 'transcript_full.jsonl');
+  writeFileSync(coordTxFile, `${coordEntries.map((e) => JSON.stringify(e)).join('\n')}\n`, 'utf8');
+
+  // Setup real AGY and Codex worker threads on disk
+  upsertThreadInDb(db, {
+    threadId: agyThreadId,
+    localId: 'thr-002',
+    projectSeq: 2,
+    workspaceKey: scopeKey,
+    projectId: 'proj-v1-1',
+    coordinatorId: coordId,
+    conversationId: agyConvId,
+    title: 'AGY Stamp Worker',
+    engine: 'antigravity',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  const agyTxDir = join(convDir, agyConvId, '.system_generated', 'logs');
+  mkdirSync(agyTxDir, { recursive: true });
+  const agyTxFile = join(agyTxDir, 'transcript.jsonl');
+  writeFileSync(
+    agyTxFile,
+    [
+      JSON.stringify({
+        step_index: 0,
+        type: 'USER_INPUT',
+        content: 'Initial worker prompt',
+        created_at: nowIso,
+      }),
+      JSON.stringify({
+        step_index: 1,
+        type: 'PLANNER_RESPONSE',
+        content: 'Initial worker reply ' + 'y'.repeat(1500),
+        created_at: nowIso,
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  upsertThreadInDb(db, {
+    threadId: codexThreadId,
+    localId: 'thr-003',
+    projectSeq: 3,
+    workspaceKey: scopeKey,
+    projectId: 'proj-v1-1',
+    coordinatorId: coordId,
+    conversationId: '33333333-3333-4333-8333-333333333333',
+    title: 'Codex Stamp Worker',
+    engine: 'codex',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  const codexEventsDir = join(stateDir, 'codex-runs', codexThreadId);
+  mkdirSync(codexEventsDir, { recursive: true });
+  const codexEventsFile = join(codexEventsDir, 'events.jsonl');
+  writeFileSync(
+    codexEventsFile,
+    [
+      JSON.stringify({ type: 'pt.turn_input', ts: nowIso, text: 'Codex task 1' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'Codex reply 1' } }),
+      JSON.stringify({ type: 'turn.completed', ts: nowIso }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  let lsOnline = true;
+  let mockLiveState = {
+    conversationId: coordId,
+    runState: 'RUN_STATE_IDLE',
+    isRunning: false,
+    activeToolLabel: '',
+    currentStepTitle: '',
+  };
+  let parseTranscriptCalls = 0;
+
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      probeLsOnline: async () => lsOnline,
+      probeCoordinatorLiveState: async (cid) =>
+        cid === coordId
+          ? { ...mockLiveState }
+          : { conversationId: cid, runState: 'RUN_STATE_IDLE', isRunning: false },
+      getCachedCoordinatorLiveState: (cid) =>
+        cid === coordId
+          ? { ...mockLiveState }
+          : { conversationId: cid, runState: 'RUN_STATE_IDLE', isRunning: false },
+      parseThreadTranscript: (cid, pending, opts) => {
+        parseTranscriptCalls += 1;
+        return parseThreadTranscript(cid, pending, opts);
+      },
+      sendUserCascadeMessage: async () => ({ ok: true }),
+    },
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  const pair = gateway.authStore.createPairingSession({
+    hostName: 'Stamp-Host',
+    origin: addr.origin,
+    apiRev: 44,
+    role: 'control',
+  });
+  const token = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'iOS Stamp' }).token;
+  const iosHeaders = { Authorization: `Bearer ${token}`, 'X-APT-Remote-Client': 'ios' };
+  const webHeaders = { Authorization: `Bearer ${token}` };
+
+  // 1. Initial GET /coordinator/messages returns full compact payload with stamp & unchanged=false
+  const fullCoordRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1`,
+    headers: iosHeaders,
+  });
+  assert.equal(fullCoordRes.status, 200);
+  assert.equal(fullCoordRes.json.unchanged, false);
+  assert.match(fullCoordRes.json.stamp, /^m1_[a-f0-9]{24}$/);
+  assert.equal(fullCoordRes.json.messages.length, 80);
+  assert.equal('items' in fullCoordRes.json, false);
+  assert.ok(fullCoordRes.rawBytes > 190_000, `Expected >190KB full payload, got ${fullCoordRes.rawBytes}`);
+  assert.equal(parseTranscriptCalls, 1);
+  const stamp1 = fullCoordRes.json.stamp;
+
+  // 2. Poll with sinceStamp=stamp1 when file & pending unchanged -> <1KB, >99.5% savings, skips transcript parsing
+  const hitCoordRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stamp1}`,
+    headers: iosHeaders,
+  });
+  assert.equal(hitCoordRes.status, 200);
+  assert.equal(hitCoordRes.json.ok, true);
+  assert.equal(hitCoordRes.json.unchanged, true);
+  assert.equal(hitCoordRes.json.stamp, stamp1);
+  assert.equal('messages' in hitCoordRes.json, false);
+  assert.equal('items' in hitCoordRes.json, false);
+  assert.ok(hitCoordRes.rawBytes < 1024, `Expected unchanged payload < 1KB, got ${hitCoordRes.rawBytes}`);
+  const savingsRatio = 1 - hitCoordRes.rawBytes / fullCoordRes.rawBytes;
+  assert.ok(savingsRatio > 0.995, `Expected >99.5% byte savings, got ${(savingsRatio * 100).toFixed(2)}%`);
+  assert.equal(parseTranscriptCalls, 1, 'sinceStamp hit must skip parseThreadTranscript completely');
+
+  // Even when liveState, lsOnline, and sideThreads change WITHOUT transcript changing, sinceStamp still hits and returns live updates!
+  lsOnline = false;
+  mockLiveState = {
+    conversationId: coordId,
+    runState: 'RUN_STATE_RUNNING',
+    isRunning: true,
+    activeToolLabel: 'Searching codebase',
+    currentStepTitle: 'Verify stamp decoupling',
+  };
+  upsertThreadInDb(db, {
+    threadId: 'thr-v1-1',
+    localId: 'thr-001',
+    projectSeq: 1,
+    workspaceKey: scopeKey,
+    projectId: 'proj-v1-1',
+    coordinatorId: coordId,
+    conversationId: 'conv-v1-1',
+    title: 'Worker 1',
+    engine: 'codex',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: new Date(Date.now() + 1000).toISOString(),
+  });
+  const liveUpdatedHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stamp1}`,
+    headers: iosHeaders,
+  });
+  assert.equal(liveUpdatedHit.status, 200);
+  assert.equal(liveUpdatedHit.json.unchanged, true);
+  assert.equal(liveUpdatedHit.json.lsOnline, false);
+  assert.equal(liveUpdatedHit.json.liveState.isRunning, true);
+  assert.equal(liveUpdatedHit.json.liveState.activeToolLabel, 'Searching codebase');
+  assert.equal(liveUpdatedHit.json.liveState.currentStepTitle, 'Verify stamp decoupling');
+  assert.equal(
+    liveUpdatedHit.json.sideThreads.find((s) => s.threadId === 'thr-v1-1')?.status,
+    'idle',
+  );
+  assert.equal(parseTranscriptCalls, 1);
+
+  // 3. POST /coordinator/send before LS flushes to transcript.jsonl -> immediately visible as pending + stamp changes
+  lsOnline = true;
+  mockLiveState = {
+    conversationId: coordId,
+    runState: 'RUN_STATE_IDLE',
+    isRunning: false,
+    activeToolLabel: '',
+    currentStepTitle: '',
+  };
+  const sendRes = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: iosHeaders,
+    body: {
+      coordinatorId: coordId,
+      clientRequestId: 'req-optimistic-1',
+      message: 'Please inspect notes and screenshot',
+      attachments: [
+        { kind: 'workspace_file', path: 'notes.md' },
+        { kind: 'image', name: 'snap.png', mimeType: 'image/png', dataUrl: pngDataUrl },
+      ],
+    },
+  });
+  assert.equal(sendRes.status, 200);
+  assert.equal(sendRes.json.sent, true);
+
+  const afterSendCoordRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stamp1}`,
+    headers: iosHeaders,
+  });
+  assert.equal(afterSendCoordRes.status, 200);
+  assert.equal(afterSendCoordRes.json.unchanged, false, 'New pending message must invalidate old sinceStamp');
+  assert.notEqual(afterSendCoordRes.json.stamp, stamp1);
+  assert.equal(parseTranscriptCalls, 2);
+  const pendingLast = afterSendCoordRes.json.messages.at(-1);
+  assert.equal(pendingLast.kind, 'user');
+  assert.equal(pendingLast.pending, true);
+  assert.equal(pendingLast.text, 'Please inspect notes and screenshot');
+  assert.equal(pendingLast.attachments.length, 2);
+  assert.equal(pendingLast.attachments[0].kind, 'workspace_file');
+  assert.equal(pendingLast.attachments[0].path, 'notes.md');
+  assert.equal(pendingLast.attachments[1].kind, 'image');
+  assert.equal('dataBase64' in pendingLast.attachments[1], false);
+  const stamp2 = afterSendCoordRes.json.stamp;
+
+  // Coordinator branch of /thread/messages also sees the pending message
+  const coordViaThreadEndpoint = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${encodeURIComponent(coordId)}&limit=80&compact=1`,
+    headers: iosHeaders,
+  });
+  assert.equal(coordViaThreadEndpoint.status, 200);
+  assert.equal(coordViaThreadEndpoint.json.messages.at(-1).pending, true);
+  assert.equal(coordViaThreadEndpoint.json.messages.at(-1).text, 'Please inspect notes and screenshot');
+  const coordThreadStamp = coordViaThreadEndpoint.json.stamp;
+
+  const coordViaThreadHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${encodeURIComponent(coordId)}&limit=80&compact=1&sinceStamp=${coordThreadStamp}`,
+    headers: iosHeaders,
+  });
+  assert.equal(coordViaThreadHit.status, 200);
+  assert.equal(coordViaThreadHit.json.unchanged, true);
+  assert.ok(coordViaThreadHit.rawBytes < 1024);
+
+  // Repeat poll with stamp2 while still unflushed -> unchanged: true
+  const whilePendingHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stamp2}`,
+    headers: iosHeaders,
+  });
+  assert.equal(whilePendingHit.status, 200);
+  assert.equal(whilePendingHit.json.unchanged, true);
+  assert.equal(whilePendingHit.json.stamp, stamp2);
+
+  // 4. Simulate LS flushing the message to transcript.jsonl -> zero duplicate bubble & pending pruned cleanly
+  const uploadDir = join(convDir, coordId, '.user_uploaded');
+  mkdirSync(uploadDir, { recursive: true });
+  const uploadedPngPath = join(uploadDir, 'snap_flushed.png');
+  writeFileSync(uploadedPngPath, pngBuf);
+  const flushedStep = {
+    step_index: 80,
+    type: 'USER_INPUT',
+    content: '<USER_REQUEST>Please inspect notes and screenshot\n\n[Attached Workspace File: notes.md] (Please read this file inside the current workspace/worktree.)</USER_REQUEST>',
+    media: [{ mimeType: 'image/png', uri: `file:///${uploadedPngPath.replace(/\\/g, '/')}`, description: 'snap.png' }],
+    created_at: new Date().toISOString(),
+  };
+  writeFileSync(coordTxFile, `${JSON.stringify(flushedStep)}\n`, { flag: 'a', encoding: 'utf8' });
+
+  const afterFlushRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stamp2}`,
+    headers: iosHeaders,
+  });
+  assert.equal(afterFlushRes.status, 200);
+  assert.equal(afterFlushRes.json.unchanged, false);
+  assert.notEqual(afterFlushRes.json.stamp, stamp2);
+  const matchingUserMsgs = afterFlushRes.json.messages.filter(
+    (m) => m.kind === 'user' && m.text === 'Please inspect notes and screenshot',
+  );
+  assert.equal(matchingUserMsgs.length, 1, 'Flushed message must deduplicate to strictly 1 user bubble');
+  assert.equal(Boolean(matchingUserMsgs[0].pending), false);
+  const stamp3 = afterFlushRes.json.stamp;
+
+  // Immediate poll with stamp3 must hit unchanged=true (proving pruned pending matches next pre-parse stamp)
+  const postFlushHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stamp3}`,
+    headers: iosHeaders,
+  });
+  assert.equal(postFlushHit.status, 200);
+  assert.equal(postFlushHit.json.unchanged, true);
+  assert.equal(postFlushHit.json.stamp, stamp3);
+
+  // 5. limit / beforeIndex / compact / transcript_full.jsonl invalidation
+  const limitChanged = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=10&compact=1&sinceStamp=${stamp3}`,
+    headers: iosHeaders,
+  });
+  assert.equal(limitChanged.json.unchanged, false);
+  assert.equal(limitChanged.json.messages.length, 10);
+  assert.notEqual(limitChanged.json.stamp, stamp3);
+
+  const nonCompactChanged = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=0&sinceStamp=${stamp3}`,
+    headers: webHeaders,
+  });
+  assert.equal(nonCompactChanged.json.unchanged, false);
+  assert.ok(Array.isArray(nonCompactChanged.json.items));
+
+  const beforeIdx50 = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&beforeIndex=50&sinceStamp=${stamp3}`,
+    headers: iosHeaders,
+  });
+  assert.equal(beforeIdx50.json.unchanged, false);
+  assert.notEqual(beforeIdx50.json.stamp, stamp3);
+
+  const beforeIdx50Hit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&beforeIndex=50&sinceStamp=${beforeIdx50.json.stamp}`,
+    headers: iosHeaders,
+  });
+  assert.equal(beforeIdx50Hit.json.unchanged, true);
+
+  const beforeIdx30 = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&beforeIndex=30&sinceStamp=${beforeIdx50.json.stamp}`,
+    headers: iosHeaders,
+  });
+  assert.equal(beforeIdx30.json.unchanged, false);
+
+  writeFileSync(coordFullFile, `${JSON.stringify({ step_index: 80, type: 'USER_INPUT', content: 'full' })}\n`, 'utf8');
+  const fullChanged = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stamp3}`,
+    headers: iosHeaders,
+  });
+  assert.equal(fullChanged.json.unchanged, false);
+
+  // 6. Real /_r/api/v1/thread/messages sinceStamp shortcut & invalidation for AGY and Codex worker threads
+  lsOnline = false; // Skip live LS TCP connect to 127.0.0.1:1 while still testing full disk stat + store.mjs path
+  for (const workerCase of [
+    {
+      threadId: agyThreadId,
+      localId: 'thr-002',
+      projectSeq: 2,
+      conversationId: agyConvId,
+      engine: 'antigravity',
+      expectedInitialRunning: true,
+      nextRunState: 'RUN_STATE_IDLE',
+      expectedNextRunning: false,
+      appendFn: () =>
+        writeFileSync(
+          agyTxFile,
+          `${JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', content: 'Worker follow-up step', created_at: new Date().toISOString() })}\n`,
+          { flag: 'a', encoding: 'utf8' },
+        ),
+      expectedNewText: 'Worker follow-up step',
+    },
+    {
+      threadId: codexThreadId,
+      localId: 'thr-003',
+      projectSeq: 3,
+      conversationId: '33333333-3333-4333-8333-333333333333',
+      engine: 'codex',
+      expectedInitialRunning: false, // codex syncStatus sees no live child PID
+      nextRunState: 'RUN_STATE_RUNNING',
+      nextActiveTool: 'Running codex step',
+      expectedNextRunning: true,
+      appendFn: () =>
+        writeFileSync(
+          codexEventsFile,
+          `${JSON.stringify({ type: 'item.completed', item: { id: 'm2', type: 'agent_message', text: 'Codex reply 2' } })}\n`,
+          { flag: 'a', encoding: 'utf8' },
+        ),
+      expectedNewText: 'Codex reply 2',
+    },
+  ]) {
+    const thrFirst = await callJson({
+      port: addr.port,
+      path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${workerCase.threadId}&limit=80&compact=1`,
+      headers: iosHeaders,
+    });
+    assert.equal(thrFirst.status, 200);
+    assert.equal(thrFirst.json.unchanged, false);
+    assert.match(thrFirst.json.stamp, /^m1_[a-f0-9]{24}$/);
+    assert.equal(thrFirst.json.liveState.isRunning, workerCase.expectedInitialRunning);
+    const wStamp = thrFirst.json.stamp;
+
+    // Update runState in SQLite without changing disk transcript/events -> sinceStamp hits AND returns updated liveState
+    updateThreadFieldsOptimistic(
+      db,
+      workerCase.threadId,
+      (cur) => ({
+        ...cur,
+        runState: workerCase.nextRunState,
+        ...(workerCase.nextActiveTool ? { activeTool: workerCase.nextActiveTool } : { activeTool: '' }),
+      }),
+      { nowIso: new Date(Date.now() + 2000).toISOString() },
+    );
+    const thrHit = await callJson({
+      port: addr.port,
+      path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${workerCase.threadId}&limit=80&compact=1&sinceStamp=${wStamp}`,
+      headers: iosHeaders,
+    });
+    assert.equal(thrHit.status, 200);
+    assert.equal(thrHit.json.unchanged, true);
+    assert.equal(thrHit.json.stamp, wStamp);
+    assert.equal('messages' in thrHit.json, false);
+    assert.equal('items' in thrHit.json, false);
+    assert.ok(thrHit.rawBytes < 1024);
+    assert.equal(thrHit.json.liveState.isRunning, workerCase.expectedNextRunning);
+    if (workerCase.nextActiveTool) {
+      assert.equal(thrHit.json.liveState.activeToolLabel, workerCase.nextActiveTool);
+    }
+
+    // Append new message to disk -> same sinceStamp misses and delivers new message
+    workerCase.appendFn();
+    const thrAfterAppend = await callJson({
+      port: addr.port,
+      path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${workerCase.threadId}&limit=80&compact=1&sinceStamp=${wStamp}`,
+      headers: iosHeaders,
+    });
+    assert.equal(thrAfterAppend.status, 200);
+    assert.equal(thrAfterAppend.json.unchanged, false);
+    assert.notEqual(thrAfterAppend.json.stamp, wStamp);
+    assert.ok(
+      thrAfterAppend.json.messages.some((m) => String(m.text || '').includes(workerCase.expectedNewText)),
+      `Expected ${workerCase.expectedNewText} after disk append`,
+    );
+  }
+});
+
+test('tsk-091 Stream A: coordinatorPendingMessages bounded LRU (64 convs x 16 msgs) and 90_000ms TTL expiration', async (t) => {
+  const { tempRoot, stateDir, db } = setupV1Env(t, { projectCount: 1 });
+  let mockNow = 1_700_000_000_000;
+
+  // Register 65 coordinators to verify default max 64 LRU eviction
+  const coordIds = [];
+  for (let i = 1; i <= 65; i++) {
+    const cid = `coord-lru-${String(i).padStart(2, '0')}`;
+    const sk = normalizeKey(join(tempRoot, `lru-repo-${i}`));
+    upsertCoordinator(db, sk, {
+      key: sk,
+      conversationId: cid,
+      projectId: `proj-lru-${i}`,
+      projectName: `LRU ${i}`,
+      workspacePath: join(tempRoot, `lru-repo-${i}`),
+      repoRoot: join(tempRoot, `lru-repo-${i}`),
+      defaultBranch: 'main',
+      title: `[Coordinator] LRU ${i}`,
+      boundAt: new Date(mockNow).toISOString(),
+      createdAt: new Date(mockNow).toISOString(),
+      updatedAt: new Date(mockNow).toISOString(),
+    });
+    coordIds.push(cid);
+  }
+
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      nowFn: () => mockNow,
+      probeLsOnline: async () => true,
+      probeCoordinatorLiveState: async (cid) => ({
+        conversationId: cid,
+        runState: 'RUN_STATE_IDLE',
+        isRunning: false,
+      }),
+      sendUserCascadeMessage: async () => ({ ok: true }),
+    },
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  const pair = gateway.authStore.createPairingSession({
+    hostName: 'LRU-Host',
+    origin: addr.origin,
+    apiRev: 44,
+    role: 'control',
+  });
+  const token = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'iPhone LRU' }).token;
+  const headers = { Authorization: `Bearer ${token}`, 'X-APT-Remote-Client': 'ios' };
+
+  // Fill 64 conversations
+  for (let i = 0; i < 64; i++) {
+    const res = await callJson({
+      port: addr.port,
+      method: 'POST',
+      path: '/_r/api/v1/coordinator/send',
+      headers,
+      body: {
+        coordinatorId: coordIds[i],
+        clientRequestId: `lru-init-${i}`,
+        message: `Pending for conv ${i + 1}`,
+      },
+    });
+    assert.equal(res.status, 200);
+  }
+
+  // Touch coord-lru-01 via GET so coord-lru-02 becomes the least-recently-used conversation
+  const touchFirst = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordIds[0]}&compact=1`,
+    headers,
+  });
+  assert.equal(touchFirst.json.messages.length, 1);
+
+  // Adding 65th conversation must evict coord-lru-02 while preserving coord-lru-01
+  const send65 = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers,
+    body: {
+      coordinatorId: coordIds[64],
+      clientRequestId: 'lru-init-64',
+      message: 'Pending for conv 65',
+    },
+  });
+  assert.equal(send65.status, 200);
+
+  const checkFirst = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordIds[0]}&compact=1`,
+    headers,
+  });
+  assert.equal(checkFirst.json.messages.length, 1, 'Touched LRU entry coord-lru-01 must be retained');
+
+  const checkSecond = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordIds[1]}&compact=1`,
+    headers,
+  });
+  assert.equal(checkSecond.json.messages.length, 0, 'Least-recently-used coord-lru-02 must be evicted at cap 64');
+
+  const check65 = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordIds[64]}&compact=1`,
+    headers,
+  });
+  assert.equal(check65.json.messages.length, 1);
+
+  // Send 17 more messages to coord-lru-01 (18 total) -> bounded at 16 newest messages
+  for (let m = 2; m <= 18; m++) {
+    const r = await callJson({
+      port: addr.port,
+      method: 'POST',
+      path: '/_r/api/v1/coordinator/send',
+      headers,
+      body: {
+        coordinatorId: coordIds[0],
+        clientRequestId: `lru-cap-${m}`,
+        message: `Burst msg #${m}`,
+      },
+    });
+    assert.equal(r.status, 200);
+  }
+  const burstRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordIds[0]}&compact=1`,
+    headers,
+  });
+  assert.equal(burstRes.status, 200);
+  assert.equal(burstRes.json.messages.length, 16, 'Per-conversation pending list must be capped at 16');
+  assert.equal(burstRes.json.messages[0].text, 'Burst msg #3');
+  assert.equal(burstRes.json.messages[15].text, 'Burst msg #18');
+  const beforeExpireStamp = burstRes.json.stamp;
+
+  // Advance clock by 90_000ms -> all pending entries expire & sinceStamp invalidates
+  mockNow += 90_000;
+  const expiredRes = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordIds[0]}&compact=1&sinceStamp=${beforeExpireStamp}`,
+    headers,
+  });
+  assert.equal(expiredRes.status, 200);
+  assert.equal(expiredRes.json.unchanged, false, 'TTL expiry must invalidate sinceStamp');
+  assert.equal(expiredRes.json.messages.length, 0, 'Expired pending entries must be purged');
+  assert.notEqual(expiredRes.json.stamp, beforeExpireStamp);
 });

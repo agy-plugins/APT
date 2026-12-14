@@ -2131,13 +2131,18 @@ test('shell.js runtime fixes (P0-2 authenticated ?? ok & strict revoke-before-re
   const makeEl = (id) => {
     const listeners = {};
     const classes = new Set();
+    let html = '';
     return {
       id,
       hidden: false,
       disabled: false,
       value: '',
       textContent: '',
-      innerHTML: '',
+      get innerHTML() { return html; },
+      set innerHTML(v) {
+        html = String(v ?? '');
+        if (!html) this.children = [];
+      },
       placeholder: '',
       dataset: {},
       style: {},
@@ -2334,4 +2339,207 @@ test('shell.js runtime fixes (P0-2 authenticated ?? ok & strict revoke-before-re
   elements.get('shell-retry-auth-btn')._listeners.click();
   await flushAsync();
   assert.equal(elements.get('shell-workspace-main').hidden, false);
+});
+
+test('shell.js forwards sinceStamp, preserves rendered DOM on unchanged=true, and resets stamp on manual refresh', async () => {
+  const shellJs = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'remote', 'shell.js'), 'utf8');
+
+  const makeEl = (id) => {
+    const listeners = {};
+    const classes = new Set();
+    let html = '';
+    return {
+      id,
+      hidden: false,
+      disabled: false,
+      value: '',
+      textContent: '',
+      get innerHTML() { return html; },
+      set innerHTML(v) {
+        html = String(v ?? '');
+        if (!html) this.children = [];
+      },
+      placeholder: '',
+      scrollHeight: 200,
+      scrollTop: 0,
+      clientHeight: 200,
+      dataset: {},
+      style: {},
+      children: [],
+      attributes: {},
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : f ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute(k, v) { this.attributes[k] = String(v); },
+      getAttribute(k) { return this.attributes[k]; },
+      removeAttribute(k) { delete this.attributes[k]; },
+      appendChild(c) { this.children.push(c); return c; },
+      addEventListener: (t, fn) => { listeners[t] = fn; },
+      focus() {},
+      _listeners: listeners,
+    };
+  };
+
+  const elements = new Map();
+  for (const id of [
+    'shell-host-name', 'shell-ls-pill', 'shell-ls-text', 'shell-readonly-badge',
+    'shell-project-select', 'shell-theme-btn', 'shell-logout-btn', 'shell-unauth-gate',
+    'shell-retry-auth-btn', 'shell-workspace-main', 'shell-chat-pane', 'shell-panel-pane',
+    'apt-panel-frame', 'chat-coord-state', 'chat-refresh-btn', 'chat-banner-ls-offline',
+    'chat-banner-waiting', 'chat-emergency-cancel-btn', 'chat-messages', 'chat-input',
+    'chat-send-form', 'chat-send-btn', 'chat-cancel-btn', 'chat-send-feedback',
+    'shell-mobile-tabs', 'mobile-tab-chat', 'mobile-tab-panel', 'shell-modal-backdrop',
+    'shell-modal-title', 'shell-modal-desc', 'shell-modal-error', 'shell-modal-cancel', 'shell-modal-confirm',
+  ]) {
+    elements.set(id, makeEl(id));
+  }
+
+  const msgUrls = [];
+  const timers = [];
+  let msgStep = 0;
+
+  const docMock = {
+    hidden: false,
+    documentElement: {
+      dataset: {},
+      style: { setProperty() {} },
+      classList: { toggle() {} },
+    },
+    getElementById: (id) => elements.get(id) || null,
+    querySelectorAll: () => [],
+    createElement: (tag) => makeEl(tag),
+    addEventListener() {},
+  };
+
+  const winMock = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: { origin: 'https://apt.example.ts.net', replace() {} },
+    localStorage: { getItem: () => 'dark', setItem: () => {} },
+    matchMedia: () => ({ matches: false }),
+    visualViewport: null,
+    addEventListener() {},
+  };
+  winMock.window = winMock;
+
+  const mockFetch = async (url) => {
+    if (url === '/_r/api/v1/auth/session') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, authenticated: true, role: 'control', csrfToken: 'c1', hostName: 'MacA' }) };
+    }
+    if (url.startsWith('/_r/api/v1/projects')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          lsOnline: true,
+          projects: [{ coordinatorId: 'coord-1', projectName: 'Repo 1', workspacePath: '/repo/1' }],
+        }),
+      };
+    }
+    if (url.startsWith('/_r/api/v1/coordinator/messages')) {
+      msgUrls.push(url);
+      msgStep += 1;
+      if (msgStep === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            unchanged: false,
+            stamp: 'm1_initial_stamp',
+            lsOnline: true,
+            waitingForUserLocked: false,
+            liveState: { runState: 'RUN_STATE_RUNNING', isRunning: true },
+            messages: [{ id: 'u1', kind: 'user', role: 'user', text: 'Initial message' }],
+          }),
+        };
+      }
+      if (msgStep === 2) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            unchanged: true,
+            stamp: 'm1_initial_stamp',
+            lsOnline: false,
+            liveState: { runState: 'RUN_STATE_IDLE', isRunning: false, waitingForUserLocked: false },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          unchanged: false,
+          stamp: 'm1_refreshed_stamp',
+          lsOnline: true,
+          liveState: { runState: 'RUN_STATE_IDLE', isRunning: false, waitingForUserLocked: false },
+          messages: [
+            { id: 'u1', kind: 'user', role: 'user', text: 'Initial message' },
+            { id: 'a1', kind: 'reply', role: 'assistant', text: 'Done!' },
+          ],
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, lsOnline: true }) };
+  };
+
+  vm.runInNewContext(shellJs, {
+    window: winMock,
+    document: docMock,
+    fetch: mockFetch,
+    URLSearchParams,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    setTimeout: (fn, delay) => {
+      const h = { fn, delay, cleared: false };
+      timers.push(h);
+      return h;
+    },
+    clearTimeout: (h) => {
+      if (h) h.cleared = true;
+    },
+  });
+
+  const flushAsync = async () => {
+    for (let i = 0; i < 4; i++) {
+      await new Promise((r) => setImmediate(r));
+    }
+  };
+
+  await flushAsync();
+  assert.equal(msgUrls.length, 1);
+  assert.equal(msgUrls[0].includes('sinceStamp='), false);
+  const renderedInitialChildren = elements.get('chat-messages').children;
+  assert.equal(renderedInitialChildren.length, 1);
+
+  // Trigger poll timer -> must pass sinceStamp=m1_initial_stamp and keep existing chat-messages DOM intact on unchanged=true
+  const nextTimer = timers.find((tm) => !tm.cleared);
+  assert.ok(nextTimer);
+  await nextTimer.fn();
+  await flushAsync();
+
+  assert.equal(msgUrls.length, 2);
+  assert.match(msgUrls[1], /sinceStamp=m1_initial_stamp/);
+  assert.equal(elements.get('chat-messages').children, renderedInitialChildren, 'unchanged=true must preserve existing DOM nodes');
+  assert.equal(elements.get('chat-coord-state').textContent, 'IDLE');
+  assert.equal(elements.get('shell-ls-text').textContent, 'LS 离线');
+
+  // Manual refresh button forces full reload without sinceStamp
+  await elements.get('chat-refresh-btn')._listeners.click();
+  await flushAsync();
+  assert.equal(msgUrls.length, 3);
+  assert.equal(msgUrls[2].includes('sinceStamp='), false);
+  assert.equal(elements.get('chat-messages').children.length, 2);
 });

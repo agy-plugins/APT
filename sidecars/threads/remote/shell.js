@@ -48,6 +48,7 @@
   let projects = [];
   let activeCoordinatorId = '';
   let activeWorkspacePath = '';
+  let activeMessagesStamp = '';
   let lsOnline = true;
   let waitingForUserLocked = false;
   let coordRunning = false;
@@ -193,6 +194,7 @@
     authenticated = Boolean(ok);
     if (!authenticated) {
       csrfToken = '';
+      activeMessagesStamp = '';
       stopPolling();
       if (els.unauthGate) els.unauthGate.hidden = false;
       if (els.workspaceMain) els.workspaceMain.hidden = true;
@@ -308,12 +310,16 @@
     if (!target) {
       activeCoordinatorId = '';
       activeWorkspacePath = '';
+      activeMessagesStamp = '';
       renderProjectSelector();
       return;
     }
     const changed = activeCoordinatorId !== target.coordinatorId;
     activeCoordinatorId = target.coordinatorId;
     activeWorkspacePath = target.workspacePath || target.repoRoot || '';
+    if (changed) {
+      activeMessagesStamp = '';
+    }
     renderProjectSelector();
     if (!iframeBooted || (notifyFrame && changed)) {
       syncIframeProject(false);
@@ -417,14 +423,22 @@
     }
   }
 
-  async function loadCoordinatorMessages() {
+  async function loadCoordinatorMessages(options) {
     if (!authenticated || !activeCoordinatorId) return;
+    const forceFull = Boolean(options && options.forceFull);
+    if (forceFull) {
+      activeMessagesStamp = '';
+    }
+    const reqCoordId = activeCoordinatorId;
     try {
-      const url = `/_r/api/v1/coordinator/messages?coordinatorId=${encodeURIComponent(activeCoordinatorId)}&limit=80&compact=1`;
+      let url = `/_r/api/v1/coordinator/messages?coordinatorId=${encodeURIComponent(reqCoordId)}&limit=80&compact=1`;
+      if (activeMessagesStamp) {
+        url += `&sinceStamp=${encodeURIComponent(activeMessagesStamp)}`;
+      }
       const res = await apiFetch(url);
       if (!res.ok) return;
       const data = await res.json().catch(() => null);
-      if (!data) return;
+      if (!data || !authenticated || activeCoordinatorId !== reqCoordId) return;
       if (typeof data.lsOnline === 'boolean') {
         renderLsStatus(data.lsOnline);
       }
@@ -440,6 +454,12 @@
         els.chatCoordState.dataset.state = waitingForUserLocked ? 'waiting' : coordRunning ? 'running' : 'idle';
       }
       syncComposerAbility();
+      if (typeof data.stamp === 'string' && data.stamp) {
+        activeMessagesStamp = data.stamp;
+      }
+      if (data.unchanged === true) {
+        return;
+      }
       renderMessages(Array.isArray(data.messages) ? data.messages : data.items);
     } catch {
       // ignore transient error
@@ -703,7 +723,7 @@
   if (els.chatRefreshBtn) {
     els.chatRefreshBtn.addEventListener('click', () => {
       if (activeCoordinatorId) {
-        void Promise.all([loadProjects(), loadCoordinatorMessages()]);
+        void Promise.all([loadProjects(), loadCoordinatorMessages({ forceFull: true })]);
       } else {
         void Promise.all([loadHealth(), loadProjects()]);
       }
