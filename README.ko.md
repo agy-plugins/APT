@@ -99,9 +99,9 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### 핵심 프로토콜, 기능 매트릭스 및 보안 경계
 
 - **프로토콜 및 영속화**: `v20` 수명 주기 훅(`PreInvocation` / `PreToolUse` / `Stop`)과 네이티브 `node:sqlite` WAL(`apt.db`)을 기반으로 Fail-Closed `thr-NNN` / `tsk-NNN` 격리, 13종 `uiPrefs` 재시작 유지 SSR 영속화(`ui_prefs_persistence`), AI 토픽 분할, `v1.x -> v2.0.0` 프로세스 간 원자적 무손실 마이그레이션 및 이중 설치 가드(`lib/migration.mjs`, `lib/install-guard.mjs`)를 수행합니다.
-- **워크벤치 및 API 계약 (`API rev 43` / `53`개 기능)**: `sidecars/threads/main.mjs` 가 `53`개 `SERVER_CAPABILITIES` 를 노출하며 작업/라벨(`#39`, `coordinator_tasks`, `coordinator_task_labels`, `coordinator_task_archive_threads`), 작업 기록/Diff 승인(`coordinator_task_dossier`, `task_dossier_background_refresh`, `task_dossier_todo_edit`, `task_dossier_todo_advance`, `task_dossier_todo_reorder`, `task_dossier_review_approval`), 통합 할 일 워크벤치(`task_todos_workbench`), 스레드 제어/자동 복귀(`#40`, `#86`, `thread_context_detail`, `thread_message_quotes`, `thread_attachments`, `thread_worktree_merge_request`, `thread_unarchive`), UI 언어/폴백(`ui_language_setting`, `model_fallback_settings`, `hot_reload_mcp`), 외부 엔진/SSH(`claude_engine`, `claude_ssh_transport`, `claude_ssh_remote_mirror`, `claude_ssh_mirror_filters`, `claude_ssh_mirror_content_scan_toggle`, `claude_ssh_remote_mirror_write`, `external_sessions_hub`, `remote_access_gateway`, `remote_access_tailscale_serve`)를 포괄합니다.
+- **워크벤치 및 API 계약 (`API rev 44` / `54`개 기능)**: `sidecars/threads/main.mjs` 가 `54`개 `SERVER_CAPABILITIES` 를 노출하며 작업/라벨(`#39`, `coordinator_tasks`, `coordinator_task_labels`, `coordinator_task_archive_threads`), 작업 기록/Diff 승인(`coordinator_task_dossier`, `task_dossier_background_refresh`, `task_dossier_todo_edit`, `task_dossier_todo_advance`, `task_dossier_todo_reorder`, `task_dossier_review_approval`), 통합 할 일 워크벤치(`task_todos_workbench`), 스레드 제어/자동 복귀(`#40`, `#86`, `thread_context_detail`, `thread_message_quotes`, `thread_attachments`, `thread_worktree_merge_request`, `thread_unarchive`), UI 언어/폴백(`ui_language_setting`, `model_fallback_settings`, `hot_reload_mcp`), 외부 엔진/SSH(`claude_engine`, `claude_ssh_transport`, `claude_ssh_remote_mirror`, `claude_ssh_mirror_filters`, `claude_ssh_mirror_content_scan_toggle`, `claude_ssh_remote_mirror_write`, `external_sessions_hub`, `remote_access_gateway`, `remote_access_tailscale_serve`, `remote_access_streaming_and_attachments`)를 포괄합니다.
 - **멀티 엔진, 3모드 OpenSSH 및 외부 세션**: **Antigravity**(`update_steps` 및 자동 복귀), **Codex CLI**, **Claude Code** 를 통합 실행하며 **외부 세션** 허브(`#73`, `external_sessions_hub` / `claude-external-sessions.mjs`)로 로컬 `~/.codex/sessions` 및 `~/.claude/projects` 를 읽기 전용 탐색 및 소프트 보관합니다. Claude OpenSSH(`claude-ssh.mjs`)는 무디스크 `stdin_review` 패킹(`claude-ssh-packer.mjs`, 후속 턴 `reviewContext` 재패킹 및 호스트별 per-host 직렬화), 증분 `remote_mirror` 스냅샷(`claude-ssh-mirror.mjs`, Layer A `mirrorExcludePatterns` + `.aptmirrorignore`, Layer B `secretScanExemptPaths`, `mirrorContentSecretScanMode` 전환, 제어된 쓰기 풀백) 및 `remote_workspace` 경로 매핑을 제공합니다.
-- **드리프트 감시 및 핫 리로드**: `lib/version-drift.mjs` 가 `53`개 핵심 모듈을 감시해 프로세스 간 MCP 스냅샷 대조, 재시작 지속 리로드 알림 및 앱 내 MCP 핫 리로드(`hot_reload_mcp`)를 지원합니다.
+- **드리프트 감시 및 핫 리로드**: `lib/version-drift.mjs` 가 `54`개 핵심 모듈을 감시해 프로세스 간 MCP 스냅샷 대조, 재시작 지속 리로드 알림 및 앱 내 MCP 핫 리로드(`hot_reload_mcp`)를 지원합니다.
 
 ### 3.x 및 이전 버전 타임라인
 
@@ -165,7 +165,7 @@ apt/
 │   ├── tasks.mjs                           # 작업(tsk-NNN), 작업 기록 및 할 일 동기화
 │   ├── transcript.mjs                      # 대화 로그 파서, LRU 캐시 및 실행 시간 텔레메트리
 │   ├── updater.mjs                         # 듀얼 채널 업데이트, 핫 리로드 및 업데이터
-│   ├── version-drift.mjs                   # 53개 파일 지문 및 프로세스 간 드리프트 감시
+│   ├── version-drift.mjs                   # 54개 파일 지문 및 프로세스 간 드리프트 감시
 │   └── watchdog.mjs                        # 프로젝트별 비차단 백그라운드 감시 루프
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 설정

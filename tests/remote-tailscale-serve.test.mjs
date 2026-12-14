@@ -1152,14 +1152,15 @@ test('Frontend UI VM & static hygiene: Tailscale Serve Assistant, 3-locale symme
   const htmlSrc = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'index.html'), 'utf8');
   const cssSrc = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'theme.css'), 'utf8');
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 43;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 43;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 44;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 44;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 53);
-  assert.equal(capItems[capItems.length - 1], "'remote_access_tailscale_serve'");
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 53);
+  assert.equal(capItems.length, 54);
+  assert.ok(capItems.includes("'remote_access_tailscale_serve'"));
+  assert.equal(capItems[capItems.length - 1], "'remote_access_streaming_and_attachments'");
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 54);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/remote/tailscale-serve.mjs'));
 
   const strippedCss = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');

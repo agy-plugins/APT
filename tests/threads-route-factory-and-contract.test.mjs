@@ -295,7 +295,7 @@ process.stdout.write(JSON.stringify({
   assert.equal(out.manifestCount, 120);
   assert.equal(out.onRouteCount, 120);
   assert.equal(out.rootPageStatus, 200);
-  assert.equal(out.rootPageRev, '43');
+  assert.equal(out.rootPageRev, '44');
   assert.equal(out.cssStatus, 200);
   assert.equal(out.jsStatus, 200);
   assert.equal(out.schedulerStarted, 1);
@@ -430,8 +430,8 @@ test('Route manifest contract guard & registerDualApi fail-closed validation on 
     SERVER_CAPABILITIES,
   } = await import(pathToFileURL(MAIN_MJS_PATH).href);
 
-  assert.equal(SERVER_API_REVISION, 43);
-  assert.equal(SERVER_CAPABILITIES.length, 53);
+  assert.equal(SERVER_API_REVISION, 44);
+  assert.equal(SERVER_CAPABILITIES.length, 54);
 
   assert.throws(() => registerThreadsRoutes(null), TypeError);
   assert.throws(() => registerThreadsRoutes({}), TypeError);
@@ -1034,7 +1034,7 @@ test('GET /api/state snapshotOnly=1 & forceSnapshotOnlyState: true return comple
     assert.ok(snap.locale);
     assert.ok(snap.uiPrefs);
     assert.ok(snap.migrationNotice);
-    assert.equal(snap.serverInfo.apiRevision, 43);
+    assert.equal(snap.serverInfo.apiRevision, 44);
   }
 
   // 3. Call GET /api/state on factory with forceSnapshotOnlyState: true (no snapshotOnly query param; 已运行 Sidecar 稳态零写入)
@@ -1058,7 +1058,7 @@ test('GET /api/state snapshotOnly=1 & forceSnapshotOnlyState: true return comple
   assert.equal(forcedSnap.tasks.length, 1);
   assert.equal(forcedSnap.todoOpenCount, 2);
   assert.equal(forcedSnap.todoDocOpenCount, 0);
-  assert.equal(forcedSnap.serverInfo.apiRevision, 43);
+  assert.equal(forcedSnap.serverInfo.apiRevision, 44);
 
   // Verify an unshared forceSnapshotOnlyState instance keeps its own isolated cold todoSummaryCache while writing zero SQLite
   const factoryIsolatedForced = registerThreadsRoutes(createMockApp(), {
@@ -1587,6 +1587,6 @@ test('Static hygiene: strict LF, zero BOM, zero U+00B7, zero execFileSync, and 4
   }
   const mainSrc = mainRaw.toString('utf8');
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'sidecars/threads/main.mjs must not use execFileSync');
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 53);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 54);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('sidecars/threads/main.mjs'));
 });

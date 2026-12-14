@@ -846,14 +846,14 @@ test('Static hygiene (#76 Phase 2 & #79 conflictSource): rev 38, 48 caps, coordi
   }
   assert.equal(/\bexecFileSync\b/.test(mainSrc), false, 'main.mjs must not use execFileSync');
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 43;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 44;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[([\s\S]*?)\];/);
   assert.ok(capsMatch, 'Expected SERVER_CAPABILITIES');
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 53, `Expected 53 SERVER_CAPABILITIES items, got ${caps.length}`);
+  assert.equal(caps.length, 54, `Expected 54 SERVER_CAPABILITIES items, got ${caps.length}`);
   assert.ok(caps.includes("'coordinator_task_labels'"));
 
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 43;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 44;/);
   assert.match(appSrc, /const ARCHIVED_TASKS_PAGE_SIZE = 15;/);
   assert.match(appSrc, /const ARCHIVED_PAGE_SIZE = 20;/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
@@ -933,8 +933,8 @@ test('Static hygiene (#76 Phase 2 & #79 conflictSource): rev 38, 48 caps, coordi
     assert.equal(buf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])), false, `${r} has BOM`);
     const txt = buf.toString('utf8');
     assert.equal(txt.includes('\u00B7'), false, `${r} contains U+00B7`);
-    assert.ok(txt.includes('rev 43'), `${r} missing rev 40`);
-    assert.ok(txt.includes('53'), `${r} missing 50 capabilities`);
+    assert.ok(txt.includes('rev 44'), `${r} missing rev 40`);
+    assert.ok(txt.includes('54'), `${r} missing 50 capabilities`);
     assert.ok(txt.includes('coordinator_task_labels'), `${r} missing coordinator_task_labels`);
     const detLine = txt.split(/\r?\n/).findIndex((l) => l.includes('<details')) + 1;
     assert.ok(detLine > 0 && detLine <= 70, `${r} <details> line=${detLine}`);

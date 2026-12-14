@@ -952,7 +952,7 @@ test('Real checkLsOnline() probes GetCascadeModelConfigData with CSRF headers (H
   const pair = gateway.authStore.createPairingSession({
     hostName: 'Test-Host',
     origin: addr.origin,
-    apiRev: 43,
+    apiRev: 44,
     role: 'control',
   });
   const authRes = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'iPhone E2E' });
