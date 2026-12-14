@@ -991,9 +991,11 @@ final class CoordinatorStateMachineTests: XCTestCase {
         await vm.loadMessages(refresh: false)
 
         vm.composerText = "1"
-        XCTAssertTrue(await vm.sendDraft())
+        let r1SentFirst = await vm.sendDraft()
+        XCTAssertTrue(r1SentFirst)
         vm.composerText = "1"
-        XCTAssertTrue(await vm.sendDraft())
+        let r1SentSecond = await vm.sendDraft()
+        XCTAssertTrue(r1SentSecond)
         XCTAssertEqual(vm.optimisticMessages.count, 2)
 
         // 仅第 1 条真实 user("1") 与其后续 trace 落盘：只消第 1 条，第 2 条须稳健保留
@@ -1015,7 +1017,8 @@ final class CoordinatorStateMachineTests: XCTestCase {
         vm.composerText = "排查日志"
         vm.draftAttachments = [logAtt]
         let noticeBeforeTextAtt = vm.incomingContentNoticeToken
-        XCTAssertTrue(await vm.sendDraft())
+        let sentTextAtt = await vm.sendDraft()
+        XCTAssertTrue(sentTextAtt)
         XCTAssertEqual(vm.optimisticMessages.first?.attachments.first?.category, .text)
 
         serverBox.set(serverBox.get() + [
@@ -1034,7 +1037,8 @@ final class CoordinatorStateMachineTests: XCTestCase {
         let mdAtt = DraftAttachment(name: "notes.md", mimeType: "text/markdown", rawData: Data("# hi".utf8), category: .markdown)
         vm.composerText = ""
         vm.draftAttachments = [mdAtt]
-        XCTAssertTrue(await vm.sendDraft())
+        let sentMdOnly = await vm.sendDraft()
+        XCTAssertTrue(sentMdOnly)
         serverBox.set(serverBox.get() + [
             TranscriptItemDTO(
                 id: "u-md-1",
@@ -1059,10 +1063,12 @@ final class CoordinatorStateMachineTests: XCTestCase {
             return try JSONDecoder().decode(CoordinatorSendResponse.self, from: Data(json.utf8))
         }
         vm.composerText = "旧超时指令"
-        XCTAssertFalse(await vm.sendDraft())
+        let sentTimedOut = await vm.sendDraft()
+        XCTAssertFalse(sentTimedOut)
         XCTAssertNotNil(vm.uncertainSendState)
         vm.composerText = "用户新输入草稿"
-        XCTAssertTrue(await vm.retryUncertainSendSafely())
+        let retriedSafely = await vm.retryUncertainSendSafely()
+        XCTAssertTrue(retriedSafely)
         XCTAssertEqual(vm.composerText, "用户新输入草稿")
 
         // 4. 401 清理乐观气泡/lastMessagesStamp/思考卡 + 同宿主机重新配对自愈复位 + 静默 URLError(.cancelled) 不计失败 (thr-1074 P1-1 / P2-1 / P2-2)
@@ -1288,9 +1294,11 @@ final class CoordinatorStateMachineTests: XCTestCase {
         await vm.loadMessages(refresh: false)
 
         vm.composerText = "1"
-        XCTAssertTrue(await vm.sendDraft())
+        let r2SentFirst = await vm.sendDraft()
+        XCTAssertTrue(r2SentFirst)
         vm.composerText = "1"
-        XCTAssertTrue(await vm.sendDraft())
+        let r2SentSecond = await vm.sendDraft()
+        XCTAssertTrue(r2SentSecond)
         XCTAssertEqual(vm.optimisticMessages.count, 2)
 
         // 轮询 N：仅 u-dup-1 落盘（无 trace）-> 仅消费第 1 条，记录 consumedOptimisticServerIds["u-dup-1"]
@@ -1325,7 +1333,8 @@ final class CoordinatorStateMachineTests: XCTestCase {
         // 2a) 发送时服务端处于运行态 (wasRunningAtSend=true)，即使后续 trace 的 createdAt 超前客户端 +60s，绝不提前误消
         let futureISO = ISO8601DateFormatter().string(from: Date().addingTimeInterval(60))
         vm.composerText = "run-clock-ahead"
-        XCTAssertTrue(await vm.sendDraft())
+        let sentAhead = await vm.sendDraft()
+        XCTAssertTrue(sentAhead)
         XCTAssertEqual(vm.optimisticMessages.count, 1)
 
         serverItemsBox.set(serverItemsBox.get() + [
@@ -1345,7 +1354,8 @@ final class CoordinatorStateMachineTests: XCTestCase {
         await vm.loadMessages(refresh: false, silent: true)
         let pastISO = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-60))
         vm.composerText = "idle-headless-clock-behind"
-        XCTAssertTrue(await vm.sendDraft())
+        let sentBehind = await vm.sendDraft()
+        XCTAssertTrue(sentBehind)
         serverItemsBox.set(serverItemsBox.get() + [
             TranscriptItemDTO(id: "a-behind-60s", kind: "assistant", text: "Done", createdAt: pastISO),
         ])
@@ -1379,9 +1389,11 @@ final class CoordinatorStateMachineTests: XCTestCase {
         )
         await threadVM.loadMessages()
         threadVM.composerText = "1"
-        XCTAssertTrue(await threadVM.sendDraft())
+        let threadSentFirst = await threadVM.sendDraft()
+        XCTAssertTrue(threadSentFirst)
         threadVM.composerText = "1"
-        XCTAssertTrue(await threadVM.sendDraft())
+        let threadSentSecond = await threadVM.sendDraft()
+        XCTAssertTrue(threadSentSecond)
 
         threadItemsBox.set([
             TranscriptItemDTO(id: "th-0", kind: "assistant", text: "Thread Ready"),
