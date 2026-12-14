@@ -19,7 +19,8 @@ import {
 import { resetLsEndpointCache } from '../lib/ls-client.mjs';
 import { resetCodexEventsCache } from '../lib/engines/codex-events.mjs';
 import { normalizeKey, resetCoordinatorLiveCache, resetStorePerfCaches } from '../lib/store.mjs';
-import { parseThreadTranscript, resetTranscriptCaches } from '../lib/transcript.mjs';
+import { parseThreadTranscript, getTranscriptCacheStats, loadTranscriptSteps, resetTranscriptCaches } from '../lib/transcript.mjs';
+import { isCodexThreadProcessRunning } from '../lib/engines/codex-engine.mjs';
 import { createRemoteGateway } from '../lib/remote/gateway.mjs';
 
 function setupV1Env(t, { projectCount = 2 } = {}) {
@@ -1678,6 +1679,36 @@ test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk 
     createdAt: nowIso,
     updatedAt: new Date(Date.now() + 1000).toISOString(),
   });
+  upsertThreadInDb(db, {
+    threadId: 'thr-v1-2',
+    localId: 'thr-002',
+    projectSeq: 2,
+    workspaceKey: scopeKey,
+    projectId: 'proj-v1-1',
+    coordinatorId: coordId,
+    conversationId: 'conv-v1-2',
+    title: 'Worker 2',
+    engine: 'antigravity',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: new Date(Date.now() + 2000).toISOString(),
+  });
+  upsertThreadInDb(db, {
+    threadId: 'thr-v1-3',
+    localId: 'thr-003',
+    projectSeq: 3,
+    workspaceKey: scopeKey,
+    projectId: 'proj-v1-1',
+    coordinatorId: coordId,
+    conversationId: 'conv-v1-3',
+    title: 'Worker 3',
+    engine: 'claude',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: new Date(Date.now() + 3000).toISOString(),
+  });
   const liveUpdatedHit = await callJson({
     port: addr.port,
     path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=80&compact=1&sinceStamp=${stamp1}`,
@@ -1689,6 +1720,20 @@ test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk 
   assert.equal(liveUpdatedHit.json.liveState.isRunning, true);
   assert.equal(liveUpdatedHit.json.liveState.activeToolLabel, 'Searching codebase');
   assert.equal(liveUpdatedHit.json.liveState.currentStepTitle, 'Verify stamp decoupling');
+  assert.equal(liveUpdatedHit.json.sideThreads.length, 3);
+  assert.ok(
+    liveUpdatedHit.rawBytes < 1024,
+    `Expected 3-thread unchanged payload < 1KB after sideThreads slimming, got ${liveUpdatedHit.rawBytes}`,
+  );
+  assert.ok(
+    1 - liveUpdatedHit.rawBytes / fullCoordRes.rawBytes > 0.995,
+    `Expected >99.5% savings with 3 sideThreads, got ${(100 * (1 - liveUpdatedHit.rawBytes / fullCoordRes.rawBytes)).toFixed(2)}%`,
+  );
+  for (const stItem of liveUpdatedHit.json.sideThreads) {
+    assert.equal('runState' in stItem, false);
+    assert.equal('bucket' in stItem, false);
+    assert.equal('updatedAt' in stItem, false);
+  }
   assert.equal(
     liveUpdatedHit.json.sideThreads.find((s) => s.threadId === 'thr-v1-1')?.status,
     'idle',
@@ -2693,4 +2738,444 @@ test('tsk-091 thr-1077 P0/P1/P2 fixes: unchanged control fields, consecutive ide
     headers: ctrlHeaders,
   });
   assert.equal(codexTurnSeqRes.json.unchanged, false, 'Codex turnSeq increment must invalidate stamp');
+});
+
+test('tsk-091 R2 fixes (thr-1084 / thr-1085): concurrent awaits + consumed TTL, verifiedViaTranscript stepIdx, >4MB bounded tail/beforeIndex, and zero-statSync skipEventsLoad', async (t) => {
+  const { convDir, stateDir, db, projects } = setupV1Env(t, { projectCount: 1 });
+  const { scopeKey, coordId } = projects[0];
+  let mockNow = 1_700_000_000_000;
+  const nowIso = new Date(mockNow).toISOString();
+
+  // Coord A: concurrent /send across await + verifiedViaTranscript + TTL retention
+  const coordTxDir = join(convDir, coordId, '.system_generated', 'logs');
+  mkdirSync(coordTxDir, { recursive: true });
+  const coordTxFile = join(coordTxDir, 'transcript.jsonl');
+  writeFileSync(
+    coordTxFile,
+    [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>1</USER_REQUEST>', created_at: nowIso }),
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', content: 'Hist reply', created_at: nowIso }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  // Coord B (2nd project) with >4.8MB transcript + 220KB trailing non-USER_INPUT steps + transcript_full.jsonl
+  const repoB = join(convDir, 'repo-big-tail');
+  mkdirSync(repoB, { recursive: true });
+  const scopeKeyB = normalizeKey(repoB);
+  const coordIdB = 'coord-v1-big-tail-2';
+  upsertCoordinator(db, scopeKeyB, {
+    key: scopeKeyB,
+    conversationId: coordIdB,
+    projectId: 'proj-v1-big',
+    projectName: 'Big Tail Project',
+    workspacePath: repoB,
+    repoRoot: repoB,
+    defaultBranch: 'main',
+    title: '[Coordinator] Big Tail Project',
+    boundAt: nowIso,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  const bigTxDir = join(convDir, coordIdB, '.system_generated', 'logs');
+  mkdirSync(bigTxDir, { recursive: true });
+  const bigTxFile = join(bigTxDir, 'transcript.jsonl');
+  const bigFullFile = join(bigTxDir, 'transcript_full.jsonl');
+  const bigChunks = [];
+  const bigPad = 'b'.repeat(9800);
+  // 480 turns * ~10KB = ~4.8MB (> 4MB LARGE_TIMELINE_TAIL_THRESHOLD_BYTES), step_index 0..959
+  for (let i = 0; i < 480; i++) {
+    bigChunks.push(
+      JSON.stringify({
+        step_index: i * 2,
+        type: 'USER_INPUT',
+        content: `<USER_REQUEST>BigTurn ${i}</USER_REQUEST>`,
+        created_at: new Date(mockNow - (500 - i) * 1000).toISOString(),
+      }),
+    );
+    bigChunks.push(
+      JSON.stringify({
+        step_index: i * 2 + 1,
+        type: 'PLANNER_RESPONSE',
+        content: `BigReply ${i}: ${bigPad}`,
+        created_at: new Date(mockNow - (500 - i) * 1000 + 500).toISOString(),
+      }),
+    );
+  }
+  // Append ~220KB of trailing GENERIC tool outputs with ZERO USER_INPUT in the trailing >128KB tail
+  const genericPad = 'g'.repeat(5500);
+  for (let j = 0; j < 40; j++) {
+    bigChunks.push(
+      JSON.stringify({
+        step_index: 960 + j,
+        type: 'GENERIC',
+        content: `ToolDone ${j}: ${genericPad}`,
+        created_at: new Date(mockNow - 5000 + j * 10).toISOString(),
+      }),
+    );
+  }
+  writeFileSync(bigTxFile, `${bigChunks.join('\n')}\n`, 'utf8');
+  writeFileSync(
+    bigFullFile,
+    `${JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'BigTurn 0 full' })}\n`,
+    'utf8',
+  );
+
+  // Worker AGY (>4.5MB) and Codex (MCP-style without activeCodexChildren)
+  const bigWorkerId = 'thr-r2-big-agy';
+  const bigWorkerConv = '77777777-7777-4777-8777-777777777777';
+  upsertThreadInDb(db, {
+    threadId: bigWorkerId,
+    localId: 'thr-001',
+    projectSeq: 1,
+    workspaceKey: scopeKeyB,
+    projectId: 'proj-v1-big',
+    coordinatorId: coordIdB,
+    conversationId: bigWorkerConv,
+    title: 'Big Worker AGY',
+    engine: 'antigravity',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  const bigWDir = join(convDir, bigWorkerConv, '.system_generated', 'logs');
+  mkdirSync(bigWDir, { recursive: true });
+  writeFileSync(join(bigWDir, 'transcript.jsonl'), `${bigChunks.slice(0, 960).join('\n')}\n`, 'utf8');
+
+  const mcpCodexId = 'thr-r2-mcp-codex';
+  upsertThreadInDb(db, {
+    threadId: mcpCodexId,
+    localId: 'thr-002',
+    projectSeq: 2,
+    workspaceKey: scopeKey,
+    projectId: 'proj-v1-1',
+    coordinatorId: coordId,
+    conversationId: '88888888-8888-4888-8888-888888888888',
+    title: 'MCP Codex Worker',
+    engine: 'codex',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+    codex: { turnSeq: 1, pid: process.pid },
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  const mcpCodexDir = join(stateDir, 'codex-runs', mcpCodexId);
+  mkdirSync(mcpCodexDir, { recursive: true });
+  writeFileSync(
+    join(mcpCodexDir, 'events.jsonl'),
+    [
+      JSON.stringify({ type: 'pt.turn_input', ts: nowIso, text: 'Run MCP codex' }),
+      JSON.stringify({ type: 'thread.started', thread_id: 'mc1' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  const sendGates = new Map();
+  const observedLoadTailBytes = [];
+  const observedParseOpts = [];
+  const observedCliChecks = [];
+
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      nowFn: () => mockNow,
+      probeLsOnline: async () => true,
+      probeCoordinatorLiveState: async (cid) => ({
+        conversationId: cid,
+        runState: 'RUN_STATE_IDLE',
+        isRunning: false,
+      }),
+      getCachedCoordinatorLiveState: (cid) => ({
+        conversationId: cid,
+        runState: 'RUN_STATE_IDLE',
+        isRunning: false,
+      }),
+      loadTranscriptSteps: (opts) => {
+        observedLoadTailBytes.push(opts.tailBytes);
+        return loadTranscriptSteps(opts);
+      },
+      parseThreadTranscript: (cid, pending, opts) => {
+        observedParseOpts.push({ cid, maxItems: opts?.maxItems, sliceTailItems: opts?.sliceTailItems });
+        return parseThreadTranscript(cid, pending, opts);
+      },
+      sendUserCascadeMessage: async (_cid, msg) => {
+        const key = String(msg).trim();
+        const gates = sendGates.get(key);
+        if (gates && gates.length > 0) {
+          const handler = gates.shift();
+          return await handler();
+        }
+        return { ok: true };
+      },
+      isCodexThreadProcessRunning: (thr, opts = {}) => {
+        observedCliChecks.push({ threadId: thr.threadId, skipEventsLoad: Boolean(opts.skipEventsLoad) });
+        return isCodexThreadProcessRunning(thr, opts);
+      },
+    },
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  const pair = gateway.authStore.createPairingSession({
+    hostName: 'R2-Host',
+    origin: addr.origin,
+    apiRev: 44,
+    role: 'control',
+  });
+  const headers = {
+    Authorization: `Bearer ${gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'R2 Client' }).token}`,
+    'X-APT-Remote-Client': 'ios',
+  };
+
+  // 1. [thr-1084 P1-R2-1a] Concurrent identical "1" sends + intermediate GET flushing first ("remaining.length === 0")
+  let releaseC1;
+  let releaseC2;
+  sendGates.set('1', [
+    () => new Promise((r) => { releaseC1 = () => r({ ok: true }); }),
+    () => new Promise((r) => { releaseC2 = () => r({ ok: true }); }),
+  ]);
+  const pSend1 = callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers,
+    body: { coordinatorId: coordId, clientRequestId: 'r2-c1', message: '1' },
+  });
+  const pSend2 = callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers,
+    body: { coordinatorId: coordId, clientRequestId: 'r2-c2', message: '1' },
+  });
+  // Let both requests enter sendUserCascadeMessage (holding identical baselineUserIdx=0)
+  for (let k = 0; k < 5 && (!releaseC1 || !releaseC2); k++) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assert.equal(typeof releaseC1, 'function');
+  assert.equal(typeof releaseC2, 'function');
+
+  // Request #1 finishes after writing step-2 ("1")
+  writeFileSync(
+    coordTxFile,
+    `${JSON.stringify({ step_index: 2, type: 'USER_INPUT', content: '<USER_REQUEST>1</USER_REQUEST>', created_at: new Date(mockNow).toISOString() })}\n`,
+    { flag: 'a', encoding: 'utf8' },
+  );
+  releaseC1();
+  const rSend1 = await pSend1;
+  assert.equal(rSend1.status, 200);
+
+  // Intermediate GET runs before #2 finishes -> flushes pm1 ("remaining.length === 0"), must keep step-2 in consumedStepIndices!
+  const midGet = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&compact=1`,
+    headers,
+  });
+  assert.equal(midGet.json.messages.filter((m) => m.kind === 'user' && m.text === '1').length, 2);
+
+  // Now #2 finishes BEFORE step-3 reaches disk
+  releaseC2();
+  const rSend2 = await pSend2;
+  assert.equal(rSend2.status, 200);
+
+  const afterC2Get = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&compact=1`,
+    headers,
+  });
+  const onesAfterRace = afterC2Get.json.messages.filter((m) => m.kind === 'user' && m.text === '1');
+  assert.equal(onesAfterRace.length, 3, 'step-2 already consumed by r2-c1 must NEVER swallow concurrent r2-c2');
+  assert.equal(onesAfterRace.filter((m) => m.pending === true).length, 1);
+
+  // Flush step-3 -> cleans queue; advance clock by 90s -> consumedStepIndices expires with zero leak
+  writeFileSync(
+    coordTxFile,
+    `${JSON.stringify({ step_index: 3, type: 'USER_INPUT', content: '<USER_REQUEST>1</USER_REQUEST>', created_at: new Date(mockNow).toISOString() })}\n`,
+    { flag: 'a', encoding: 'utf8' },
+  );
+  await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&compact=1`,
+    headers,
+  });
+
+  // 2. [thr-1084 P1-R2-1b] Timeout verifiedViaTranscript records step_index so concurrent peer is not swallowed
+  let releaseTimeoutGate;
+  let releasePeerGate;
+  sendGates.set('wait-dedup', [
+    () =>
+      new Promise((_resolve, reject) => {
+        releaseTimeoutGate = () => {
+          mockNow += 6000;
+          writeFileSync(
+            coordTxFile,
+            `${JSON.stringify({ step_index: 4, type: 'USER_INPUT', content: '<USER_REQUEST>wait-dedup</USER_REQUEST>', created_at: new Date(mockNow).toISOString() })}\n`,
+            { flag: 'a', encoding: 'utf8' },
+          );
+          const err = new Error('LS RPC timed out');
+          err.isTimeout = true;
+          reject(err);
+        };
+      }),
+    () => new Promise((r) => { releasePeerGate = () => r({ ok: true }); }),
+  ]);
+  const pTimeout = callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers,
+    body: { coordinatorId: coordId, clientRequestId: 'r2-timeout', message: 'wait-dedup' },
+  });
+  const pPeer = callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers,
+    body: { coordinatorId: coordId, clientRequestId: 'r2-peer', message: 'wait-dedup' },
+  });
+  for (let k = 0; k < 5 && (!releaseTimeoutGate || !releasePeerGate); k++) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  releaseTimeoutGate();
+  const rTimeout = await pTimeout;
+  assert.equal(rTimeout.status, 200);
+  assert.equal(rTimeout.json.verifiedViaTranscript, true);
+
+  releasePeerGate();
+  const rPeer = await pPeer;
+  assert.equal(rPeer.status, 200);
+
+  const afterVerifiedGet = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&compact=1`,
+    headers,
+  });
+  const waitDedupMsgs = afterVerifiedGet.json.messages.filter((m) => m.kind === 'user' && m.text === 'wait-dedup');
+  assert.equal(waitDedupMsgs.length, 2, 'verifiedViaTranscript step-4 must NOT swallow concurrent peer');
+  assert.equal(waitDedupMsgs.filter((m) => m.pending === true).length, 1);
+
+  mockNow += 90_000;
+  const postTtlGet = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&compact=1`,
+    headers,
+  });
+  assert.equal(postTtlGet.json.messages.filter((m) => m.pending === true).length, 0);
+
+  // 3. [thr-1085 P1-1 & P1-2] >4MB transcript with 220KB trailing GENERIC steps: zero tailBytes=0 & zero maxItems=0
+  resetTranscriptCaches();
+  observedLoadTailBytes.length = 0;
+  observedParseOpts.length = 0;
+
+  const bigFirstScreen = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordIdB}&limit=50&compact=1`,
+    headers,
+  });
+  assert.equal(bigFirstScreen.status, 200);
+  assert.equal(bigFirstScreen.json.messages.length, 50);
+  assert.equal(observedParseOpts[0].maxItems, 50);
+  assert.equal(observedParseOpts[0].sliceTailItems, true);
+  let stats = getTranscriptCacheStats();
+  assert.equal(stats.fullTranscript, 0, 'First screen on >4MB file must never write fullTranscriptCache');
+  const tailTotal = bigFirstScreen.json.totalItems;
+
+  const bigHistoryPage = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordIdB}&limit=20&beforeIndex=40&compact=1`,
+    headers,
+  });
+  assert.equal(bigHistoryPage.status, 200);
+  assert.equal(bigHistoryPage.json.messages.length, 20);
+  assert.equal(bigHistoryPage.json.hasMore, true);
+  assert.equal(bigHistoryPage.json.totalItems, tailTotal, 'beforeIndex must share tail window coordinates');
+  assert.ok(observedParseOpts[1].maxItems > 0, 'beforeIndex must NEVER pass maxItems=0');
+  assert.equal(observedParseOpts[1].sliceTailItems, false);
+  stats = getTranscriptCacheStats();
+  assert.equal(stats.fullTranscript, 0, 'beforeIndex must NEVER pollute fullTranscriptCache');
+  assert.equal(stats.timeline, 1, 'beforeIndex must reuse existing ${cid}\\0tail cache without splitting');
+
+  // Verify worker AGY >4MB beforeIndex also preserves bounded tail cache & zero fullTranscriptCache
+  const workerBigPage = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKeyB)}&threadId=${bigWorkerId}&limit=20&beforeIndex=40&compact=1`,
+    headers,
+  });
+  assert.equal(workerBigPage.status, 200);
+  assert.equal(workerBigPage.json.messages.length, 20);
+  assert.equal(workerBigPage.json.hasMore, true);
+  assert.equal(getTranscriptCacheStats().fullTranscript, 0);
+
+  // POST /coordinator/send on Coord B (last 220KB has ZERO USER_INPUT): must NEVER fall back to tailBytes=0
+  const bigSendRes = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers,
+    body: { coordinatorId: coordIdB, clientRequestId: 'r2-big-tail-1', message: 'Tail baseline test' },
+  });
+  assert.equal(bigSendRes.status, 200);
+  assert.ok(observedLoadTailBytes.length >= 1);
+  assert.equal(
+    observedLoadTailBytes.some((tb) => !tb || tb === 0),
+    false,
+    `Must NEVER call loadTranscriptSteps with tailBytes=0, saw: ${JSON.stringify(observedLoadTailBytes)}`,
+  );
+
+  const bigAfterSend = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordIdB}&limit=50&compact=1`,
+    headers,
+  });
+  assert.equal(
+    bigAfterSend.json.messages.filter((m) => m.kind === 'user' && m.text === 'Tail baseline test' && m.pending).length,
+    1,
+  );
+  writeFileSync(
+    bigTxFile,
+    `${JSON.stringify({ step_index: 1000, type: 'USER_INPUT', content: '<USER_REQUEST>Tail baseline test</USER_REQUEST>', created_at: new Date(mockNow).toISOString() })}\n`,
+    { flag: 'a', encoding: 'utf8' },
+  );
+  const bigAfterFlush = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/coordinator/messages?coordinatorId=${coordIdB}&limit=50&compact=1`,
+    headers,
+  });
+  const tailTestMsgs = bigAfterFlush.json.messages.filter((m) => m.kind === 'user' && m.text === 'Tail baseline test');
+  assert.equal(tailTestMsgs.length, 1);
+  assert.equal(Boolean(tailTestMsgs[0].pending), false);
+
+  // 4. [thr-1085 P2-1] MCP-dispatched Codex thread sinceStamp hit uses skipEventsLoad=true (zero statSync)
+  const mcpInit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${mcpCodexId}&compact=1`,
+    headers,
+  });
+  assert.equal(mcpInit.status, 200);
+  assert.equal(mcpInit.json.status, 'running');
+  observedCliChecks.length = 0;
+
+  const mcpHit = await callJson({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(scopeKey)}&threadId=${mcpCodexId}&compact=1&sinceStamp=${mcpInit.json.stamp}`,
+    headers,
+  });
+  assert.equal(mcpHit.status, 200);
+  assert.equal(mcpHit.json.unchanged, true);
+  assert.equal(mcpHit.json.status, 'running');
+  assert.deepEqual(observedCliChecks, [{ threadId: mcpCodexId, skipEventsLoad: true }]);
+
+  // Also test real isCodexThreadProcessRunning with skipEventsLoad=true skips events.jsonl read/stat completely
+  assert.equal(
+    isCodexThreadProcessRunning(
+      { threadId: 'thr-missing-events-file', codex: { turnSeq: 1, pid: process.pid } },
+      { isPidAliveFn: () => true, skipEventsLoad: true },
+    ),
+    true,
+  );
 });

@@ -2457,7 +2457,17 @@ test('shell.js forwards sinceStamp, preserves rendered DOM on unchanged=true, an
             liveState: { runState: 'RUN_STATE_RUNNING', isRunning: true },
             messages: [
               { id: 'u1', kind: 'user', text: 'Initial message' },
-              { id: 't1', kind: 'trace', title: 'ReadFile', text: 'Inspecting files' },
+              {
+                id: 't1',
+                kind: 'trace',
+                activeHeader: '',
+                lastFocus: '定位根因',
+                entries: [
+                  { kind: 'thought', text: 'Analyze stack' },
+                  { kind: 'tool', label: 'Read', shortFile: 'api-v1.mjs', target: 'api-v1.mjs' },
+                ],
+                thinking: 'Checking remote route',
+              },
             ],
           }),
         };
@@ -2503,7 +2513,24 @@ test('shell.js forwards sinceStamp, preserves rendered DOM on unchanged=true, an
           liveState: { runState: 'RUN_STATE_IDLE', isRunning: false, waitingForUserLocked: false },
           messages: [
             { id: 'u1', kind: 'user', text: 'Initial message' },
-            { id: 't1', kind: 'trace', title: 'ReadFile', text: 'Inspecting files' },
+            {
+              id: 't1',
+              kind: 'trace',
+              activeHeader: '',
+              lastFocus: '定位根因',
+              entries: [
+                { kind: 'tool', label: 'Read', shortFile: 'api-v1.mjs', target: 'api-v1.mjs' },
+              ],
+            },
+            {
+              id: 's1',
+              kind: 'steps_card',
+              steps: [
+                { title: '核对契约', status: 'done' },
+                { title: '补齐单测', status: 'in_progress' },
+              ],
+            },
+            { id: 'u-q', kind: 'user', text: '', quotes: [{ label: '引用', text: 'preFileStats' }] },
             { id: 'u2', kind: 'user', text: '', attachments: [{ name: 'pic.png' }] },
             { id: 'a1', kind: 'assistant', text: 'Done!' },
           ],
@@ -2549,7 +2576,9 @@ test('shell.js forwards sinceStamp, preserves rendered DOM on unchanged=true, an
   assert.equal(renderedInitialChildren[0].className, 'pt-msg-item is-user');
   assert.equal(renderedInitialChildren[0].children[0].children[0].textContent, '用户');
   assert.equal(renderedInitialChildren[1].className, 'pt-msg-item is-tool');
-  assert.equal(renderedInitialChildren[1].children[0].children[0].textContent, 'ReadFile');
+  assert.equal(renderedInitialChildren[1].children[0].children[0].textContent, '定位根因');
+  assert.notEqual(renderedInitialChildren[1].children[1].textContent, '(空消息)');
+  assert.match(renderedInitialChildren[1].children[1].textContent, /api-v1\.mjs/);
 
   // Trigger poll timer -> must pass sinceStamp=m1_initial_stamp and keep existing chat-messages DOM intact on unchanged=true
   let nextTimer = timers.find((tm) => !tm.cleared);
@@ -2575,13 +2604,19 @@ test('shell.js forwards sinceStamp, preserves rendered DOM on unchanged=true, an
   assert.equal(msgUrls.length, 4);
   assert.equal(msgUrls[3].includes('sinceStamp='), false);
   const refreshedCards = elements.get('chat-messages').children;
-  assert.equal(refreshedCards.length, 4);
+  assert.equal(refreshedCards.length, 6);
   assert.equal(refreshedCards[0].className, 'pt-msg-item is-user');
   assert.equal(refreshedCards[1].className, 'pt-msg-item is-tool');
-  assert.equal(refreshedCards[2].className, 'pt-msg-item is-user');
-  assert.equal(refreshedCards[2].children[1].textContent, '[附件] pic.png');
-  assert.equal(refreshedCards[3].className, 'pt-msg-item is-assistant');
-  assert.equal(refreshedCards[3].children[0].children[0].textContent, '总控');
+  assert.match(refreshedCards[1].children[1].textContent, /Read api-v1\.mjs/);
+  assert.equal(refreshedCards[2].className, 'pt-msg-item is-tool');
+  assert.equal(refreshedCards[2].children[0].children[0].textContent, '执行步骤');
+  assert.match(refreshedCards[2].children[1].textContent, /1\/2.*补齐单测/);
+  assert.equal(refreshedCards[3].className, 'pt-msg-item is-user');
+  assert.match(refreshedCards[3].children[1].textContent, /preFileStats/);
+  assert.equal(refreshedCards[4].className, 'pt-msg-item is-user');
+  assert.equal(refreshedCards[4].children[1].textContent, '[附件] pic.png');
+  assert.equal(refreshedCards[5].className, 'pt-msg-item is-assistant');
+  assert.equal(refreshedCards[5].children[0].children[0].textContent, '总控');
 
   // Now resolve stale slow poll #3 -> must NOT clobber m1_refreshed_stamp or IDLE state
   deferredSlowPollResolve();

@@ -378,6 +378,110 @@
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   }
 
+  function extractTraceSummaryText(item) {
+    const entries = Array.isArray(item.entries)
+      ? item.entries
+      : Array.isArray(item.calls)
+        ? item.calls
+        : Array.isArray(item.events)
+          ? item.events
+          : [];
+    const focus = String(item.lastFocus || item.activeHeader || '').trim();
+    const parts = [];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (!entry || typeof entry !== 'object') continue;
+      if (String(entry.kind || '').toLowerCase() === 'thought') continue;
+      const label = String(entry.label || entry.name || '').trim();
+      const target = String(entry.shortFile || entry.target || '').trim();
+      const desc = label && target && target !== label ? `${label} ${target}` : label || target || String(entry.text || '').trim();
+      if (desc && parts.indexOf(desc) < 0) {
+        parts.push(desc);
+        if (parts.length >= 3) break;
+      }
+    }
+    if (parts.length > 0) {
+      const prefix = focus ? `${focus}: ` : '';
+      return `${prefix}${parts.join('、')} (${entries.length}步)`;
+    }
+    if (focus) {
+      return entries.length > 0 ? `${focus} (${entries.length}步)` : focus;
+    }
+    const thinking = String(item.thinking || '').trim();
+    if (thinking) {
+      return entries.length > 0 ? `思考与工具 (${entries.length}步): ${thinking.slice(0, 120)}` : thinking.slice(0, 160);
+    }
+    if (entries.length > 0) {
+      return `工具轨迹 (${entries.length}步)`;
+    }
+    return '';
+  }
+
+  function extractStepsCardSummaryText(item) {
+    const steps = Array.isArray(item.steps) ? item.steps : [];
+    if (!steps.length) return '';
+    let doneCount = 0;
+    let focusTitle = '';
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i];
+      if (!s || typeof s !== 'object') continue;
+      if (s.status === 'done') doneCount += 1;
+      if (!focusTitle && s.status === 'in_progress' && s.title) {
+        focusTitle = String(s.title).trim();
+      }
+    }
+    if (!focusTitle) {
+      const last = steps[steps.length - 1];
+      focusTitle = String((last && last.title) || '').trim();
+    }
+    return focusTitle
+      ? `执行步骤 (${doneCount}/${steps.length}): ${focusTitle}`
+      : `执行步骤 (${doneCount}/${steps.length})`;
+  }
+
+  function extractQuoteFallbackText(item) {
+    const qList = [];
+    if (Array.isArray(item.quotes)) {
+      for (const q of item.quotes) {
+        const qt = String((q && q.text) || '').trim();
+        if (qt) qList.push(qt);
+      }
+    }
+    if (qList.length === 0 && Array.isArray(item.segments)) {
+      for (const seg of item.segments) {
+        if (seg && seg.type === 'quote' && seg.text) {
+          qList.push(String(seg.text).trim());
+        }
+      }
+    }
+    return qList.length > 0 ? `[引用] ${qList.join(' | ')}` : '';
+  }
+
+  function formatMessageBodyText(item, rawKind, isUser, attNames) {
+    const rawText = String(
+      item.text || item.content || item.summary || item.output || item.taskText || item.activeHeader || '',
+    ).trim();
+    if (rawText) return rawText;
+    if (rawKind === 'trace') {
+      const traceSummary = extractTraceSummaryText(item);
+      if (traceSummary) return traceSummary;
+    }
+    if (rawKind === 'steps_card') {
+      const stepsSummary = extractStepsCardSummaryText(item);
+      if (stepsSummary) return stepsSummary;
+    }
+    if (isUser) {
+      const quoteFallback = extractQuoteFallbackText(item);
+      if (quoteFallback) {
+        return attNames.length ? `${quoteFallback} [附件] ${attNames.join(', ')}` : quoteFallback;
+      }
+    }
+    if (attNames.length > 0) {
+      return `[附件] ${attNames.join(', ')}`;
+    }
+    return '(空消息)';
+  }
+
   function renderMessages(items) {
     if (!els.chatMessages) return;
     const prevScrollBottom =
@@ -419,9 +523,11 @@
       roleSpan.className = 'pt-msg-role';
       roleSpan.textContent = isUser
         ? '用户'
-        : isTool
-          ? item.toolName || item.title || item.activeHeader || '工具调用'
-          : '总控';
+        : rawKind === 'steps_card'
+          ? '执行步骤'
+          : isTool
+            ? item.toolName || item.title || item.activeHeader || item.lastFocus || '工具调用'
+            : '总控';
       meta.appendChild(roleSpan);
 
       const ts = formatTurnTime(item.createdAt || item.created_at);
@@ -434,18 +540,10 @@
 
       const body = document.createElement('div');
       body.className = 'pt-msg-body';
-      const rawText = String(
-        item.text || item.content || item.summary || item.output || item.taskText || item.activeHeader || '',
-      ).trim();
       const attNames = Array.isArray(item.attachments)
         ? item.attachments.map((a) => String((a && (a.name || a.path)) || '').trim()).filter(Boolean)
         : [];
-      const traceFallback =
-        !rawText && Array.isArray(item.events) && item.events.length
-          ? `工具轨迹 (${item.events.length}步)`
-          : '';
-      body.textContent =
-        rawText || traceFallback || (attNames.length ? `[附件] ${attNames.join(', ')}` : '(空消息)');
+      body.textContent = formatMessageBodyText(item, rawKind, isUser, attNames);
 
       card.appendChild(meta);
       card.appendChild(body);
