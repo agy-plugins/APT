@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   mkdtempSync,
@@ -8,8 +9,10 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -23,7 +26,33 @@ import {
 } from '../lib/db.mjs';
 import { normalizeKey } from '../lib/store.mjs';
 import { createRemoteGateway } from '../lib/remote/gateway.mjs';
-import { collectAuthorizedScopeRoots } from '../lib/remote/file-stream.mjs';
+import {
+  collectAuthorizedScopeRoots,
+  nativeRealpathSync,
+  prepareAuthorizedFileStream,
+  sendPreparedFileStreamResponse,
+} from '../lib/remote/file-stream.mjs';
+
+function inspectWin32ShortNames(dirPath) {
+  if (process.platform !== 'win32') return new Map();
+  const map = new Map();
+  try {
+    const out = execFileSync('cmd.exe', ['/d', '/c', 'dir', '/a', '/x', dirPath], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    for (const line of out.split(/\r?\n/)) {
+      // Match `<DIR>   SHORT~1   longName` or `<size>  SHORT~1   longName`
+      const m = line.match(/^\d{4}[\/-]\d{2}[\/-]\d{2}\s+\d{2}:\d{2}\s+(?:<DIR>|[\d,]+)\s+([^\s]+~\d+(?:\.[^\s]+)?)\s+(.+?)\s*$/);
+      if (m) {
+        map.set(m[2].trim(), m[1].trim());
+      }
+    }
+  } catch {
+    return new Map();
+  }
+  return map;
+}
 
 function makePngBuffer(targetBytes = 128) {
   const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -66,13 +95,23 @@ function makePdfBuffer(text = 'Hello Stream A') {
 
 function httpRawRequest({ port, method = 'GET', path = '/', headers = {}, body = null }) {
   return new Promise((resolveReq, rejectReq) => {
+    const bodyBuf =
+      body === null || body === undefined
+        ? null
+        : Buffer.isBuffer(body)
+          ? body
+          : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8');
+    const reqHeaders = { ...headers };
+    if (bodyBuf && !Object.keys(reqHeaders).some((k) => k.toLowerCase() === 'content-length')) {
+      reqHeaders['Content-Length'] = String(bodyBuf.length);
+    }
     const req = http.request(
       {
         host: '127.0.0.1',
         port,
         method,
         path,
-        headers,
+        headers: reqHeaders,
         agent: false,
       },
       (res) => {
@@ -99,8 +138,8 @@ function httpRawRequest({ port, method = 'GET', path = '/', headers = {}, body =
       },
     );
     req.on('error', rejectReq);
-    if (body !== null && body !== undefined) {
-      req.write(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+    if (bodyBuf) {
+      req.write(bodyBuf);
     }
     req.end();
   });
@@ -183,13 +222,16 @@ test('Fail-Closed file streaming: HTTP 206 Range, HEAD probes, 416, RFC 5987 hea
   const wtActive = join(env.tempRoot, 'wt-main-active');
   const wtArchived = join(env.tempRoot, 'wt-main-archived');
   const wsOther = join(env.tempRoot, 'ws-other');
+  const wsMainSibling = join(env.tempRoot, 'ws-main-sibling');
   const extraOtherMount = join(env.tempRoot, 'other-pictures');
   const wtOther = join(env.tempRoot, 'wt-other');
   const outsideDir = join(env.tempRoot, 'outside-secret');
 
-  for (const d of [wsMain, extraMount, wtActive, wtArchived, wsOther, extraOtherMount, wtOther, outsideDir]) {
+  for (const d of [wsMain, wsMainSibling, extraMount, wtActive, wtArchived, wsOther, extraOtherMount, wtOther, outsideDir]) {
     mkdirSync(d, { recursive: true });
   }
+  const wsSiblingFile = join(wsMainSibling, 'sibling-secret.txt');
+  writeFileSync(wsSiblingFile, 'sibling collision test', 'utf8');
 
   // Write config/projects/<projectId>.json for main & other project to simulate authoritative folderUris
   const mainProjectId = 'proj-main-stream';
@@ -358,6 +400,10 @@ test('Fail-Closed file streaming: HTTP 206 Range, HEAD probes, 416, RFC 5987 hea
     join(wsMain, '.aws', 'credentials'),
     join(wsMain, '.gnupg', 'pubring.kbx'),
     join(wsMain, '.env'),
+    join(wsMain, '.envrc'),
+    join(wsMain, '.env-prod'),
+    join(wsMain, '.env_local'),
+    join(wsMain, '.env~'),
     join(wsMain, '.env.local'),
     join(wsMain, 'nested', '.ENV.Production'),
     join(wsMain, 'nested', 'secrets', 'server.pem'),
@@ -367,11 +413,15 @@ test('Fail-Closed file streaming: HTTP 206 Range, HEAD probes, 416, RFC 5987 hea
     join(wsMain, 'trust.jks'),
     join(wsMain, 'id_rsa.pub'),
     join(wsMain, 'id_ed25519_work'),
+    join(wsMain, 'id_ecdsa'),
+    join(wsMain, 'id_dsa'),
     join(wsMain, '.npmrc'),
     join(wsMain, '.netrc'),
     join(wsMain, 'auth.db'),
     join(wsMain, 'auth.db-wal'),
     join(wsMain, 'auth.db-shm'),
+    join(wsMain, 'auth.db-journal'),
+    join(wsMain, 'auth.db.bak'),
     join(wsMain, '.pepper'),
     join(wsMain, 'ls-endpoint.json'),
     join(wsMain, 'settings.json'),
@@ -380,6 +430,8 @@ test('Fail-Closed file streaming: HTTP 206 Range, HEAD probes, 416, RFC 5987 hea
   for (const sp of sensitivePaths) {
     writeFileSync(sp, 'TOP_SECRET=1\n', 'utf8');
   }
+  const normalTxtPath = join(wsMain, 'normal.txt');
+  writeFileSync(normalTxtPath, 'safe text file', 'utf8');
 
   const allowedEnvFiles = [
     join(wsMain, '.env.example'),
@@ -560,7 +612,7 @@ test('Fail-Closed file streaming: HTTP 206 Range, HEAD probes, 416, RFC 5987 hea
   });
   assert.equal(postStreamRes.status, 405);
 
-  // 4b. Premature client disconnect mid-stream destroys read stream without crashing or leaking fds
+  // 4b. Premature client disconnect mid-stream destroys read stream and persists audit line with client_aborted
   await new Promise((resolveAbort) => {
     const abortReq = http.request(
       {
@@ -574,14 +626,86 @@ test('Fail-Closed file streaming: HTTP 206 Range, HEAD probes, 416, RFC 5987 hea
       (res) => {
         res.once('data', () => {
           abortReq.destroy();
-          resolveAbort();
+          setTimeout(resolveAbort, 40);
         });
-        res.once('close', () => resolveAbort());
+        res.once('close', () => setTimeout(resolveAbort, 40));
       },
     );
-    abortReq.on('error', () => resolveAbort());
+    abortReq.on('error', () => setTimeout(resolveAbort, 40));
     abortReq.end();
   });
+
+  // 4c. Verify audit JSONL persisted BOTH full 200 ok (with targetId) AND aborted stream client_aborted!
+  const auditFile = join(env.stateDir, 'apt-remote', 'audit.jsonl');
+  const auditLines = readFileSync(auditFile, 'utf8')
+    .trim()
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+  const okStreamAudit = auditLines.find(
+    (e) => e.action === 'files/stream' && e.status === 200 && e.reason === 'ok' && String(e.targetId || '').includes('demo clip.mp4'),
+  );
+  const abortedStreamAudit = auditLines.find(
+    (e) => e.action === 'files/stream' && e.reason === 'client_aborted' && String(e.targetId || '').includes('demo clip.mp4'),
+  );
+  assert.ok(okStreamAudit, 'Expected audit log for completed GET /files/stream with targetId');
+  assert.ok(abortedStreamAudit, 'Expected audit log for client-aborted GET /files/stream');
+
+  // 4d. Pre-open read failure (openSync EACCES / TOCTOU ENOENT) returns JSON error BEFORE res.writeHead
+  const tempEphemeral = join(wsMain, 'ephemeral-gone.txt');
+  writeFileSync(tempEphemeral, 'temporary payload', 'utf8');
+  const preparedGone = prepareAuthorizedFileStream({
+    db: env.db,
+    coord: mainCoord,
+    method: 'GET',
+    query: { scopeKey: mainKey, uri: pathToFileURL(tempEphemeral).href },
+    options: { appDataDir: env.appDataDir, projectsDir: env.projectsDir, stateDir: env.stateDir },
+  });
+  assert.equal(preparedGone.statusCode, 200);
+
+  // Simulate TOCTOU EACCES via openSyncFn mock -> must emit 500 JSON before writeHead(200)
+  const makeMockRes = () => {
+    const resMock = new EventEmitter();
+    resMock.headersSent = false;
+    resMock.writableEnded = false;
+    resMock.statusWritten = 0;
+    resMock.bodyWritten = [];
+    resMock.writeHead = (code) => {
+      resMock.statusWritten = code;
+      resMock.headersSent = true;
+    };
+    resMock.end = (chunk) => {
+      if (chunk) resMock.bodyWritten.push(Buffer.from(chunk));
+      resMock.writableEnded = true;
+    };
+    return resMock;
+  };
+  let eaccesFinish = null;
+  const eaccesRes = makeMockRes();
+  sendPreparedFileStreamResponse(new EventEmitter(), eaccesRes, preparedGone, {
+    openSyncFn: () => {
+      throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+    },
+    onFinish: (st, reason) => {
+      eaccesFinish = { st, reason };
+    },
+  });
+  assert.equal(eaccesRes.statusWritten, 500);
+  assert.equal(JSON.parse(Buffer.concat(eaccesRes.bodyWritten).toString('utf8')).errorCode, 'stream_read_error');
+  assert.deepEqual(eaccesFinish, { st: 500, reason: 'stream_read_error' });
+
+  // Simulate real TOCTOU unlink before sendPreparedFileStreamResponse -> must emit 404 JSON cleanly
+  unlinkSync(tempEphemeral);
+  let toctouFinish = null;
+  const toctouRes = makeMockRes();
+  sendPreparedFileStreamResponse(new EventEmitter(), toctouRes, preparedGone, {
+    onFinish: (st, reason) => {
+      toctouFinish = { st, reason };
+    },
+  });
+  assert.equal(toctouRes.statusWritten, 404);
+  assert.equal(JSON.parse(Buffer.concat(toctouRes.bodyWritten).toString('utf8')).errorCode, 'file_not_found');
+  assert.deepEqual(toctouFinish, { st: 404, reason: 'file_not_found' });
 
   // 5. SVG / HTML / XML strict Content-Security-Policy: sandbox; default-src 'none' + nosniff
   for (const [docPath, expectedCt] of [
@@ -617,8 +741,9 @@ test('Fail-Closed file streaming: HTTP 206 Range, HEAD probes, 416, RFC 5987 hea
     assert.equal(r.status, 200, `Expected 200 for authorized target ${allowedTarget}, got ${r.status}: ${r.text}`);
   }
 
-  // 7. Cross-project access & symlink escape & UNC/device paths MUST be 403/400 Fail-Closed
+  // 7. Cross-project, prefix-collision sibling, symlink escape, trailing dot/space, bare drive & UNC/device paths MUST be 403/400 Fail-Closed
   for (const forbiddenTarget of [
+    pathToFileURL(wsSiblingFile).href,
     pathToFileURL(otherWsFile).href,
     pathToFileURL(otherMountFile).href,
     pathToFileURL(otherWtFile).href,
@@ -627,11 +752,24 @@ test('Fail-Closed file streaming: HTTP 206 Range, HEAD probes, 416, RFC 5987 hea
     join(escapeJunction, 'outside.txt'),
     danglingJunction,
     ...(fileSymlinkCreated ? [escapeFileLink] : []),
+    'normal.txt.',
+    'normal.txt ',
+    `${pathToFileURL(normalTxtPath).href}%20`,
+    'sub./normal.txt',
     '\\\\evil-server\\share\\secret.txt',
     '//evil-server/share/secret.txt',
     '\\\\?\\C:\\Windows\\System32\\drivers\\etc\\hosts',
     '\\\\.\\PhysicalDrive0',
     'CON',
+    'CON ',
+    'CON.txt',
+    'CON .txt',
+    'COM0',
+    'LPT0',
+    'file:///C:/ws/NUL%20',
+    'C:',
+    'C:/',
+    'file:///C:/',
     'COM1',
     'LPT1.txt',
     'bad\x00file.txt',
@@ -647,6 +785,53 @@ test('Fail-Closed file streaming: HTTP 206 Range, HEAD probes, 416, RFC 5987 hea
       true,
       `Expected 400/403 for forbidden target ${JSON.stringify(forbiddenTarget)}, got ${r.status}: ${r.text}`,
     );
+  }
+
+  // 8b. P0-1 Windows NTFS 8.3 short-name bypass MUST be blocked (GIT~1/config, ENV~1, SETTIN~1.JSO, etc.)
+  const shortMap = inspectWin32ShortNames(wsMain);
+  for (const [longName, shortName] of shortMap.entries()) {
+    if (longName === '.git') {
+      assert.match(nativeRealpathSync(join(wsMain, shortName, 'config')), /[\\/]\.git[\\/]config$/i);
+      const rGit = await httpRawRequest({
+        port: addr.port,
+        path: `/_r/api/v1/files/stream?scopeKey=${encodeURIComponent(mainKey)}&uri=${encodeURIComponent(`${shortName}/config`)}`,
+        headers: roHeaders,
+      });
+      assert.equal(rGit.status, 403, `Expected 403 for 8.3 short alias ${shortName}/config`);
+      assert.equal(rGit.json?.errorCode, 'forbidden_sensitive_file');
+      const rGitList = await httpRawRequest({
+        port: addr.port,
+        path: `/_r/api/v1/files/list?scopeKey=${encodeURIComponent(mainKey)}&uri=${encodeURIComponent(shortName)}`,
+        headers: roHeaders,
+      });
+      assert.equal(rGitList.status, 403, `Expected 403 listing 8.3 short dir ${shortName}`);
+    } else if (
+      !/^\.env\.(?:example|sample|template)$/i.test(longName) &&
+      /^(?:\.env|settings\.json|ls-endpoint\.json|managed-tailscale-serve\.json|auth\.db|id_|\.ssh|\.aws|\.gnupg|\.npmrc|\.netrc|\.pepper)/i.test(longName)
+    ) {
+      const rSensShort = await httpRawRequest({
+        port: addr.port,
+        path: `/_r/api/v1/files/stream?scopeKey=${encodeURIComponent(mainKey)}&uri=${encodeURIComponent(shortName)}`,
+        headers: roHeaders,
+      });
+      assert.equal(rSensShort.status, 403, `Expected 403 for 8.3 short alias ${shortName} -> ${longName}`);
+      assert.equal(rSensShort.json?.errorCode, 'forbidden_sensitive_file');
+    } else if (/^\.env\.(?:example|sample|template)$/i.test(longName)) {
+      const rSafeShort = await httpRawRequest({
+        port: addr.port,
+        path: `/_r/api/v1/files/stream?scopeKey=${encodeURIComponent(mainKey)}&uri=${encodeURIComponent(shortName)}`,
+        headers: roHeaders,
+      });
+      assert.equal(rSafeShort.status, 200, `Allowed template 8.3 short alias ${shortName} -> ${longName} should return 200`);
+    }
+  }
+  for (const fallbackShort of ['GIT~1/config', 'ENV~1', 'SETTIN~1.JSO', 'AUTH~1.DB-']) {
+    const rFallbackShort = await httpRawRequest({
+      port: addr.port,
+      path: `/_r/api/v1/files/stream?scopeKey=${encodeURIComponent(mainKey)}&uri=${encodeURIComponent(fallbackShort)}`,
+      headers: roHeaders,
+    });
+    assert.notEqual(rFallbackShort.status, 200, `8.3 alias ${fallbackShort} must never return 200`);
   }
 
   // 8. Global sensitive credentials blacklist -> 403 forbidden_sensitive_file; .env.example/sample/template -> 200
@@ -697,16 +882,36 @@ test('GET /_r/api/v1/files/list covers multi-root discovery, single-root direct 
   writeFileSync(join(wsMulti, '.git', 'config'), '[core]\n', 'utf8');
   writeFileSync(join(wsMulti, '.ssh', 'id_ed25519'), 'key', 'utf8');
   writeFileSync(join(wsMulti, '.env'), 'SECRET=1', 'utf8');
+  writeFileSync(join(wsMulti, '.envrc'), 'export API_KEY=1', 'utf8');
+  writeFileSync(join(wsMulti, '.env-prod'), 'TOKEN=2', 'utf8');
+  writeFileSync(join(wsMulti, 'auth.db-journal'), 'dbjournal', 'utf8');
   writeFileSync(join(wsMulti, '.env.example'), 'SECRET=', 'utf8');
   writeFileSync(join(wsMulti, 'cert.pem'), 'pem', 'utf8');
   writeFileSync(join(wsMulti, 'README.md'), '# Hello', 'utf8');
   writeFileSync(join(wsMulti, 'app.swift'), 'struct A {}', 'utf8');
+  writeFileSync(join(wsMulti, 'query.sql'), 'SELECT 1;', 'utf8');
+  writeFileSync(join(wsMulti, 'readme.txt'), 'plain txt', 'utf8');
+  writeFileSync(join(wsMulti, 'app.log'), 'log line', 'utf8');
+  writeFileSync(join(wsMulti, 'data.csv'), 'a,b\n1,2\n', 'utf8');
   writeFileSync(join(wsMulti, 'doc.pdf'), makePdfBuffer(), 'utf8');
   writeFileSync(join(wsMulti, 'voice.m4a'), Buffer.from('audio'), 'utf8');
   writeFileSync(join(wsMulti, 'archive.bin'), Buffer.from([1, 2, 3, 4]));
   writeFileSync(join(wsMulti, 'src', 'index.mjs'), 'export {};\n', 'utf8');
   writeFileSync(join(mountPictures, 'photo.png'), makePngBuffer(64));
   writeFileSync(join(brainMulti, 'artifact.md'), '# Artifact', 'utf8');
+  const outsideMultiDir = join(env.tempRoot, 'outside-multi-dir');
+  mkdirSync(outsideMultiDir, { recursive: true });
+  writeFileSync(join(outsideMultiDir, 'leak.txt'), 'leak', 'utf8');
+  symlinkSync(outsideMultiDir, join(wsMulti, 'escape-junction'), 'junction');
+  let legalFileLinkCreated = false;
+  const realTargetSql = join(wsMulti, 'src', 'real.sql');
+  writeFileSync(realTargetSql, 'SELECT 2;', 'utf8');
+  try {
+    symlinkSync(realTargetSql, join(wsMulti, 'linked.unknownext'), 'file');
+    legalFileLinkCreated = true;
+  } catch {
+    legalFileLinkCreated = false;
+  }
 
   // Populate wsSingle with 520 files to verify directory-first sorting & 500-entry cap
   mkdirSync(join(wsSingle, 'zeta-dir'), { recursive: true });
@@ -782,7 +987,11 @@ test('GET /_r/api/v1/files/list covers multi-root discovery, single-root direct 
   assert.equal(names.includes('.git'), false);
   assert.equal(names.includes('.ssh'), false);
   assert.equal(names.includes('.env'), false);
+  assert.equal(names.includes('.envrc'), false);
+  assert.equal(names.includes('.env-prod'), false);
+  assert.equal(names.includes('auth.db-journal'), false);
   assert.equal(names.includes('cert.pem'), false);
+  assert.equal(names.includes('escape-junction'), false);
   assert.equal(names.includes('.env.example'), true);
   assert.equal(wsList.json.entries[0].name, 'src');
   assert.equal(wsList.json.entries[0].kind, 'dir');
@@ -790,10 +999,17 @@ test('GET /_r/api/v1/files/list covers multi-root discovery, single-root direct 
   const byName = Object.fromEntries(wsList.json.entries.map((e) => [e.name, e]));
   assert.equal(byName['README.md'].category, 'markdown');
   assert.equal(byName['app.swift'].category, 'code');
+  assert.equal(byName['query.sql'].category, 'sql');
+  assert.equal(byName['readme.txt'].category, 'text');
+  assert.equal(byName['app.log'].category, 'text');
+  assert.equal(byName['data.csv'].category, 'text');
   assert.equal(byName['doc.pdf'].category, 'pdf');
   assert.equal(byName['voice.m4a'].category, 'audio');
-  assert.equal(byName['.env.example'].category, 'code');
+  assert.equal(byName['.env.example'].category, 'text');
   assert.equal(byName['archive.bin'].category, 'file');
+  if (legalFileLinkCreated) {
+    assert.equal(byName['linked.unknownext'].category, 'sql');
+  }
 
   // Subfolder browse sets parentUri back to wsUri
   const subList = await httpRawRequest({
@@ -803,9 +1019,11 @@ test('GET /_r/api/v1/files/list covers multi-root discovery, single-root direct 
   });
   assert.equal(subList.status, 200);
   assert.equal(normalizeKey(subList.json.parentUri), normalizeKey(wsUri));
-  assert.equal(subList.json.entries.length, 1);
+  assert.equal(subList.json.entries.length, 2);
   assert.equal(subList.json.entries[0].name, 'index.mjs');
   assert.equal(subList.json.entries[0].category, 'code');
+  assert.equal(subList.json.entries[1].name, 'real.sql');
+  assert.equal(subList.json.entries[1].category, 'sql');
 
   // 3. Single-root project with omitted uri directly lists entries (capped at 500, dirs first)
   const singleList = await httpRawRequest({
@@ -859,6 +1077,11 @@ test('POST /_r/api/v1/coordinator/send: 12MB attachments, pure-attachment send, 
   const artifactPng = join(coordUploadDir, 'staged-ui.png');
   writeFileSync(artifactPng, makePngBuffer(128));
   writeFileSync(join(ws, 'notes.md'), '# Notes\n', 'utf8');
+  mkdirSync(join(ws, '.git'), { recursive: true });
+  writeFileSync(join(ws, '.git', 'config'), '[core]\n', 'utf8');
+  writeFileSync(join(ws, '.env'), 'SECRET=1\n', 'utf8');
+  writeFileSync(join(ws, '.envrc'), 'export TOKEN=1\n', 'utf8');
+  writeFileSync(join(ws, 'settings.json'), '{}\n', 'utf8');
 
   upsertCoordinator(env.db, key, {
     key,
@@ -894,12 +1117,13 @@ test('POST /_r/api/v1/coordinator/send: 12MB attachments, pure-attachment send, 
   });
 
   const lsSendCalls = [];
+  const observedTranscriptTailBytes = [];
   let lsOnline = true;
   let simulateSendTimeout = false;
   let transcriptSteps = [
     {
-      index: 0,
-      role: 'user',
+      id: 'item-user-0',
+      kind: 'user',
       text: 'Look at this UI screenshot and notes',
       attachments: [
         { kind: 'image', mediaName: 'staged-ui.png', mimeType: 'image/png', name: 'staged-ui.png' },
@@ -908,8 +1132,8 @@ test('POST /_r/api/v1/coordinator/send: 12MB attachments, pure-attachment send, 
       rawMedia: [{ mimeType: 'image/png', uri: pathToFileURL(artifactPng).href, name: 'staged-ui.png' }],
     },
     {
-      index: 1,
-      role: 'assistant',
+      id: 'item-reply-1',
+      kind: 'reply',
       text: 'Analyzed your screenshot!',
     },
   ];
@@ -931,26 +1155,31 @@ test('POST /_r/api/v1/coordinator/send: 12MB attachments, pure-attachment send, 
         activeActivity: '',
         stepCount: transcriptSteps.length,
       }),
-      loadTranscriptSteps: () => ({
-        stamp: `stamp-${transcriptSteps.length}`,
-        steps: transcriptSteps.map((it) => ({
-          step_index: it.index,
-          type: it.role === 'user' ? 'USER_INPUT' : 'PLANNER_RESPONSE',
-          created_at: new Date().toISOString(),
-          userInput: it.role === 'user' ? { items: [{ text: it.text }], media: it.rawMedia || [] } : undefined,
-        })),
-      }),
+      loadTranscriptSteps: ({ tailBytes } = {}) => {
+        if (typeof tailBytes === 'number') observedTranscriptTailBytes.push(tailBytes);
+        return {
+          stamp: `stamp-${transcriptSteps.length}`,
+          steps: transcriptSteps.map((it, idx) => ({
+            step_index: idx,
+            type: it.kind === 'user' ? 'USER_INPUT' : 'PLANNER_RESPONSE',
+            created_at: new Date().toISOString(),
+            userInput: it.kind === 'user' ? { items: [{ text: it.text }], media: it.rawMedia || [] } : undefined,
+          })),
+        };
+      },
       sendUserCascadeMessage: async (_cid, text, opts) => {
         lsSendCalls.push({ text, opts });
         if (simulateSendTimeout) {
           transcriptSteps = [
             ...transcriptSteps,
             {
-              index: transcriptSteps.length,
-              role: 'user',
-              text: '',
+              id: `item-user-${transcriptSteps.length}`,
+              kind: 'user',
+              text,
               attachments: [{ kind: 'image', mediaName: 'staged-ui.png', mimeType: 'image/png', name: 'retry.png' }],
-              rawMedia: [{ mimeType: 'image/png', uri: pathToFileURL(artifactPng).href }],
+              rawMedia: Array.isArray(opts?.media) && opts.media.length > 0
+                ? [{ mimeType: 'image/png', uri: pathToFileURL(artifactPng).href }]
+                : [],
             },
           ];
           throw new Error('Request timed out waiting for LS');
@@ -1216,7 +1445,68 @@ test('POST /_r/api/v1/coordinator/send: 12MB attachments, pure-attachment send, 
   assert.equal(resBadUtf8.status, 400);
   assert.equal(resBadUtf8.json?.errorCode, 'invalid_attachment_magic');
 
-  // 8. Pure-attachment timeout transcript fallback: when transcript carries media step on tail, treat as delivered (200)
+  // 7e. workspace_file MUST enforce sensitive credentials blacklist & 8.3 short paths (403 forbidden_sensitive_file)
+  const wsShortMap = inspectWin32ShortNames(ws);
+  const wsSensTargets = ['.env', '.envrc', 'settings.json'];
+  for (const [longN, shortN] of wsShortMap.entries()) {
+    if (longN === '.git') wsSensTargets.push(`${shortN}/config`);
+    if (longN === '.env' || longN === 'settings.json') wsSensTargets.push(shortN);
+  }
+  for (let i = 0; i < wsSensTargets.length; i++) {
+    const p = wsSensTargets[i];
+    const rWsSens = await httpRawRequest({
+      port: addr.port,
+      method: 'POST',
+      path: '/_r/api/v1/coordinator/send',
+      headers: ctrlHeaders,
+      body: JSON.stringify({
+        scopeKey: key,
+        text: 'read this secret',
+        clientRequestId: `req-ws-sens-${i}`,
+        attachments: [{ kind: 'workspace_file', path: p }],
+      }),
+    });
+    assert.equal(rWsSens.status, 403, `Expected 403 for workspace_file ${p}, got ${rWsSens.status}: ${rWsSens.text}`);
+    assert.equal(rWsSens.json?.errorCode, 'forbidden_sensitive_file');
+  }
+
+  // 7f. Inline text/code attachments enforce 64KB per-file and 64KB total ceiling
+  const over64KbText = Buffer.alloc(65 * 1024, 0x63).toString('base64');
+  const resOver64Kb = await httpRawRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: ctrlHeaders,
+    body: JSON.stringify({
+      scopeKey: key,
+      text: 'inline text limit',
+      clientRequestId: 'req-over-64kb-single',
+      attachments: [{ name: 'big.txt', mimeType: 'text/plain', dataUrl: `data:text/plain;base64,${over64KbText}` }],
+    }),
+  });
+  assert.equal(resOver64Kb.status, 400);
+  assert.equal(resOver64Kb.json?.errorCode, 'attachment_limit_exceeded');
+
+  const chunk34Kb = Buffer.alloc(34 * 1024, 0x64).toString('base64');
+  const resOver64KbTotal = await httpRawRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: ctrlHeaders,
+    body: JSON.stringify({
+      scopeKey: key,
+      text: 'inline text total limit',
+      clientRequestId: 'req-over-64kb-total',
+      attachments: [
+        { name: 't1.txt', mimeType: 'text/plain', dataUrl: `data:text/plain;base64,${chunk34Kb}` },
+        { name: 't2.txt', mimeType: 'text/plain', dataUrl: `data:text/plain;base64,${chunk34Kb}` },
+      ],
+    }),
+  });
+  assert.equal(resOver64KbTotal.status, 400);
+  assert.equal(resOver64KbTotal.json?.errorCode, 'attachment_limit_exceeded');
+
+  // 8. Pure-attachment timeout transcript fallback + >128KB dynamic tailBytes verification
   simulateSendTimeout = true;
   const pureTimeoutOk = await httpRawRequest({
     port: addr.port,
@@ -1232,6 +1522,32 @@ test('POST /_r/api/v1/coordinator/send: 12MB attachments, pure-attachment send, 
   });
   assert.equal(pureTimeoutOk.status, 200, pureTimeoutOk.text);
   assert.equal(pureTimeoutOk.json.sent, true);
+
+  const longUserText = 'U'.repeat(60 * 1024);
+  const bigInlineText = 'T'.repeat(55 * 1024);
+  observedTranscriptTailBytes.length = 0;
+  const bigTimeoutOk = await httpRawRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: ctrlHeaders,
+    body: JSON.stringify({
+      scopeKey: key,
+      text: longUserText,
+      clientRequestId: 'req-big-text-timeout',
+      attachments: [{
+        name: 'context.md',
+        mimeType: 'text/markdown',
+        dataUrl: `data:text/markdown;base64,${Buffer.from(bigInlineText, 'utf8').toString('base64')}`,
+      }],
+    }),
+  });
+  assert.equal(bigTimeoutOk.status, 200, bigTimeoutOk.text);
+  assert.equal(bigTimeoutOk.json.verifiedViaTranscript, true);
+  assert.ok(
+    observedTranscriptTailBytes.some((tb) => tb > 200 * 1024),
+    `Expected dynamic transcript tailBytes > 200KB, got ${JSON.stringify(observedTranscriptTailBytes)}`,
+  );
 
   // 9. LS offline returns 503 LS_OFFLINE
   lsOnline = false;
@@ -1357,12 +1673,12 @@ test('GET /_r/api/v1/thread/messages and POST /_r/api/v1/thread/send enforce sco
         },
         items: [
           {
-            index: 0,
-            role: 'user',
+            id: 'thr-item-0',
+            kind: 'user',
             text: 'Check this shot',
             attachments: [{ kind: 'image', mimeType: 'image/png', uri: pathToFileURL(thrMediaPng).href, name: 'thread-shot.png' }],
           },
-          { index: 1, role: 'assistant', text: 'Working on it!' },
+          { id: 'thr-item-1', kind: 'reply', text: 'Working on it!' },
         ],
       }),
       sendThreadMessage: async (args) => {
@@ -1559,6 +1875,101 @@ test('GET /_r/api/v1/thread/messages and POST /_r/api/v1/thread/send enforce sco
   });
   assert.equal(claudeSend.status, 200, claudeSend.text);
   assert.equal(claudeSend.json.engine, 'claude');
+
+  // 8. P1-4: /thread/send strictly blocks customAgentSpec / model / reasoningEffort / permissionMode / sandboxMode with 403
+  for (const [overrideKey, overrideVal] of [
+    ['customAgentSpec', { model: 'evil' }],
+    ['model', 'opus'],
+    ['reasoningEffort', 'high'],
+    ['permissionMode', 'bypassPermissions'],
+    ['sandboxMode', 'danger-full-access'],
+  ]) {
+    const rOverride = await httpRawRequest({
+      port: addr.port,
+      method: 'POST',
+      path: '/_r/api/v1/thread/send',
+      headers: ctrlHeaders,
+      body: JSON.stringify({
+        scopeKey: keyA,
+        threadId: thrCodex.threadId,
+        text: 'try override',
+        [overrideKey]: overrideVal,
+      }),
+    });
+    assert.equal(rOverride.status, 403, `Expected 403 for ${overrideKey}, got ${rOverride.status}`);
+    assert.equal(rOverride.json?.errorCode, 'FORBIDDEN_THREAD_OVERRIDE');
+  }
+
+  // 9. P1-4: resolveTargetThreadForRemote rejects mismatched threadId + conversationId (thread vs coordinator / missing / other thread)
+  const conflictPairs = [
+    { threadId: thrAgy.localId, conversationId: coordConvA },
+    { threadId: thrAgy.localId, conversationId: '00000000-0000-4000-8000-000000000000' },
+    { threadId: thrAgy.localId, conversationId: thrCodex.conversationId },
+  ];
+  for (const pair of conflictPairs) {
+    const rMsgConflict = await httpRawRequest({
+      port: addr.port,
+      path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(keyA)}&threadId=${encodeURIComponent(pair.threadId)}&conversationId=${encodeURIComponent(pair.conversationId)}`,
+      headers: { Authorization: `Bearer ${roAuth.token}` },
+    });
+    assert.equal(rMsgConflict.status, 403, `Expected 403 conflicting pair ${JSON.stringify(pair)} on GET`);
+
+    const rSendConflict = await httpRawRequest({
+      port: addr.port,
+      method: 'POST',
+      path: '/_r/api/v1/thread/send',
+      headers: ctrlHeaders,
+      body: JSON.stringify({
+        scopeKey: keyA,
+        threadId: pair.threadId,
+        conversationId: pair.conversationId,
+        text: 'conflicting ref',
+      }),
+    });
+    assert.equal(rSendConflict.status, 403, `Expected 403 conflicting pair ${JSON.stringify(pair)} on POST`);
+  }
+
+  // Matching pair succeeds
+  const rMatchingPair = await httpRawRequest({
+    port: addr.port,
+    path: `/_r/api/v1/thread/messages?scopeKey=${encodeURIComponent(keyA)}&threadId=${encodeURIComponent(thrAgy.localId)}&conversationId=${encodeURIComponent(thrAgyConv)}`,
+    headers: { Authorization: `Bearer ${roAuth.token}` },
+  });
+  assert.equal(rMatchingPair.status, 200);
+
+  // 10. P2-2: Custom gateway stateDir flows to file-stream owned Codex run attachments even if process ANTIGRAVITY_APP_DATA_DIR differs
+  const customRunStateDir = join(env.tempRoot, 'custom-gw-state');
+  const codexAttDir = join(customRunStateDir, 'codex-runs', thrCodex.threadId, 'attachments');
+  mkdirSync(codexAttDir, { recursive: true });
+  const codexAttPng = join(codexAttDir, 'codex-shot.png');
+  writeFileSync(codexAttPng, makePngBuffer(96));
+  const customGw = createRemoteGateway({
+    stateDir: customRunStateDir,
+    getStateDb: () => env.db,
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      getAppDataDir: () => env.appDataDir,
+      probeLsOnline: async () => false,
+    },
+  });
+  const customAddr = await customGw.start();
+  env.registerStop(() => customGw.stop());
+  const pairCustomRo = customGw.authStore.createPairingSession({
+    hostName: 'CustomState-Host',
+    origin: customAddr.origin,
+    apiRev: 44,
+    role: 'readonly',
+  });
+  const customRoAuth = customGw.authStore.redeemPairing({ pairToken: pairCustomRo.pairToken, deviceName: 'Custom Viewer' });
+  const rOwnedCodexAtt = await httpRawRequest({
+    port: customAddr.port,
+    path: `/_r/api/v1/files/stream?scopeKey=${encodeURIComponent(keyA)}&uri=${encodeURIComponent(pathToFileURL(codexAttPng).href)}`,
+    headers: { Authorization: `Bearer ${customRoAuth.token}` },
+  });
+  assert.equal(rOwnedCodexAtt.status, 200, `Expected custom gateway stateDir to authorize Codex attachment: ${rOwnedCodexAtt.text}`);
+  assert.equal(rOwnedCodexAtt.body.equals(makePngBuffer(96)), true);
 });
 
 test('Static hygiene: rev 44, 54 capabilities, 54 drift watch files, zero static lib/remote imports in main.mjs, pure LF', () => {
