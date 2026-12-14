@@ -195,6 +195,24 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
         )
     }
 
+    var uploadDiagnosticsHandler: @Sendable (HostProfile, Data) async throws -> ClientDiagnosticsUploadResponse = { _, data in
+        let decoded = try? JSONDecoder().decode(ClientDiagnosticsUploadPayload.self, from: data)
+        return ClientDiagnosticsUploadResponse(
+            ok: true,
+            reportId: "diag_20261215T001022Z_a1b2c3d4e5f6",
+            receivedAt: "2026-12-15T00:10:22.123Z",
+            schemaVersion: decoded?.schemaVersion ?? 1,
+            storedEvents: decoded?.events.count ?? 0,
+            storedBytes: data.count,
+            scrubbedCount: decoded?.ringStats?.clientScrubbedCount ?? 0,
+            truncatedCount: 0,
+            droppedUnknownFields: 0,
+            droppedEvents: 0,
+            rotatedFiles: 0,
+            fileName: "diag_20261215T001022Z_a1b2c3d4e5f6.json"
+        )
+    }
+
     var proxyHandler: @Sendable (HostProfile, String, String, [String: String], Data?) async throws -> RawHTTPBridgeResponse = { _, path, _, _, _ in
         let payload = "{\"ok\":true,\"path\":\"\(path)\"}".data(using: .utf8)!
         return RawHTTPBridgeResponse(status: 200, statusText: "OK", headers: ["content-type": "application/json"], bodyData: payload)
@@ -209,6 +227,7 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
     private var _recordedResolveDecisionRequests: [DecisionResolveRequest] = []
     private var _recordedCoordinatorSinceStamps: [String?] = []
     private var _recordedThreadSinceStamps: [String?] = []
+    private var _recordedDiagnosticUploads: [Data] = []
 
     var recordedProxyPaths: [String] { lock.withLock { _recordedProxyPaths } }
     var recordedSendRequests: [CoordinatorSendRequest] { lock.withLock { _recordedSendRequests } }
@@ -219,6 +238,7 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
     var recordedResolveDecisionRequests: [DecisionResolveRequest] { lock.withLock { _recordedResolveDecisionRequests } }
     var recordedCoordinatorSinceStamps: [String?] { lock.withLock { _recordedCoordinatorSinceStamps } }
     var recordedThreadSinceStamps: [String?] { lock.withLock { _recordedThreadSinceStamps } }
+    var recordedDiagnosticUploads: [Data] { lock.withLock { _recordedDiagnosticUploads } }
 
     func recordProxyPath(_ path: String) {
         lock.withLock { _recordedProxyPaths.append(path) }
@@ -377,6 +397,11 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
     func performTaskDossierAction(host: HostProfile, request: TaskDossierActionRequest) async throws -> TaskDossierActionResponse {
         lock.withLock { _recordedDossierActions.append(request) }
         return try await dossierActionHandler(host, request)
+    }
+
+    func uploadClientDiagnostics(host: HostProfile, payloadData: Data) async throws -> ClientDiagnosticsUploadResponse {
+        lock.withLock { _recordedDiagnosticUploads.append(payloadData) }
+        return try await uploadDiagnosticsHandler(host, payloadData)
     }
 
     func proxyRawRequest(

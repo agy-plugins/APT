@@ -90,6 +90,7 @@ public final class CoordinatorChatViewModel {
 
     private let client: APTRemoteClientProtocol
     private let idempotencyManager: IdempotencyKeyManager
+    private let diagnosticsStore: ClientDiagnosticsStore
     private let onUnauthorized: (@MainActor (String) -> Void)?
     private let pollingDriver = ChatAdaptivePollingDriver()
     private var optimisticBaselinesById: [String: OptimisticDeduplicationBaseline] = [:]
@@ -108,6 +109,7 @@ public final class CoordinatorChatViewModel {
         initialLsOnline: Bool = true,
         client: APTRemoteClientProtocol,
         idempotencyManager: IdempotencyKeyManager,
+        diagnosticsStore: ClientDiagnosticsStore = .shared,
         onUnauthorized: (@MainActor (String) -> Void)? = nil
     ) {
         self.host = host
@@ -117,6 +119,7 @@ public final class CoordinatorChatViewModel {
         self.lsOnline = initialLsOnline
         self.client = client
         self.idempotencyManager = idempotencyManager
+        self.diagnosticsStore = diagnosticsStore
         self.onUnauthorized = onUnauthorized
     }
 
@@ -419,6 +422,16 @@ public final class CoordinatorChatViewModel {
             guard currentGen == loadGeneration, !Task.isCancelled else { return }
             if case .unauthorized(_, let msg) = err {
                 handleUnauthorized(message: msg)
+                diagnosticsStore.record(
+                    level: .warn,
+                    category: .chat,
+                    event: "coordinator_load_unauthorized",
+                    routeTemplate: "/_r/api/v1/coordinator/messages",
+                    method: "GET",
+                    httpStatus: 401,
+                    errorCode: err.diagnosticCode,
+                    hostOrigin: host.origin
+                )
                 presentLoadFailure(message: err.localizedDescription, silent: silent, preserveSuccessBanner: preserveSuccessBanner)
                 return
             }
@@ -431,9 +444,29 @@ public final class CoordinatorChatViewModel {
             } else {
                 message = err.localizedDescription
             }
+            diagnosticsStore.record(
+                level: err.diagnosticCode == "ls_offline" ? .warn : .error,
+                category: .chat,
+                event: "coordinator_load_failed",
+                routeTemplate: "/_r/api/v1/coordinator/messages",
+                method: "GET",
+                errorCode: err.diagnosticCode,
+                hostOrigin: host.origin,
+                meta: ["silent": .bool(silent), "consecutiveFailures": .int(consecutivePollFailures + 1)]
+            )
             presentLoadFailure(message: message, silent: silent, preserveSuccessBanner: preserveSuccessBanner)
         } catch {
             guard currentGen == loadGeneration, !Task.isCancelled else { return }
+            diagnosticsStore.record(
+                level: .error,
+                category: .chat,
+                event: "coordinator_load_failed",
+                routeTemplate: "/_r/api/v1/coordinator/messages",
+                method: "GET",
+                errorCode: "unexpected_error",
+                hostOrigin: host.origin,
+                meta: ["silent": .bool(silent), "consecutiveFailures": .int(consecutivePollFailures + 1)]
+            )
             presentLoadFailure(message: error.localizedDescription, silent: silent, preserveSuccessBanner: preserveSuccessBanner)
         }
     }
@@ -592,6 +625,15 @@ public final class CoordinatorChatViewModel {
                     forceTree: forceTree
                 )
             )
+            diagnosticsStore.record(
+                level: .info,
+                category: .chat,
+                event: "coordinator_cancel_ok",
+                routeTemplate: "/_r/api/v1/coordinator/cancel",
+                method: "POST",
+                hostOrigin: host.origin,
+                meta: ["alreadyIdle": .bool(res.alreadyIdle), "forceTree": .bool(forceTree)]
+            )
             waitingForUserLocked = false
             let successText = res.alreadyIdle ? "总控已停止" : "已发送停止指令"
             presentFeedback(
@@ -615,6 +657,15 @@ public final class CoordinatorChatViewModel {
             return
         } catch let err as APTRemoteError {
             guard !Task.isCancelled else { return }
+            diagnosticsStore.record(
+                level: .error,
+                category: .chat,
+                event: "coordinator_cancel_failed",
+                routeTemplate: "/_r/api/v1/coordinator/cancel",
+                method: "POST",
+                errorCode: err.diagnosticCode,
+                hostOrigin: host.origin
+            )
             let reason: String
             if case .lsOffline(let msg, _) = err {
                 lsOnline = false
@@ -739,6 +790,19 @@ public final class CoordinatorChatViewModel {
 
         do {
             let res = try await client.sendCoordinatorMessage(host: host, request: req)
+            diagnosticsStore.record(
+                level: .info,
+                category: .chat,
+                event: "coordinator_send_ok",
+                routeTemplate: "/_r/api/v1/coordinator/send",
+                method: "POST",
+                hostOrigin: host.origin,
+                meta: [
+                    "forceMode": .string(forceMode.rawValue),
+                    "attachmentCount": .int(attachments.count),
+                    "idempotentReplay": .bool(res.idempotentReplay ?? false),
+                ]
+            )
             await idempotencyManager.markDelivered(hostId: host.id, coordinatorId: coordinatorId)
             busyConfirmation = nil
             uncertainSendState = nil
@@ -786,6 +850,19 @@ public final class CoordinatorChatViewModel {
         } catch let err as APTRemoteError {
             rollbackFailedOptimisticMessage(id: clientRequestId, restoreDraft: didClearDraftOnInsert ? draftSnapshotToClearAndRestore : nil)
             guard !Task.isCancelled else { return false }
+            diagnosticsStore.record(
+                level: .warn,
+                category: .chat,
+                event: "coordinator_send_failed",
+                routeTemplate: "/_r/api/v1/coordinator/send",
+                method: "POST",
+                errorCode: err.diagnosticCode,
+                hostOrigin: host.origin,
+                meta: [
+                    "forceMode": .string(forceMode.rawValue),
+                    "attachmentCount": .int(attachments.count),
+                ]
+            )
             switch err {
             case .unauthorized(_, let msg):
                 self.busyConfirmation = nil

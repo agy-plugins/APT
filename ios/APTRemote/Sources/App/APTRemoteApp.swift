@@ -19,6 +19,12 @@ public struct APTRemoteApp: App {
                 .task {
                     router.isSceneActive = (scenePhase == .active)
                     store.hydrateFromSWR()
+                    ClientDiagnosticsStore.shared.record(
+                        level: .info,
+                        category: .lifecycle,
+                        event: "app_cold_start",
+                        meta: ["hostCount": .int(store.hosts.count)]
+                    )
                     await store.refreshAllHosts(reason: .coldStart)
                     if router.isSceneActive {
                         let routerRef = router
@@ -30,6 +36,19 @@ public struct APTRemoteApp: App {
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     router.isSceneActive = (newPhase == .active)
+                    let phaseLabel: String
+                    switch newPhase {
+                    case .active: phaseLabel = "active"
+                    case .inactive: phaseLabel = "inactive"
+                    case .background: phaseLabel = "background"
+                    @unknown default: phaseLabel = "unknown"
+                    }
+                    ClientDiagnosticsStore.shared.record(
+                        level: .info,
+                        category: .lifecycle,
+                        event: "scene_phase_changed",
+                        meta: ["phase": .string(phaseLabel)]
+                    )
                     switch newPhase {
                     case .active:
                         foregroundRefreshTask?.cancel()

@@ -42,6 +42,7 @@ public final class ThreadChatViewModel {
 
     private let client: APTRemoteClientProtocol
     private let idempotencyManager: IdempotencyKeyManager
+    private let diagnosticsStore: ClientDiagnosticsStore
     private let onUnauthorized: (@MainActor (String) -> Void)?
     private let pollingDriver = ChatAdaptivePollingDriver()
     private var optimisticBaselinesById: [String: OptimisticDeduplicationBaseline] = [:]
@@ -61,6 +62,7 @@ public final class ThreadChatViewModel {
         initialLsOnline: Bool = true,
         client: APTRemoteClientProtocol,
         idempotencyManager: IdempotencyKeyManager,
+        diagnosticsStore: ClientDiagnosticsStore = .shared,
         onUnauthorized: (@MainActor (String) -> Void)? = nil
     ) {
         self.host = host
@@ -72,6 +74,7 @@ public final class ThreadChatViewModel {
         self.lsOnline = initialLsOnline
         self.client = client
         self.idempotencyManager = idempotencyManager
+        self.diagnosticsStore = diagnosticsStore
         self.onUnauthorized = onUnauthorized
     }
 
@@ -365,21 +368,71 @@ public final class ThreadChatViewModel {
             guard currentGen == loadGeneration, !Task.isCancelled else { return }
             if case .unauthorized(_, let msg) = err {
                 handleUnauthorized(message: msg)
+                diagnosticsStore.record(
+                    level: .warn,
+                    category: .chat,
+                    event: "thread_load_unauthorized",
+                    routeTemplate: "/_r/api/v1/thread/messages",
+                    method: "GET",
+                    httpStatus: 401,
+                    errorCode: err.diagnosticCode,
+                    hostOrigin: host.origin
+                )
                 presentLoadFailure(kind: .error, message: err.localizedDescription, silent: silent)
                 return
             }
             if err.isUnsupportedEndpoint404 {
                 self.isUnsupportedLegacyHost = true
+                diagnosticsStore.record(
+                    level: .warn,
+                    category: .chat,
+                    event: "thread_legacy_host_404",
+                    routeTemplate: "/_r/api/v1/thread/messages",
+                    method: "GET",
+                    httpStatus: 404,
+                    errorCode: err.diagnosticCode,
+                    hostOrigin: host.origin
+                )
                 let msg = err.friendlyV2FeatureMessage(featureName: "子线程实时对话", apiRevision: host.apiRevision)
                 presentLoadFailure(kind: .warning, message: msg, silent: silent)
             } else if case .lsOffline(let msg, _) = err {
                 self.lsOnline = false
+                diagnosticsStore.record(
+                    level: .warn,
+                    category: .chat,
+                    event: "thread_load_failed",
+                    routeTemplate: "/_r/api/v1/thread/messages",
+                    method: "GET",
+                    errorCode: err.diagnosticCode,
+                    hostOrigin: host.origin,
+                    meta: ["silent": .bool(silent), "consecutiveFailures": .int(consecutivePollFailures + 1)]
+                )
                 presentLoadFailure(kind: .error, message: msg, silent: silent)
             } else {
+                diagnosticsStore.record(
+                    level: .error,
+                    category: .chat,
+                    event: "thread_load_failed",
+                    routeTemplate: "/_r/api/v1/thread/messages",
+                    method: "GET",
+                    errorCode: err.diagnosticCode,
+                    hostOrigin: host.origin,
+                    meta: ["silent": .bool(silent), "consecutiveFailures": .int(consecutivePollFailures + 1)]
+                )
                 presentLoadFailure(kind: .error, message: err.localizedDescription, silent: silent)
             }
         } catch {
             guard currentGen == loadGeneration, !Task.isCancelled else { return }
+            diagnosticsStore.record(
+                level: .error,
+                category: .chat,
+                event: "thread_load_failed",
+                routeTemplate: "/_r/api/v1/thread/messages",
+                method: "GET",
+                errorCode: "unexpected_error",
+                hostOrigin: host.origin,
+                meta: ["silent": .bool(silent), "consecutiveFailures": .int(consecutivePollFailures + 1)]
+            )
             presentLoadFailure(kind: .error, message: error.localizedDescription, silent: silent)
         }
     }
@@ -497,6 +550,18 @@ public final class ThreadChatViewModel {
 
         do {
             let res = try await client.sendThreadMessage(host: host, request: req)
+            diagnosticsStore.record(
+                level: .info,
+                category: .chat,
+                event: "thread_send_ok",
+                routeTemplate: "/_r/api/v1/thread/send",
+                method: "POST",
+                hostOrigin: host.origin,
+                meta: [
+                    "attachmentCount": .int(attachmentsSnapshot.count),
+                    "idempotentReplay": .bool(res.idempotentReplay ?? false),
+                ]
+            )
             await idempotencyManager.markDelivered(hostId: host.id, coordinatorId: targetScopeId)
             if let idx = optimisticMessages.firstIndex(where: { $0.id == reqId }) {
                 optimisticMessages[idx].status = .deliveredAwaitingFlush
@@ -523,6 +588,16 @@ public final class ThreadChatViewModel {
         } catch let err as APTRemoteError {
             rollbackFailedOptimisticMessage(id: reqId, restoreDraft: restoreSnapshot)
             guard !Task.isCancelled else { return false }
+            diagnosticsStore.record(
+                level: .error,
+                category: .chat,
+                event: "thread_send_failed",
+                routeTemplate: "/_r/api/v1/thread/send",
+                method: "POST",
+                errorCode: err.diagnosticCode,
+                hostOrigin: host.origin,
+                meta: ["attachmentCount": .int(attachmentsSnapshot.count)]
+            )
             if case .unauthorized(_, let msg) = err {
                 handleUnauthorized(message: msg)
             }

@@ -68,6 +68,7 @@ public protocol APTRemoteClientProtocol: Sendable {
     ) async throws -> TaskDossierResponse
     func performTaskAction(host: HostProfile, request: TaskActionRequest) async throws -> TaskActionResponse
     func performTaskDossierAction(host: HostProfile, request: TaskDossierActionRequest) async throws -> TaskDossierActionResponse
+    func uploadClientDiagnostics(host: HostProfile, payloadData: Data) async throws -> ClientDiagnosticsUploadResponse
     func proxyRawRequest(
         host: HostProfile,
         relativePathAndQuery: String,
@@ -138,14 +139,17 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
     private let sessionDelegate: NoRedirectSessionDelegate
     private let tokenVault: TokenVaultProtocol
     private let requestTimeoutSec: TimeInterval
+    private let diagnosticsStore: ClientDiagnosticsStore
 
     public init(
         tokenVault: TokenVaultProtocol = KeychainTokenVault(),
         session: URLSession? = nil,
-        requestTimeoutSec: TimeInterval = 12
+        requestTimeoutSec: TimeInterval = 12,
+        diagnosticsStore: ClientDiagnosticsStore = .shared
     ) {
         self.tokenVault = tokenVault
         self.requestTimeoutSec = requestTimeoutSec
+        self.diagnosticsStore = diagnosticsStore
         let noRedirectDelegate = NoRedirectSessionDelegate()
         self.sessionDelegate = noRedirectDelegate
         if let session {
@@ -441,6 +445,8 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
         let streamConfig = (session.configuration.copy() as? URLSessionConfiguration) ?? URLSessionConfiguration.ephemeral
         streamConfig.timeoutIntervalForRequest = effectiveTimeout
         let transfer = BoundedStreamTransferBox(maxBytes: maxBytes, configuration: streamConfig)
+        let startedAt = ContinuousClock.now
+        let hostHash = DiagnosticScrubber.hostHash(for: streamURL.absoluteString)
 
         let (data, response): (Data, URLResponse)
         do {
@@ -452,6 +458,16 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 transfer.cancel()
             }
         } catch let aptErr as APTRemoteError {
+            diagnosticsStore.record(
+                level: .error,
+                category: .stream,
+                event: "file_stream_error",
+                routeTemplate: "/_r/api/v1/files/stream",
+                method: "GET",
+                durationMs: Self.elapsedMilliseconds(since: startedAt),
+                errorCode: aptErr.diagnosticCode,
+                hostHash: hostHash
+            )
             throw aptErr
         } catch is CancellationError {
             throw CancellationError()
@@ -459,29 +475,118 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
             if urlErr.code == .cancelled {
                 throw CancellationError()
             }
+            let durationMs = Self.elapsedMilliseconds(since: startedAt)
             if urlErr.code == .timedOut {
+                diagnosticsStore.record(
+                    level: .warn,
+                    category: .stream,
+                    event: "file_stream_timeout",
+                    routeTemplate: "/_r/api/v1/files/stream",
+                    method: "GET",
+                    durationMs: durationMs,
+                    errorCode: "timeout",
+                    hostHash: hostHash
+                )
                 throw APTRemoteError.timeout(seconds: Int(effectiveTimeout))
             }
+            diagnosticsStore.record(
+                level: .error,
+                category: .stream,
+                event: "file_stream_transport_error",
+                routeTemplate: "/_r/api/v1/files/stream",
+                method: "GET",
+                durationMs: durationMs,
+                errorCode: "url_err_\(urlErr.code.rawValue)",
+                hostHash: hostHash
+            )
             throw APTRemoteError.transport(urlErr.localizedDescription)
         } catch {
+            diagnosticsStore.record(
+                level: .error,
+                category: .stream,
+                event: "file_stream_transport_error",
+                routeTemplate: "/_r/api/v1/files/stream",
+                method: "GET",
+                durationMs: Self.elapsedMilliseconds(since: startedAt),
+                errorCode: "transport_error",
+                hostHash: hostHash
+            )
             throw APTRemoteError.transport(error.localizedDescription)
         }
 
+        let durationMs = Self.elapsedMilliseconds(since: startedAt)
         guard let http = response as? HTTPURLResponse else {
+            diagnosticsStore.record(
+                level: .error,
+                category: .stream,
+                event: "file_stream_invalid_response",
+                routeTemplate: "/_r/api/v1/files/stream",
+                method: "GET",
+                durationMs: durationMs,
+                errorCode: "non_http_response",
+                hostHash: hostHash
+            )
             throw APTRemoteError.transport("非 HTTP 响应")
         }
         if (300...399).contains(http.statusCode) {
+            diagnosticsStore.record(
+                level: .error,
+                category: .stream,
+                event: "file_stream_redirect_blocked",
+                routeTemplate: "/_r/api/v1/files/stream",
+                method: "GET",
+                httpStatus: http.statusCode,
+                durationMs: durationMs,
+                errorCode: "redirect_forbidden",
+                hostHash: hostHash
+            )
             throw APTRemoteError.forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截")
         }
         guard (200...299).contains(http.statusCode) else {
-            throw mapErrorResponse(statusCode: http.statusCode, headers: http.allHeaderFields, data: data)
+            let mapped = mapErrorResponse(statusCode: http.statusCode, headers: http.allHeaderFields, data: data)
+            diagnosticsStore.record(
+                level: .error,
+                category: .stream,
+                event: "file_stream_http_error",
+                routeTemplate: "/_r/api/v1/files/stream",
+                method: "GET",
+                httpStatus: http.statusCode,
+                durationMs: durationMs,
+                errorCode: mapped.diagnosticCode,
+                hostHash: hostHash
+            )
+            throw mapped
         }
         guard data.count <= maxBytes else {
+            diagnosticsStore.record(
+                level: .warn,
+                category: .stream,
+                event: "file_stream_too_large",
+                routeTemplate: "/_r/api/v1/files/stream",
+                method: "GET",
+                httpStatus: 413,
+                durationMs: durationMs,
+                errorCode: "stream_too_large",
+                hostHash: hostHash
+            )
             throw APTRemoteError.serverError(
                 statusCode: 413,
                 code: "stream_too_large",
                 message: "文件体积超过在线预览上限（\(maxBytes / (1024 * 1024)) MB），请尝试视频流式播放或桌面端查看。",
                 envelope: nil
+            )
+        }
+        if durationMs >= 1500 {
+            diagnosticsStore.record(
+                level: .warn,
+                category: .stream,
+                event: "file_stream_slow",
+                routeTemplate: "/_r/api/v1/files/stream",
+                method: "GET",
+                httpStatus: http.statusCode,
+                durationMs: durationMs,
+                hostHash: hostHash,
+                meta: ["bytes": .int(data.count)]
             )
         }
         let contentType = http.value(forHTTPHeaderField: "Content-Type")
@@ -508,6 +613,25 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
     // MARK: - 18. POST /_r/api/v1/tasks/dossier/action
     public func performTaskDossierAction(host: HostProfile, request: TaskDossierActionRequest) async throws -> TaskDossierActionResponse {
         try await authenticatedPost(host: host, path: "/_r/api/v1/tasks/dossier/action", body: request)
+    }
+
+    // MARK: - 18b. POST /_r/api/v1/diagnostics/client-logs
+    /// 上报端侧脱敏诊断日志；严禁自动重试或触发递归诊断埋点。
+    public func uploadClientDiagnostics(host: HostProfile, payloadData: Data) async throws -> ClientDiagnosticsUploadResponse {
+        let originURL = try OriginSecurityPolicy.validateOrigin(host.origin)
+        guard let token = try tokenVault.loadToken(for: host.id) else {
+            throw APTRemoteError.missingToken(host.id)
+        }
+        return try await sendJSON(
+            originURL: originURL,
+            path: "/_r/api/v1/diagnostics/client-logs",
+            method: "POST",
+            queryItems: nil,
+            bearerToken: token,
+            bodyData: payloadData,
+            timeoutOverride: max(15, requestTimeoutSec),
+            recordDiagnostics: false
+        )
     }
 
     // MARK: - 19. WKWebView 原生代发桥（零明文令牌入 JS）
@@ -558,13 +682,81 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
             req.httpBody = bodyData ?? Data("{}".utf8)
         }
 
-        let (data, response) = try await performDataRequest(req, timeoutSeconds: requestTimeoutSec)
+        let startedAt = ContinuousClock.now
+        let routeTemplate = DiagnosticScrubber.normalizeRouteTemplate(relativePathAndQuery)
+        let hostHash = DiagnosticScrubber.hostHash(for: originURL.absoluteString)
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await performDataRequest(req, timeoutSeconds: requestTimeoutSec)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let aptErr as APTRemoteError {
+            diagnosticsStore.record(
+                level: .error,
+                category: .network,
+                event: "bridge_proxy_error",
+                routeTemplate: routeTemplate,
+                method: upperMethod,
+                durationMs: Self.elapsedMilliseconds(since: startedAt),
+                errorCode: aptErr.diagnosticCode,
+                hostHash: hostHash
+            )
+            throw aptErr
+        }
+        let durationMs = Self.elapsedMilliseconds(since: startedAt)
         guard let httpResp = response as? HTTPURLResponse else {
+            diagnosticsStore.record(
+                level: .error,
+                category: .network,
+                event: "bridge_proxy_invalid_response",
+                routeTemplate: routeTemplate,
+                method: upperMethod,
+                durationMs: durationMs,
+                errorCode: "non_http_response",
+                hostHash: hostHash
+            )
             throw APTRemoteError.transport("非 HTTP 响应")
         }
         let status = httpResp.statusCode
         if (300...399).contains(status) {
+            diagnosticsStore.record(
+                level: .error,
+                category: .network,
+                event: "bridge_proxy_redirect_blocked",
+                routeTemplate: routeTemplate,
+                method: upperMethod,
+                httpStatus: status,
+                durationMs: durationMs,
+                errorCode: "redirect_forbidden",
+                hostHash: hostHash
+            )
             throw APTRemoteError.forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截")
+        }
+        if status == 401 || status == 403 || status == 404 || status == 409 || status == 429 || status >= 500 {
+            let level: DiagnosticLevel = (status == 409 || status == 429 || status == 503) ? .warn : .error
+            let cat: DiagnosticCategory = (status == 401 || status == 403) ? .auth : .network
+            diagnosticsStore.record(
+                level: level,
+                category: cat,
+                event: "bridge_proxy_http_error",
+                routeTemplate: routeTemplate,
+                method: upperMethod,
+                httpStatus: status,
+                durationMs: durationMs,
+                errorCode: "http_\(status)",
+                hostHash: hostHash
+            )
+        } else if durationMs >= 1500 {
+            diagnosticsStore.record(
+                level: .warn,
+                category: .network,
+                event: "bridge_proxy_slow",
+                routeTemplate: routeTemplate,
+                method: upperMethod,
+                httpStatus: status,
+                durationMs: durationMs,
+                hostHash: hostHash
+            )
         }
         var respHeaders: [String: String] = [:]
         for (k, v) in httpResp.allHeaderFields {
@@ -649,7 +841,8 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
         queryItems: [URLQueryItem]?,
         bearerToken: String?,
         bodyData: Data?,
-        timeoutOverride: TimeInterval? = nil
+        timeoutOverride: TimeInterval? = nil,
+        recordDiagnostics: Bool = true
     ) async throws -> Response {
         var comps = URLComponents(url: originURL, resolvingAgainstBaseURL: false)!
         comps.path = path
@@ -679,24 +872,134 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
             request.httpBody = bodyData ?? Data("{}".utf8)
         }
 
-        let (data, response) = try await performDataRequest(request, timeoutSeconds: effectiveTimeout)
+        let shouldRecord = recordDiagnostics && path != "/_r/api/v1/diagnostics/client-logs"
+        let startedAt = ContinuousClock.now
+        let routeTemplate = shouldRecord ? DiagnosticScrubber.normalizeRouteTemplate(path) : ""
+        let hostHash = shouldRecord ? DiagnosticScrubber.hostHash(for: originURL.absoluteString) : ""
+
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await performDataRequest(request, timeoutSeconds: effectiveTimeout)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let aptErr as APTRemoteError {
+            if shouldRecord {
+                let level: DiagnosticLevel
+                let eventName: String
+                if case .timeout = aptErr {
+                    level = .warn
+                    eventName = "http_timeout"
+                } else {
+                    level = .error
+                    eventName = "http_transport_error"
+                }
+                diagnosticsStore.record(
+                    level: level,
+                    category: .network,
+                    event: eventName,
+                    routeTemplate: routeTemplate,
+                    method: method,
+                    durationMs: Self.elapsedMilliseconds(since: startedAt),
+                    errorCode: aptErr.diagnosticCode,
+                    hostHash: hostHash
+                )
+            }
+            throw aptErr
+        }
+
+        let durationMs = Self.elapsedMilliseconds(since: startedAt)
         guard let http = response as? HTTPURLResponse else {
+            if shouldRecord {
+                diagnosticsStore.record(
+                    level: .error,
+                    category: .network,
+                    event: "http_invalid_response",
+                    routeTemplate: routeTemplate,
+                    method: method,
+                    durationMs: durationMs,
+                    errorCode: "non_http_response",
+                    hostHash: hostHash
+                )
+            }
             throw APTRemoteError.transport("非 HTTP 响应")
         }
 
         if (300...399).contains(http.statusCode) {
+            if shouldRecord {
+                diagnosticsStore.record(
+                    level: .error,
+                    category: .network,
+                    event: "http_redirect_blocked",
+                    routeTemplate: routeTemplate,
+                    method: method,
+                    httpStatus: http.statusCode,
+                    durationMs: durationMs,
+                    errorCode: "redirect_forbidden",
+                    hostHash: hostHash
+                )
+            }
             throw APTRemoteError.forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截")
         }
 
         if (200...299).contains(http.statusCode) {
             do {
-                return try JSONDecoder().decode(Response.self, from: data)
+                let decoded = try JSONDecoder().decode(Response.self, from: data)
+                if shouldRecord && durationMs >= 1500 {
+                    diagnosticsStore.record(
+                        level: .warn,
+                        category: .network,
+                        event: "http_slow_request",
+                        routeTemplate: routeTemplate,
+                        method: method,
+                        httpStatus: http.statusCode,
+                        durationMs: durationMs,
+                        hostHash: hostHash
+                    )
+                }
+                return decoded
             } catch {
+                if shouldRecord {
+                    diagnosticsStore.record(
+                        level: .error,
+                        category: .network,
+                        event: "http_decode_failed",
+                        routeTemplate: routeTemplate,
+                        method: method,
+                        httpStatus: http.statusCode,
+                        durationMs: durationMs,
+                        errorCode: "decoding_failed",
+                        hostHash: hostHash
+                    )
+                }
                 throw APTRemoteError.decodingFailed("\(path): \(error.localizedDescription)")
             }
         }
 
-        throw mapErrorResponse(statusCode: http.statusCode, headers: http.allHeaderFields, data: data)
+        let mappedError = mapErrorResponse(statusCode: http.statusCode, headers: http.allHeaderFields, data: data)
+        if shouldRecord {
+            let status = http.statusCode
+            let level: DiagnosticLevel = (status == 409 || status == 429 || status == 503) ? .warn : .error
+            let cat: DiagnosticCategory = (status == 401 || status == 403 || status == 423) ? .auth : .network
+            diagnosticsStore.record(
+                level: level,
+                category: cat,
+                event: "http_error_status",
+                routeTemplate: routeTemplate,
+                method: method,
+                httpStatus: status,
+                durationMs: durationMs,
+                errorCode: mappedError.diagnosticCode,
+                hostHash: hostHash
+            )
+        }
+        throw mappedError
+    }
+
+    private static func elapsedMilliseconds(since startedAt: ContinuousClock.Instant) -> Int {
+        let elapsed = startedAt.duration(to: .now)
+        let ms = Int(elapsed.components.seconds * 1000)
+            + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
+        return min(600_000, max(0, ms))
     }
 
     private func performDataRequest(_ request: URLRequest, timeoutSeconds: TimeInterval) async throws -> (Data, URLResponse) {

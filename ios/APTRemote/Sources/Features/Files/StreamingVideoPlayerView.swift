@@ -113,6 +113,7 @@ public struct StreamingVideoPlayerView: View {
         isPreparing = true
         isBuffering = true
         loadError = nil
+        let startedAt = ContinuousClock.now
         do {
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try? AVAudioSession.sharedInstance().setActive(true)
@@ -138,6 +139,18 @@ public struct StreamingVideoPlayerView: View {
 
             while !Task.isCancelled {
                 if let remoteError = errorHolder.error {
+                    let elapsed = startedAt.duration(to: .now)
+                    let durationMs = max(0, Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000))
+                    ClientDiagnosticsStore.shared.record(
+                        level: .error,
+                        category: .stream,
+                        event: "media_stream_failed",
+                        routeTemplate: "/_r/api/v1/files/stream",
+                        method: "GET",
+                        durationMs: durationMs,
+                        errorCode: remoteError.diagnosticCode,
+                        hostOrigin: host.origin
+                    )
                     self.loadError = remoteError.friendlyV2FeatureMessage(
                         featureName: "视频实时串流",
                         apiRevision: host.apiRevision
@@ -149,6 +162,18 @@ public struct StreamingVideoPlayerView: View {
                 if item.status == .failed {
                     let rawMsg = item.error?.localizedDescription ?? "无法播放该媒体流"
                     let nsErr = item.error as NSError?
+                    let elapsed = startedAt.duration(to: .now)
+                    let durationMs = max(0, Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000))
+                    ClientDiagnosticsStore.shared.record(
+                        level: .error,
+                        category: .stream,
+                        event: "media_stream_failed",
+                        routeTemplate: "/_r/api/v1/files/stream",
+                        method: "GET",
+                        durationMs: durationMs,
+                        errorCode: nsErr.map { "av_err_\($0.code)" } ?? "media_item_failed",
+                        hostOrigin: host.origin
+                    )
                     if nsErr?.code == -1100 || rawMsg.contains("404") {
                         let rev = host.apiRevision
                         self.loadError = "当前宿主机 APT 桌面插件版本较低（rev \(rev)）或文件不存在，暂不支持视频实时串流；升级桌面端 APT 插件后即可解锁。"
@@ -160,6 +185,18 @@ public struct StreamingVideoPlayerView: View {
                     break
                 }
                 if item.status == .readyToPlay {
+                    let elapsed = startedAt.duration(to: .now)
+                    let durationMs = max(0, Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000))
+                    ClientDiagnosticsStore.shared.record(
+                        level: .info,
+                        category: .stream,
+                        event: "media_stream_ready",
+                        routeTemplate: "/_r/api/v1/files/stream",
+                        method: "GET",
+                        httpStatus: 206,
+                        durationMs: durationMs,
+                        hostOrigin: host.origin
+                    )
                     withAnimation(.easeOut(duration: 0.2)) {
                         self.isBuffering = false
                     }
@@ -170,10 +207,34 @@ public struct StreamingVideoPlayerView: View {
         } catch let err as APTRemoteError {
             isPreparing = false
             isBuffering = false
+            let elapsed = startedAt.duration(to: .now)
+            let durationMs = max(0, Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000))
+            ClientDiagnosticsStore.shared.record(
+                level: .error,
+                category: .stream,
+                event: "media_stream_failed",
+                routeTemplate: "/_r/api/v1/files/stream",
+                method: "GET",
+                durationMs: durationMs,
+                errorCode: err.diagnosticCode,
+                hostOrigin: host.origin
+            )
             loadError = err.friendlyV2FeatureMessage(featureName: "视频实时串流", apiRevision: host.apiRevision)
         } catch {
             isPreparing = false
             isBuffering = false
+            let elapsed = startedAt.duration(to: .now)
+            let durationMs = max(0, Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000))
+            ClientDiagnosticsStore.shared.record(
+                level: .error,
+                category: .stream,
+                event: "media_stream_failed",
+                routeTemplate: "/_r/api/v1/files/stream",
+                method: "GET",
+                durationMs: durationMs,
+                errorCode: "media_prepare_error",
+                hostOrigin: host.origin
+            )
             loadError = error.localizedDescription
         }
     }

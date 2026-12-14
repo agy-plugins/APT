@@ -194,6 +194,7 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
     public let host: HostProfile
     public let expectedOrigin: URL
     private let client: APTRemoteClientProtocol
+    private let diagnosticsStore: ClientDiagnosticsStore
     private let projectsProvider: @MainActor () -> [ProjectSummaryDTO]
     private let onUnauthorized: @MainActor (UUID) -> Void
     private let onToggleConversation: @MainActor (String, String?) -> Void
@@ -210,6 +211,7 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
         host: HostProfile,
         expectedOrigin: URL,
         client: APTRemoteClientProtocol,
+        diagnosticsStore: ClientDiagnosticsStore = .shared,
         projectsProvider: @escaping @MainActor () -> [ProjectSummaryDTO],
         onUnauthorized: @escaping @MainActor (UUID) -> Void,
         onToggleConversation: @escaping @MainActor (String, String?) -> Void,
@@ -227,6 +229,7 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
         self.host = host
         self.expectedOrigin = expectedOrigin
         self.client = client
+        self.diagnosticsStore = diagnosticsStore
         self.projectsProvider = projectsProvider
         self.onUnauthorized = onUnauthorized
         self.onToggleConversation = onToggleConversation
@@ -277,6 +280,14 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
             port: framePort,
             expectedOrigin: expectedOrigin
         ) else {
+            diagnosticsStore.record(
+                level: .warn,
+                category: .webview,
+                event: "bridge_origin_rejected",
+                errorCode: "forbidden_bridge_origin_or_subframe",
+                hostOrigin: expectedOrigin.absoluteString,
+                meta: ["isMainFrame": .bool(isMainFrame)]
+            )
             return (nil, "forbidden_bridge_origin_or_subframe")
         }
 
@@ -337,15 +348,30 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
             hapticEmitter(env.hapticStyle)
             return (["ok": true], nil)
         case "boardReady":
+            diagnosticsStore.record(
+                level: .info,
+                category: .webview,
+                event: "bridge_board_ready",
+                hostOrigin: expectedOrigin.absoluteString
+            )
             onBoardReady()
             return (["ok": true], nil)
         default:
+            diagnosticsStore.record(
+                level: .warn,
+                category: .webview,
+                event: "bridge_unsupported_action",
+                errorCode: "unsupported_bridge_action",
+                hostOrigin: expectedOrigin.absoluteString
+            )
             return (nil, "unsupported_bridge_action")
         }
     }
 
     private func handleFetch(_ env: BridgeMessageEnvelope) async -> (Any?, String?) {
         let bodyData = env.fetchBody.flatMap { $0.data(using: .utf8) }
+        let routeTemplate = DiagnosticScrubber.normalizeRouteTemplate(env.fetchURL)
+        let upperMethod = env.fetchMethod.uppercased()
         do {
             let resp = try await client.proxyRawRequest(
                 host: host,
@@ -356,6 +382,18 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
             )
             if resp.status == 401 {
                 onUnauthorized(host.id)
+            }
+            if resp.status >= 400 {
+                diagnosticsStore.record(
+                    level: resp.status == 429 || resp.status == 503 ? .warn : .error,
+                    category: .webview,
+                    event: "bridge_fetch_http_error",
+                    routeTemplate: routeTemplate,
+                    method: upperMethod,
+                    httpStatus: resp.status,
+                    errorCode: "http_\(resp.status)",
+                    hostOrigin: expectedOrigin.absoluteString
+                )
             }
             let reply: [String: Any] = [
                 "status": resp.status,
@@ -369,6 +407,15 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
             if case .unauthorized = err {
                 onUnauthorized(host.id)
             }
+            diagnosticsStore.record(
+                level: .error,
+                category: .webview,
+                event: "bridge_fetch_failed",
+                routeTemplate: routeTemplate,
+                method: upperMethod,
+                errorCode: err.diagnosticCode,
+                hostOrigin: expectedOrigin.absoluteString
+            )
             let errBody = try? JSONSerialization.data(withJSONObject: [
                 "ok": false,
                 "errorCode": "bridge_fetch_error",
@@ -383,6 +430,17 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
                 "isBase64": true,
             ], nil)
         } catch {
+            if !(error is CancellationError) {
+                diagnosticsStore.record(
+                    level: .error,
+                    category: .webview,
+                    event: "bridge_fetch_failed",
+                    routeTemplate: routeTemplate,
+                    method: upperMethod,
+                    errorCode: "bridge_unexpected_error",
+                    hostOrigin: expectedOrigin.absoluteString
+                )
+            }
             return (nil, error.localizedDescription)
         }
     }
@@ -432,6 +490,14 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
 
     public func handleNavigationResponse(isMainFrame: Bool, statusCode: Int) -> WKNavigationResponsePolicy {
         if isMainFrame && statusCode == 401 {
+            diagnosticsStore.record(
+                level: .warn,
+                category: .webview,
+                event: "webview_navigation_401",
+                httpStatus: 401,
+                errorCode: "unauthorized",
+                hostOrigin: expectedOrigin.absoluteString
+            )
             onUnauthorized(host.id)
             return .cancel
         }
@@ -516,6 +582,14 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
         if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
             return
         }
+        diagnosticsStore.record(
+            level: .error,
+            category: .webview,
+            event: "webview_navigation_failed",
+            errorCode: "nsurl_\(nsErr.code)",
+            hostOrigin: expectedOrigin.absoluteString,
+            meta: ["phase": .string("committed")]
+        )
         onNavigationFailure(error.localizedDescription)
     }
 
@@ -524,10 +598,25 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
         if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
             return
         }
+        diagnosticsStore.record(
+            level: .error,
+            category: .webview,
+            event: "webview_navigation_failed",
+            errorCode: "nsurl_\(nsErr.code)",
+            hostOrigin: expectedOrigin.absoluteString,
+            meta: ["phase": .string("provisional")]
+        )
         onNavigationFailure(error.localizedDescription)
     }
 
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        diagnosticsStore.record(
+            level: .error,
+            category: .webview,
+            event: "webview_process_terminated",
+            errorCode: "web_process_terminated",
+            hostOrigin: expectedOrigin.absoluteString
+        )
         onNavigationFailure("看板渲染进程意外终止，请点击重试。")
     }
 
