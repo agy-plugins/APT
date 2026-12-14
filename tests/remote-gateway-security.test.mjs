@@ -1597,7 +1597,7 @@ test('Gateway gzip compresses >= 1024-byte JSON & JS assets, skips /files/stream
   const pair = gateway.authStore.createPairingSession({
     hostName: 'GzipHost',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const authRes = gateway.authStore.redeemPairing({
@@ -1625,7 +1625,7 @@ test('Gateway gzip compresses >= 1024-byte JSON & JS assets, skips /files/stream
   assert.equal(authHealthGzip.headers['content-encoding'], 'gzip', '>= 1024-byte authenticated /health should be gzipped');
   const authHealthDecoded = JSON.parse(gunzipSync(authHealthGzip.rawBuffer).toString('utf8'));
   assert.equal(authHealthDecoded.ok, true);
-  assert.equal(authHealthDecoded.apiRevision, 44);
+  assert.equal(authHealthDecoded.apiRevision, 45);
 
   // 2. Large coordinator/messages legacy uncompressed vs compact=1 + gzip -> dramatic ~89% savings & lossless roundtrip
   const legacyRaw = await rawHttpRequest({
@@ -1732,7 +1732,7 @@ test('thr-1038 P2-7/P2-9 & thr-1039 P1-1: Accept-Encoding RFC rules (q=0/x-gzip/
     const pair = gateway.authStore.createPairingSession({
       hostName: 'AuthBreachHost',
       origin: addr.origin,
-      apiRev: 44,
+      apiRev: 45,
       role: 'control',
     });
     const res = gateway.authStore.redeemPairing({

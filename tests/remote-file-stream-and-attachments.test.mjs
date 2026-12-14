@@ -459,7 +459,7 @@ test('Fail-Closed file streaming: HTTP 206 Range, HEAD probes, 416, RFC 5987 hea
   const pairCtrl = gateway.authStore.createPairingSession({
     hostName: 'Stream-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const authCtrl = gateway.authStore.redeemPairing({ pairToken: pairCtrl.pairToken, deviceName: 'iPhone Control' });
@@ -468,7 +468,7 @@ test('Fail-Closed file streaming: HTTP 206 Range, HEAD probes, 416, RFC 5987 hea
   const pairRo = gateway.authStore.createPairingSession({
     hostName: 'Stream-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'readonly',
   });
   const authRo = gateway.authStore.redeemPairing({ pairToken: pairRo.pairToken, deviceName: 'iPhone Readonly' });
@@ -954,7 +954,7 @@ test('GET /_r/api/v1/files/list covers multi-root discovery, single-root direct 
   const pairRo = gateway.authStore.createPairingSession({
     hostName: 'List-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'readonly',
   });
   const roAuth = gateway.authStore.redeemPairing({ pairToken: pairRo.pairToken, deviceName: 'iPad Viewer' });
@@ -1194,7 +1194,7 @@ test('POST /_r/api/v1/coordinator/send: 12MB attachments, pure-attachment send, 
   const pairCtrl = gateway.authStore.createPairingSession({
     hostName: 'Attach-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const ctrlAuth = gateway.authStore.redeemPairing({ pairToken: pairCtrl.pairToken, deviceName: 'iPhone Ctrl' });
@@ -1208,7 +1208,7 @@ test('POST /_r/api/v1/coordinator/send: 12MB attachments, pure-attachment send, 
   const pairRo = gateway.authStore.createPairingSession({
     hostName: 'Attach-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'readonly',
   });
   const roAuth = gateway.authStore.redeemPairing({ pairToken: pairRo.pairToken, deviceName: 'iPhone Ro' });
@@ -1700,7 +1700,7 @@ test('GET /_r/api/v1/thread/messages and POST /_r/api/v1/thread/send enforce sco
   const pairCtrl = gateway.authStore.createPairingSession({
     hostName: 'Thread-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const ctrlAuth = gateway.authStore.redeemPairing({ pairToken: pairCtrl.pairToken, deviceName: 'iPhone Ctrl' });
@@ -1714,7 +1714,7 @@ test('GET /_r/api/v1/thread/messages and POST /_r/api/v1/thread/send enforce sco
   const pairRo = gateway.authStore.createPairingSession({
     hostName: 'Thread-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'readonly',
   });
   const roAuth = gateway.authStore.redeemPairing({ pairToken: pairRo.pairToken, deviceName: 'iPhone Ro' });
@@ -1959,7 +1959,7 @@ test('GET /_r/api/v1/thread/messages and POST /_r/api/v1/thread/send enforce sco
   const pairCustomRo = customGw.authStore.createPairingSession({
     hostName: 'CustomState-Host',
     origin: customAddr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'readonly',
   });
   const customRoAuth = customGw.authStore.redeemPairing({ pairToken: pairCustomRo.pairToken, deviceName: 'Custom Viewer' });
@@ -1980,8 +1980,8 @@ test('Static hygiene: rev 44, 54 capabilities, 54 drift watch files, zero static
   const gatewaySrc = readFileSync(join(repoRoot, 'lib', 'remote', 'gateway.mjs'), 'utf8');
   const apiV1Src = readFileSync(join(repoRoot, 'lib', 'remote', 'api-v1.mjs'), 'utf8');
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 44;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 44;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 45;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 45;/);
   assert.doesNotMatch(mainSrc, /^\s*import\s+[^;]*lib\/remote\//m, 'sidecars/threads/main.mjs must keep zero top-level static imports of lib/remote/*');
   assert.match(gatewaySrc, /\/_r\/api\/v1\/files\/stream/);
   assert.match(gatewaySrc, /\/_r\/api\/v1\/thread\/send/);

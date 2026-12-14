@@ -99,9 +99,9 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### 核心協議、能力矩陣與安全邊界
 
 - **協議與持久化**：基於 `v20` 生命週期鉤子（`PreInvocation` / `PreToolUse` / `Stop`）與原生 `node:sqlite` WAL（`apt.db`），實行跨專案 Fail-Closed `thr-NNN` / `tsk-NNN` 隔離、13 項 `uiPrefs` 跨重啟 SSR 首幀持久化（`ui_prefs_persistence`）、雙層記憶智慧拆分及 `v1.x -> v2.0.0` 跨程序原子遷移與雙裝衝突守衛（`lib/migration.mjs`、`lib/install-guard.mjs`）。
-- **工作台與 API 契約（`API rev 44` / `54` 項能力）**：`sidecars/threads/main.mjs` 暴露 `54` 項 `SERVER_CAPABILITIES`，核心涵蓋總控任務與標籤（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、任務檔案與 Diff 審閱（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、聚合待辦工作台（`task_todos_workbench`）、工作執行緒互動與封存喚回（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、語言與模型兜底（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`）及外部引擎與 SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`, `remote_access_gateway`, `remote_access_tailscale_serve`, `remote_access_streaming_and_attachments`）。
+- **工作台與 API 契約（`API rev 45` / `55` 項能力）**：`sidecars/threads/main.mjs` 暴露 `55` 項 `SERVER_CAPABILITIES`，核心涵蓋總控任務與標籤（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、任務檔案與 Diff 審閱（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、聚合待辦工作台（`task_todos_workbench`）、工作執行緒互動與封存喚回（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、語言與模型兜底（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`）及外部引擎與 SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`, `remote_access_gateway`, `remote_access_tailscale_serve`, `remote_access_streaming_and_attachments`, `remote_access_client_diagnostics`）。
 - **多引擎、OpenSSH 三模式與外部工作階段**：支援 **Antigravity**（`update_steps` 與自動喚回）、**Codex CLI** 與 **Claude Code**，統一「外部工作階段」中心（`#73`，`external_sessions_hub` / `claude-external-sessions.mjs`）唯讀探索並軟封存本機 `~/.codex/sessions` 與 `~/.claude/projects`。Claude OpenSSH（`claude-ssh.mjs`）提供 `stdin_review` 無磁碟打包（`claude-ssh-packer.mjs`，後續追問自動重打包 `reviewContext` 並嚴格依主機 `per-host` 序列執行）、`remote_mirror` 增量隔離鏡像（`claude-ssh-mirror.mjs`，支援層 A `mirrorExcludePatterns` + `.aptmirrorignore` 過濾、層 B `secretScanExemptPaths` 豁免、`mirrorContentSecretScanMode` 掃描開關與受控寫回流）及 `remote_workspace` 路徑對映。
-- **漂移監控與熱重載**：`lib/version-drift.mjs` 監控 `54` 個核心模組檔案，支援跨程序 MCP 執行快照比對、熱重啟待重載提醒及應用內 MCP 一鍵熱重載（`hot_reload_mcp`）。
+- **漂移監控與熱重載**：`lib/version-drift.mjs` 監控 `55` 個核心模組檔案，支援跨程序 MCP 執行快照比對、熱重啟待重載提醒及應用內 MCP 一鍵熱重載（`hot_reload_mcp`）。
 
 ### 3.x 與早期版本演進
 
@@ -165,7 +165,7 @@ apt/
 │   ├── tasks.mjs                           # 總控任務（tsk-NNN）、檔案與待辦工作台同步
 │   ├── transcript.mjs                      # 工作階段日誌解析、LRU 快取與時長遙測
 │   ├── updater.mjs                         # 雙渠道版本檢查、熱重載與快進更新器
-│   ├── version-drift.mjs                   # 54 檔案啟動指紋與跨程序漂移偵測器
+│   ├── version-drift.mjs                   # 55 檔案啟動指紋與跨程序漂移偵測器
 │   └── watchdog.mjs                        # 依專案獨立非阻塞背景看門狗巡檢
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 設定

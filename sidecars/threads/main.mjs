@@ -132,7 +132,7 @@ function resolvePluginRoot() {
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
-const SERVER_API_REVISION = 44;
+const SERVER_API_REVISION = 45;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -188,6 +188,7 @@ const SERVER_CAPABILITIES = [
   'remote_access_gateway',
   'remote_access_tailscale_serve',
   'remote_access_streaming_and_attachments',
+  'remote_access_client_diagnostics',
 ];
 
 export { SERVER_API_REVISION, SERVER_CAPABILITIES };

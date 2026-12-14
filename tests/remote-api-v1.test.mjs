@@ -960,7 +960,7 @@ test('Real checkLsOnline() probes GetCascadeModelConfigData with CSRF headers (H
   const pair = gateway.authStore.createPairingSession({
     hostName: 'Test-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const authRes = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'iPhone E2E' });
@@ -1229,7 +1229,7 @@ test('cancel_and_send invalidates probe cache on RUN_STATE_IDLE without 409 CANC
   const pair = gateway.authStore.createPairingSession({
     hostName: 'Test-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const authRes = gateway.authStore.redeemPairing({
@@ -1432,7 +1432,7 @@ test('thr-1038 P2-8/P2-9: checkLsOnline coalesces rejected/failing probes cleanl
   const pair = gateway.authStore.createPairingSession({
     hostName: 'Race-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const token = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'Race Client' }).token;
@@ -1501,7 +1501,7 @@ test('thr-1038 P2-8/P2-9: checkLsOnline coalesces rejected/failing probes cleanl
   });
   const addr2 = await gw2.start();
   t.after(() => gw2.stop());
-  const pair2 = gw2.authStore.createPairingSession({ hostName: 'SeqHost', origin: addr2.origin, apiRev: 44, role: 'control' });
+  const pair2 = gw2.authStore.createPairingSession({ hostName: 'SeqHost', origin: addr2.origin, apiRev: 45, role: 'control' });
   const hdr2 = { Authorization: `Bearer ${gw2.authStore.redeemPairing({ pairToken: pair2.pairToken, deviceName: 'SeqDev' }).token}`, 'X-APT-Remote-Client': 'ios' };
 
   const slowRead = callJson({ port: addr2.port, path: '/_r/api/v1/summary', headers: hdr2 });
@@ -1616,7 +1616,7 @@ test('tsk-091 Stream A: coordinator pendingUserMessages optimistic merge + disk 
   const pair = gateway.authStore.createPairingSession({
     hostName: 'Stamp-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const token = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'iOS Stamp' }).token;
@@ -2158,7 +2158,7 @@ test('tsk-091 Stream A: coordinatorPendingMessages bounded LRU (64 convs x 16 ms
   const pair = gateway.authStore.createPairingSession({
     hostName: 'LRU-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const token = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'iPhone LRU' }).token;
@@ -2425,7 +2425,7 @@ test('tsk-091 thr-1077 P0/P1/P2 fixes: unchanged control fields, consecutive ide
   const ctrlPair = gateway.authStore.createPairingSession({
     hostName: 'Fix-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const ctrlHeaders = {
@@ -2435,7 +2435,7 @@ test('tsk-091 thr-1077 P0/P1/P2 fixes: unchanged control fields, consecutive ide
   const roPair = gateway.authStore.createPairingSession({
     hostName: 'Fix-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'readonly',
   });
   const roHeaders = {
@@ -2942,7 +2942,7 @@ test('tsk-091 R2 fixes (thr-1084 / thr-1085): concurrent awaits + consumed TTL, 
   const pair = gateway.authStore.createPairingSession({
     hostName: 'R2-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const headers = {
@@ -3270,7 +3270,7 @@ test('tsk-091 R3 P2: sideThreads digest in coordinator stamp + unchanged omits s
   const pair = gateway.authStore.createPairingSession({
     hostName: 'R3-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const headers = {

@@ -907,7 +907,7 @@ test('Issue #39 Stage 1: MCP manage_tasks (all 7 actions), fail-closed isolation
     if (rel === 'plugin.json') continue;
     writeFileSync(join(fakePluginRoot, rel), '// stub\n', 'utf8');
   }
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 54);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/remote/file-stream.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-external-sessions.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror-pullback.mjs'));

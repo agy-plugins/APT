@@ -639,18 +639,18 @@ test('Static UI hygiene: rev 40, 50 caps, 41 drift files, symmetric I18N keys (2
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(app), false);
 
   // Contracts: rev 41, 51 capabilities, 41 drift files
-  assert.match(mainMjs, /const SERVER_API_REVISION = 44;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 44;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 45;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 45;/);
   const capsMatch = mainMjs.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 54);
+  assert.equal(capItems.length, 55);
   assert.ok(capItems.includes("'model_fallback_settings'"));
   assert.ok(capItems.includes("'ui_prefs_persistence'"));
   assert.ok(capItems.includes("'task_todos_workbench'"));
-  assert.equal(capItems[capItems.length - 1], "'remote_access_streaming_and_attachments'");
+  assert.equal(capItems[capItems.length - 1], "'remote_access_client_diagnostics'");
 
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 54);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/fallback.mjs'));
 
   // Trilingual I18N symmetry & 22 new fallback keys

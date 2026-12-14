@@ -762,7 +762,7 @@ test('/_r/api/v1/summary & /_r/api/v1/projects expose workspaceExists & stale ac
   const pair = gateway.authStore.createPairingSession({
     hostName: 'Test-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const token = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'iOS App' }).token;
@@ -954,7 +954,7 @@ test('/_r/api/v1/summary & /_r/api/v1/projects async health probe supports TTL c
   const pair = gateway.authStore.createPairingSession({
     hostName: 'Async-Host',
     origin: addr.origin,
-    apiRev: 44,
+    apiRev: 45,
     role: 'control',
   });
   const token = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'iOS App' }).token;
@@ -1122,7 +1122,7 @@ test('/_r/api/v1/summary & /_r/api/v1/projects async health probe supports TTL c
       },
     });
     const a = await gw.start();
-    const pairRes = gw.authStore.createPairingSession({ hostName: 'SpyHost', origin: a.origin, apiRev: 44, role: 'control' });
+    const pairRes = gw.authStore.createPairingSession({ hostName: 'SpyHost', origin: a.origin, apiRev: 45, role: 'control' });
     const tok = gw.authStore.redeemPairing({ pairToken: pairRes.pairToken, deviceName: 'SpyDev' }).token;
     const sumRes = await new Promise((resolvePromise, rejectPromise) => {
       const req = http.request({
@@ -1187,5 +1187,5 @@ test('static hygiene checks for modified modules and new test file', () => {
   assert.equal(/lib\/remote\//.test(topLines), false, 'main.mjs must have zero top-level static imports from lib/remote/*');
   const apiV1Src = readFileSync(join(REPO_ROOT, 'lib', 'remote', 'api-v1.mjs'), 'utf8');
   assert.equal(/\bstatSync\b|\brealpathSync\b/.test(apiV1Src), false, 'api-v1.mjs must not perform sync statSync/realpathSync');
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 54);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
 });
