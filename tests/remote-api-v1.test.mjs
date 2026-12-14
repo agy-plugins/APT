@@ -888,3 +888,190 @@ test('Red-team v1 hardening: P1-2 forceMode matrix, P2-3 idempotency sig conflic
   assert.equal(activeConflictRes.status, 409);
   assert.equal(activeConflictRes.json.code, 'IDEMPOTENCY_KEY_CONFLICT');
 });
+
+test('Real checkLsOnline() probes GetCascadeModelConfigData with CSRF headers (HTTP 200 online vs HTTP 501 / unreachable fallback)', async (t) => {
+  const { stateDir, projects } = setupV1Env(t, { projectCount: 1 });
+  const csrfToken = 'csrf-e2e-probe-token-9527';
+  let mockStatusCode = 200;
+  const mockRequests = [];
+
+  const mockLs = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      mockRequests.push({
+        method: req.method,
+        url: req.url,
+        headers: { ...req.headers },
+        raw,
+      });
+      res.setHeader('Content-Type', 'application/json');
+      if (
+        req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigData' &&
+        mockStatusCode === 200
+      ) {
+        res.statusCode = 200;
+        res.end(JSON.stringify({ clientModelConfigs: [] }));
+        return;
+      }
+      res.statusCode = mockStatusCode === 200 ? 501 : mockStatusCode;
+      res.end(JSON.stringify({ code: 'unimplemented', message: 'method not implemented' }));
+    });
+  });
+
+  await new Promise((resolvePromise) => {
+    mockLs.listen(0, '127.0.0.1', () => {
+      t.after(() => {
+        try {
+          mockLs.closeAllConnections?.();
+          mockLs.close();
+        } catch {
+          // Ignore close error
+        }
+      });
+      resolvePromise();
+    });
+  });
+  const mockPort = mockLs.address().port;
+
+  process.env.ANTIGRAVITY_LS_ADDRESS = `127.0.0.1:${mockPort}`;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = csrfToken;
+  resetLsEndpointCache();
+
+  // Omit probeLsOnline and resolveLsEndpoint to exercise the real checkLsOnline() -> connectPost() path
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  const pair = gateway.authStore.createPairingSession({
+    hostName: 'Test-Host',
+    origin: addr.origin,
+    apiRev: 43,
+    role: 'control',
+  });
+  const authRes = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'iPhone E2E' });
+  const authHeaders = { Authorization: `Bearer ${authRes.token}` };
+
+  // 1. Mock LS returns HTTP 200 -> /summary & /decisions report lsOnline: true and executable: true
+  const summaryOnline = await callJson({ port: addr.port, path: '/_r/api/v1/summary', headers: authHeaders });
+  assert.equal(summaryOnline.status, 200);
+  assert.equal(summaryOnline.json.lsOnline, true);
+
+  assert.equal(mockRequests.length, 1);
+  assert.equal(mockRequests[0].method, 'POST');
+  assert.equal(mockRequests[0].url, '/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigData');
+  assert.equal(mockRequests[0].headers['connect-protocol-version'], '1');
+  assert.equal(mockRequests[0].headers['x-antigravity-csrf-token'], csrfToken);
+  assert.equal(mockRequests[0].headers['x-codeium-csrf-token'], csrfToken);
+
+  const decOnline = await callJson({ port: addr.port, path: '/_r/api/v1/decisions', headers: authHeaders });
+  assert.equal(decOnline.status, 200);
+  assert.equal(decOnline.json.lsOnline, true);
+  assert.equal(decOnline.json.decisions.length, 1);
+  assert.equal(decOnline.json.decisions[0].canSendToCoordinator, true);
+  const approveOnline = decOnline.json.decisions[0].options.find((o) => o.id === 'opt-approve');
+  assert.ok(approveOnline);
+  assert.equal(approveOnline.action, 'send_coordinator');
+  assert.equal(approveOnline.requiresLsOnline, true);
+  assert.equal(approveOnline.executable, true);
+
+  // 2. Mock LS switches to HTTP 501 -> forced probe fails (503 LS_OFFLINE) & fallback degrades cleanly
+  mockStatusCode = 501;
+  const resolveOffline = await callJson({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/decisions/resolve',
+    headers: authHeaders,
+    body: { decisionId: 'dec-100', optionId: 'opt-approve' },
+  });
+  assert.equal(resolveOffline.status, 503);
+  assert.equal(resolveOffline.json.code, 'LS_OFFLINE');
+  assert.ok(mockRequests.length >= 2);
+  assert.equal(
+    mockRequests[mockRequests.length - 1].url,
+    '/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigData',
+  );
+  assert.equal(mockRequests[mockRequests.length - 1].headers['x-antigravity-csrf-token'], csrfToken);
+
+  const summaryOffline = await callJson({ port: addr.port, path: '/_r/api/v1/summary', headers: authHeaders });
+  assert.equal(summaryOffline.status, 200);
+  assert.equal(summaryOffline.json.lsOnline, false);
+
+  const decOffline = await callJson({ port: addr.port, path: '/_r/api/v1/decisions', headers: authHeaders });
+  assert.equal(decOffline.status, 200);
+  assert.equal(decOffline.json.lsOnline, false);
+  assert.equal(decOffline.json.decisions[0].canSendToCoordinator, false);
+  const approveOffline = decOffline.json.decisions[0].options.find((o) => o.id === 'opt-approve');
+  const dismissOffline = decOffline.json.decisions[0].options.find((o) => o.id === 'opt-dismiss');
+  assert.equal(approveOffline.executable, false);
+  assert.equal(dismissOffline.requiresLsOnline, false);
+  assert.equal(dismissOffline.executable, true);
+
+  await gateway.stop();
+
+  // 3. Cold-start gateway with HTTP 501 (without prior forced probe) -> lsOnline: false & executable: false
+  const gateway501 = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+  });
+  const addr501 = await gateway501.start();
+  t.after(() => gateway501.stop());
+
+  const summaryCold501 = await callJson({ port: addr501.port, path: '/_r/api/v1/summary', headers: authHeaders });
+  assert.equal(summaryCold501.status, 200);
+  assert.equal(summaryCold501.json.lsOnline, false);
+
+  const decCold501 = await callJson({ port: addr501.port, path: '/_r/api/v1/decisions', headers: authHeaders });
+  assert.equal(decCold501.status, 200);
+  assert.equal(decCold501.json.lsOnline, false);
+  assert.equal(decCold501.json.decisions[0].options.find((o) => o.id === 'opt-approve').executable, false);
+
+  await gateway501.stop();
+
+  // 4. Unreachable port fallback (closed Mock LS port) -> lsOnline: false & 503 LS_OFFLINE
+  await new Promise((resolveClose) => {
+    mockLs.closeAllConnections?.();
+    mockLs.close(() => resolveClose());
+  });
+  const gatewayClosed = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+  });
+  const addrClosed = await gatewayClosed.start();
+  t.after(() => gatewayClosed.stop());
+
+  const summaryUnreachable = await callJson({
+    port: addrClosed.port,
+    path: '/_r/api/v1/summary',
+    headers: authHeaders,
+  });
+  assert.equal(summaryUnreachable.status, 200);
+  assert.equal(summaryUnreachable.json.lsOnline, false);
+
+  const dispatchAgyUnreachable = await callJson({
+    port: addrClosed.port,
+    method: 'POST',
+    path: '/_r/api/v1/dispatch',
+    headers: authHeaders,
+    body: {
+      coordinatorId: projects[0].coordId,
+      title: 'Unreachable LS Dispatch',
+      taskPrompt: 'Should fail closed with 503',
+      engine: 'antigravity',
+    },
+  });
+  assert.equal(dispatchAgyUnreachable.status, 503);
+  assert.equal(dispatchAgyUnreachable.json.code, 'LS_OFFLINE');
+});

@@ -141,7 +141,7 @@ function startTrackedMockLs(t) {
         );
         return;
       }
-      if (rpcName === 'GetCommandModelConfigs') {
+      if (rpcName === 'GetCascadeModelConfigData') {
         res.end(JSON.stringify({ clientModelConfigs: [] }));
         return;
       }

@@ -86,7 +86,7 @@ function startMockLs(t) {
         res.end(JSON.stringify({ workspaceUris: [] }));
         return;
       }
-      if (p.endsWith('/GetCommandModelConfigs')) {
+      if (p.endsWith('/GetCascadeModelConfigData')) {
         res.end(
           JSON.stringify({
             clientModelConfigs: [
