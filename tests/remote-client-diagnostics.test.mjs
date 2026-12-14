@@ -38,7 +38,7 @@ import {
   scrubDiagnosticString,
   SENSITIVE_META_KEYS,
 } from '../lib/remote/client-diagnostics.mjs';
-import { createRemoteGateway } from '../lib/remote/gateway.mjs';
+import { createRemoteGateway, SlidingWindowRateLimiter } from '../lib/remote/gateway.mjs';
 import { createRemoteAuthStore } from '../lib/remote/auth.mjs';
 import { isSensitiveSegment } from '../lib/remote/file-stream.mjs';
 
@@ -1235,4 +1235,390 @@ test('8. 4-step post-write rotation: >7d expiry, >30 files count cap, >8MB byte 
     assert.equal(Boolean(lstatSync(symTmp)), true, 'Symlink .tmp-* must not be deleted by rotation');
   }
   assert.equal(readFileSync(outsideTarget, 'utf8'), 'keep-me');
+});
+
+test('9. R1 security & scrubbing fixes: route authority/underscore IDs, non-meta URL scrubbing, regex hardening, audit scalar guard & sanitized 500', async (t) => {
+  // [P1-1] sanitizeRouteTemplate strips protocol-relative, multi-slash & UNC authorities + underscore inline IDs
+  const routeCases = [
+    {
+      input: '//secret.ts.net/api/tasks/tsk-123',
+      mustNotContain: ['secret.ts.net', 'tsk-123'],
+      expected: '/api/tasks/:id',
+    },
+    {
+      input: 'https:///secret.ts.net/api/tasks/thr-456',
+      mustNotContain: ['secret.ts.net', 'thr-456'],
+      expected: '/api/tasks/:id',
+    },
+    {
+      input: 'https:\\\\secret.ts.net\\api\\tasks\\dec-789',
+      mustNotContain: ['secret.ts.net', '\\', 'dec-789'],
+      expected: '/api/tasks/:id',
+    },
+    {
+      input: '\\\\corp-fs\\share\\sub\\file',
+      mustNotContain: ['corp-fs', '\\'],
+      expected: '/share/sub/file',
+    },
+    {
+      input: 'file:///Users/alice/repo/src',
+      mustNotContain: ['Users', 'alice'],
+    },
+    {
+      input: '/_r/api/v1/devices/dev_0123456789abcdef/pairs/pair_550e8400-e29b-41d4-a716-446655440000/nodes/node_thr-1100/tasks/task_tsk-090/decisions/ref_dec-428',
+      mustNotContain: ['0123456789abcdef', '550e8400', 'thr-1100', 'tsk-090', 'dec-428'],
+      expected: '/_r/api/v1/devices/dev_:id/pairs/pair_:id/nodes/node_:id/tasks/task_:id/decisions/ref_:id',
+    },
+  ];
+  for (const rc of routeCases) {
+    const res = sanitizeRouteTemplate(rc.input);
+    for (const forbidden of rc.mustNotContain) {
+      assert.equal(res.value.includes(forbidden), false, `Route "${res.value}" leaked "${forbidden}"`);
+    }
+    if (rc.expected !== undefined) {
+      assert.equal(res.value, rc.expected);
+    }
+  }
+
+  // [P2-1] Regex hardening: PKCS#8 PRIVATE KEY, trailing =/== Base64, trailing - tokens, Windows c:/users/...
+  const pkcs8 = scrubDiagnosticString(
+    '-----BEGIN PRIVATE KEY----- MIIEvAIBADANBgkqhkiG9w0BAQEF',
+    { allowFreeTextRules: true, maxLen: 128 },
+  );
+  assert.equal(pkcs8.value.includes('BEGIN PRIVATE KEY'), false);
+  assert.equal(pkcs8.value.includes('[REDACTED_KEY]'), true);
+
+  const b64Pad1 = scrubDiagnosticString(`hdr ${'A'.repeat(50)}= end`, { allowFreeTextRules: true, maxLen: 128 });
+  assert.equal(b64Pad1.value, 'hdr [REDACTED_BLOB] end');
+
+  const b64Pad2 = scrubDiagnosticString(`hdr ${'B'.repeat(50)}== end`, { allowFreeTextRules: true, maxLen: 128 });
+  assert.equal(b64Pad2.value, 'hdr [REDACTED_BLOB] end');
+
+  const dashToken = scrubDiagnosticString('bearer=aptr_abcDEF0123_- next', { allowFreeTextRules: true, maxLen: 128 });
+  assert.equal(dashToken.value, 'bearer=[REDACTED_TOKEN] next');
+
+  const dashProvider = scrubDiagnosticString('key=sk-proj-1234567890abcdef_- next', { allowFreeTextRules: true, maxLen: 128 });
+  assert.equal(dashProvider.value, 'key=[REDACTED_SECRET] next');
+
+  const winForwardPath = scrubDiagnosticString('open c:/users/alice/Documents/notes.txt failed', {
+    allowFreeTextRules: true,
+    maxLen: 128,
+  });
+  assert.equal(winForwardPath.value.includes('alice'), false);
+  assert.equal(winForwardPath.value, 'open [REDACTED_PATH]/Documents/notes.txt failed');
+
+  const winLowerBackslash = scrubDiagnosticString('open C:\\users\\Bob\\Desktop\\notes.txt failed', {
+    allowFreeTextRules: true,
+    maxLen: 128,
+  });
+  assert.equal(winLowerBackslash.value.includes('Bob'), false);
+  assert.equal(winLowerBackslash.value, 'open [REDACTED_PATH]\\Desktop\\notes.txt failed');
+
+  // [P1-2] Non-meta strings enforce URL_RE while preserving valid long underscore event identifiers;
+  // malformed event converges strictly to 'unknown' (never '_' concatenation).
+  const longValidEvent = 'coordinator_task_dossier_background_refresh_failed';
+  assert.equal(longValidEvent.length, 50);
+  const nonMetaScrubRes = normalizeAndScrubDiagnosticsPayload(
+    makeValidPayload({
+      client: {
+        platform: 'ios',
+        appVersion: '1.0+https://build.corp.internal/123',
+        buildNumber: '220',
+        osVersion: '26.5',
+        deviceModelFamily: 'iPhone@https://device.ts.net/foo',
+        locale: 'zh-Hans',
+        isDebug: false,
+        bundleId: 'com.apt.remote',
+      },
+      hostSummary: {
+        hostHash: 'h_a1b2c3d4e5f6',
+        originScheme: 'https',
+        isLoopbackOrigin: false,
+        role: 'control',
+        connectionStatus: 'https://100.64.0.1:8443/fail',
+        lsOnline: false,
+        apiRevision: 45,
+        consecutiveFailures: 1,
+        inCooldown: false,
+        inUnreachableBackoff: false,
+        lastLatencyMs: 0,
+        lastErrorCode: 'https://secret.example.com/v1/err',
+        projectCount: 1,
+        activeThreadCount: 1,
+      },
+      events: [
+        {
+          seq: 1,
+          level: 'error',
+          category: 'network',
+          event: longValidEvent,
+          errorCode: 'ERR https://secret.ts.net/connect',
+        },
+        {
+          seq: 2,
+          level: 'warn',
+          category: 'sync',
+          event: 'bad$event name/with/slashes!https://leak.ts.net/a',
+          errorCode: 'ok',
+        },
+      ],
+    }),
+  );
+  assert.equal(nonMetaScrubRes.ok, true);
+  assert.equal(nonMetaScrubRes.payload.client.appVersion.includes('build.corp.internal'), false);
+  assert.equal(nonMetaScrubRes.payload.client.deviceModelFamily.includes('device.ts.net'), false);
+  assert.equal(nonMetaScrubRes.payload.hostSummary.connectionStatus.includes('100.64.0.1'), false);
+  assert.equal(nonMetaScrubRes.payload.hostSummary.lastErrorCode.includes('secret.example.com'), false);
+  assert.equal(nonMetaScrubRes.payload.events[0].event, longValidEvent);
+  assert.equal(nonMetaScrubRes.payload.events[0].errorCode.includes('secret.ts.net'), false);
+  assert.equal(nonMetaScrubRes.payload.events[0].errorCode.includes('[REDACTED_URL]'), true);
+  assert.equal(nonMetaScrubRes.payload.events[1].event, 'unknown');
+  assert.ok(nonMetaScrubRes.droppedUnknownFields >= 1);
+  assert.ok(nonMetaScrubRes.scrubbedCount >= 5);
+
+  // [P1-3] Gateway audit scalar guard (toString/valueOf objects must yield 400 + audit.jsonl, never 500)
+  // AND top-level 500 error must never leak internal err.message
+  const env = makeTempEnv(t, 'apt-diag-p13-');
+  const gateway = createRemoteGateway({
+    stateDir: env.stateDir,
+    getStateDb: () => env.db,
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+  });
+  const addr = await gateway.start();
+  env.registerStop(() => gateway.stop());
+
+  const pairCtrl = gateway.authStore.createPairingSession({
+    hostName: 'GuardHost',
+    origin: addr.origin,
+    apiRev: 45,
+    role: 'control',
+  });
+  const ctrlBearer = gateway.authStore.redeemPairing({
+    pairToken: pairCtrl.pairToken,
+    deviceName: 'iPhone Guard',
+    platform: 'ios',
+  });
+  const ctrlHeaders = {
+    Authorization: `Bearer ${ctrlBearer.token}`,
+    'X-APT-Remote-Client': 'ios',
+    'Content-Type': 'application/json',
+  };
+  const pairRo = gateway.authStore.createPairingSession({
+    hostName: 'GuardHost',
+    origin: addr.origin,
+    apiRev: 45,
+    role: 'readonly',
+  });
+  const roBearer = gateway.authStore.redeemPairing({
+    pairToken: pairRo.pairToken,
+    deviceName: 'iPad Guard RO',
+    platform: 'ios',
+  });
+
+  const rObjCoordDiag = await httpRawRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/diagnostics/client-logs',
+    headers: ctrlHeaders,
+    body: JSON.stringify({
+      schemaVersion: 1,
+      coordinatorId: { toString: 1, valueOf: 1 },
+      threadId: { toString: 1 },
+    }),
+  });
+  assert.equal(rObjCoordDiag.status, 400);
+  assert.equal(rObjCoordDiag.json.code, 'invalid_diagnostics_schema');
+
+  const rObjAuditProbe = await httpRawRequest({
+    port: addr.port,
+    method: 'POST',
+    path: '/_r/api/v1/unknown-audit-probe',
+    headers: ctrlHeaders,
+    body: JSON.stringify({
+      coordinatorId: { toString: 1, valueOf: 1 },
+      scopeKey: { toString: 1, valueOf: 1 },
+      decisionId: { toString: 1, valueOf: 1 },
+      threadId: { toString: 1, valueOf: 1 },
+      taskId: { toString: 1, valueOf: 1 },
+    }),
+  });
+  assert.equal(rObjAuditProbe.status, 404);
+
+  const auditPath = join(env.stateDir, 'apt-remote', 'audit.jsonl');
+  const auditLines = readFileSync(auditPath, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  const diagFailAudit = auditLines.find((r) => r.action === 'diagnostics/client-logs' && r.status === 400);
+  const probeFailAudit = auditLines.find((r) => r.action === 'unknown-audit-probe' && r.status === 404);
+  assert.ok(diagFailAudit, 'Malformed diagnostics body with {toString:1} must still write audit.jsonl');
+  assert.equal(diagFailAudit.targetId, '');
+  assert.ok(probeFailAudit, 'Non-diagnostics route with {toString:1} body fields must extract scalar audit safely and write audit.jsonl');
+  assert.equal(probeFailAudit.targetId, '');
+
+  // Top-level 500 sanitized error message (fault injection via apiV1Deps.saveClientDiagnosticsReport throwing)
+  const env500 = makeTempEnv(t, 'apt-diag-500-', { withDb: false });
+  const gw500 = createRemoteGateway({
+    stateDir: env500.stateDir,
+    getStateDb: () => null,
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      saveClientDiagnosticsReport: () => {
+        throw new Error('SECRET_INTERNAL_TRACE_C:\\Users\\Alice\\vault.key');
+      },
+    },
+  });
+  const addr500 = await gw500.start();
+  env500.registerStop(() => gw500.stop());
+  const pair500 = gw500.authStore.createPairingSession({
+    hostName: 'Err500Host',
+    origin: addr500.origin,
+    apiRev: 45,
+    role: 'control',
+  });
+  const bearer500 = gw500.authStore.redeemPairing({
+    pairToken: pair500.pairToken,
+    deviceName: 'iPhone 500',
+    platform: 'ios',
+  });
+  const r500 = await httpRawRequest({
+    port: addr500.port,
+    method: 'POST',
+    path: '/_r/api/v1/diagnostics/client-logs',
+    headers: {
+      Authorization: `Bearer ${bearer500.token}`,
+      'X-APT-Remote-Client': 'ios',
+      'Content-Type': 'application/json',
+    },
+    body: makeValidPayload(),
+  });
+  assert.equal(r500.status, 500);
+  assert.equal(r500.json.error, 'Internal remote gateway error.');
+  assert.equal(r500.text.includes('SECRET_INTERNAL_TRACE'), false);
+  assert.equal(r500.text.includes('Alice'), false);
+});
+
+test('10. R1 performance, anti-DoS & disk I/O fixes: 190KB pre-cap, >8 meta short-circuit, anchored tmp cap & dead-key rate limiter reclamation', () => {
+  // [P1-1] 190 KB single fields in scrubDiagnosticString / sanitizeRouteTemplate / meta pre-cap fast path
+  const hugeBlob = 'a'.repeat(190 * 1024);
+  const tBlob0 = performance.now();
+  const hugeBlobRes = scrubDiagnosticString(hugeBlob, { allowFreeTextRules: true, maxLen: 128 });
+  const tBlobMs = performance.now() - tBlob0;
+  assert.equal(hugeBlobRes.value, '[REDACTED_BLOB]');
+  assert.equal(hugeBlobRes.truncatedCount, 1);
+  assert.equal(hugeBlobRes.scrubbedCount, 1);
+  assert.ok(tBlobMs < 50, `190KB blob scrub exceeded 50ms: ${tBlobMs.toFixed(1)}ms`);
+
+  const hugeWords = 'hello world '.repeat(16_000);
+  const tScrub0 = performance.now();
+  const hugeScrub = scrubDiagnosticString(hugeWords, { allowFreeTextRules: true, maxLen: 128 });
+  const tScrubMs = performance.now() - tScrub0;
+  assert.equal(hugeScrub.value.length, 128);
+  assert.equal(hugeScrub.truncatedCount, 1);
+  assert.ok(tScrubMs < 50, `190KB string scrub exceeded 50ms: ${tScrubMs.toFixed(1)}ms`);
+
+  const hugeRoute = 'a/'.repeat(95_000);
+  const tRoute0 = performance.now();
+  const hugeRouteRes = sanitizeRouteTemplate(hugeRoute);
+  const tRouteMs = performance.now() - tRoute0;
+  assert.ok(hugeRouteRes.value.length <= 96);
+  assert.equal(hugeRouteRes.truncatedCount, 1);
+  assert.ok(tRouteMs < 50, `190KB route scrub exceeded 50ms: ${tRouteMs.toFixed(1)}ms`);
+
+  const overflowingMeta = {};
+  for (let i = 0; i < 8; i++) {
+    overflowingMeta[`keep_${i}`] = `v_${i}`;
+  }
+  for (let i = 0; i < 200; i++) {
+    overflowingMeta[`extra_${i}`] = 'Bearer sk-test-1234567890abcdef '.repeat(25);
+  }
+  const tMeta0 = performance.now();
+  const metaPayloadRes = normalizeAndScrubDiagnosticsPayload(
+    makeValidPayload({
+      events: [
+        {
+          seq: 1,
+          level: 'info',
+          category: 'network',
+          event: 'meta_overflow_perf',
+          meta: overflowingMeta,
+        },
+      ],
+    }),
+  );
+  const tMetaMs = performance.now() - tMeta0;
+  assert.equal(metaPayloadRes.ok, true);
+  assert.equal(Object.keys(metaPayloadRes.payload.events[0].meta).length, 8);
+  assert.equal(metaPayloadRes.droppedUnknownFields, 200);
+  assert.equal(metaPayloadRes.scrubbedCount, 0, 'Skipped keys after MAX_META_KEYS must short-circuit before regex scrub');
+  assert.ok(tMetaMs < 50, `208-key meta short-circuit exceeded 50ms: ${tMetaMs.toFixed(1)}ms`);
+
+  // [P1-2] & [P2-2] Unrelated files untouched (0 lstat namespace leakage) + anchored diag_*.json.tmp-* cap (<= 64)
+  const tempRoot = mkdtempSync(join(tmpdir(), 'apt-diag-rot-io-'));
+  try {
+    const stateDir = join(tempRoot, 'state');
+    mkdirSync(stateDir, { recursive: true });
+    const dirInfo1 = ensureSafeClientDiagnosticsDir(stateDir);
+    const dirInfo2 = ensureSafeClientDiagnosticsDir(stateDir);
+    assert.deepEqual(dirInfo1, dirInfo2);
+    const realLogsDir = dirInfo1.realLogsDir;
+
+    const unrelated = ['note.txt', 'other.tmp-123', 'README.md', 'diag_not_a_tmp.json.bak'];
+    for (const name of unrelated) {
+      writeFileSync(join(realLogsDir, name), 'keep-unrelated', 'utf8');
+      utimesSync(join(realLogsDir, name), new Date(0), new Date(0));
+    }
+
+    const nowMs = Date.UTC(2026, 11, 15, 1, 0, 0);
+    const staleDate = new Date(nowMs - 10 * 60 * 1000);
+    for (let i = 0; i < 70; i++) {
+      const hex = i.toString(16).padStart(12, '0');
+      const tmpName = `diag_20261201T000000Z_${hex}.json.tmp-${i}-deadbeef`;
+      const fullTmp = join(realLogsDir, tmpName);
+      writeFileSync(fullTmp, 'stale-tmp', 'utf8');
+      utimesSync(fullTmp, staleDate, staleDate);
+    }
+
+    const rotatedFirst = rotateClientDiagnosticsFiles(realLogsDir, { nowMs });
+    assert.equal(rotatedFirst, 0, 'Report rotation counter excludes auxiliary .tmp-* cleanup');
+
+    const afterFirst = readdirSync(realLogsDir);
+    for (const name of unrelated) {
+      assert.equal(afterFirst.includes(name), true, `Unrelated file ${name} must never be deleted`);
+      assert.equal(readFileSync(join(realLogsDir, name), 'utf8'), 'keep-unrelated');
+    }
+    const remainingTmps = afterFirst.filter((n) => n.startsWith('diag_') && n.includes('.tmp-'));
+    assert.equal(remainingTmps.length, 6, 'Stale .tmp-* cleanup must cap at 64 entries per rotation pass (70 - 64 = 6 left)');
+
+    const rotatedSecond = rotateClientDiagnosticsFiles(realLogsDir, { nowMs });
+    assert.equal(rotatedSecond, 0);
+    const afterSecond = readdirSync(realLogsDir);
+    assert.equal(afterSecond.filter((n) => n.startsWith('diag_') && n.includes('.tmp-')).length, 0);
+    for (const name of unrelated) {
+      assert.equal(afterSecond.includes(name), true);
+    }
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 30 });
+  }
+
+  // [P2-1] SlidingWindowRateLimiter reclaims expired dead keys before FIFO-evicting active keys
+  const limiter = new SlidingWindowRateLimiter({ windowMs: 5000, maxEntries: 64 });
+  limiter.record('live-hot', 1000);
+  for (let i = 0; i < 63; i++) {
+    limiter.record(`dead-${i}`, 1000);
+  }
+  limiter.record('live-hot', 4000); // Active timestamp [4000] survives at 6500 (cutoff=1500)
+  limiter.record('new-active', 6500); // Triggers dead-key reclamation instead of evicting Map head 'live-hot'
+
+  const livePeek = limiter.peek('live-hot', 1, 6500);
+  assert.equal(livePeek.allowed, false, 'Active key live-hot must not be evicted while expired dead keys exist');
+  const liveAfter = limiter.check('live-hot', 1, 6500);
+  assert.equal(liveAfter.allowed, false, 'Active key live-hot must retain its hit count');
+  const deadAfter = limiter.peek('dead-0', 1, 6500);
+  assert.equal(deadAfter.allowed, true);
+  assert.equal(limiter.check('new-active', 1, 6500).allowed, false);
 });
