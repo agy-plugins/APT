@@ -73,6 +73,7 @@ public enum DiagnosticScrubber {
     public static let maxRouteTemplateLength = 96
     public static let maxEventNameLength = 64
     public static let maxErrorCodeLength = 64
+    public static let maxRegexScanLength = 1024
 
     // 双端一致的 O(n) 线性无 ReDoS 正则预编译规则集（第 1..11 条；第 12 条见 normalizeControlAndANSI）
     private static let compiledRules: [CompiledRule] = [
@@ -251,7 +252,11 @@ public enum DiagnosticScrubber {
         maxLength: Int? = nil,
         redactURLsAndBlobs: Bool = true
     ) -> DiagnosticScrubResult {
-        let (normalized, normCount) = normalizeControlAndANSI(raw)
+        let scanLimit = maxRegexScanLength
+        let wasPreTruncated = raw.count > scanLimit
+        let scanInput = wasPreTruncated ? String(raw.prefix(scanLimit)) : raw
+
+        let (normalized, normCount) = normalizeControlAndANSI(scanInput)
         var current = normalized
         var totalScrubbed = normCount
 
@@ -272,7 +277,7 @@ public enum DiagnosticScrubber {
             }
         }
 
-        var truncated = false
+        var truncated = wasPreTruncated
         if let maxLength, maxLength >= 0, current.count > maxLength {
             current = String(current.prefix(maxLength))
             truncated = true
@@ -287,7 +292,11 @@ public enum DiagnosticScrubber {
 
     public static func normalizeRouteTemplate(_ rawRoute: String) -> String {
         var path = rawRoute.trimmingCharacters(in: .whitespacesAndNewlines)
-        if path.lowercased().hasPrefix("http://") || path.lowercased().hasPrefix("https://") {
+        if path.hasPrefix("//") {
+            path = "https:" + path
+        }
+        let lowerPath = path.lowercased()
+        if lowerPath.hasPrefix("http://") || lowerPath.hasPrefix("https://") {
             if let url = URL(string: path),
                let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
                 path = comps.path

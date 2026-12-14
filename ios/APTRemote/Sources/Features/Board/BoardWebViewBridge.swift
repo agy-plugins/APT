@@ -370,8 +370,6 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
 
     private func handleFetch(_ env: BridgeMessageEnvelope) async -> (Any?, String?) {
         let bodyData = env.fetchBody.flatMap { $0.data(using: .utf8) }
-        let routeTemplate = DiagnosticScrubber.normalizeRouteTemplate(env.fetchURL)
-        let upperMethod = env.fetchMethod.uppercased()
         do {
             let resp = try await client.proxyRawRequest(
                 host: host,
@@ -382,18 +380,6 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
             )
             if resp.status == 401 {
                 onUnauthorized(host.id)
-            }
-            if resp.status >= 400 {
-                diagnosticsStore.record(
-                    level: resp.status == 429 || resp.status == 503 ? .warn : .error,
-                    category: .webview,
-                    event: "bridge_fetch_http_error",
-                    routeTemplate: routeTemplate,
-                    method: upperMethod,
-                    httpStatus: resp.status,
-                    errorCode: "http_\(resp.status)",
-                    hostOrigin: expectedOrigin.absoluteString
-                )
             }
             let reply: [String: Any] = [
                 "status": resp.status,
@@ -407,15 +393,6 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
             if case .unauthorized = err {
                 onUnauthorized(host.id)
             }
-            diagnosticsStore.record(
-                level: .error,
-                category: .webview,
-                event: "bridge_fetch_failed",
-                routeTemplate: routeTemplate,
-                method: upperMethod,
-                errorCode: err.diagnosticCode,
-                hostOrigin: expectedOrigin.absoluteString
-            )
             let errBody = try? JSONSerialization.data(withJSONObject: [
                 "ok": false,
                 "errorCode": "bridge_fetch_error",
@@ -430,17 +407,6 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
                 "isBase64": true,
             ], nil)
         } catch {
-            if !(error is CancellationError) {
-                diagnosticsStore.record(
-                    level: .error,
-                    category: .webview,
-                    event: "bridge_fetch_failed",
-                    routeTemplate: routeTemplate,
-                    method: upperMethod,
-                    errorCode: "bridge_unexpected_error",
-                    hostOrigin: expectedOrigin.absoluteString
-                )
-            }
             return (nil, error.localizedDescription)
         }
     }

@@ -13,10 +13,14 @@ public final class HostDiagnosticsController {
     public private(set) var rateLimitMessage: String?
     public private(set) var uploadErrorMessage: String?
     public private(set) var transientFeedback: String?
+    public private(set) var uploadSuccessCount: Int = 0
 
     private let diagnosticsStore: ClientDiagnosticsStore
     private let exportBaseDirectory: URL
     private let pasteboardWriter: @MainActor (String) -> Void
+    private var exportTask: Task<Void, Never>?
+    private var exportGeneration: Int = 0
+    private var isDisappeared: Bool = false
 
     public init(
         diagnosticsStore: ClientDiagnosticsStore = .shared,
@@ -38,32 +42,68 @@ public final class HostDiagnosticsController {
         )
     }
 
+    public func markAppeared() {
+        isDisappeared = false
+    }
+
     public func refreshState(host: HostProfile, store: MultiHostStore) async {
         ringStats = await diagnosticsStore.snapshotStats()
         await prepareExportFile(host: host, store: store)
     }
 
     public func prepareExportFile(host: HostProfile, store: MultiHostStore) async {
-        let previousURL = exportFileURL
+        guard !isDisappeared else { return }
+        exportTask?.cancel()
+        exportGeneration += 1
+        let myGen = exportGeneration
         let summary = store.makeDiagnosticHostSummary(for: host)
-        do {
-            let url = try await diagnosticsStore.writeTemporaryExportFile(
-                hostSummary: summary,
-                baseDirectory: exportBaseDirectory
-            )
-            exportFileURL = url
-            if let previousURL, previousURL != url {
-                ClientDiagnosticsStore.cleanupTemporaryExportFiles(fileURL: previousURL)
+        let storeRef = diagnosticsStore
+        let baseDir = exportBaseDirectory
+
+        let task = Task { [weak self] in
+            do {
+                let url = try await storeRef.writeTemporaryExportFile(
+                    hostSummary: summary,
+                    baseDirectory: baseDir
+                )
+                guard let self else {
+                    Task.detached(priority: .utility) {
+                        ClientDiagnosticsStore.cleanupTemporaryExportFiles(fileURL: url, baseDirectory: baseDir)
+                    }
+                    return
+                }
+                if Task.isCancelled || self.isDisappeared || self.exportGeneration != myGen {
+                    Task.detached(priority: .utility) {
+                        ClientDiagnosticsStore.cleanupTemporaryExportFiles(fileURL: url, baseDirectory: baseDir)
+                    }
+                    return
+                }
+                let previousURL = self.exportFileURL
+                self.exportFileURL = url
+                if let previousURL, previousURL != url {
+                    Task.detached(priority: .utility) {
+                        ClientDiagnosticsStore.cleanupTemporaryExportFiles(fileURL: previousURL, baseDirectory: baseDir)
+                    }
+                }
+            } catch {
+                // 临时文件创建失败时保留可用摘要复制兜底
             }
-        } catch {
-            // 临时文件创建失败时保留可用摘要复制兜底
         }
+        exportTask = task
+        await task.value
     }
 
-    public func cleanupExportFiles() {
-        let currentURL = exportFileURL
+    @discardableResult
+    public func cleanupExportFiles() -> Task<Void, Never> {
+        isDisappeared = true
+        exportGeneration += 1
+        exportTask?.cancel()
+        exportTask = nil
         exportFileURL = nil
-        ClientDiagnosticsStore.cleanupTemporaryExportFiles(fileURL: currentURL, baseDirectory: exportBaseDirectory)
+        let baseDir = exportBaseDirectory
+        return Task.detached(priority: .utility) {
+            ClientDiagnosticsStore.cleanupTemporaryExportFiles(fileURL: nil, baseDirectory: baseDir)
+        }
     }
 
     public func uploadDiagnostics(host: HostProfile, store: MultiHostStore) async {
@@ -105,6 +145,7 @@ public final class HostDiagnosticsController {
 
             let durationMs = Self.elapsedMs(since: startedAt)
             uploadReceipt = response
+            uploadSuccessCount += 1
             await diagnosticsStore.recordAndWait(
                 level: .info,
                 category: .network,
@@ -148,18 +189,20 @@ public final class HostDiagnosticsController {
                 errorCode: err.diagnosticCode,
                 hostOrigin: host.origin
             )
-            ringStats = await diagnosticsStore.snapshotStats()
+            await refreshState(host: host, store: store)
 
             if err.isUnsupportedEndpoint404 {
                 let rev = store.snapshotsByHostId[host.id]?.apiRevision ?? host.apiRevision
-                let baseMsg = err.friendlyV2FeatureMessage(featureName: "一键上报脱敏诊断日志", apiRevision: rev)
-                legacy404Message = "\(baseMsg) 需桌面端插件 rev >= 45，您可使用下方「导出脱敏 JSON」或「复制脱敏摘要」离线导出。"
+                let baseMsg = Self.trimTrailingSentencePunctuation(
+                    err.friendlyV2FeatureMessage(featureName: "一键上报脱敏诊断日志", apiRevision: rev)
+                )
+                legacy404Message = "\(baseMsg)；需桌面端插件 rev >= 45，您可使用下方「导出脱敏 JSON」或「复制脱敏摘要」离线导出。"
             } else if case .rateLimited(let retryAfterSec, _) = err {
-                rateLimitMessage = "诊断上报触发独立限流，请等待 \(retryAfterSec) 秒后再试（不影响正常会话轮询，仍可使用下方离线导出）。"
+                rateLimitMessage = "诊断上报触发独立限流，请等待 \(retryAfterSec) 秒后再试；不影响正常会话轮询，仍可使用下方离线导出。"
             } else if case .unauthorized = err {
                 uploadErrorMessage = "当前宿主机授权已失效，无法直传上报；您仍可使用下方「导出脱敏 JSON」或「复制脱敏摘要」离线导出。"
             } else {
-                uploadErrorMessage = "\(err.localizedDescription)（仍可使用下方离线导出兜底）"
+                uploadErrorMessage = Self.appendOfflineFallbackHint(err.localizedDescription)
             }
         } catch {
             let durationMs = Self.elapsedMs(since: startedAt)
@@ -173,8 +216,8 @@ public final class HostDiagnosticsController {
                 errorCode: "diagnostics_upload_error",
                 hostOrigin: host.origin
             )
-            ringStats = await diagnosticsStore.snapshotStats()
-            uploadErrorMessage = "\(error.localizedDescription)（仍可使用下方离线导出兜底）"
+            await refreshState(host: host, store: store)
+            uploadErrorMessage = Self.appendOfflineFallbackHint(error.localizedDescription)
         }
     }
 
@@ -202,6 +245,19 @@ public final class HostDiagnosticsController {
 
     public func clearTransientFeedback() {
         transientFeedback = nil
+    }
+
+    private static func trimTrailingSentencePunctuation(_ text: String) -> String {
+        let trimSet = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "。；;."))
+        return text.trimmingCharacters(in: trimSet)
+    }
+
+    private static func appendOfflineFallbackHint(_ rawMessage: String) -> String {
+        let base = trimTrailingSentencePunctuation(rawMessage)
+        if base.isEmpty {
+            return "仍可使用下方离线导出兜底。"
+        }
+        return "\(base)；仍可使用下方离线导出兜底。"
     }
 
     private static func elapsedMs(since startedAt: ContinuousClock.Instant) -> Int {
@@ -381,10 +437,12 @@ public struct HostDetailSheet: View {
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
+                    .accessibilityLabel("刷新设备与诊断状态")
                 }
             }
             .task {
                 renameText = host.name
+                diagnosticsController.markAppeared()
                 async let devTask: Void = loadDevices()
                 async let diagTask: Void = diagnosticsController.refreshState(host: host, store: store)
                 _ = await (devTask, diagTask)
@@ -433,6 +491,7 @@ public struct HostDetailSheet: View {
                     }
                     Spacer(minLength: 6)
                     APTStatusPill("仅元数据", tone: .neutral)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
                 Text("仅含脱敏网络与状态元数据，不含对话正文、附件或访问令牌")
@@ -519,16 +578,18 @@ public struct HostDetailSheet: View {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(theme.ok.opacity(0.32), lineWidth: 0.75)
                     )
+                    .transition(.opacity)
                 }
 
                 if let legacy404 = diagnosticsController.legacy404Message {
                     diagnosticsInlineNoticeCard(
                         icon: "arrow.up.circle.fill",
-                        title: "桌面端插件版本较低",
+                        title: "宿主机暂不支持在线上报",
                         message: legacy404,
                         accent: theme.warn,
                         background: theme.warnSoft
                     )
+                    .transition(.opacity)
                 }
 
                 if let rateLimitMsg = diagnosticsController.rateLimitMessage {
@@ -539,6 +600,7 @@ public struct HostDetailSheet: View {
                         accent: theme.warn,
                         background: theme.warnSoft
                     )
+                    .transition(.opacity)
                 }
 
                 if let uploadErr = diagnosticsController.uploadErrorMessage {
@@ -549,6 +611,7 @@ public struct HostDetailSheet: View {
                         accent: theme.danger,
                         background: theme.dangerSoft
                     )
+                    .transition(.opacity)
                 }
 
                 if let feedback = diagnosticsController.transientFeedback {
@@ -563,6 +626,7 @@ public struct HostDetailSheet: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(Capsule(style: .continuous).fill(theme.okSoft))
+                    .transition(.opacity)
                     .task(id: feedback) {
                         try? await Task.sleep(for: .seconds(1.8))
                         guard !Task.isCancelled else { return }
@@ -625,8 +689,20 @@ public struct HostDetailSheet: View {
                 }
             }
             .padding(.vertical, 4)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: diagnosticsFeedbackAnimationKey)
+            .sensoryFeedback(.success, trigger: diagnosticsController.uploadSuccessCount)
         }
         .listRowBackground(theme.card)
+    }
+
+    private var diagnosticsFeedbackAnimationKey: String {
+        [
+            diagnosticsController.uploadReceipt?.reportId ?? "",
+            diagnosticsController.legacy404Message ?? "",
+            diagnosticsController.rateLimitMessage ?? "",
+            diagnosticsController.uploadErrorMessage ?? "",
+            diagnosticsController.transientFeedback ?? "",
+        ].joined(separator: "|")
     }
 
     private func diagnosticsSecondaryButtonLabel(
@@ -636,7 +712,10 @@ public struct HostDetailSheet: View {
     ) -> some View {
         Label(title, systemImage: systemImage)
             .font(.system(size: 13, weight: .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.88)
             .foregroundStyle(foreground)
+            .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)

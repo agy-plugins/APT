@@ -446,7 +446,6 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
         streamConfig.timeoutIntervalForRequest = effectiveTimeout
         let transfer = BoundedStreamTransferBox(maxBytes: maxBytes, configuration: streamConfig)
         let startedAt = ContinuousClock.now
-        let hostHash = DiagnosticScrubber.hostHash(for: streamURL.absoluteString)
 
         let (data, response): (Data, URLResponse)
         do {
@@ -466,7 +465,7 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 method: "GET",
                 durationMs: Self.elapsedMilliseconds(since: startedAt),
                 errorCode: aptErr.diagnosticCode,
-                hostHash: hostHash
+                hostOrigin: host.origin
             )
             throw aptErr
         } catch is CancellationError {
@@ -485,7 +484,7 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                     method: "GET",
                     durationMs: durationMs,
                     errorCode: "timeout",
-                    hostHash: hostHash
+                    hostOrigin: host.origin
                 )
                 throw APTRemoteError.timeout(seconds: Int(effectiveTimeout))
             }
@@ -497,7 +496,7 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 method: "GET",
                 durationMs: durationMs,
                 errorCode: "url_err_\(urlErr.code.rawValue)",
-                hostHash: hostHash
+                hostOrigin: host.origin
             )
             throw APTRemoteError.transport(urlErr.localizedDescription)
         } catch {
@@ -509,7 +508,7 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 method: "GET",
                 durationMs: Self.elapsedMilliseconds(since: startedAt),
                 errorCode: "transport_error",
-                hostHash: hostHash
+                hostOrigin: host.origin
             )
             throw APTRemoteError.transport(error.localizedDescription)
         }
@@ -524,7 +523,7 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 method: "GET",
                 durationMs: durationMs,
                 errorCode: "non_http_response",
-                hostHash: hostHash
+                hostOrigin: host.origin
             )
             throw APTRemoteError.transport("非 HTTP 响应")
         }
@@ -538,7 +537,7 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 httpStatus: http.statusCode,
                 durationMs: durationMs,
                 errorCode: "redirect_forbidden",
-                hostHash: hostHash
+                hostOrigin: host.origin
             )
             throw APTRemoteError.forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截")
         }
@@ -553,7 +552,7 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 httpStatus: http.statusCode,
                 durationMs: durationMs,
                 errorCode: mapped.diagnosticCode,
-                hostHash: hostHash
+                hostOrigin: host.origin
             )
             throw mapped
         }
@@ -567,7 +566,7 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 httpStatus: 413,
                 durationMs: durationMs,
                 errorCode: "stream_too_large",
-                hostHash: hostHash
+                hostOrigin: host.origin
             )
             throw APTRemoteError.serverError(
                 statusCode: 413,
@@ -585,7 +584,7 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 method: "GET",
                 httpStatus: http.statusCode,
                 durationMs: durationMs,
-                hostHash: hostHash,
+                hostOrigin: host.origin,
                 meta: ["bytes": .int(data.count)]
             )
         }
@@ -683,8 +682,6 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
         }
 
         let startedAt = ContinuousClock.now
-        let routeTemplate = DiagnosticScrubber.normalizeRouteTemplate(relativePathAndQuery)
-        let hostHash = DiagnosticScrubber.hostHash(for: originURL.absoluteString)
         let (data, response): (Data, URLResponse)
         do {
             (data, response) = try await performDataRequest(req, timeoutSeconds: requestTimeoutSec)
@@ -695,11 +692,11 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 level: .error,
                 category: .network,
                 event: "bridge_proxy_error",
-                routeTemplate: routeTemplate,
+                routeTemplate: relativePathAndQuery,
                 method: upperMethod,
                 durationMs: Self.elapsedMilliseconds(since: startedAt),
                 errorCode: aptErr.diagnosticCode,
-                hostHash: hostHash
+                hostOrigin: originURL.absoluteString
             )
             throw aptErr
         }
@@ -709,11 +706,11 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 level: .error,
                 category: .network,
                 event: "bridge_proxy_invalid_response",
-                routeTemplate: routeTemplate,
+                routeTemplate: relativePathAndQuery,
                 method: upperMethod,
                 durationMs: durationMs,
                 errorCode: "non_http_response",
-                hostHash: hostHash
+                hostOrigin: originURL.absoluteString
             )
             throw APTRemoteError.transport("非 HTTP 响应")
         }
@@ -723,12 +720,12 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 level: .error,
                 category: .network,
                 event: "bridge_proxy_redirect_blocked",
-                routeTemplate: routeTemplate,
+                routeTemplate: relativePathAndQuery,
                 method: upperMethod,
                 httpStatus: status,
                 durationMs: durationMs,
                 errorCode: "redirect_forbidden",
-                hostHash: hostHash
+                hostOrigin: originURL.absoluteString
             )
             throw APTRemoteError.forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截")
         }
@@ -739,23 +736,23 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 level: level,
                 category: cat,
                 event: "bridge_proxy_http_error",
-                routeTemplate: routeTemplate,
+                routeTemplate: relativePathAndQuery,
                 method: upperMethod,
                 httpStatus: status,
                 durationMs: durationMs,
                 errorCode: "http_\(status)",
-                hostHash: hostHash
+                hostOrigin: originURL.absoluteString
             )
         } else if durationMs >= 1500 {
             diagnosticsStore.record(
                 level: .warn,
                 category: .network,
                 event: "bridge_proxy_slow",
-                routeTemplate: routeTemplate,
+                routeTemplate: relativePathAndQuery,
                 method: upperMethod,
                 httpStatus: status,
                 durationMs: durationMs,
-                hostHash: hostHash
+                hostOrigin: originURL.absoluteString
             )
         }
         var respHeaders: [String: String] = [:]
@@ -874,8 +871,6 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
 
         let shouldRecord = recordDiagnostics && path != "/_r/api/v1/diagnostics/client-logs"
         let startedAt = ContinuousClock.now
-        let routeTemplate = shouldRecord ? DiagnosticScrubber.normalizeRouteTemplate(path) : ""
-        let hostHash = shouldRecord ? DiagnosticScrubber.hostHash(for: originURL.absoluteString) : ""
 
         let (data, response): (Data, URLResponse)
         do {
@@ -897,11 +892,11 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                     level: level,
                     category: .network,
                     event: eventName,
-                    routeTemplate: routeTemplate,
+                    routeTemplate: path,
                     method: method,
                     durationMs: Self.elapsedMilliseconds(since: startedAt),
                     errorCode: aptErr.diagnosticCode,
-                    hostHash: hostHash
+                    hostOrigin: originURL.absoluteString
                 )
             }
             throw aptErr
@@ -914,11 +909,11 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                     level: .error,
                     category: .network,
                     event: "http_invalid_response",
-                    routeTemplate: routeTemplate,
+                    routeTemplate: path,
                     method: method,
                     durationMs: durationMs,
                     errorCode: "non_http_response",
-                    hostHash: hostHash
+                    hostOrigin: originURL.absoluteString
                 )
             }
             throw APTRemoteError.transport("非 HTTP 响应")
@@ -930,12 +925,12 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                     level: .error,
                     category: .network,
                     event: "http_redirect_blocked",
-                    routeTemplate: routeTemplate,
+                    routeTemplate: path,
                     method: method,
                     httpStatus: http.statusCode,
                     durationMs: durationMs,
                     errorCode: "redirect_forbidden",
-                    hostHash: hostHash
+                    hostOrigin: originURL.absoluteString
                 )
             }
             throw APTRemoteError.forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截")
@@ -949,11 +944,11 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                         level: .warn,
                         category: .network,
                         event: "http_slow_request",
-                        routeTemplate: routeTemplate,
+                        routeTemplate: path,
                         method: method,
                         httpStatus: http.statusCode,
                         durationMs: durationMs,
-                        hostHash: hostHash
+                        hostOrigin: originURL.absoluteString
                     )
                 }
                 return decoded
@@ -963,12 +958,12 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                         level: .error,
                         category: .network,
                         event: "http_decode_failed",
-                        routeTemplate: routeTemplate,
+                        routeTemplate: path,
                         method: method,
                         httpStatus: http.statusCode,
                         durationMs: durationMs,
                         errorCode: "decoding_failed",
-                        hostHash: hostHash
+                        hostOrigin: originURL.absoluteString
                     )
                 }
                 throw APTRemoteError.decodingFailed("\(path): \(error.localizedDescription)")
@@ -984,12 +979,12 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 level: level,
                 category: cat,
                 event: "http_error_status",
-                routeTemplate: routeTemplate,
+                routeTemplate: path,
                 method: method,
                 httpStatus: status,
                 durationMs: durationMs,
                 errorCode: mappedError.diagnosticCode,
-                hostHash: hostHash
+                hostOrigin: originURL.absoluteString
             )
         }
         throw mappedError

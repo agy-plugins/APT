@@ -337,6 +337,15 @@ private struct HostFileStreamDetailView: View {
                 if let img = UIImage(data: data) {
                     self.loadedImage = img
                 } else {
+                    ClientDiagnosticsStore.shared.record(
+                        level: .warn,
+                        category: .stream,
+                        event: "file_stream_image_decode_failed",
+                        routeTemplate: "/_r/api/v1/files/stream",
+                        errorCode: "image_decode_failed",
+                        hostOrigin: host.origin,
+                        meta: ["fileCategory": .string(categoryTag), "bytes": .int(data.count)]
+                    )
                     self.errorMessage = "无法解码图片数据（格式不受支持或文件为空）。"
                 }
             case .pdf:
@@ -361,34 +370,9 @@ private struct HostFileStreamDetailView: View {
         } catch is CancellationError {
             return
         } catch let err as APTRemoteError {
-            let elapsed = startedAt.duration(to: .now)
-            let durationMs = max(0, Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000))
-            ClientDiagnosticsStore.shared.record(
-                level: .error,
-                category: .stream,
-                event: "file_stream_failed",
-                routeTemplate: "/_r/api/v1/files/stream",
-                method: "GET",
-                durationMs: durationMs,
-                errorCode: err.diagnosticCode,
-                hostOrigin: host.origin,
-                meta: ["fileCategory": .string(categoryTag)]
-            )
+            // 传输层 fetchStreamFileData 已单层记录失败原因，避免双写重复刷爆缓冲
             self.errorMessage = err.friendlyV2FeatureMessage(featureName: "实时文件串流", apiRevision: host.apiRevision)
         } catch {
-            let elapsed = startedAt.duration(to: .now)
-            let durationMs = max(0, Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000))
-            ClientDiagnosticsStore.shared.record(
-                level: .error,
-                category: .stream,
-                event: "file_stream_failed",
-                routeTemplate: "/_r/api/v1/files/stream",
-                method: "GET",
-                durationMs: durationMs,
-                errorCode: "stream_error",
-                hostOrigin: host.origin,
-                meta: ["fileCategory": .string(categoryTag)]
-            )
             self.errorMessage = error.localizedDescription
         }
     }

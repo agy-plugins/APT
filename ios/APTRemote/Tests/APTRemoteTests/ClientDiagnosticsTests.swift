@@ -73,6 +73,41 @@ final class ClientDiagnosticsTests: XCTestCase {
         XCTAssertLessThan(byteStats.bufferedEvents, 20)
         XCTAssertGreaterThan(byteStats.evictedByBytes, 0)
         XCTAssertEqual(byteEvents.last?.event, "slow_req_20")
+
+        // 1.4 单条超大事件早拦截：绝不清空既有合法历史
+        let guardStore = ClientDiagnosticsStore(maxEvents: 50, maxBytes: 500, enableOSLog: false)
+        _ = await guardStore.recordAndWait(level: .info, category: .polling, event: "keep_1")
+        _ = await guardStore.recordAndWait(level: .info, category: .polling, event: "keep_2")
+        let keptBefore = await guardStore.snapshotEvents()
+        XCTAssertEqual(keptBefore.count, 2)
+        let rejectedGiant = await guardStore.recordAndWait(
+            level: .error,
+            category: .network,
+            event: "giant_event",
+            meta: [
+                "k1": .string(String(repeating: "a", count: 120)),
+                "k2": .string(String(repeating: "b", count: 120)),
+                "k3": .string(String(repeating: "c", count: 120)),
+                "k4": .string(String(repeating: "d", count: 120)),
+            ]
+        )
+        XCTAssertNil(rejectedGiant)
+        let keptAfter = await guardStore.snapshotEvents()
+        XCTAssertEqual(keptAfter.map(\.event), ["keep_1", "keep_2"])
+        let guardStats = await guardStore.snapshotStats()
+        XCTAssertEqual(guardStats.evictedByBytes, 1)
+
+        // 1.5 游标环形淘汰跨越 compact 阈值（> 420 次写入，容量 300）保持严格单调与精确计数
+        let compactStore = ClientDiagnosticsStore(maxEvents: 300, maxBytes: 256 * 1024, enableOSLog: false)
+        for i in 1...420 {
+            _ = await compactStore.recordAndWait(level: .info, category: .polling, event: "ring_\(i)")
+        }
+        let compactStats = await compactStore.snapshotStats()
+        let compactEvents = await compactStore.snapshotEvents()
+        XCTAssertEqual(compactStats.bufferedEvents, 300)
+        XCTAssertEqual(compactStats.evictedByCount, 120)
+        XCTAssertEqual(compactEvents.first?.seq, 121)
+        XCTAssertEqual(compactEvents.last?.seq, 420)
     }
 
     // MARK: - 2. 12 条线性正则、29 个敏感 meta 键名、hostHash 与 routeTemplate 归一化
@@ -113,11 +148,22 @@ final class ClientDiagnosticsTests: XCTestCase {
             XCTAssertGreaterThan(res.scrubbedCount, 0)
         }
 
-        // 第 12 条：ANSI 转义、控制字符转空格、\u{00B7} 转 -
+        // 第 12 条：ANSI 转义、控制字符转空格、\u{00B7} 转 -；超大文本先预截断扫描窗再脱敏
         let dirtyRule12 = "\u{001B}[31merr\u{001B}[0m\tline\nnext\u{00B7}end"
         let cleanRule12 = DiagnosticScrubber.scrubText(dirtyRule12)
         XCTAssertEqual(cleanRule12.text, "err line next-end")
         XCTAssertGreaterThan(cleanRule12.scrubbedCount, 0)
+
+        let hugeText = "aptr_secret_head_123456 " + String(repeating: "x", count: 4000)
+        let hugeScrubbed = DiagnosticScrubber.scrubText(hugeText, maxLength: 128)
+        XCTAssertTrue(hugeScrubbed.truncated)
+        XCTAssertTrue(hugeScrubbed.text.contains("[REDACTED_TOKEN]"))
+        XCTAssertFalse(hugeScrubbed.text.contains("aptr_secret_head"))
+        XCTAssertLessThanOrEqual(hugeScrubbed.text.count, 128)
+
+        let hugeNoMax = DiagnosticScrubber.scrubText(hugeText, maxLength: nil)
+        XCTAssertTrue(hugeNoMax.truncated)
+        XCTAssertLessThanOrEqual(hugeNoMax.text.count, DiagnosticScrubber.maxRegexScanLength)
 
         // 2.3 验证全部 29 个敏感 meta 键名黑名单（大小写不敏感）+ 8 键上限 + 非有限 Double 丢弃 + 128 字符截断
         XCTAssertEqual(DiagnosticScrubber.sensitiveMetaKeys.count, 29)
@@ -176,6 +222,14 @@ final class ClientDiagnosticsTests: XCTestCase {
             route1,
             "/_r/api/v1/threads/:id/tasks/:id/decisions/:id/hosts/:id/blob/:id"
         )
+
+        // 2.5 协议相对路径 //authority/path 必须剥离 authority，绝不保留域名/端口
+        let protoRelativeRoute = DiagnosticScrubber.normalizeRouteTemplate(
+            "//evil.example.com:8443/_r/api/v1/threads/thr-1101?token=secret123#frag"
+        )
+        XCTAssertEqual(protoRelativeRoute, "/_r/api/v1/threads/:id")
+        XCTAssertFalse(protoRelativeRoute.contains("evil.example.com"))
+        XCTAssertEqual(DiagnosticScrubber.normalizeRouteTemplate("//evil.example.com"), "/")
     }
 
     // MARK: - 3. DiagnosticClientInfo 隐私合规 & 双端契约 JSON 编解码一致性
@@ -225,13 +279,13 @@ final class ClientDiagnosticsTests: XCTestCase {
         XCTAssertEqual(decodedResp.fileName, "\(serverReportId).json")
     }
 
-    // MARK: - 4. 超 192 KB 自动尾部裁剪
+    // MARK: - 4. 超 192 KB 自动尾部裁剪（含均匀载荷、偏态大小事件、空数组与单条超大边界）
 
     func testEncodeBoundedPayloadAutoTrimsOldestEventsUnder192KB() async throws {
-        let store = ClientDiagnosticsStore(maxEvents: 300, maxBytes: 128 * 1024, enableOSLog: false)
-        // 每条事件含 ~850 B 有效负载（300 条 JSON 编码总计 > 256 KB，超过 192 KB 上限）
+        // 4.1 均匀大容量载荷（使用 512 KB / 600 条容量以确保原始载荷确切 > 192 KB）
+        let store = ClientDiagnosticsStore(maxEvents: 600, maxBytes: 512 * 1024, enableOSLog: false)
         let paddingText = String(repeating: "m", count: 120)
-        for i in 1...300 {
+        for i in 1...320 {
             _ = await store.recordAndWait(
                 level: .info,
                 category: .network,
@@ -259,14 +313,110 @@ final class ClientDiagnosticsTests: XCTestCase {
             request: rawPayload,
             maxBodyBytes: ClientDiagnosticsStore.maxUploadBodyBytes
         )
+        let trimmedCount = rawPayload.events.count - boundedPayload.events.count
+        XCTAssertGreaterThan(trimmedCount, 0)
         XCTAssertLessThanOrEqual(boundedData.count, ClientDiagnosticsStore.maxUploadBodyBytes)
-        XCTAssertLessThan(boundedPayload.events.count, rawPayload.events.count)
         XCTAssertGreaterThan(boundedPayload.events.count, 50)
-        // 保留最新尾部事件，淘汰最旧头部事件
-        XCTAssertEqual(boundedPayload.events.last?.seq, 300)
-        XCTAssertGreaterThan(boundedPayload.events.first?.seq ?? 0, 1)
+        XCTAssertEqual(boundedPayload.events.last?.seq, 320)
+        XCTAssertEqual(boundedPayload.events.first?.seq, trimmedCount + 1)
         XCTAssertEqual(boundedPayload.ringStats?.bufferedEvents, boundedPayload.events.count)
-        XCTAssertGreaterThan(boundedPayload.ringStats?.evictedByBytes ?? 0, 0)
+        XCTAssertEqual(boundedPayload.ringStats?.evictedByBytes, trimmedCount)
+
+        // 4.2 偏态大小事件（前小后大 + 含特殊字符）严格收敛到 <= 192 KB 并保留最新尾部
+        let skewedStore = ClientDiagnosticsStore(maxEvents: 600, maxBytes: 512 * 1024, enableOSLog: false)
+        for i in 1...180 {
+            _ = await skewedStore.recordAndWait(level: .debug, category: .polling, event: "tiny_\(i)")
+        }
+        let escapedPad = String(repeating: "\"\\", count: 60)
+        for i in 181...380 {
+            _ = await skewedStore.recordAndWait(
+                level: .warn,
+                category: .chat,
+                event: "heavy_\(i)",
+                meta: [
+                    "a": .string(escapedPad),
+                    "b": .string(escapedPad),
+                    "c": .string(escapedPad),
+                    "d": .string(escapedPad),
+                    "e": .string(escapedPad),
+                    "f": .string(escapedPad),
+                ]
+            )
+        }
+        let skewedRaw = await skewedStore.buildUploadPayload(trigger: .manual)
+        let skewedRawEncoded = try JSONEncoder().encode(skewedRaw)
+        XCTAssertGreaterThan(skewedRawEncoded.count, ClientDiagnosticsStore.maxUploadBodyBytes)
+
+        let (skewedBounded, skewedData) = try ClientDiagnosticsStore.encodeBoundedPayload(
+            request: skewedRaw,
+            maxBodyBytes: ClientDiagnosticsStore.maxUploadBodyBytes
+        )
+        XCTAssertLessThanOrEqual(skewedData.count, ClientDiagnosticsStore.maxUploadBodyBytes)
+        XCTAssertGreaterThan(skewedRaw.events.count - skewedBounded.events.count, 0)
+        XCTAssertEqual(skewedBounded.events.last?.seq, 380)
+
+        // 4.3 空数组边界
+        let emptyPayload = ClientDiagnosticsUploadPayload(
+            generatedAt: "2026-12-15T00:00:00Z",
+            trigger: .manual,
+            client: DiagnosticClientInfo.current(),
+            ringStats: DiagnosticRingStats(
+                capacityEvents: 300,
+                capacityBytes: 128 * 1024,
+                bufferedEvents: 0,
+                bufferedBytes: 0,
+                totalRecorded: 0,
+                evictedByCount: 0,
+                evictedByBytes: 0,
+                clientScrubbedCount: 0
+            ),
+            events: []
+        )
+        let (emptyRes, emptyData) = try ClientDiagnosticsStore.encodeBoundedPayload(
+            request: emptyPayload,
+            maxBodyBytes: ClientDiagnosticsStore.maxUploadBodyBytes
+        )
+        XCTAssertTrue(emptyRes.events.isEmpty)
+        XCTAssertLessThanOrEqual(emptyData.count, ClientDiagnosticsStore.maxUploadBodyBytes)
+
+        // 4.4 单条超大事件边界：若单条事件加信封即超过预算，安全收敛为空数组不越界
+        let oversizedSingleEvent = DiagnosticEvent(
+            seq: 1,
+            ts: "2026-12-15T00:00:00Z",
+            level: .error,
+            category: .network,
+            event: "oversized_single",
+            meta: [
+                "m1": .string(String(repeating: "x", count: 128)),
+                "m2": .string(String(repeating: "y", count: 128)),
+                "m3": .string(String(repeating: "z", count: 128)),
+                "m4": .string(String(repeating: "w", count: 128)),
+            ]
+        )
+        let tightPayload = ClientDiagnosticsUploadPayload(
+            generatedAt: "2026-12-15T00:00:00Z",
+            trigger: .manual,
+            client: DiagnosticClientInfo.current(),
+            ringStats: DiagnosticRingStats(
+                capacityEvents: 300,
+                capacityBytes: 128 * 1024,
+                bufferedEvents: 1,
+                bufferedBytes: 700,
+                totalRecorded: 1,
+                evictedByCount: 0,
+                evictedByBytes: 0,
+                clientScrubbedCount: 0
+            ),
+            events: [oversizedSingleEvent]
+        )
+        let (tightBounded, tightData) = try ClientDiagnosticsStore.encodeBoundedPayload(
+            request: tightPayload,
+            maxBodyBytes: 800
+        )
+        XCTAssertTrue(tightBounded.events.isEmpty)
+        XCTAssertEqual(tightBounded.ringStats?.bufferedEvents, 0)
+        XCTAssertEqual(tightBounded.ringStats?.evictedByBytes, 1)
+        XCTAssertLessThanOrEqual(tightData.count, 800)
     }
 
     // MARK: - 5. URLProtocol 验证上传头/零 Query/201 解码及防递归/静默快请求
@@ -407,7 +557,7 @@ final class ClientDiagnosticsTests: XCTestCase {
             ]
         )
 
-        // 6.1 老宿主 404 降级：提示升级桌面插件 rev >= 45 并引导离线导出
+        // 6.1 老宿主 404 降级：提示升级桌面插件 rev >= 45、引导离线导出，且失败事件立刻写入离线导出 .json
         client.uploadDiagnosticsHandler = { _, _ in
             throw APTRemoteError.serverError(statusCode: 404, code: "not_found", message: "Not Found", envelope: nil)
         }
@@ -416,6 +566,10 @@ final class ClientDiagnosticsTests: XCTestCase {
         XCTAssertTrue(legacy404Msg.contains("一键上报脱敏诊断日志"))
         XCTAssertTrue(legacy404Msg.contains("升级桌面端 APT 插件"))
         XCTAssertTrue(legacy404Msg.contains("rev >= 45"))
+        XCTAssertFalse(legacy404Msg.contains("）（"))
+        let postFailureExportURL = try XCTUnwrap(controller.exportFileURL)
+        let postFailureExportText = try String(contentsOf: postFailureExportURL, encoding: .utf8)
+        XCTAssertTrue(postFailureExportText.contains("diagnostics_upload_failed"))
 
         // 6.2 诊断 429 独立限流：仅在 Sheet 内联提示，绝不写入 MultiHostStore 宿主冷却态
         client.uploadDiagnosticsHandler = { _, _ in
@@ -428,6 +582,15 @@ final class ClientDiagnosticsTests: XCTestCase {
         XCTAssertEqual(store.cooldownRemainingSeconds(for: host.id), 0)
         XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .lsOffline)
         XCTAssertNotEqual(store.snapshotsByHostId[host.id]?.status, .rateLimited)
+
+        // 超时失败文案拼接归一化：无相邻双括号 ）（
+        client.uploadDiagnosticsHandler = { _, _ in
+            throw APTRemoteError.timeout(seconds: 12)
+        }
+        await controller.uploadDiagnostics(host: host, store: store)
+        let timeoutErrMsg = try XCTUnwrap(controller.uploadErrorMessage)
+        XCTAssertFalse(timeoutErrMsg.contains("）（"))
+        XCTAssertTrue(timeoutErrMsg.contains("；仍可使用下方离线导出兜底"))
 
         // 6.3 413 payload_too_large 自动更紧预算裁剪尾部后单次重试成功
         for i in 1...80 {
@@ -462,7 +625,7 @@ final class ClientDiagnosticsTests: XCTestCase {
         XCTAssertEqual(attemptCount.get(), 2)
         XCTAssertEqual(controller.uploadReceipt?.reportId, "diag_20261215T002000Z_112233445566")
 
-        // 6.4 离线临时 .json 文件导出（完全脱敏）+ 复制脱敏摘要 + 清空缓冲 + cleanupExportFiles 清理
+        // 6.4 离线临时 .json 文件导出（完全脱敏）+ 复制脱敏摘要 + 清空缓冲 + 归属前缀守卫 + 后台清理
         await controller.refreshState(host: host, store: store)
         let exportedURL = try XCTUnwrap(controller.exportFileURL)
         XCTAssertTrue(FileManager.default.fileExists(atPath: exportedURL.path))
@@ -473,21 +636,36 @@ final class ClientDiagnosticsTests: XCTestCase {
         XCTAssertFalse(exportedText.contains("work.tailnet.ts.net"))
         XCTAssertTrue(exportedText.contains(DiagnosticScrubber.hostHash(for: host.origin)))
 
+        // 归属前缀护栏：禁止误删导出根目录之外的任意目录
+        let unrelatedDir = tempDir.appendingPathComponent("unrelated-keep", isDirectory: true)
+        try FileManager.default.createDirectory(at: unrelatedDir, withIntermediateDirectories: true)
+        let unrelatedFile = unrelatedDir.appendingPathComponent("keep.txt", isDirectory: false)
+        try Data("keep".utf8).write(to: unrelatedFile)
+        ClientDiagnosticsStore.cleanupTemporaryExportFiles(fileURL: unrelatedFile, baseDirectory: tempDir)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unrelatedFile.path))
+
         await controller.copyPlainTextSummary(host: host, store: store)
         let copiedSummary = try XCTUnwrap(copiedTextBox.get())
         XCTAssertTrue(copiedSummary.contains("APT Remote Diagnostics Summary"))
         XCTAssertFalse(copiedSummary.contains(secretToken))
         XCTAssertFalse(copiedSummary.contains("work.tailnet.ts.net"))
 
-        controller.cleanupExportFiles()
-        XCTAssertNil(controller.exportFileURL)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: exportedURL.path))
-
         await controller.clearBuffer(host: host, store: store)
         let finalStats = await diagStore.snapshotStats()
         XCTAssertEqual(finalStats.bufferedEvents, 0)
         XCTAssertEqual(controller.ringStats.bufferedEvents, 0)
-        controller.cleanupExportFiles()
+
+        let cleanupTask = controller.cleanupExportFiles()
+        await cleanupTask.value
+        XCTAssertNil(controller.exportFileURL)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: exportedURL.path))
+        let exportRoot = tempDir.appendingPathComponent(ClientDiagnosticsStore.exportSubdirectoryName, isDirectory: true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: exportRoot.path))
+
+        // onDisappear 后迟到的 prepareExportFile 不得再生成或写入 exportFileURL
+        await controller.prepareExportFile(host: host, store: store)
+        XCTAssertNil(controller.exportFileURL)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: exportRoot.path))
     }
 
     // MARK: - 7. 核心链路低开销埋点（聊天 / 看板桥接 / 网络慢请求与错误状态）且零敏感正文泄漏
@@ -582,5 +760,60 @@ final class ClientDiagnosticsTests: XCTestCase {
         XCTAssertFalse(encodedText.contains(secretBody))
         XCTAssertFalse(encodedText.contains("evil.example.com"))
         XCTAssertFalse(encodedText.contains("home.tailnet.ts.net"))
+
+        // 7.4 BoardWebViewBridge.handleFetch -> APTRemoteClient.proxyRawRequest 单层记录：
+        // 正常 <1500ms 200 零埋点，500 错误仅记 1 条（不双倍刷爆缓冲）
+        let bridgeStore = ClientDiagnosticsStore(enableOSLog: false)
+        let hostId = host.id
+        let vault = InMemoryTokenVault(initialTokens: [hostId: "aptr_bridge_test_token_1234567890123456"])
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StubURLProtocol.self]
+        let realClient = APTRemoteClient(
+            tokenVault: vault,
+            session: URLSession(configuration: cfg),
+            diagnosticsStore: bridgeStore
+        )
+        let liveBridge = BoardWebViewBridge(
+            host: host,
+            expectedOrigin: try XCTUnwrap(URL(string: host.origin)),
+            client: realClient,
+            diagnosticsStore: bridgeStore,
+            projectsProvider: { [] },
+            onUnauthorized: { _ in },
+            onToggleConversation: { _, _ in },
+            onAuxFileCopied: { _ in },
+            onOpenExternalURL: { _ in },
+            onBoardReady: {}
+        )
+        StubURLProtocol.handlerBox.set { req in
+            let status = req.url?.path.contains("fail") == true ? 500 : 200
+            let resp = HTTPURLResponse(url: req.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            return (resp, Data(##"{"ok":true}"##.utf8))
+        }
+        defer { StubURLProtocol.handlerBox.set(nil) }
+
+        let _ = await liveBridge.handleRawMessage(
+            body: ["type": "fetch", "payload": ["url": "/api/state", "method": "GET"]],
+            isMainFrame: true,
+            frameScheme: "https",
+            frameHost: "home.tailnet.ts.net",
+            framePort: 443
+        )
+        try await Task.sleep(for: .milliseconds(50))
+        let statsAfterOkProxy = await bridgeStore.snapshotStats()
+        XCTAssertEqual(statsAfterOkProxy.totalRecorded, 0)
+
+        let _ = await liveBridge.handleRawMessage(
+            body: ["type": "fetch", "payload": ["url": "/api/fail", "method": "GET"]],
+            isMainFrame: true,
+            frameScheme: "https",
+            frameHost: "home.tailnet.ts.net",
+            framePort: 443
+        )
+        try await Task.sleep(for: .milliseconds(60))
+        let eventsAfterFailProxy = await bridgeStore.snapshotEvents()
+        XCTAssertEqual(eventsAfterFailProxy.count, 1)
+        XCTAssertEqual(eventsAfterFailProxy.first?.event, "bridge_proxy_http_error")
+        XCTAssertEqual(eventsAfterFailProxy.first?.httpStatus, 500)
     }
 }
