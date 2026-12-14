@@ -181,8 +181,22 @@ test('ls-client fails closed on misspelled isolation env vars without valid over
     join(fakeHome, '.gemini', 'antigravity'),
   );
 
-  // 4. Subprocess verification with APT_FORBID_DEFAULT_HOST_STATE_DIR=0: getStateDir() fails closed and leaves fakeHome untouched
-  const sub = await runIsolatedSubprocess(
+  // 3b. Windows \\?\C:\... prefix normalization and real process.env case-insensitive lookup without Object.entries(process.env)
+  const lsClientSrc = readFileSync(join(REPO_ROOT, 'lib', 'ls-client.mjs'), 'utf8');
+  const lsClientNoComments = lsClientSrc.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  assert.match(lsClientNoComments, /env !== process\.env && process\.platform === 'win32'/);
+  assert.doesNotMatch(lsClientNoComments, /Object\.(?:entries|keys)\(process\.env\)/);
+  assert.doesNotMatch(lsClientNoComments, /assertNoMisspelledStateDirEnv[\s\S]{0,120}getAppDataDir\(/);
+  if (process.platform === 'win32') {
+    assert.equal(
+      getAppDataDir({ antigravity_app_data_dir: validAppData }, fakeHome),
+      validAppData,
+      'Custom mock env objects on win32 still resolve case-insensitively',
+    );
+  }
+
+  // 4. Guarded mode (APT_FORBID_DEFAULT_HOST_STATE_DIR=1): getStateDir() fails closed and leaves fakeHome untouched
+  const subGuarded = await runIsolatedSubprocess(
     `
     import { getStateDir } from ${JSON.stringify(LS_CLIENT_URL)};
     try {
@@ -196,16 +210,47 @@ test('ls-client fails closed on misspelled isolation env vars without valid over
     {
       tempRoot,
       extraEnv: {
+        APT_FORBID_DEFAULT_HOST_STATE_DIR: '1',
         HOME: fakeHome,
         USERPROFILE: fakeHome,
         ANTIGRAVITY_HOME: wrongTarget,
       },
     },
   );
-  assert.equal(sub.exitCode, 2);
-  assert.match(sub.stderr, /MISSPELLED_ISOLATION_ENV_VAR/);
-  assert.match(sub.stderr, /ANTIGRAVITY_HOME/);
+  assert.equal(subGuarded.exitCode, 2);
+  assert.match(subGuarded.stderr, /MISSPELLED_ISOLATION_ENV_VAR/);
+  assert.match(subGuarded.stderr, /ANTIGRAVITY_HOME/);
   assert.equal(existsSync(join(fakeHome, '.gemini')), false, 'Must not touch default host .gemini dir');
+
+  // 5. Production mode (NODE_TEST_CONTEXT cleared + APT_FORBID_DEFAULT_HOST_STATE_DIR=0) with ANTIGRAVITY_HOME:
+  //    MUST NOT throw and must warn at most ONCE to stderr while falling back cleanly.
+  const subProd = await runIsolatedSubprocess(
+    `
+    import assert from 'node:assert/strict';
+    import { getAppDataDir, getGeminiDir, getStateDir } from ${JSON.stringify(LS_CLIENT_URL)};
+    const d1 = getAppDataDir();
+    const d2 = getGeminiDir();
+    const s1 = getStateDir();
+    const s2 = getStateDir();
+    assert.equal(s1, s2);
+    process.stdout.write(JSON.stringify({ d1, d2, s1 }));
+    `,
+    {
+      tempRoot,
+      extraEnv: {
+        APT_FORBID_DEFAULT_HOST_STATE_DIR: '0',
+        HOME: fakeHome,
+        USERPROFILE: fakeHome,
+        ANTIGRAVITY_HOME: wrongTarget,
+      },
+    },
+  );
+  assert.equal(subProd.exitCode, 0, `Production startup must not abort; stderr=${subProd.stderr}`);
+  const prodOut = JSON.parse(subProd.stdout);
+  assert.equal(prodOut.s1, join(fakeHome, '.gemini', 'antigravity', 'apt'));
+  const warnMatches = subProd.stderr.match(/MISSPELLED_ISOLATION_ENV_VAR/g) || [];
+  assert.equal(warnMatches.length, 1, `Expected 1 deduplicated warning, got: ${subProd.stderr}`);
+  rmSync(join(fakeHome, '.gemini'), { recursive: true, force: true });
 });
 
 test('initCoordinator, dispatchThread, and manageTasks refuse os.tmpdir() workspaces on default host state dir unless opted in or isolated', async (t) => {
@@ -247,6 +292,18 @@ test('initCoordinator, dispatchThread, and manageTasks refuse os.tmpdir() worksp
         res.end(JSON.stringify({ conversation: { id: `conv-mock-${lsConvSeq}` } }));
         return;
       }
+      if (p.endsWith('/GetConversation')) {
+        res.end(
+          JSON.stringify({
+            conversation: {
+              id: 'conv-host-rebind-01',
+              annotations: { title: 'Rebind Target', tags: [] },
+              metadata: { projectId: '', environmentId: '' },
+            },
+          }),
+        );
+        return;
+      }
       if (p.endsWith('/GetAllCascadeTrajectories')) {
         res.end(JSON.stringify({ trajectorySummaries: {} }));
         return;
@@ -258,27 +315,33 @@ test('initCoordinator, dispatchThread, and manageTasks refuse os.tmpdir() worksp
   t.after(() => mockLs.close());
   const lsAddr = `127.0.0.1:${mockLs.address().port}`;
 
-  // 1. Pure path helper boundary checks
+  // 1. Pure path helper boundary checks (including Windows \\?\C:\... extended drive prefix & cache reset)
   assert.equal(isPathUnderOsTmpdir(tmpRepo, simTmp), true);
   assert.equal(isPathUnderOsTmpdir(simTmp, simTmp), true);
   assert.equal(isPathUnderOsTmpdir(pathToFileURL(tmpRepo).href, simTmp), true);
+  if (process.platform === 'win32') {
+    assert.equal(isPathUnderOsTmpdir(`\\\\?\\${tmpRepo}`, simTmp), true);
+    assert.equal(isPathUnderOsTmpdir(`\\\\?\\${siblingNonTmp}`, simTmp), false);
+  }
   assert.equal(isPathUnderOsTmpdir(siblingNonTmp, simTmp), false);
   assert.equal(isPathUnderOsTmpdir('project:11111111-2222-3333-4444-555555555555', simTmp), false);
   assert.equal(isPathUnderOsTmpdir('conv:11111111-2222-3333-4444-555555555555', simTmp), false);
 
-  // 2. Default host state dir + os.tmpdir() workspace -> blocked across initCoordinator, dispatchThread, manageTasks, executeTaskAction
+  // 2. Default host state dir + os.tmpdir() workspace -> blocked across initCoordinator, rebindCoordinator, dispatchThread, manageTasks, executeTaskAction
   const blockScript = `
     import assert from 'node:assert/strict';
     import { pathToFileURL } from 'node:url';
-    import { dispatchThread, executeTaskAction, initCoordinator, manageTasks } from ${JSON.stringify(STORE_URL)};
+    import { dispatchThread, executeTaskAction, executeTaskDossierAction, initCoordinator, manageTasks, rebindCoordinator } from ${JSON.stringify(STORE_URL)};
 
     const tmpRepo = ${JSON.stringify(tmpRepo)};
     const checks = [
       ['initCoordinator', () => initCoordinator({ workspacePath: tmpRepo, conversationId: 'conv-host-block-01' })],
       ['initCoordinator(file://)', () => initCoordinator({ workspacePath: pathToFileURL(tmpRepo).href, conversationId: 'conv-host-block-02' })],
+      ['rebindCoordinator', () => rebindCoordinator({ workspacePath: tmpRepo, newCoordinatorId: 'conv-host-rebind-01' })],
       ['dispatchThread', () => dispatchThread({ workspacePath: tmpRepo, coordinatorId: 'conv-host-block-01', title: 'W1', taskPrompt: 'Test prompt', createWorktree: false })],
       ['manageTasks(create)', () => manageTasks({ action: 'create', workspacePath: tmpRepo, title: 'Diag Task' })],
       ['executeTaskAction(task_create)', () => executeTaskAction({ action: 'task_create', workspacePath: tmpRepo, title: 'Diag Task' })],
+      ['executeTaskDossierAction(add_todo)', () => executeTaskDossierAction({ action: 'add_todo', workspacePath: tmpRepo, taskId: 'tsk-001', text: 'bad' })],
     ];
     for (const [label, fn] of checks) {
       await assert.rejects(
@@ -304,17 +367,25 @@ test('initCoordinator, dispatchThread, and manageTasks refuse os.tmpdir() worksp
   assert.match(blockedRes.stdout, /BLOCKED_ALL_OK/);
   assert.equal(existsSync(fakeHostDb), false, 'Blocked tmpdir writes must not create default host apt.db');
 
-  // 3. Opt-in escape APT_ALLOW_TMPDIR_IN_HOST_STATE=1 allows writing into host state dir
+  // 3. Opt-in escape APT_ALLOW_TMPDIR_IN_HOST_STATE=1 allows writing into host state dir (incl. task, dossier todo, rebind)
   const optInScript = `
     import assert from 'node:assert/strict';
     import { closeStoreDb } from ${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'lib', 'db.mjs')).href)};
-    import { dispatchThread, initCoordinator, manageTasks } from ${JSON.stringify(STORE_URL)};
+    import { dispatchThread, executeTaskDossierAction, initCoordinator, manageTasks, rebindCoordinator } from ${JSON.stringify(STORE_URL)};
 
     const tmpRepo = ${JSON.stringify(tmpRepo)};
     const coord = await initCoordinator({ workspacePath: tmpRepo, conversationId: 'conv-host-optin-01' });
     assert.equal(coord.conversationId, 'conv-host-optin-01');
     const created = await manageTasks({ action: 'create', workspacePath: tmpRepo, coordinatorId: 'conv-host-optin-01', title: 'OptIn Task' });
     assert.equal(created.ok, true);
+    const todoAdded = await executeTaskDossierAction({
+      action: 'add_todo',
+      workspacePath: tmpRepo,
+      coordinatorId: 'conv-host-optin-01',
+      taskId: 'tsk-001',
+      text: 'Cleanup target todo',
+    });
+    assert.equal(todoAdded.ok, true);
     const thr = await dispatchThread({
       workspacePath: tmpRepo,
       coordinatorId: 'conv-host-optin-01',
@@ -324,6 +395,20 @@ test('initCoordinator, dispatchThread, and manageTasks refuse os.tmpdir() worksp
       engine: 'antigravity',
     });
     assert.ok(thr.threadId);
+    const linked = await manageTasks({
+      action: 'link_thread',
+      workspacePath: tmpRepo,
+      coordinatorId: 'conv-host-optin-01',
+      taskId: 'tsk-001',
+      threadId: thr.threadId,
+    });
+    assert.equal(linked.ok, true);
+    const rebound = await rebindCoordinator({
+      workspacePath: tmpRepo,
+      coordinatorId: 'conv-host-optin-01',
+      newCoordinatorId: 'conv-host-rebind-01',
+    });
+    assert.equal(rebound.coordinatorId, 'conv-host-rebind-01');
     closeStoreDb();
     process.stdout.write('OPTIN_OK\\n');
   `;
@@ -343,6 +428,68 @@ test('initCoordinator, dispatchThread, and manageTasks refuse os.tmpdir() worksp
   assert.equal(optInRes.exitCode, 0, `stderr=${optInRes.stderr}`);
   assert.match(optInRes.stdout, /OPTIN_OK/);
   assert.equal(existsSync(fakeHostDb), true);
+
+  // 3b. Without APT_ALLOW_TMPDIR_IN_HOST_STATE, cleanup/archive/complete/unlink/delete_todo on historical Temp scope STILL SUCCEED,
+  //     while create / add_todo / reopen remain blocked!
+  const cleanupOnHostScript = `
+    import assert from 'node:assert/strict';
+    import { closeStoreDb } from ${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'lib', 'db.mjs')).href)};
+    import { executeTaskAction, executeTaskDossierAction, manageTasks } from ${JSON.stringify(STORE_URL)};
+
+    const tmpRepo = ${JSON.stringify(tmpRepo)};
+    const coordId = 'conv-host-rebind-01';
+
+    const delTodo = await executeTaskDossierAction({
+      action: 'delete_todo',
+      workspacePath: tmpRepo,
+      coordinatorId: coordId,
+      taskId: 'tsk-001',
+      todoIndex: 0,
+    });
+    assert.equal(delTodo.ok, true);
+
+    const unlinkRes = await manageTasks({
+      action: 'unlink_thread',
+      workspacePath: tmpRepo,
+      coordinatorId: coordId,
+      taskId: 'tsk-001',
+      threadId: 'thr-001',
+    });
+    assert.equal(unlinkRes.ok, true);
+
+    const archRes = await executeTaskAction({
+      action: 'task_archive',
+      workspacePath: tmpRepo,
+      coordinatorId: coordId,
+      taskId: 'tsk-001',
+    });
+    assert.equal(archRes.ok, true);
+    assert.equal(archRes.task.status, 'archived');
+
+    await assert.rejects(
+      () => executeTaskAction({ action: 'task_reopen', workspacePath: tmpRepo, coordinatorId: coordId, taskId: 'tsk-001' }),
+      (err) => err?.code === 'TMPDIR_WORKSPACE_IN_HOST_STATE_FORBIDDEN',
+    );
+    await assert.rejects(
+      () => manageTasks({ action: 'create', workspacePath: tmpRepo, coordinatorId: coordId, title: 'Blocked Create' }),
+      (err) => err?.code === 'TMPDIR_WORKSPACE_IN_HOST_STATE_FORBIDDEN',
+    );
+    closeStoreDb();
+    process.stdout.write('CLEANUP_ALLOW_OK\\n');
+  `;
+  const cleanupRes = await runIsolatedSubprocess(cleanupOnHostScript, {
+    tempRoot,
+    extraEnv: {
+      HOME: fakeHome,
+      USERPROFILE: fakeHome,
+      TEMP: simTmp,
+      TMP: simTmp,
+      TMPDIR: simTmp,
+      ANTIGRAVITY_LS_ADDRESS: lsAddr,
+    },
+  });
+  assert.equal(cleanupRes.exitCode, 0, `stderr=${cleanupRes.stderr}`);
+  assert.match(cleanupRes.stdout, /CLEANUP_ALLOW_OK/);
 
   // Clean fakeHostDb before next check
   rmSync(join(fakeHome, '.gemini'), { recursive: true, force: true });
@@ -639,6 +786,180 @@ test('/_r/api/v1/summary & /_r/api/v1/projects expose workspaceExists & stale ac
   assert.equal(Object.keys(queryAllCoordinators(db)).length, 7);
 });
 
+test('/_r/api/v1/summary & /_r/api/v1/projects async health probe supports TTL caching, single-flight, slow-drive timeout fallback, zero ghost realpath, and UNC/device safety', async (t) => {
+  const tempRoot = makeTestTempDir('pt-summary-async-cache-');
+  const geminiDir = join(tempRoot, '.gemini');
+  const appDataDir = join(geminiDir, 'antigravity');
+  const stateDir = join(appDataDir, 'apt');
+  const simTmpDir = join(tempRoot, 'sim-os-tmp');
+  const healthyRepo = join(tempRoot, 'healthy-async-repo');
+  const missingGhostRepo = join(simTmpDir, 'ghost-deleted', 'repo');
+  const slowMappedRepo = 'Z:\\offline-mapped\\slow-repo';
+  const uncRepo = '\\\\unc-host\\share\\repo';
+  const devRepo = '\\\\.\\pipe\\apt-dev-pipe';
+
+  mkdirSync(join(geminiDir, 'config'), { recursive: true });
+  mkdirSync(stateDir, { recursive: true });
+  mkdirSync(simTmpDir, { recursive: true });
+  mkdirSync(healthyRepo, { recursive: true });
+
+  const prev = {
+    ANTIGRAVITY_GEMINI_DIR: process.env.ANTIGRAVITY_GEMINI_DIR,
+    ANTIGRAVITY_APP_DATA_DIR: process.env.ANTIGRAVITY_APP_DATA_DIR,
+    ANTIGRAVITY_LS_ADDRESS: process.env.ANTIGRAVITY_LS_ADDRESS,
+    TEMP: process.env.TEMP,
+    TMP: process.env.TMP,
+    TMPDIR: process.env.TMPDIR,
+  };
+  process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+  process.env.ANTIGRAVITY_LS_ADDRESS = '127.0.0.1:1';
+  process.env.TEMP = simTmpDir;
+  process.env.TMP = simTmpDir;
+  process.env.TMPDIR = simTmpDir;
+  resetLsEndpointCache();
+  resetStorePerfCaches();
+  resetCoordinatorLiveCache();
+
+  t.after(() => {
+    closeStoreDb();
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    resetLsEndpointCache();
+    resetStorePerfCaches();
+    resetCoordinatorLiveCache();
+    removeTestTempDir(tempRoot);
+  });
+
+  const db = openStoreDb(stateDir);
+  const ts = new Date(Date.now() - 5000).toISOString();
+  const seed = (key, coordId, workspacePath) => {
+    upsertCoordinator(db, key, {
+      key,
+      conversationId: coordId,
+      projectName: coordId,
+      workspacePath,
+      repoRoot: workspacePath,
+      defaultBranch: 'main',
+      title: `[Coordinator] ${coordId}`,
+      boundAt: ts,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  };
+  const healthyKey = normalizeKey(healthyRepo);
+  const ghostKey = normalizeKey(missingGhostRepo);
+  const slowKey = normalizeKey(slowMappedRepo);
+  seed(healthyKey, 'c-async-healthy', healthyRepo);
+  seed(ghostKey, 'c-async-ghost', missingGhostRepo);
+  seed(slowKey, 'c-async-slow', slowMappedRepo);
+  seed(uncRepo, 'c-async-unc', uncRepo);
+  seed(devRepo, 'c-async-dev', devRepo);
+
+  const statCounts = new Map();
+  const realpathCounts = new Map();
+  let releaseSlowStat = null;
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      probeLsOnline: async () => false,
+      probeCoordinatorLiveState: async () => null,
+      workspaceHealthTtlMs: 10_000,
+      workspaceHealthTimeoutMs: 120,
+      workspaceStat: async (p) => {
+        const k = normalizeKey(p);
+        statCounts.set(k, (statCounts.get(k) || 0) + 1);
+        if (k === slowKey) {
+          await new Promise((resolvePromise) => {
+            releaseSlowStat = resolvePromise;
+            const timer = setTimeout(resolvePromise, 2000);
+            if (typeof timer.unref === 'function') timer.unref();
+          });
+          return { isDirectory: () => true };
+        }
+        if (k === healthyKey) return { isDirectory: () => true };
+        const err = new Error('ENOENT');
+        err.code = 'ENOENT';
+        throw err;
+      },
+      workspaceRealpath: async (p) => {
+        const k = normalizeKey(p);
+        realpathCounts.set(k, (realpathCounts.get(k) || 0) + 1);
+        return p;
+      },
+    },
+  });
+  const addr = await gateway.start();
+  t.after(() => {
+    if (releaseSlowStat) releaseSlowStat();
+    return gateway.stop();
+  });
+
+  const pair = gateway.authStore.createPairingSession({
+    hostName: 'Async-Host',
+    origin: addr.origin,
+    apiRev: 44,
+    role: 'control',
+  });
+  const token = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'iOS App' }).token;
+  const authHeaders = { Authorization: `Bearer ${token}`, 'X-APT-Remote-Client': 'ios' };
+
+  // Concurrent burst on cold cache -> Single-Flight coalescing + slow drive bounded by 120ms timeout (<< 2000ms)
+  const startedAt = Date.now();
+  const [rSummary, rProjects] = await Promise.all([
+    callJson({ port: addr.port, path: '/_r/api/v1/summary', headers: authHeaders }),
+    callJson({ port: addr.port, path: '/_r/api/v1/projects', headers: authHeaders }),
+  ]);
+  const elapsedMs = Date.now() - startedAt;
+  assert.equal(rSummary.status, 200);
+  assert.equal(rProjects.status, 200);
+  assert.ok(elapsedMs < 1000, `Slow mapped drive probe must time out quickly, took ${elapsedMs}ms`);
+
+  // Check Single-Flight: each probeable path had stat called AT MOST ONCE across concurrent /summary + /projects
+  assert.equal(statCounts.get(healthyKey), 1);
+  assert.equal(statCounts.get(ghostKey), 1);
+  assert.equal(statCounts.get(slowKey), 1);
+  // Missing ghost dir must trigger ZERO realpath calls; UNC/device paths must trigger ZERO stat/realpath calls
+  assert.equal(realpathCounts.get(ghostKey) || 0, 0);
+  assert.equal(statCounts.get(normalizeKey(uncRepo)) || 0, 0);
+  assert.equal(statCounts.get(normalizeKey(devRepo)) || 0, 0);
+
+  const byKey = new Map(rSummary.json.projects.map((p) => [p.scopeKey, p]));
+  assert.deepEqual(
+    { workspaceExists: byKey.get(healthyKey).workspaceExists, stale: byKey.get(healthyKey).stale },
+    { workspaceExists: true, stale: false },
+  );
+  assert.deepEqual(
+    { workspaceExists: byKey.get(ghostKey).workspaceExists, stale: byKey.get(ghostKey).stale },
+    { workspaceExists: false, stale: true },
+  );
+  assert.deepEqual(
+    { workspaceExists: byKey.get(slowKey).workspaceExists, stale: byKey.get(slowKey).stale },
+    { workspaceExists: false, stale: true },
+  );
+  assert.deepEqual(
+    { workspaceExists: byKey.get(uncRepo).workspaceExists, stale: byKey.get(uncRepo).stale },
+    { workspaceExists: false, stale: true },
+  );
+  assert.deepEqual(
+    { workspaceExists: byKey.get(devRepo).workspaceExists, stale: byKey.get(devRepo).stale },
+    { workspaceExists: false, stale: true },
+  );
+
+  // Subsequent poll within 10s TTL hits cache with ZERO additional stat/realpath syscalls
+  const warmSummary = await callJson({ port: addr.port, path: '/_r/api/v1/summary', headers: authHeaders });
+  assert.equal(warmSummary.status, 200);
+  assert.equal(statCounts.get(healthyKey), 1);
+  assert.equal(statCounts.get(ghostKey), 1);
+  assert.equal(statCounts.get(slowKey), 1);
+});
+
 test('static hygiene checks for modified modules and new test file', () => {
   const checkedRelPaths = [
     'lib/ls-client.mjs',
@@ -661,5 +982,7 @@ test('static hygiene checks for modified modules and new test file', () => {
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
   const topLines = mainSrc.split('\n').slice(0, 60).join('\n');
   assert.equal(/lib\/remote\//.test(topLines), false, 'main.mjs must have zero top-level static imports from lib/remote/*');
+  const apiV1Src = readFileSync(join(REPO_ROOT, 'lib', 'remote', 'api-v1.mjs'), 'utf8');
+  assert.equal(/\bstatSync\b|\brealpathSync\b/.test(apiV1Src), false, 'api-v1.mjs must not perform sync statSync/realpathSync');
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 54);
 });
