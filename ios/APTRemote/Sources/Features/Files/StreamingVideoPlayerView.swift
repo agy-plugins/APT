@@ -1,0 +1,144 @@
+import AVFoundation
+import AVKit
+import SwiftUI
+
+@MainActor
+public struct StreamingVideoPlayerView: View {
+    @Environment(\.aptTheme) private var theme
+
+    public let host: HostProfile
+    public let scopeKey: String
+    public let uri: String
+    public let displayName: String
+    public let tokenVault: TokenVaultProtocol
+
+    @State private var player: AVPlayer?
+    @State private var loadError: String?
+    @State private var isPreparing = true
+
+    public init(
+        host: HostProfile,
+        scopeKey: String,
+        uri: String,
+        displayName: String,
+        tokenVault: TokenVaultProtocol
+    ) {
+        self.host = host
+        self.scopeKey = scopeKey
+        self.uri = uri
+        self.displayName = displayName
+        self.tokenVault = tokenVault
+    }
+
+    public var body: some View {
+        VStack(spacing: 12) {
+            if let loadError {
+                APTSectionCard(borderColor: theme.danger.opacity(0.4), background: theme.dangerSoft) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("视频实时串流失败", systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.danger)
+                        Text(loadError)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(theme.textPrimary)
+                    }
+                }
+                .padding(16)
+                Spacer()
+            } else if let player {
+                AVPlayerControllerRepresentable(player: player)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(edges: .bottom)
+            } else {
+                Spacer()
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在建立 HTTP 206 加密视频串流…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.textSecondary)
+                    Text(displayName)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(theme.textMuted)
+                }
+                Spacer()
+            }
+        }
+        .task(id: "\(host.id.uuidString)::\(scopeKey)::\(uri)") {
+            await prepareAndMonitorPlayer()
+        }
+        .onDisappear {
+            player?.pause()
+            player?.replaceCurrentItem(with: nil)
+            player = nil
+        }
+    }
+
+    private func prepareAndMonitorPlayer() async {
+        isPreparing = true
+        loadError = nil
+        do {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            try? AVAudioSession.sharedInstance().setActive(true)
+
+            let asset = try HostFileStreamURLBuilder.makeAVURLAsset(
+                host: host,
+                scopeKey: scopeKey,
+                uri: uri,
+                tokenVault: tokenVault
+            )
+            let item = AVPlayerItem(asset: asset)
+            let avPlayer = AVPlayer(playerItem: item)
+            self.player = avPlayer
+            avPlayer.play()
+            isPreparing = false
+
+            while !Task.isCancelled {
+                if item.status == .failed {
+                    let rawMsg = item.error?.localizedDescription ?? "无法播放该媒体流"
+                    let nsErr = item.error as NSError?
+                    if nsErr?.code == -1100 || rawMsg.contains("404") {
+                        let rev = host.apiRevision
+                        self.loadError = "当前宿主机 APT 桌面插件版本较低（rev \(rev)）或文件不存在，暂不支持视频实时串流；升级桌面端 APT 插件后即可解锁。"
+                    } else {
+                        self.loadError = rawMsg
+                    }
+                    break
+                }
+                if item.status == .readyToPlay {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        } catch let err as APTRemoteError {
+            isPreparing = false
+            loadError = err.friendlyV2FeatureMessage(featureName: "视频实时串流", apiRevision: host.apiRevision)
+        } catch {
+            isPreparing = false
+            loadError = error.localizedDescription
+        }
+    }
+}
+
+private struct AVPlayerControllerRepresentable: UIViewControllerRepresentable {
+    let player: AVPlayer
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = player
+        controller.showsPlaybackControls = true
+        controller.allowsPictureInPicturePlayback = true
+        controller.canStartPictureInPictureAutomaticallyFromInline = true
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {
+        if uiViewController.player !== player {
+            uiViewController.player = player
+        }
+    }
+
+    static func dismantleUIViewController(_ uiViewController: AVPlayerViewController, coordinator: ()) {
+        uiViewController.player?.pause()
+        uiViewController.player = nil
+    }
+}

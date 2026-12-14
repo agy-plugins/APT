@@ -49,6 +49,46 @@ public struct CoordinatorChatView: View {
         store.snapshotsByHostId[host.id]?.projects.first { $0.scopeKey == scopeKey }
     }
 
+    private var displayedSideThreads: [RemoteSideThreadDTO] {
+        if !viewModel.sideThreads.isEmpty {
+            return viewModel.sideThreads
+        }
+        // 回退：从当前项目已拉取任务的线程列表中抽取活跃/最新子线程
+        let projectTasks = (store.tasksByHostId[host.id] ?? []).filter { $0.scopeKey == scopeKey }
+        var seen = Set<String>()
+        var list: [RemoteSideThreadDTO] = []
+        for task in projectTasks {
+            for th in task.threads ?? [] where !th.archived {
+                guard !seen.contains(th.threadId) else { continue }
+                seen.insert(th.threadId)
+                list.append(
+                    RemoteSideThreadDTO(
+                        threadId: th.threadId,
+                        localId: th.localId,
+                        conversationId: th.conversationId,
+                        title: th.title,
+                        status: th.runState == "RUN_STATE_RUNNING" ? "running" : "idle",
+                        engine: th.engine
+                    )
+                )
+            }
+        }
+        return Array(list.prefix(10))
+    }
+
+    private var composerPlaceholder: String {
+        if !viewModel.isControlRole {
+            return "只读观战模式：不支持向总控发送消息"
+        }
+        if viewModel.waitingForUserLocked {
+            return "总控正在等待桌面端审批（已锁定输入）"
+        }
+        if !viewModel.lsOnline {
+            return "桌面端 Antigravity 离线（可派发 Codex / Claude 线程）"
+        }
+        return "Ask anything..."
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
             CoordinatorStateBanner(
@@ -63,7 +103,7 @@ public struct CoordinatorChatView: View {
                 }
             )
             .padding(.horizontal, 14)
-            .padding(.top, 8)
+            .padding(.top, 6)
 
             if let uncertain = viewModel.uncertainSendState {
                 uncertainSendCard(uncertain)
@@ -93,21 +133,47 @@ public struct CoordinatorChatView: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
+                    LazyVStack(alignment: .leading, spacing: 14) {
                         if viewModel.items.isEmpty && !viewModel.isLoading {
                             APTSectionCard(padding: 16) {
-                                Text("暂无总控对话记录，您可以在下方输入指令或派发隔离线程。")
+                                Text("暂无总控对话记录，您可以在下方输入指令、附加图片/文件或派发隔离线程。")
                                     .font(.system(size: 13))
                                     .foregroundStyle(theme.textSecondary)
                             }
                         } else {
                             ForEach(viewModel.items) { item in
-                                TranscriptRowView(item: item)
-                                    .id(item.id)
+                                TranscriptRowView(
+                                    item: item,
+                                    host: host,
+                                    scopeKey: scopeKey,
+                                    store: store,
+                                    onOpenFile: { uri, label, category in
+                                        router.openStreamingResource(
+                                            hostId: host.id,
+                                            scopeKey: scopeKey,
+                                            uri: uri,
+                                            displayName: label,
+                                            categoryHint: category
+                                        )
+                                    },
+                                    onOpenThread: { ref in
+                                        router.openConversationOrThreadReference(
+                                            store: store,
+                                            hostId: host.id,
+                                            scopeKey: scopeKey,
+                                            coordinatorId: coordinatorId,
+                                            reference: ref
+                                        )
+                                    },
+                                    onOpenWebURL: { url in
+                                        router.externalSafariURL = url
+                                    }
+                                )
+                                .id(item.id)
                             }
                         }
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                 }
                 .onChange(of: viewModel.items.count) { _, _ in
@@ -122,16 +188,28 @@ public struct CoordinatorChatView: View {
                 await viewModel.loadMessages(refresh: true)
             }
 
-            TwoRowComposerView(
+            LiquidGlassComposerView(
                 text: $viewModel.composerText,
                 selectedSlash: $viewModel.selectedSlashCommand,
-                branchLabel: projectSummary?.defaultBranch ?? "",
+                attachments: $viewModel.draftAttachments,
+                sideThreads: displayedSideThreads,
+                placeholder: composerPlaceholder,
                 isControlRole: viewModel.isControlRole,
-                lsOnline: viewModel.lsOnline,
-                waitingForUserLocked: viewModel.waitingForUserLocked,
+                inputDisabled: viewModel.waitingForUserLocked || !viewModel.lsOnline,
+                sendDisabledReason: viewModel.canComposeAndSend ? nil : composerPlaceholder,
                 isSending: viewModel.isSending,
+                showSlashCommands: true,
                 onSend: {
                     Task { await viewModel.sendDraft() }
+                },
+                onSelectSideThread: { th in
+                    router.pushThreadDetail(
+                        hostId: host.id,
+                        scopeKey: scopeKey,
+                        coordinatorId: coordinatorId,
+                        threadId: th.threadId,
+                        titleHint: th.title.isEmpty ? th.localId : th.title
+                    )
                 },
                 onDispatchThread: {
                     router.presentDispatchSheet(
@@ -142,11 +220,14 @@ public struct CoordinatorChatView: View {
                             projectName: projectName
                         )
                     )
+                },
+                onAttachmentError: { msg in
+                    viewModel.reportAttachmentError(msg)
                 }
             )
             .padding(.horizontal, 12)
             .padding(.top, 6)
-            .padding(.bottom, showsFloatingDockInset ? 82 : 10)
+            .padding(.bottom, 8)
         }
         .background(theme.canvas.ignoresSafeArea())
         .navigationTitle(projectName)
@@ -174,12 +255,20 @@ public struct CoordinatorChatView: View {
                         )
                     )
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "rectangle.3.group")
-                        Text("看板")
-                            .font(.system(size: 13, weight: .medium))
-                    }
+                    Image(systemName: "rectangle.3.group")
                 }
+                .accessibilityLabel("查看 Zero-Fork 看板")
+
+                Button {
+                    router.openFilesBrowser(
+                        hostId: host.id,
+                        scopeKey: scopeKey,
+                        projectName: projectName
+                    )
+                } label: {
+                    Image(systemName: "folder")
+                }
+                .accessibilityLabel("工作区实时文件")
             }
         }
         .task(id: "\(host.id.uuidString)::\(coordinatorId)") {

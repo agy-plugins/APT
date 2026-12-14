@@ -17,6 +17,7 @@ public struct APTBoardWebView: UIViewRepresentable {
     public let onBoardReady: @MainActor () -> Void
     public let onNavigationFinished: @MainActor () -> Void
     public let onAuxFileCopied: @MainActor (String) -> Void
+    public let onOpenAuxFileStream: @MainActor (String) -> Void
     public let onLoadError: @MainActor (String) -> Void
 
     public init(
@@ -32,6 +33,7 @@ public struct APTBoardWebView: UIViewRepresentable {
         onBoardReady: @escaping @MainActor () -> Void,
         onNavigationFinished: @escaping @MainActor () -> Void = {},
         onAuxFileCopied: @escaping @MainActor (String) -> Void,
+        onOpenAuxFileStream: @escaping @MainActor (String) -> Void = { _ in },
         onLoadError: @escaping @MainActor (String) -> Void
     ) {
         self.host = host
@@ -46,6 +48,7 @@ public struct APTBoardWebView: UIViewRepresentable {
         self.onBoardReady = onBoardReady
         self.onNavigationFinished = onNavigationFinished
         self.onAuxFileCopied = onAuxFileCopied
+        self.onOpenAuxFileStream = onOpenAuxFileStream
         self.onLoadError = onLoadError
     }
 
@@ -56,6 +59,7 @@ public struct APTBoardWebView: UIViewRepresentable {
             workspacePath: workspacePath,
             coordinatorId: coordinatorId,
             themePreset: theme.preset,
+            themeIsDark: theme.isDark,
             isVisible: isVisible,
             reloadNonce: reloadNonce
         )
@@ -98,6 +102,7 @@ public struct APTBoardWebView: UIViewRepresentable {
                 router.switchFromBoardToCoordinator(store: store, hostId: host.id, conversationId: convId)
             },
             onAuxFileCopied: onAuxFileCopied,
+            onOpenAuxFileStream: onOpenAuxFileStream,
             onOpenExternalURL: { [weak router] extURL in
                 router?.externalSafariURL = extURL
             },
@@ -158,8 +163,9 @@ public struct APTBoardWebView: UIViewRepresentable {
             }
         }
 
-        if coord.lastThemePreset != theme.preset {
+        if coord.lastThemePreset != theme.preset || coord.lastThemeIsDark != theme.isDark {
             coord.lastThemePreset = theme.preset
+            coord.lastThemeIsDark = theme.isDark
             dispatchNativeEvent(in: webView, eventName: "themeChange", detail: theme.webBridgePayload)
         }
 
@@ -245,6 +251,7 @@ public struct APTBoardWebView: UIViewRepresentable {
         var lastWorkspacePath: String
         var lastCoordinatorId: String
         var lastThemePreset: APTThemePreset
+        var lastThemeIsDark: Bool
         var lastVisible: Bool
         var lastReloadNonce: Int
         var bridge: BoardWebViewBridge?
@@ -256,6 +263,7 @@ public struct APTBoardWebView: UIViewRepresentable {
             workspacePath: String,
             coordinatorId: String,
             themePreset: APTThemePreset,
+            themeIsDark: Bool,
             isVisible: Bool,
             reloadNonce: Int
         ) {
@@ -264,6 +272,7 @@ public struct APTBoardWebView: UIViewRepresentable {
             self.lastWorkspacePath = workspacePath
             self.lastCoordinatorId = coordinatorId
             self.lastThemePreset = themePreset
+            self.lastThemeIsDark = themeIsDark
             self.lastVisible = isVisible
             self.lastReloadNonce = reloadNonce
         }

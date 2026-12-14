@@ -13,9 +13,8 @@ public struct APTRemoteApp: App {
 
     public var body: some Scene {
         WindowGroup {
-            RootTabView(store: store, router: router, themeStore: themeStore)
-                .environment(\.aptTheme, themeStore.palette)
-                .preferredColorScheme(themeStore.palette.colorScheme)
+            APTRootAdaptiveWrapper(store: store, router: router, themeStore: themeStore)
+                .preferredColorScheme(themeStore.preset.preferredColorScheme)
                 .task {
                     router.isSceneActive = (scenePhase == .active)
                     store.hydrateFromSWR()
@@ -48,5 +47,19 @@ public struct APTRemoteApp: App {
                     }
                 }
         }
+    }
+}
+
+@MainActor
+private struct APTRootAdaptiveWrapper: View {
+    @Environment(\.colorScheme) private var systemColorScheme
+
+    let store: MultiHostStore
+    let router: AppRouter
+    let themeStore: APTThemeStore
+
+    var body: some View {
+        RootTabView(store: store, router: router, themeStore: themeStore)
+            .environment(\.aptTheme, themeStore.palette(for: systemColorScheme))
     }
 }

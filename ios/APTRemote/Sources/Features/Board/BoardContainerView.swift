@@ -27,6 +27,8 @@ public struct BoardContainerView: View {
     @State private var reloadNonce = 0
     @State private var copiedFileNotice: String?
     @State private var loadErrorMessage: String?
+    @State private var inspectorStreamingResource: StreamingResourceRequest?
+    @State private var inspectorFilesContext: HostFilesBrowserContext?
 
     public init(
         store: MultiHostStore,
@@ -69,13 +71,13 @@ public struct BoardContainerView: View {
                !store.unauthorizedHostIds.contains(host.id) {
                 let info = activeScopeInfo
 
-                boardToolbarBar(host: host, projectName: info.projectName)
+                boardToolbarBar(host: host, scopeKey: info.scopeKey, projectName: info.projectName)
 
                 if let copiedFileNotice {
                     HStack(spacing: 6) {
                         Image(systemName: "doc.on.clipboard")
                             .font(.system(size: 11.5))
-                        Text("已复制路径：\(copiedFileNotice)")
+                        Text("已打开并复制路径：\(copiedFileNotice)")
                             .font(.system(size: 11.5, design: .monospaced))
                             .lineLimit(1)
                         Spacer()
@@ -128,6 +130,18 @@ public struct BoardContainerView: View {
                         onAuxFileCopied: { path in
                             copiedFileNotice = path
                         },
+                        onOpenAuxFileStream: { rawUri in
+                            let req = StreamingResourceRequest(
+                                hostId: host.id,
+                                scopeKey: info.scopeKey,
+                                uri: rawUri
+                            )
+                            if isInspectorMode {
+                                inspectorStreamingResource = req
+                            } else {
+                                router.activeStreamingResource = req
+                            }
+                        },
                         onLoadError: { err in
                             isReady = false
                             loadErrorMessage = err
@@ -148,6 +162,11 @@ public struct BoardContainerView: View {
                 }
                 .onChange(of: host.id) { _, _ in
                     isReady = false
+                    loadErrorMessage = nil
+                    copiedFileNotice = nil
+                }
+                .onChange(of: store.activeHostId) { _, _ in
+                    copiedFileNotice = nil
                     loadErrorMessage = nil
                 }
             } else {
@@ -174,9 +193,39 @@ public struct BoardContainerView: View {
             }
         }
         .background(theme.canvas.ignoresSafeArea())
+        .sheet(item: $inspectorStreamingResource) { req in
+            if let host = store.hosts.first(where: { $0.id == req.hostId }) {
+                HostFileStreamSheet(request: req, host: host, store: store) { threadRef in
+                    inspectorStreamingResource = nil
+                    router.isBoardInspectorPresented = false
+                    router.openConversationOrThreadReference(
+                        store: store,
+                        hostId: host.id,
+                        scopeKey: req.scopeKey,
+                        coordinatorId: overrideContext?.coordinatorId ?? "",
+                        reference: threadRef
+                    )
+                }
+            }
+        }
+        .sheet(item: $inspectorFilesContext) { ctx in
+            if let host = store.hosts.first(where: { $0.id == ctx.hostId }) {
+                HostFilesBrowserSheet(
+                    host: host,
+                    scopeKey: ctx.scopeKey,
+                    projectName: ctx.projectName,
+                    initialUri: ctx.initialUri,
+                    store: store,
+                    onSelectFile: { req in
+                        inspectorFilesContext = nil
+                        inspectorStreamingResource = req
+                    }
+                )
+            }
+        }
     }
 
-    private func boardToolbarBar(host: HostProfile, projectName: String) -> some View {
+    private func boardToolbarBar(host: HostProfile, scopeKey: String, projectName: String) -> some View {
         HStack(spacing: 8) {
             APTStatusPill("Zero-Fork", tone: .accent, systemImage: "lock.shield", isMonospaced: true)
             Text("\(host.name) / \(projectName)")
@@ -187,6 +236,28 @@ public struct BoardContainerView: View {
                 APTStatusPill("只读快照", tone: .neutral)
             }
             Spacer()
+
+            if !scopeKey.isEmpty {
+                Button {
+                    let ctx = HostFilesBrowserContext(
+                        hostId: host.id,
+                        scopeKey: scopeKey,
+                        projectName: projectName
+                    )
+                    if isInspectorMode {
+                        inspectorFilesContext = ctx
+                    } else {
+                        router.filesBrowserContext = ctx
+                    }
+                } label: {
+                    Image(systemName: "folder")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("工作区文件")
+            }
+
             Button {
                 isReady = false
                 loadErrorMessage = nil
@@ -201,11 +272,11 @@ public struct BoardContainerView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(theme.shell)
+        .background(theme.shell.opacity(0.65))
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(theme.border)
-                .frame(height: 1)
+                .frame(height: 0.75)
         }
     }
 }

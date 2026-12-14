@@ -19,7 +19,7 @@ public struct NewTaskSheet: View {
     }
 
     private var controlProjects: [AggregatedProjectItem] {
-        store.aggregatedProjects.filter { $0.hostRole == .control }
+        store.displayedProjects.filter { $0.hostRole == .control }
     }
 
     private var selectedItem: AggregatedProjectItem? {

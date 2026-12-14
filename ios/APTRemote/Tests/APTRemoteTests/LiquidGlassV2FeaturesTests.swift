@@ -1,0 +1,395 @@
+import AVFoundation
+import UIKit
+import XCTest
+@testable import APTRemote
+
+@MainActor
+final class LiquidGlassV2FeaturesTests: XCTestCase {
+    // MARK: - 1. 决策卡方案 B 状态与 !lsOnline 守卫
+
+    func testDecisionCardPlanBDefaultSelectionAndLsOfflineCustomReplyGuard() {
+        let optPrimary = DecisionOptionDTO(
+            id: "opt_run",
+            label: "先 5 分钟 Veo 3.1 实测 3 镜（推荐）",
+            action: "send_coordinator",
+            style: "primary",
+            requiresLsOnline: true,
+            executable: true
+        )
+        let optDismiss = DecisionOptionDTO(
+            id: "opt_dismiss",
+            label: "暂不处理并忽略",
+            action: "dismiss",
+            style: "secondary",
+            requiresLsOnline: false,
+            executable: true
+        )
+
+        let onlineDecision = RemoteDecisionDTO(
+            id: "dec-417",
+            title: "选择决策方案",
+            summary: "摘要",
+            scopeKey: "/repo/apt",
+            coordinatorId: "coord-1",
+            projectName: "APT",
+            lsOnline: true,
+            canMutate: true,
+            canDismiss: true,
+            canSendToCoordinator: true,
+            options: [optPrimary, optDismiss]
+        )
+
+        XCTAssertEqual(DecisionTriageCardView.defaultSelection(for: onlineDecision), .option(id: "opt_run"))
+        XCTAssertTrue(DecisionTriageCardView.isOptionEnabled(optPrimary, decision: onlineDecision))
+        XCTAssertTrue(DecisionTriageCardView.isOptionEnabled(optDismiss, decision: onlineDecision))
+        XCTAssertTrue(DecisionTriageCardView.isCustomReplyEnabled(for: onlineDecision))
+
+        // LS 离线时：投递总控选项与自定义补充指令必须严格禁用，仅保留本地 dismiss/archive_thread
+        let offlineDecision = RemoteDecisionDTO(
+            id: "dec-417",
+            title: "选择决策方案",
+            summary: "摘要",
+            scopeKey: "/repo/apt",
+            coordinatorId: "coord-1",
+            projectName: "APT",
+            lsOnline: false,
+            canMutate: true,
+            canDismiss: true,
+            canSendToCoordinator: true,
+            options: [optPrimary, optDismiss]
+        )
+
+        XCTAssertFalse(DecisionTriageCardView.isOptionEnabled(optPrimary, decision: offlineDecision))
+        XCTAssertTrue(DecisionTriageCardView.isOptionEnabled(optDismiss, decision: offlineDecision))
+        XCTAssertFalse(DecisionTriageCardView.isCustomReplyEnabled(for: offlineDecision))
+
+        // 只读设备禁止自定义回复
+        let roDecision = RemoteDecisionDTO(
+            id: "dec-418",
+            title: "只读",
+            summary: "",
+            scopeKey: "/repo/apt",
+            coordinatorId: "coord-1",
+            projectName: "APT",
+            lsOnline: true,
+            canMutate: false,
+            canDismiss: false,
+            canSendToCoordinator: true,
+            options: [optPrimary]
+        )
+        XCTAssertFalse(DecisionTriageCardView.isCustomReplyEnabled(for: roDecision))
+    }
+
+    // MARK: - 2. MultiHostStore 严格单终端隔离与 UserDefaults 持久化
+
+    func testMultiHostStrictIsolationAndPersistedActiveHostSelection() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("apt-isolation-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let suiteName = "apt.isolation.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let hostA = HostProfile(id: UUID(), name: "Shawn-PC", origin: "https://shawn.ts.net", role: .control, deviceId: "dA")
+        let hostB = HostProfile(id: UUID(), name: "MacBook-Pro", origin: "https://mbp.ts.net", role: .control, deviceId: "dB")
+
+        let cache = NonSensitiveSWRStore(directoryURL: tempDir)
+        cache.saveHosts([hostA, hostB])
+
+        let client = MockAPTRemoteClient()
+        client.summaryHandler = { host in
+            if host.id == hostA.id {
+                return HostSummaryResponse(
+                    hostName: "Shawn-PC",
+                    lsOnline: true,
+                    apiRevision: 44,
+                    projectCount: 2,
+                    activeThreadCount: 2,
+                    runningThreadCount: 1,
+                    pendingDecisionCount: 1,
+                    openTodoCount: 2,
+                    projects: [
+                        ProjectSummaryDTO(scopeKey: "/win/mlb", coordinatorId: "c-mlb", projectName: "mlb"),
+                        ProjectSummaryDTO(scopeKey: "/win/apt", coordinatorId: "c-apt", projectName: "APT"),
+                    ]
+                )
+            }
+            return HostSummaryResponse(
+                hostName: "MacBook-Pro",
+                lsOnline: true,
+                apiRevision: 44,
+                projectCount: 1,
+                activeThreadCount: 1,
+                runningThreadCount: 0,
+                pendingDecisionCount: 1,
+                openTodoCount: 1,
+                projects: [
+                    ProjectSummaryDTO(scopeKey: "/mac/ios", coordinatorId: "c-ios", projectName: "APTRemote-Mac"),
+                ]
+            )
+        }
+
+        client.decisionsHandler = { host, _, _ in
+            let dec = RemoteDecisionDTO(
+                id: host.id == hostA.id ? "dec-pc-1" : "dec-mbp-1",
+                title: "Decision for \(host.name)",
+                summary: "Isolate",
+                scopeKey: host.id == hostA.id ? "/win/apt" : "/mac/ios",
+                coordinatorId: host.id == hostA.id ? "c-apt" : "c-ios",
+                projectName: host.id == hostA.id ? "APT" : "APTRemote-Mac",
+                lsOnline: true,
+                canMutate: true
+            )
+            let data = try JSONEncoder().encode([dec])
+            let json = "{\"ok\":true,\"hostName\":\"\(host.name)\",\"lsOnline\":true,\"total\":1,\"decisions\":\(String(data: data, encoding: .utf8)!)}"
+            return try JSONDecoder().decode(DecisionsResponse.self, from: Data(json.utf8))
+        }
+
+        client.tasksHandler = { host in
+            let th = TaskThreadRefDTO(
+                threadId: host.id == hostA.id ? "thr-pc" : "thr-mbp",
+                localId: host.id == hostA.id ? "thr-009" : "thr-012",
+                title: "Working on \(host.name)",
+                engine: "codex",
+                runState: "RUN_STATE_RUNNING",
+                archived: false
+            )
+            let tk = RemoteTaskDTO(
+                taskKey: host.id == hostA.id ? "tsk-pc" : "tsk-mbp",
+                localId: host.id == hostA.id ? "tsk-087" : "tsk-012",
+                scopeKey: host.id == hostA.id ? "/win/apt" : "/mac/ios",
+                coordinatorId: host.id == hostA.id ? "c-apt" : "c-ios",
+                projectName: host.id == hostA.id ? "APT" : "APTRemote-Mac",
+                title: "Task \(host.name)",
+                status: .active,
+                threads: [th]
+            )
+            let data = try JSONEncoder().encode([tk])
+            let json = "{\"ok\":true,\"total\":1,\"tasks\":\(String(data: data, encoding: .utf8)!)}"
+            return try JSONDecoder().decode(TasksListResponse.self, from: Data(json.utf8))
+        }
+
+        let store = MultiHostStore(client: client, tokenVault: InMemoryTokenVault(), cacheStore: cache, userDefaults: defaults)
+        store.hydrateFromSWR()
+        await store.refreshAllHosts(reason: .coldStart)
+
+        // 默认选中 hostA，严格仅暴露 hostA 数据，绝不混入 hostB
+        XCTAssertEqual(store.activeHost?.id, hostA.id)
+        XCTAssertFalse(store.showAllHostsSummary)
+        XCTAssertEqual(store.activeHostProjects.map(\.project.projectName), ["mlb", "APT"])
+        XCTAssertEqual(store.activeHostDecisions.map(\.decision.id), ["dec-pc-1"])
+        XCTAssertEqual(store.activeHostTasks.map(\.task.localId), ["tsk-087"])
+        XCTAssertEqual(store.activeHostWorkingThreads.map(\.thread.localId), ["thr-009"])
+        XCTAssertEqual(store.displayedPendingDecisionsCount, 1)
+        XCTAssertEqual(store.displayedActiveTasksCount, 1)
+
+        // 切换至 hostB 后 100% 切换并持久保存 activeHostId
+        store.selectHost(hostB.id)
+        XCTAssertEqual(store.activeHost?.id, hostB.id)
+        XCTAssertEqual(store.activeHostProjects.map(\.project.projectName), ["APTRemote-Mac"])
+        XCTAssertEqual(store.activeHostDecisions.map(\.decision.id), ["dec-mbp-1"])
+        XCTAssertEqual(store.activeHostTasks.map(\.task.localId), ["tsk-012"])
+        XCTAssertEqual(store.activeHostWorkingThreads.map(\.thread.localId), ["thr-012"])
+        XCTAssertEqual(defaults.string(forKey: MultiHostStore.activeHostStorageKey), hostB.id.uuidString)
+
+        // 重建 Store 后仍自动恢复为 hostB
+        let reloadedStore = MultiHostStore(client: client, tokenVault: InMemoryTokenVault(), cacheStore: cache, userDefaults: defaults)
+        reloadedStore.hydrateFromSWR()
+        XCTAssertEqual(reloadedStore.activeHost?.id, hostB.id)
+
+        // 路由器切终端清理栈与上下文
+        let router = AppRouter()
+        router.pushTaskDetail(hostId: hostA.id, scopeKey: "/win/apt", coordinatorId: "c-apt", taskId: "tsk-087")
+        router.openStreamingResource(hostId: hostA.id, scopeKey: "/win/apt", uri: "file:///C:/repo/demo.md")
+        XCTAssertFalse(router.inboxPath.isEmpty)
+        XCTAssertNotNil(router.activeStreamingResource)
+        router.resetNavigationForHostSwitch()
+        XCTAssertTrue(router.inboxPath.isEmpty)
+        XCTAssertTrue(router.tasksPath.isEmpty)
+        XCTAssertTrue(router.chatPath.isEmpty)
+        XCTAssertNil(router.activeStreamingResource)
+        XCTAssertNil(router.boardFocusContext)
+    }
+
+    // MARK: - 3. 原生 Markdown 解析器（标题 / 两级嵌套列表 / 代码块 / GFM 表格 / file:/// & conversation://）
+
+    func testMarkdownBlockParserHandlesHeadingsNestedListsCodeTablesAndInlineLinks() {
+        let md = ##"""
+        ## /goal 全片验收报告
+
+        - **核心产出**：`35 / 35` 已就绪
+          - 拼图：[batch1_contact_sheet.jpg](file:///C:/repo/batch1_contact_sheet.jpg)
+          - 成片：file:///C:/repo/final_2k_preview.mp4
+        - SQL 与文档：[dev_v2.3.2.sql](file:///repo/dev_v2.3.2.sql) 与 [report.md](file:///repo/report.md#L10-L20)
+        - 线程跳转：[查看子线程](conversation://uuid-conv-9) 或裸引用 thr-009
+
+        > ### Thread Summary
+        > 已完成所有校验
+
+        | 模块 | 状态 |
+        | :--- | ---: |
+        | Stream B | PASS |
+
+        ```swift
+        let version = 26
+        ```
+        """##
+
+        let blocks = MarkdownBlockParser.parse(md)
+        XCTAssertEqual(blocks.first, .heading(level: 2, inlines: [.text("/goal 全片验收报告")]))
+
+        let hasNestedList = blocks.contains { block in
+            guard case .bulletList(let items) = block else { return false }
+            return items.contains { $0.level == 0 } && items.contains { $0.level == 1 }
+        }
+        XCTAssertTrue(hasNestedList)
+
+        let hasCode = blocks.contains { block in
+            guard case .codeBlock(let lang, let code) = block else { return false }
+            return lang == "swift" && code.contains("let version = 26")
+        }
+        XCTAssertTrue(hasCode)
+
+        let hasTable = blocks.contains { block in
+            guard case .table(let headers, let aligns, let rows) = block else { return false }
+            return headers.count == 2 && aligns == [.leading, .trailing] && rows.count == 1
+        }
+        XCTAssertTrue(hasTable)
+
+        let hasBlockquote = blocks.contains { block in
+            if case .blockquote = block { return true }
+            return false
+        }
+        XCTAssertTrue(hasBlockquote)
+
+        let refs = MarkdownBlockParser.extractReferences(from: md)
+        XCTAssertEqual(
+            refs.fileURIs,
+            [
+                "file:///C:/repo/batch1_contact_sheet.jpg",
+                "file:///C:/repo/final_2k_preview.mp4",
+                "file:///repo/dev_v2.3.2.sql",
+                "file:///repo/report.md",
+            ]
+        )
+        XCTAssertEqual(refs.threadRefs, ["uuid-conv-9", "thr-009"])
+    }
+
+    // MARK: - 4. 附件校验、压缩与幂等哈希 + 线程直连 404 优雅降级
+
+    func testAttachmentBuilderLimitsAndCoordinatorEmptyTextWithAttachmentsAndThreadFallback() async throws {
+        // 1. 超过 5 件附件阻断
+        let sixDrafts = (1...6).map { i in
+            DraftAttachment(name: "f\(i).txt", mimeType: "text/plain", rawData: Data("hi".utf8))
+        }
+        XCTAssertThrowsError(try AttachmentPayloadBuilder.buildUploadDTOs(from: sixDrafts)) { err in
+            XCTAssertEqual(err as? AttachmentValidationError, .tooManyAttachments(limit: 5))
+        }
+
+        // 2. 单件超 4MB 阻断
+        let oversized = DraftAttachment(name: "huge.bin", mimeType: "application/octet-stream", rawData: Data(count: 4 * 1024 * 1024 + 1))
+        XCTAssertThrowsError(try AttachmentPayloadBuilder.buildUploadDTOs(from: [oversized])) { err in
+            XCTAssertEqual(err as? AttachmentValidationError, .singleFileTooLarge(name: "huge.bin", maxBytes: 4 * 1024 * 1024))
+        }
+
+        // 3. 总计超 8MB 阻断
+        let chunk3MB = Data(count: 3 * 1024 * 1024)
+        let threeChunks = [
+            DraftAttachment(name: "a.bin", mimeType: "application/octet-stream", rawData: chunk3MB),
+            DraftAttachment(name: "b.bin", mimeType: "application/octet-stream", rawData: chunk3MB),
+            DraftAttachment(name: "c.bin", mimeType: "application/octet-stream", rawData: chunk3MB),
+        ]
+        XCTAssertThrowsError(try AttachmentPayloadBuilder.buildUploadDTOs(from: threeChunks)) { err in
+            XCTAssertEqual(err as? AttachmentValidationError, .totalSizeTooLarge(maxBytes: 8 * 1024 * 1024))
+        }
+
+        // 4. 图片压缩生成的 dataUrl 严格合法
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64))
+        let img = renderer.image { ctx in
+            UIColor.systemBlue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+        let pngData = try XCTUnwrap(img.pngData())
+        let imgDraft = try AttachmentPayloadBuilder.prepareImageDraft(from: pngData, preferredName: "shot.heic")
+        XCTAssertTrue(imgDraft.dataUrl.hasPrefix("data:image/"))
+
+        // 5. CoordinatorChatViewModel 允许仅附件空文本发送
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("apt-att-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let idem = IdempotencyKeyManager(storageURL: tempDir.appendingPathComponent("idem.json"))
+        let client = MockAPTRemoteClient()
+        let host = HostProfile(id: UUID(), name: "Home", origin: "https://home.ts.net", role: .control, deviceId: "d1")
+        let coordVM = CoordinatorChatViewModel(
+            host: host,
+            scopeKey: "/repo/apt",
+            coordinatorId: "coord-1",
+            projectName: "APT",
+            initialLsOnline: true,
+            client: client,
+            idempotencyManager: idem
+        )
+        coordVM.draftAttachments = [imgDraft]
+        let sent = await coordVM.sendDraft()
+        XCTAssertTrue(sent)
+        XCTAssertTrue(coordVM.draftAttachments.isEmpty)
+        let recordedSend = try XCTUnwrap(client.recordedSendRequests.first)
+        XCTAssertEqual(recordedSend.message, "")
+        XCTAssertEqual(recordedSend.attachments?.count, 1)
+
+        // 6. ThreadChatViewModel 在 rev 43 返回 404 时优雅降级，绝不崩溃
+        client.threadMessagesHandler = { _, _, _, _ in
+            throw APTRemoteError.serverError(statusCode: 404, code: "not_found", message: "Not Found", envelope: nil)
+        }
+        let threadVM = ThreadChatViewModel(
+            host: host,
+            scopeKey: "/repo/apt",
+            coordinatorId: "coord-1",
+            threadId: "thr-009",
+            titleHint: "Render",
+            initialLsOnline: true,
+            client: client,
+            idempotencyManager: idem
+        )
+        await threadVM.loadMessages()
+        XCTAssertTrue(threadVM.isUnsupportedLegacyHost)
+        XCTAssertTrue((threadVM.errorMessage ?? "").contains("升级桌面端 APT 插件"))
+    }
+
+    // MARK: - 5. HostFileStreamURLBuilder + AVURLAsset Header 零令牌泄漏构造
+
+    func testHostFileStreamURLAndAVURLAssetKeepTokenStrictlyInHeaders() throws {
+        let hostId = UUID()
+        let secretToken = "aptr_secret_stream_token_12345678901234567890"
+        let host = HostProfile(id: hostId, name: "Home", origin: "https://home.tailnet.ts.net:8443", role: .control, deviceId: "d1")
+        let vault = InMemoryTokenVault(initialTokens: [hostId: secretToken])
+
+        let streamURL = try HostFileStreamURLBuilder.buildStreamURL(
+            host: host,
+            scopeKey: "/repo/apt",
+            uri: "file:///C:/repo/final_2k_preview.mp4"
+        )
+        XCTAssertEqual(streamURL.path, "/_r/api/v1/files/stream")
+        XCTAssertFalse(streamURL.absoluteString.contains("aptr_"), "Stream URL query/path must NEVER contain plaintext token")
+
+        let asset = try HostFileStreamURLBuilder.makeAVURLAsset(
+            host: host,
+            scopeKey: "/repo/apt",
+            uri: "file:///C:/repo/final_2k_preview.mp4",
+            tokenVault: vault
+        )
+        XCTAssertEqual(asset.url, streamURL)
+        XCTAssertFalse(asset.url.absoluteString.contains("aptr_"))
+
+        let listURL = try HostFileStreamURLBuilder.buildListURL(host: host, scopeKey: "/repo/apt", uri: nil)
+        XCTAssertEqual(listURL.path, "/_r/api/v1/files/list")
+        XCTAssertFalse(listURL.absoluteString.contains("aptr_"))
+
+        let headers = HostFileStreamURLBuilder.buildAuthHeaders(token: secretToken)
+        XCTAssertEqual(headers["Authorization"], "Bearer \(secretToken)")
+        XCTAssertEqual(headers["X-APT-Remote-Client"], "ios")
+    }
+}

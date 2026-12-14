@@ -14,7 +14,7 @@ public struct TasksListView: View {
     public let router: AppRouter
 
     @State private var selectedStatusFilter: StatusFilter = .active
-    @State private var selectedHostFilter: UUID? = nil
+    @State private var selectedProjectScopeFilter: String? = nil
     @State private var isNewTaskPresented = false
     @State private var quickAdvanceTarget: QuickAdvanceContext? = nil
 
@@ -29,9 +29,31 @@ public struct TasksListView: View {
         let todoText: String
     }
 
+    private var activeHostDotColor: Color {
+        guard let snap = store.activeHostSnapshot else { return theme.textMuted }
+        switch snap.status {
+        case .online: return theme.ok
+        case .lsOffline, .rateLimited: return theme.warn
+        case .syncing: return theme.accent
+        case .unreachable, .unauthorized: return theme.danger
+        }
+    }
+
+    private var availableFilterProjects: [AggregatedProjectItem] {
+        store.displayedProjects
+    }
+
+    private var selectedProjectLabel: String {
+        if let scope = selectedProjectScopeFilter,
+           let matched = availableFilterProjects.first(where: { $0.project.scopeKey == scope }) {
+            return matched.project.projectName
+        }
+        return "全部项目 (\(availableFilterProjects.count))"
+    }
+
     private var filteredTasks: [AggregatedTaskItem] {
-        store.aggregatedTasks.filter { item in
-            if let hostId = selectedHostFilter, item.hostId != hostId {
+        store.displayedTasks.filter { item in
+            if let scope = selectedProjectScopeFilter, item.task.scopeKey != scope {
                 return false
             }
             switch selectedStatusFilter {
@@ -46,7 +68,10 @@ public struct TasksListView: View {
     }
 
     private var canCreateTask: Bool {
-        store.hosts.contains { $0.role == .control }
+        if store.showAllHostsSummary {
+            return store.hosts.contains { $0.role == .control }
+        }
+        return store.activeHost?.role == .control
     }
 
     public var body: some View {
@@ -60,7 +85,7 @@ public struct TasksListView: View {
                             Text("当前筛选下暂无任务")
                                 .font(.system(size: 14.5, weight: .semibold))
                                 .foregroundStyle(theme.textPrimary)
-                            Text("点击右上角「新建任务」即可在任一在线宿主机上建立任务档案（即使桌面端 LS 离线也支持创建）。")
+                            Text("点击右上角「新建」即可在当前终端建立任务档案（即使桌面端 LS 离线也支持创建）。")
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(theme.textSecondary)
                         }
@@ -103,12 +128,15 @@ public struct TasksListView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 100)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
         }
         .background(theme.canvas.ignoresSafeArea())
         .refreshable {
             await store.refreshAllHosts(reason: .manual)
+        }
+        .onChange(of: store.activeHostId) { _, _ in
+            selectedProjectScopeFilter = nil
         }
         .sheet(isPresented: $isNewTaskPresented) {
             NewTaskSheet(store: store)
@@ -152,6 +180,68 @@ public struct TasksListView: View {
 
     private var headerControls: some View {
         VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Button {
+                        router.isHostSwitcherPresented = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            LivePulseDot(
+                                color: activeHostDotColor,
+                                isAnimating: store.activeHostSnapshot?.status == .online,
+                                size: 6.5
+                            )
+                            Text(store.showAllHostsSummary ? "全部终端" : (store.activeHostSnapshot?.hostName ?? store.activeHost?.name ?? "选择终端"))
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(theme.textPrimary)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundStyle(theme.textMuted)
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(theme.card))
+                        .overlay(Capsule().strokeBorder(theme.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+
+                    Menu {
+                        Button {
+                            selectedProjectScopeFilter = nil
+                        } label: {
+                            Label("全部项目 (\(availableFilterProjects.count))", systemImage: selectedProjectScopeFilter == nil ? "checkmark" : "square.grid.2x2")
+                        }
+                        if !availableFilterProjects.isEmpty {
+                            Divider()
+                            ForEach(availableFilterProjects) { item in
+                                Button {
+                                    selectedProjectScopeFilter = item.project.scopeKey
+                                } label: {
+                                    Label(
+                                        item.project.projectName,
+                                        systemImage: selectedProjectScopeFilter == item.project.scopeKey ? "checkmark" : "folder"
+                                    )
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(selectedProjectLabel)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(theme.textPrimary)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundStyle(theme.textMuted)
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(theme.card))
+                        .overlay(Capsule().strokeBorder(theme.border, lineWidth: 1))
+                    }
+                }
+            }
+
             HStack {
                 Picker("任务状态", selection: $selectedStatusFilter) {
                     ForEach(StatusFilter.allCases) { st in
@@ -174,33 +264,6 @@ public struct TasksListView: View {
                     .buttonStyle(.plain)
                 }
             }
-
-            if store.hosts.count > 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        hostFilterChip(title: "全部宿主机", hostId: nil)
-                        ForEach(store.hosts) { host in
-                            hostFilterChip(title: host.name, hostId: host.id)
-                        }
-                    }
-                }
-            }
         }
-    }
-
-    private func hostFilterChip(title: String, hostId: UUID?) -> some View {
-        let isSelected = selectedHostFilter == hostId
-        return Button {
-            selectedHostFilter = hostId
-        } label: {
-            Text(title)
-                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? theme.textPrimary : theme.textSecondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(isSelected ? theme.elevated : theme.card))
-                .overlay(Capsule().strokeBorder(isSelected ? theme.strongBorder : theme.border, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
     }
 }

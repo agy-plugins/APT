@@ -4,9 +4,11 @@ public struct ThreadInboxRowView: View {
     @Environment(\.aptTheme) private var theme
 
     public let item: AggregatedProjectItem
+    public let showsHostSubtitle: Bool
 
-    public init(item: AggregatedProjectItem) {
+    public init(item: AggregatedProjectItem, showsHostSubtitle: Bool = true) {
         self.item = item
+        self.showsHostSubtitle = showsHostSubtitle
     }
 
     private var isRunning: Bool {
@@ -17,67 +19,100 @@ public struct ThreadInboxRowView: View {
         item.project.coordinatorLive?.waitingForUserLocked == true || item.project.waitingThreadCount > 0
     }
 
-    private var dotColor: Color {
-        if isWaiting { return theme.warn }
-        if isRunning { return theme.ok }
-        if !item.lsOnline { return theme.textMuted }
-        return theme.accent
+    private var relativeUpdatedText: String {
+        let raw = item.project.updatedAt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return "" }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = iso.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
+        guard let date else { return "" }
+        let seconds = max(0, Int(Date().timeIntervalSince(date)))
+        if seconds < 60 { return "刚刚" }
+        if seconds < 3600 { return "\(seconds / 60)m" }
+        if seconds < 86400 { return "\(seconds / 3600)h" }
+        return "\(seconds / 86400)d"
     }
 
     public var body: some View {
-        APTSectionCard(padding: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                LivePulseDot(color: dotColor, isAnimating: isRunning, size: 8)
-                    .padding(.top, 5)
+        HStack(spacing: 12) {
+            ZStack(alignment: .bottomTrailing) {
+                APTProjectMonogramBadge(title: item.project.projectName, size: 30)
 
-                VStack(alignment: .leading, spacing: 6) {
+                if isRunning || isWaiting {
+                    LivePulseDot(
+                        color: isWaiting ? theme.warn : theme.ok,
+                        isAnimating: isRunning,
+                        size: 5.5
+                    )
+                    .offset(x: 4, y: 4)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(item.project.projectName)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(theme.textPrimary)
+                        .lineLimit(1)
+
+                    if item.hostRole == .readonly {
+                        APTStatusPill("只读", tone: .neutral)
+                    }
+                }
+
+                if let stepTitle = item.project.coordinatorLive?.currentStepTitle, !stepTitle.isEmpty {
+                    Text(stepTitle)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(theme.textSecondary)
+                        .lineLimit(1)
+                } else {
                     HStack(spacing: 6) {
-                        Text(item.project.projectName)
-                            .font(.system(size: 14.5, weight: .semibold))
-                            .foregroundStyle(theme.textPrimary)
-                            .lineLimit(1)
-
-                        APTStatusPill(item.hostName, tone: .neutral)
-
-                        if item.hostRole == .readonly {
-                            APTStatusPill("只读", tone: .neutral)
+                        if showsHostSubtitle {
+                            Label(item.hostName, systemImage: "desktopcomputer")
+                                .font(.system(size: 12))
+                                .foregroundStyle(theme.textMuted)
+                                .lineLimit(1)
                         }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(theme.textMuted)
-                    }
-
-                    if let stepTitle = item.project.coordinatorLive?.currentStepTitle, !stepTitle.isEmpty {
-                        Text(stepTitle)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(theme.textSecondary)
-                            .lineLimit(1)
-                    }
-
-                    HStack(spacing: 6) {
                         if !item.project.defaultBranch.isEmpty {
-                            APTStatusPill(
-                                item.project.defaultBranch,
-                                tone: .accent,
-                                systemImage: "arrow.triangle.branch",
-                                isMonospaced: true
-                            )
-                        }
-                        if item.project.runningThreadCount > 0 {
-                            APTStatusPill("\(item.project.runningThreadCount) 运行中", tone: .ok, isPulsing: true, isMonospaced: true)
-                        } else if item.project.activeThreadCount > 0 {
-                            APTStatusPill("\(item.project.activeThreadCount) 活跃线程", tone: .neutral, isMonospaced: true)
-                        }
-                        if item.project.activeTaskCount > 0 {
-                            APTStatusPill("\(item.project.activeTaskCount) 任务", tone: .neutral, isMonospaced: true)
-                        }
-                        if item.project.openTodoCount > 0 {
-                            APTStatusPill("\(item.project.openTodoCount) 待办", tone: .warn, isMonospaced: true)
+                            Text(item.project.defaultBranch)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(theme.textMuted)
+                                .lineLimit(1)
                         }
                     }
                 }
             }
+
+            Spacer(minLength: 6)
+
+            VStack(alignment: .trailing, spacing: 3) {
+                if !relativeUpdatedText.isEmpty {
+                    Text(relativeUpdatedText)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(theme.textMuted)
+                }
+
+                HStack(spacing: 5) {
+                    if item.project.runningThreadCount > 0 {
+                        Text("\(item.project.runningThreadCount) 运行中")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(theme.ok)
+                    } else if item.project.activeThreadCount > 0 {
+                        Text("+\(item.project.activeThreadCount)")
+                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(theme.ok)
+                    }
+
+                    if item.project.openTodoCount > 0 {
+                        Text("\(item.project.openTodoCount) 待办")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(theme.warn)
+                    }
+                }
+            }
         }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 4)
+        .contentShape(Rectangle())
     }
 }

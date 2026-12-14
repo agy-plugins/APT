@@ -35,6 +35,16 @@ public struct AggregatedProjectItem: Identifiable, Sendable, Equatable {
     public let project: ProjectSummaryDTO
 }
 
+public struct WorkingThreadItem: Identifiable, Sendable, Equatable {
+    public var id: String { "\(hostId.uuidString)::\(thread.threadId)" }
+    public let hostId: UUID
+    public let hostName: String
+    public let scopeKey: String
+    public let coordinatorId: String
+    public let projectName: String
+    public let thread: TaskThreadRefDTO
+}
+
 private enum HostPollOutcome: Sendable {
     case success(
         summary: HostSummaryResponse,
@@ -48,6 +58,9 @@ private enum HostPollOutcome: Sendable {
 @MainActor
 @Observable
 public final class MultiHostStore {
+    public static let activeHostStorageKey = "apt.remote.activeHostId"
+    public static let showAllHostsStorageKey = "apt.remote.showAllHostsSummary"
+
     public private(set) var hosts: [HostProfile] = []
     public private(set) var snapshotsByHostId: [UUID: HostRuntimeSnapshot] = [:]
     public private(set) var decisionsByHostId: [UUID: [RemoteDecisionDTO]] = [:]
@@ -56,7 +69,20 @@ public final class MultiHostStore {
     public private(set) var cooldownUntilByHostId: [UUID: Date] = [:]
     public private(set) var unauthorizedHostIds: Set<UUID> = []
 
-    public var activeHostId: UUID?
+    public var activeHostId: UUID? {
+        didSet {
+            if let activeHostId {
+                userDefaults.set(activeHostId.uuidString, forKey: Self.activeHostStorageKey)
+            } else {
+                userDefaults.removeObject(forKey: Self.activeHostStorageKey)
+            }
+        }
+    }
+    public var showAllHostsSummary: Bool = false {
+        didSet {
+            userDefaults.set(showAllHostsSummary, forKey: Self.showAllHostsStorageKey)
+        }
+    }
     public var activeScopeKey: String?
     public var activeCoordinatorId: String?
     public var isRefreshing: Bool = false
@@ -66,6 +92,7 @@ public final class MultiHostStore {
     public let cacheStore: NonSensitiveSWRStore
     public let idempotencyManager: IdempotencyKeyManager
     private let perHostTimeout: Duration
+    private let userDefaults: UserDefaults
 
     private var pollingTask: Task<Void, Never>?
 
@@ -74,22 +101,117 @@ public final class MultiHostStore {
         tokenVault: TokenVaultProtocol = KeychainTokenVault(),
         cacheStore: NonSensitiveSWRStore = NonSensitiveSWRStore(),
         idempotencyManager: IdempotencyKeyManager = IdempotencyKeyManager(),
-        perHostTimeout: Duration = .seconds(4)
+        perHostTimeout: Duration = .seconds(4),
+        userDefaults: UserDefaults = .standard
     ) {
         self.client = client
         self.tokenVault = tokenVault
         self.cacheStore = cacheStore
         self.idempotencyManager = idempotencyManager
         self.perHostTimeout = perHostTimeout
+        self.userDefaults = userDefaults
+        self.showAllHostsSummary = userDefaults.bool(forKey: Self.showAllHostsStorageKey)
+        if let rawId = userDefaults.string(forKey: Self.activeHostStorageKey),
+           let parsed = UUID(uuidString: rawId) {
+            self.activeHostId = parsed
+        }
     }
 
-    // MARK: - Computed Aggregations
+    // MARK: - Computed Aggregations & Single-Host Strict Isolation
 
     public var activeHost: HostProfile? {
         if let activeHostId, let hit = hosts.first(where: { $0.id == activeHostId }) {
             return hit
         }
         return hosts.first
+    }
+
+    public var activeHostSnapshot: HostRuntimeSnapshot? {
+        guard let host = activeHost else { return nil }
+        return snapshotsByHostId[host.id]
+    }
+
+    public var activeHostDecisions: [AggregatedDecisionItem] {
+        guard let host = activeHost else { return [] }
+        return (decisionsByHostId[host.id] ?? []).map {
+            AggregatedDecisionItem(hostId: host.id, hostName: host.name, hostRole: host.role, decision: $0)
+        }
+    }
+
+    public var activeHostPendingDecisionCount: Int {
+        activeHostDecisions.count
+    }
+
+    public var activeHostProjects: [AggregatedProjectItem] {
+        guard let host = activeHost else { return [] }
+        let snap = snapshotsByHostId[host.id]
+        let lsOnline = snap?.lsOnline ?? false
+        return (snap?.projects ?? []).map {
+            AggregatedProjectItem(hostId: host.id, hostName: host.name, hostRole: host.role, lsOnline: lsOnline, project: $0)
+        }
+    }
+
+    public var activeHostTasks: [AggregatedTaskItem] {
+        guard let host = activeHost else { return [] }
+        let lsOnline = snapshotsByHostId[host.id]?.lsOnline ?? false
+        return (tasksByHostId[host.id] ?? []).map {
+            AggregatedTaskItem(hostId: host.id, hostName: host.name, hostRole: host.role, lsOnline: lsOnline, task: $0)
+        }
+    }
+
+    public var activeHostActiveTaskCount: Int {
+        activeHostTasks.filter { $0.task.status == .active || $0.task.status == .blocked }.count
+    }
+
+    public var activeHostWorkingThreads: [WorkingThreadItem] {
+        guard let host = activeHost else { return [] }
+        var seen = Set<String>()
+        var result: [WorkingThreadItem] = []
+        for task in tasksByHostId[host.id] ?? [] {
+            for th in task.threads ?? [] where !th.archived {
+                guard !seen.contains(th.threadId) else { continue }
+                let isLive = th.runState == "RUN_STATE_RUNNING"
+                    || th.runState == "RUN_STATE_WAITING_FOR_USER"
+                if isLive {
+                    seen.insert(th.threadId)
+                    result.append(
+                        WorkingThreadItem(
+                            hostId: host.id,
+                            hostName: host.name,
+                            scopeKey: task.scopeKey,
+                            coordinatorId: task.coordinatorId,
+                            projectName: task.projectName,
+                            thread: th
+                        )
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    public var activeHostIsCoordinatorRunning: Bool {
+        activeHostSnapshot?.projects.contains { $0.coordinatorLive?.isRunning == true } ?? false
+    }
+
+    public var displayedDecisions: [AggregatedDecisionItem] {
+        showAllHostsSummary ? aggregatedDecisions : activeHostDecisions
+    }
+
+    public var displayedProjects: [AggregatedProjectItem] {
+        showAllHostsSummary ? aggregatedProjects : activeHostProjects
+    }
+
+    public var displayedTasks: [AggregatedTaskItem] {
+        showAllHostsSummary ? aggregatedTasks : activeHostTasks
+    }
+
+    public var displayedPendingDecisionsCount: Int {
+        showAllHostsSummary ? totalPendingDecisionsCount : activeHostPendingDecisionCount
+    }
+
+    public var displayedActiveTasksCount: Int {
+        showAllHostsSummary ? totalActiveTasksCount : activeHostActiveTaskCount
     }
 
     public var aggregatedDecisions: [AggregatedDecisionItem] {
@@ -171,9 +293,23 @@ public final class MultiHostStore {
                 projects: snap.projects
             )
         }
-        if activeHostId == nil {
+        if let persistedId = activeHostId, loadedHosts.contains(where: { $0.id == persistedId }) {
+            // Keep persisted activeHostId
+        } else if let rawId = userDefaults.string(forKey: Self.activeHostStorageKey),
+                  let savedUUID = UUID(uuidString: rawId),
+                  loadedHosts.contains(where: { $0.id == savedUUID }) {
+            activeHostId = savedUUID
+        } else {
             activeHostId = loadedHosts.first?.id
         }
+        ensureActiveScopeSelection()
+    }
+
+    public func selectHost(_ hostId: UUID) {
+        guard hosts.contains(where: { $0.id == hostId }) else { return }
+        activeHostId = hostId
+        activeScopeKey = nil
+        activeCoordinatorId = nil
         ensureActiveScopeSelection()
     }
 

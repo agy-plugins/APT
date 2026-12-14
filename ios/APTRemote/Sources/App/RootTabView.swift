@@ -14,8 +14,7 @@ public struct RootTabView: View {
     }
 
     private var activeHostSnapshot: HostRuntimeSnapshot? {
-        guard let host = store.activeHost else { return nil }
-        return store.snapshotsByHostId[host.id]
+        store.activeHostSnapshot
     }
 
     private var activeHostDotColor: Color {
@@ -29,113 +28,211 @@ public struct RootTabView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .bottom) {
-            currentRootContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(theme.canvas.ignoresSafeArea())
-
-            if router.isAtRoot {
-                FloatingPillDock(
-                    selection: Binding(
-                        get: { router.selectedDestination },
-                        set: { router.selectedDestination = $0 }
-                    ),
-                    pendingDecisionCount: store.totalPendingDecisionsCount,
-                    activeTaskCount: store.totalActiveTasksCount,
-                    isCoordinatorRunning: store.isAnyCoordinatorRunning
-                )
-                .padding(.horizontal, 16)
-                .padding(.bottom, 10)
+        nativeTabContainer
+            .tint(theme.accent)
+            .sensoryFeedback(.selection, trigger: router.selectedDestination)
+            .sheet(isPresented: Binding(
+                get: { router.isHostSwitcherPresented },
+                set: { router.isHostSwitcherPresented = $0 }
+            ), onDismiss: {
+                router.flushPendingPairAfterSwitcherDismiss()
+            }) {
+                HostSwitcherSheet(store: store, router: router, themeStore: themeStore)
             }
-        }
-        .sheet(isPresented: Binding(
-            get: { router.isHostSwitcherPresented },
-            set: { router.isHostSwitcherPresented = $0 }
-        ), onDismiss: {
-            router.flushPendingPairAfterSwitcherDismiss()
-        }) {
-            HostSwitcherSheet(store: store, router: router, themeStore: themeStore)
-        }
-        .sheet(isPresented: Binding(
-            get: { router.isPairHostPresented },
-            set: { router.isPairHostPresented = $0 }
-        )) {
-            PairHostSheet(store: store, replacingHostId: router.pairReplacingHostId)
-        }
-        .sheet(isPresented: Binding(
-            get: { router.isBoardInspectorPresented },
-            set: { router.isBoardInspectorPresented = $0 }
-        )) {
-            BoardInspectorSheet(store: store, router: router, context: router.boardFocusContext)
-        }
-        .sheet(item: Binding(
-            get: { router.dispatchSheetContext },
-            set: { router.dispatchSheetContext = $0 }
-        )) { ctx in
-            if let host = store.hosts.first(where: { $0.id == ctx.hostId }) {
-                DispatchThreadSheet(
-                    host: host,
-                    context: ctx,
-                    lsOnline: store.snapshotsByHostId[host.id]?.lsOnline ?? false,
-                    store: store
-                )
+            .sheet(isPresented: Binding(
+                get: { router.isPairHostPresented },
+                set: { router.isPairHostPresented = $0 }
+            )) {
+                PairHostSheet(store: store, replacingHostId: router.pairReplacingHostId)
             }
-        }
-        .sheet(item: Binding(
-            get: { router.externalSafariURL.map(IdentifiableURL.init(url:)) },
-            set: { router.externalSafariURL = $0?.url }
-        )) { wrapper in
-            SafariSheetView(url: wrapper.url)
-                .ignoresSafeArea()
-        }
+            .sheet(isPresented: Binding(
+                get: { router.isBoardInspectorPresented },
+                set: { router.isBoardInspectorPresented = $0 }
+            )) {
+                BoardInspectorSheet(store: store, router: router, context: router.boardFocusContext)
+            }
+            .sheet(item: Binding(
+                get: { router.dispatchSheetContext },
+                set: { router.dispatchSheetContext = $0 }
+            )) { ctx in
+                if let host = store.hosts.first(where: { $0.id == ctx.hostId }) {
+                    DispatchThreadSheet(
+                        host: host,
+                        context: ctx,
+                        lsOnline: store.snapshotsByHostId[host.id]?.lsOnline ?? false,
+                        store: store
+                    )
+                }
+            }
+            .sheet(item: Binding(
+                get: { router.filesBrowserContext },
+                set: { router.filesBrowserContext = $0 }
+            )) { ctx in
+                if let host = store.hosts.first(where: { $0.id == ctx.hostId }) {
+                    HostFilesBrowserSheet(
+                        host: host,
+                        scopeKey: ctx.scopeKey,
+                        projectName: ctx.projectName,
+                        initialUri: ctx.initialUri,
+                        store: store,
+                        onSelectFile: { req in
+                            router.filesBrowserContext = nil
+                            router.activeStreamingResource = req
+                        }
+                    )
+                }
+            }
+            .sheet(item: Binding(
+                get: { router.activeStreamingResource },
+                set: { router.activeStreamingResource = $0 }
+            )) { req in
+                if let host = store.hosts.first(where: { $0.id == req.hostId }) {
+                    HostFileStreamSheet(request: req, host: host, store: store) { threadRef in
+                        router.activeStreamingResource = nil
+                        router.openConversationOrThreadReference(
+                            store: store,
+                            hostId: host.id,
+                            scopeKey: req.scopeKey,
+                            coordinatorId: store.activeCoordinatorId ?? "",
+                            reference: threadRef
+                        )
+                    }
+                }
+            }
+            .sheet(item: Binding(
+                get: { router.externalSafariURL.map(IdentifiableURL.init(url:)) },
+                set: { router.externalSafariURL = $0?.url }
+            )) { wrapper in
+                SafariSheetView(url: wrapper.url)
+                    .ignoresSafeArea()
+            }
     }
 
     @ViewBuilder
-    private var currentRootContent: some View {
-        switch router.selectedDestination {
-        case .inbox:
-            NavigationStack(path: Binding(
-                get: { router.inboxPath },
-                set: { router.inboxPath = $0 }
+    private var nativeTabContainer: some View {
+        if #available(iOS 18.0, *) {
+            TabView(selection: Binding(
+                get: { router.selectedDestination },
+                set: { router.selectedDestination = $0 }
             )) {
-                InboxView(store: store, router: router)
-                    .navigationTitle("收件箱")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { rootToolbarContent }
-                    .navigationDestination(for: AppPushRoute.self) { route in
-                        pushDestinationView(for: route)
-                    }
+                Tab(value: RootDestination.inbox) {
+                    inboxStack
+                } label: {
+                    tabLabel(for: .inbox)
+                }
+                .badge(store.displayedPendingDecisionsCount)
+
+                Tab(value: RootDestination.tasks) {
+                    tasksStack
+                } label: {
+                    tabLabel(for: .tasks)
+                }
+                .badge(store.displayedActiveTasksCount)
+
+                Tab(value: RootDestination.chat) {
+                    chatStack
+                } label: {
+                    tabLabel(for: .chat)
+                }
+
+                Tab(value: RootDestination.board) {
+                    boardStack
+                } label: {
+                    tabLabel(for: .board)
+                }
             }
-        case .tasks:
-            NavigationStack(path: Binding(
-                get: { router.tasksPath },
-                set: { router.tasksPath = $0 }
+            .aptTabBarMinimizeOnScrollDown()
+        } else {
+            TabView(selection: Binding(
+                get: { router.selectedDestination },
+                set: { router.selectedDestination = $0 }
             )) {
-                TasksListView(store: store, router: router)
-                    .navigationTitle("任务")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { rootToolbarContent }
-                    .navigationDestination(for: AppPushRoute.self) { route in
-                        pushDestinationView(for: route)
+                inboxStack
+                    .tabItem { tabLabel(for: .inbox) }
+                    .badge(store.displayedPendingDecisionsCount)
+                    .tag(RootDestination.inbox)
+
+                tasksStack
+                    .tabItem { tabLabel(for: .tasks) }
+                    .badge(store.displayedActiveTasksCount)
+                    .tag(RootDestination.tasks)
+
+                chatStack
+                    .tabItem { tabLabel(for: .chat) }
+                    .tag(RootDestination.chat)
+
+                boardStack
+                    .tabItem { tabLabel(for: .board) }
+                    .tag(RootDestination.board)
+            }
+            .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
+        }
+    }
+
+    private func tabLabel(for dest: RootDestination) -> some View {
+        let isSelected = router.selectedDestination == dest
+        return Label {
+            Text(dest.title)
+        } icon: {
+            Image(systemName: isSelected ? dest.activeSystemImage : dest.systemImage)
+                .symbolEffect(.bounce, value: isSelected)
+        }
+    }
+
+    private var inboxStack: some View {
+        NavigationStack(path: Binding(
+            get: { router.inboxPath },
+            set: { router.inboxPath = $0 }
+        )) {
+            InboxView(store: store, router: router)
+                .navigationTitle("收件箱")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { rootToolbarContent }
+                .navigationDestination(for: AppPushRoute.self) { route in
+                    pushDestinationView(for: route)
+                }
+        }
+    }
+
+    private var tasksStack: some View {
+        NavigationStack(path: Binding(
+            get: { router.tasksPath },
+            set: { router.tasksPath = $0 }
+        )) {
+            TasksListView(store: store, router: router)
+                .navigationTitle("任务")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { rootToolbarContent }
+                .navigationDestination(for: AppPushRoute.self) { route in
+                    pushDestinationView(for: route)
+                }
+        }
+    }
+
+    private var chatStack: some View {
+        NavigationStack(path: Binding(
+            get: { router.chatPath },
+            set: { router.chatPath = $0 }
+        )) {
+            rootCoordinatorChatView
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        hostSwitcherPillButton
                     }
-            }
-        case .chat:
-            NavigationStack {
-                rootCoordinatorChatView
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            hostSwitcherPillButton
-                        }
-                    }
-            }
-        case .board:
-            NavigationStack {
-                BoardContainerView(store: store, router: router)
-                    .padding(.bottom, 74)
-                    .navigationTitle("APT 看板")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { rootToolbarContent }
-            }
+                }
+                .navigationDestination(for: AppPushRoute.self) { route in
+                    pushDestinationView(for: route)
+                }
+        }
+    }
+
+    private var boardStack: some View {
+        NavigationStack {
+            BoardContainerView(store: store, router: router)
+                .navigationTitle("APT 看板")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { rootToolbarContent }
         }
     }
 
@@ -152,7 +249,7 @@ public struct RootTabView: View {
                     projectName: proj.projectName,
                     store: store,
                     router: router,
-                    showsFloatingDockInset: true
+                    showsFloatingDockInset: false
                 )
                 .id("\(host.id.uuidString)::\(proj.coordinatorId)")
             } else {
@@ -194,6 +291,7 @@ public struct RootTabView: View {
                     store: store,
                     router: router
                 )
+                .toolbar(.hidden, for: .tabBar)
             } else {
                 Text("宿主机已移除")
                     .foregroundStyle(theme.textSecondary)
@@ -209,6 +307,23 @@ public struct RootTabView: View {
                     router: router,
                     showsFloatingDockInset: false
                 )
+                .toolbar(.hidden, for: .tabBar)
+            } else {
+                Text("宿主机已移除")
+                    .foregroundStyle(theme.textSecondary)
+            }
+        case .threadDetail(let hostId, let scopeKey, let coordinatorId, let threadId, let titleHint):
+            if let host = store.hosts.first(where: { $0.id == hostId }) {
+                ThreadChatView(
+                    host: host,
+                    scopeKey: scopeKey,
+                    coordinatorId: coordinatorId,
+                    threadId: threadId,
+                    titleHint: titleHint,
+                    store: store,
+                    router: router
+                )
+                .toolbar(.hidden, for: .tabBar)
             } else {
                 Text("宿主机已移除")
                     .foregroundStyle(theme.textSecondary)
@@ -261,11 +376,11 @@ public struct RootTabView: View {
                     isAnimating: activeHostSnapshot?.status == .online,
                     size: 6
                 )
-                Text(activeHostSnapshot?.hostName ?? store.activeHost?.name ?? "选择宿主机")
+                Text(store.showAllHostsSummary ? "全部终端" : (activeHostSnapshot?.hostName ?? store.activeHost?.name ?? "选择宿主机"))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(theme.textPrimary)
                     .lineLimit(1)
-                if store.activeHost?.role == .readonly {
+                if !store.showAllHostsSummary, store.activeHost?.role == .readonly {
                     Text("只读")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(theme.textSecondary)
@@ -277,10 +392,9 @@ public struct RootTabView: View {
                     .font(.system(size: 9.5, weight: .bold))
                     .foregroundStyle(theme.textMuted)
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(Capsule().fill(theme.card))
-            .overlay(Capsule().strokeBorder(theme.border, lineWidth: 1))
+            .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border, interactive: true)
         }
         .buttonStyle(.plain)
     }

@@ -51,24 +51,39 @@ public actor IdempotencyKeyManager {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    public static func computeMessageSha256(coordinatorId: String, message: String) -> String {
+    public static func computeMessageSha256(
+        coordinatorId: String,
+        message: String,
+        attachmentDigests: [String] = []
+    ) -> String {
         let normalized = normalizeMessage(message)
-        let input = "\(coordinatorId)\u{0}\(normalized)"
+        let input: String
+        if attachmentDigests.isEmpty {
+            input = "\(coordinatorId)\u{0}\(normalized)"
+        } else {
+            let attJoined = attachmentDigests.joined(separator: ",")
+            input = "\(coordinatorId)\u{0}\(normalized)\u{0}att:\(attJoined)"
+        }
         let digest = SHA256.hash(data: Data(input.utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// 相同 (hostId, coordinatorId, normalizedMessage) 在 TTL 内复用同一 clientRequestId；
-    /// 正文变更或过期时立即生成全新 UUID v4，避免 409 IDEMPOTENCY_KEY_CONFLICT。
+    /// 相同 (hostId, coordinatorId, normalizedMessage, attachmentDigests) 在 TTL 内复用同一 clientRequestId；
+    /// 正文或附件变更、或过期时立即生成全新 UUID v4，避免 409 IDEMPOTENCY_KEY_CONFLICT。
     public func resolveClientRequestId(
         hostId: UUID,
         coordinatorId: String,
         message: String,
+        attachmentDigests: [String] = [],
         now: Date = Date()
     ) -> String {
         pruneExpired(now: now)
         let key = Self.storageKey(hostId: hostId, coordinatorId: coordinatorId)
-        let msgHash = Self.computeMessageSha256(coordinatorId: coordinatorId, message: message)
+        let msgHash = Self.computeMessageSha256(
+            coordinatorId: coordinatorId,
+            message: message,
+            attachmentDigests: attachmentDigests
+        )
 
         if let existing = records[key],
            existing.messageSha256 == msgHash,

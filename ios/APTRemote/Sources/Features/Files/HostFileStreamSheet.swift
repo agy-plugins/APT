@@ -1,0 +1,269 @@
+import SwiftUI
+import UIKit
+
+@MainActor
+public struct HostFileStreamSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.aptTheme) private var theme
+
+    public let request: StreamingResourceRequest
+    public let host: HostProfile
+    public let store: MultiHostStore
+    public let onOpenThread: ((String) -> Void)?
+
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+    @State private var loadedImage: UIImage?
+    @State private var loadedPDFData: Data?
+    @State private var loadedText: String?
+    @State private var quickLookURL: URL?
+    @State private var shareFileURL: URL?
+    @State private var showRawMarkdownSource = false
+    @State private var copiedNotice: String?
+
+    public init(
+        request: StreamingResourceRequest,
+        host: HostProfile,
+        store: MultiHostStore,
+        onOpenThread: ((String) -> Void)? = nil
+    ) {
+        self.request = request
+        self.host = host
+        self.store = store
+        self.onOpenThread = onOpenThread
+    }
+
+    private var category: HostFileCategory {
+        request.resolvedCategory
+    }
+
+    public var body: some View {
+        NavigationStack {
+            Group {
+                if category == .video || category == .audio {
+                    StreamingVideoPlayerView(
+                        host: host,
+                        scopeKey: request.scopeKey,
+                        uri: request.uri,
+                        displayName: request.displayName,
+                        tokenVault: store.tokenVault
+                    )
+                } else if isLoading {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text("正在从 \(host.name) 实时读取…")
+                            .font(.system(size: 13))
+                            .foregroundStyle(theme.textSecondary)
+                        Text(request.displayName)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(theme.textMuted)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let errorMessage {
+                    ScrollView {
+                        APTSectionCard(borderColor: theme.warn.opacity(0.4), background: theme.warnSoft) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Label("无法实时串流该文件", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(theme.warn)
+                                Text(errorMessage)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(theme.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(request.uri)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(theme.textMuted)
+                                Button("重试读取") {
+                                    Task { await loadResource() }
+                                }
+                                .font(.system(size: 13, weight: .semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(Capsule().fill(theme.accentSolid))
+                                .foregroundStyle(Color.white)
+                            }
+                        }
+                        .padding(16)
+                    }
+                } else if let loadedImage {
+                    ZoomableStreamImageView(image: loadedImage, title: request.displayName)
+                } else if let loadedPDFData {
+                    StreamingPDFView(data: loadedPDFData)
+                } else if let loadedText {
+                    textPreviewContent(loadedText)
+                } else if let quickLookURL {
+                    QuickLookStreamView(fileURL: quickLookURL)
+                } else {
+                    ContentUnavailableView("暂无预览内容", systemImage: "doc")
+                }
+            }
+            .background(theme.canvas.ignoresSafeArea())
+            .navigationTitle(request.displayName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("关闭") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if category == .markdown, loadedText != nil {
+                        Button {
+                            showRawMarkdownSource.toggle()
+                        } label: {
+                            Image(systemName: showRawMarkdownSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                        }
+                        .accessibilityLabel(showRawMarkdownSource ? "切换排版视图" : "查看源码")
+                    }
+
+                    if let shareFileURL {
+                        ShareLink(item: shareFileURL) {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                    }
+
+                    Menu {
+                        Button {
+                            UIPasteboard.general.string = request.uri
+                            copiedNotice = "已复制 URI"
+                        } label: {
+                            Label("复制文件 URI", systemImage: "link")
+                        }
+                        if let loadedText {
+                            Button {
+                                UIPasteboard.general.string = loadedText
+                                copiedNotice = "已复制全文"
+                            } label: {
+                                Label("复制文件全文", systemImage: "doc.on.doc")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
+            }
+            .overlay(alignment: .top) {
+                if let copiedNotice {
+                    APTStatusPill(copiedNotice, tone: .ok, systemImage: "checkmark.circle.fill")
+                        .padding(.top, 8)
+                        .task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            self.copiedNotice = nil
+                        }
+                }
+            }
+        }
+        .task(id: request.id) {
+            if category != .video && category != .audio {
+                await loadResource()
+            }
+        }
+        .onDisappear {
+            cleanupTempFiles()
+        }
+    }
+
+    private func textPreviewContent(_ text: String) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    APTStatusPill(host.name, tone: .neutral)
+                    APTStatusPill("实时流式读取", tone: .ok)
+                    Spacer()
+                }
+
+                if category == .markdown && !showRawMarkdownSource {
+                    MarkdownMessageView(
+                        markdown: text,
+                        onOpenFile: { _, _, _ in },
+                        onOpenThread: { tid in
+                            dismiss()
+                            onOpenThread?(tid)
+                        },
+                        onOpenWebURL: { _ in }
+                    )
+                } else {
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        Text(text)
+                            .font(.system(size: 12.5, design: .monospaced))
+                            .foregroundStyle(theme.textPrimary)
+                            .textSelection(.enabled)
+                            .padding(12)
+                    }
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.card))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.border, lineWidth: 1))
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    private func loadResource() async {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            let maxBytes = category == .pdf ? 32 * 1024 * 1024 : 24 * 1024 * 1024
+            let (data, _) = try await store.client.fetchStreamFileData(
+                host: host,
+                scopeKey: request.scopeKey,
+                uri: request.uri,
+                maxBytes: maxBytes
+            )
+            shareFileURL = writeTempPreviewFile(data: data, name: request.displayName)
+
+            switch category {
+            case .image:
+                if let img = UIImage(data: data) {
+                    self.loadedImage = img
+                } else {
+                    self.errorMessage = "无法解码图片数据（格式不受支持或文件为空）。"
+                }
+            case .pdf:
+                self.loadedPDFData = data
+            case .markdown, .sql, .code, .text:
+                let maxCharsBytes = min(data.count, 4 * 1024 * 1024)
+                let slice = data.prefix(maxCharsBytes)
+                if let utf8 = String(data: slice, encoding: .utf8) ?? String(data: slice, encoding: .isoLatin1) {
+                    if data.count > maxCharsBytes {
+                        self.loadedText = utf8 + "\n\n// [文件超过 4 MB，已截断显示前段内容]"
+                    } else {
+                        self.loadedText = utf8
+                    }
+                } else if let tempURL = shareFileURL {
+                    self.quickLookURL = tempURL
+                }
+            case .binary, .video, .audio:
+                if let tempURL = shareFileURL {
+                    self.quickLookURL = tempURL
+                }
+            }
+        } catch let err as APTRemoteError {
+            self.errorMessage = err.friendlyV2FeatureMessage(featureName: "实时文件串流", apiRevision: host.apiRevision)
+        } catch {
+            self.errorMessage = error.localizedDescription
+        }
+    }
+
+    private func writeTempPreviewFile(data: Data, name: String) -> URL? {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("apt-stream-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let safeName = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
+        let url = dir.appendingPathComponent(safeName.isEmpty ? "preview.dat" : safeName, isDirectory: false)
+        do {
+            try data.write(to: url, options: [.atomic])
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    private func cleanupTempFiles() {
+        if let shareFileURL {
+            try? FileManager.default.removeItem(at: shareFileURL.deletingLastPathComponent())
+        }
+        if let quickLookURL {
+            try? FileManager.default.removeItem(at: quickLookURL.deletingLastPathComponent())
+        }
+    }
+}

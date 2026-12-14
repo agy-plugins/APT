@@ -82,4 +82,40 @@ final class IdempotencyKeyManagerTests: XCTestCase {
         let key61 = await mgr.resolveClientRequestId(hostId: hostId, coordinatorId: coordId, message: "Deploy check", now: now.addingTimeInterval(61))
         XCTAssertNotEqual(key0, key61)
     }
+
+    func testAttachmentDigestChangeRotatesClientRequestId() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("apt-idem-att-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let mgr = IdempotencyKeyManager(storageURL: tempDir.appendingPathComponent("pending.json"))
+        let hostId = UUID()
+        let coordId = "coord-att-1"
+        let now = Date()
+
+        let keyA = await mgr.resolveClientRequestId(
+            hostId: hostId,
+            coordinatorId: coordId,
+            message: "Check image",
+            attachmentDigests: ["sha_img_1"],
+            now: now
+        )
+        let keySame = await mgr.resolveClientRequestId(
+            hostId: hostId,
+            coordinatorId: coordId,
+            message: "Check image",
+            attachmentDigests: ["sha_img_1"],
+            now: now.addingTimeInterval(10)
+        )
+        XCTAssertEqual(keyA, keySame)
+
+        let keyChangedAtt = await mgr.resolveClientRequestId(
+            hostId: hostId,
+            coordinatorId: coordId,
+            message: "Check image",
+            attachmentDigests: ["sha_img_2"],
+            now: now.addingTimeInterval(15)
+        )
+        XCTAssertNotEqual(keyA, keyChangedAtt)
+    }
 }

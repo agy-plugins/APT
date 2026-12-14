@@ -3,6 +3,7 @@ import Observation
 import SwiftUI
 
 public enum APTThemePreset: String, CaseIterable, Identifiable, Codable, Sendable {
+    case systemAdaptive = "system_adaptive"
     case t3Dark = "t3_dark"
     case t3Light = "t3_light"
     case t3Grove = "t3_grove"
@@ -12,6 +13,7 @@ public enum APTThemePreset: String, CaseIterable, Identifiable, Codable, Sendabl
 
     public var displayName: String {
         switch self {
+        case .systemAdaptive: return "跟随系统（iOS 26 液态玻璃）"
         case .t3Dark: return "T3 暗黑"
         case .t3Light: return "T3 极简浅色"
         case .t3Grove: return "T3 Grove"
@@ -19,8 +21,20 @@ public enum APTThemePreset: String, CaseIterable, Identifiable, Codable, Sendabl
         }
     }
 
+    public var preferredColorScheme: ColorScheme? {
+        switch self {
+        case .systemAdaptive: return nil
+        case .t3Light: return .light
+        case .t3Dark, .t3Grove, .aptSky: return .dark
+        }
+    }
+
     public var palette: APTThemePalette {
-        APTThemePalette.forPreset(self)
+        APTThemePalette.forPreset(self, systemColorScheme: .light)
+    }
+
+    public func palette(for systemColorScheme: ColorScheme) -> APTThemePalette {
+        APTThemePalette.forPreset(self, systemColorScheme: systemColorScheme)
     }
 }
 
@@ -81,8 +95,13 @@ public struct APTThemePalette: Sendable, Equatable {
         ]
     }
 
-    public static func forPreset(_ preset: APTThemePreset) -> APTThemePalette {
+    public static func forPreset(
+        _ preset: APTThemePreset,
+        systemColorScheme: ColorScheme = .light
+    ) -> APTThemePalette {
         switch preset {
+        case .systemAdaptive:
+            return systemColorScheme == .dark ? adaptiveDark : adaptiveLight
         case .t3Dark:
             return APTThemePalette(
                 preset: .t3Dark,
@@ -221,16 +240,85 @@ public struct APTThemePalette: Sendable, Equatable {
             )
         }
     }
+
+    private static let adaptiveLight = APTThemePalette(
+        preset: .systemAdaptive,
+        isDark: false,
+        canvasHex: "#F8F9FB",
+        shellHex: "#F2F4F8",
+        cardHex: "#FFFFFF",
+        elevatedHex: "#F2F4F8",
+        textPrimaryHex: "#14161C",
+        textSecondaryHex: "#4B5262",
+        textMutedHex: "#838B9C",
+        borderCss: "rgba(15,23,42,0.08)",
+        accentHex: "#2563EB",
+        accentSolidHex: "#2563EB",
+        accentForegroundHex: "#FFFFFF",
+        canvas: Color(hex: 0xF8F9FB),
+        shell: Color(hex: 0xF2F4F8),
+        card: Color(hex: 0xFFFFFF),
+        elevated: Color(hex: 0xF2F4F8),
+        border: Color(hex: 0x0F172A).opacity(0.08),
+        strongBorder: Color(hex: 0x0F172A).opacity(0.14),
+        textPrimary: Color(hex: 0x14161C),
+        textSecondary: Color(hex: 0x4B5262),
+        textMuted: Color(hex: 0x838B9C),
+        accent: Color(hex: 0x2563EB),
+        accentSolid: Color(hex: 0x2563EB),
+        accentSoft: Color(hex: 0x2563EB).opacity(0.10),
+        ok: Color(hex: 0x16A34A),
+        okSoft: Color(hex: 0x16A34A).opacity(0.12),
+        warn: Color(hex: 0xB45309),
+        warnSoft: Color(hex: 0xF59E0B).opacity(0.13),
+        danger: Color(hex: 0xEF4444),
+        dangerSoft: Color(hex: 0xEF4444).opacity(0.11)
+    )
+
+    private static let adaptiveDark = APTThemePalette(
+        preset: .systemAdaptive,
+        isDark: true,
+        canvasHex: "#0F1117",
+        shellHex: "#13161E",
+        cardHex: "#161922",
+        elevatedHex: "#1D212E",
+        textPrimaryHex: "#F3F5FA",
+        textSecondaryHex: "#A3ACC0",
+        textMutedHex: "#6F788E",
+        borderCss: "rgba(255,255,255,0.08)",
+        accentHex: "#60A5FA",
+        accentSolidHex: "#3B82F6",
+        accentForegroundHex: "#FFFFFF",
+        canvas: Color(hex: 0x0F1117),
+        shell: Color(hex: 0x13161E),
+        card: Color(hex: 0x161922),
+        elevated: Color(hex: 0x1D212E),
+        border: Color.white.opacity(0.08),
+        strongBorder: Color.white.opacity(0.15),
+        textPrimary: Color(hex: 0xF3F5FA),
+        textSecondary: Color(hex: 0xA3ACC0),
+        textMuted: Color(hex: 0x6F788E),
+        accent: Color(hex: 0x60A5FA),
+        accentSolid: Color(hex: 0x3B82F6),
+        accentSoft: Color(hex: 0x60A5FA).opacity(0.15),
+        ok: Color(hex: 0x4ADE80),
+        okSoft: Color(hex: 0x4ADE80).opacity(0.14),
+        warn: Color(hex: 0xFBBF24),
+        warnSoft: Color(hex: 0xFBBF24).opacity(0.14),
+        danger: Color(hex: 0xF87171),
+        dangerSoft: Color(hex: 0xF87171).opacity(0.14)
+    )
 }
 
 @MainActor
 @Observable
 public final class APTThemeStore {
     private static let storageKey = "apt.remote.themePreset"
+    private let userDefaults: UserDefaults
 
     public var preset: APTThemePreset {
         didSet {
-            UserDefaults.standard.set(preset.rawValue, forKey: Self.storageKey)
+            userDefaults.set(preset.rawValue, forKey: Self.storageKey)
         }
     }
 
@@ -238,18 +326,23 @@ public final class APTThemeStore {
         preset.palette
     }
 
+    public func palette(for systemColorScheme: ColorScheme) -> APTThemePalette {
+        preset.palette(for: systemColorScheme)
+    }
+
     public init(userDefaults: UserDefaults = .standard) {
+        self.userDefaults = userDefaults
         if let raw = userDefaults.string(forKey: Self.storageKey),
            let loaded = APTThemePreset(rawValue: raw) {
             self.preset = loaded
         } else {
-            self.preset = .t3Dark
+            self.preset = .systemAdaptive
         }
     }
 }
 
 private struct APTThemeEnvironmentKey: EnvironmentKey {
-    static let defaultValue: APTThemePalette = APTThemePreset.t3Dark.palette
+    static let defaultValue: APTThemePalette = APTThemePreset.systemAdaptive.palette(for: .light)
 }
 
 public extension EnvironmentValues {
@@ -265,5 +358,125 @@ public extension Color {
         let g = Double((hex >> 8) & 0xFF) / 255.0
         let b = Double(hex & 0xFF) / 255.0
         self.init(.sRGB, red: r, green: g, blue: b, opacity: alpha)
+    }
+}
+
+public struct APTProjectMonogramBadge: View {
+    @Environment(\.aptTheme) private var theme
+
+    public let title: String
+    public let size: CGFloat
+
+    public init(title: String, size: CGFloat = 28) {
+        self.title = title
+        self.size = size
+    }
+
+    private var initials: String {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return "AP" }
+        let asciiWords = clean.split { $0 == " " || $0 == "-" || $0 == "_" }
+        if asciiWords.count >= 2 {
+            let a = asciiWords[0].prefix(1)
+            let b = asciiWords[1].prefix(1)
+            return "\(a)\(b)".uppercased()
+        }
+        return String(clean.prefix(2)).uppercased()
+    }
+
+    private var colorPair: (fg: Color, bg: Color) {
+        let palette: [(Color, Color, Color, Color)] = [
+            (Color(hex: 0xB45309), Color(hex: 0xFEF3C7), Color(hex: 0xFBBF24), Color(hex: 0xFBBF24).opacity(0.18)),
+            (Color(hex: 0x1D4ED8), Color(hex: 0xDBEAFE), Color(hex: 0x93C5FD), Color(hex: 0x60A5FA).opacity(0.18)),
+            (Color(hex: 0x15803D), Color(hex: 0xDCFCE7), Color(hex: 0x86EFAC), Color(hex: 0x4ADE80).opacity(0.18)),
+            (Color(hex: 0x6D28D9), Color(hex: 0xEDE9FE), Color(hex: 0xD8B4FE), Color(hex: 0xC084FC).opacity(0.18)),
+        ]
+        var hash = 0
+        for scalar in title.unicodeScalars {
+            hash = (hash &* 31 &+ Int(scalar.value)) & 0x7FFFFFFF
+        }
+        let item = palette[abs(hash) % palette.count]
+        return theme.isDark ? (item.2, item.3) : (item.0, item.1)
+    }
+
+    public var body: some View {
+        let colors = colorPair
+        Text(initials)
+            .font(.system(size: size * 0.40, weight: .bold, design: .rounded))
+            .foregroundStyle(colors.fg)
+            .frame(width: size, height: size)
+            .background(
+                RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+                    .fill(colors.bg)
+            )
+    }
+}
+
+public extension View {
+    @ViewBuilder
+    func aptLiquidGlassCapsule(
+        fallbackFill: Color,
+        fallbackBorder: Color,
+        interactive: Bool = false
+    ) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            if interactive {
+                self.glassEffect(.regular.interactive(), in: .capsule)
+            } else {
+                self.glassEffect(.regular, in: .capsule)
+            }
+        } else {
+            self
+                .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+                .background(Capsule(style: .continuous).fill(fallbackFill.opacity(0.55)))
+                .overlay(Capsule(style: .continuous).strokeBorder(fallbackBorder, lineWidth: 1))
+        }
+        #else
+        self
+            .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+            .background(Capsule(style: .continuous).fill(fallbackFill.opacity(0.55)))
+            .overlay(Capsule(style: .continuous).strokeBorder(fallbackBorder, lineWidth: 1))
+        #endif
+    }
+
+    @ViewBuilder
+    func aptLiquidGlassRoundedRect(
+        cornerRadius: CGFloat = 22,
+        fallbackFill: Color,
+        fallbackBorder: Color
+    ) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+        } else {
+            self
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(fallbackFill.opacity(0.65)))
+                .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(fallbackBorder, lineWidth: 1))
+        }
+        #else
+        self
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(fallbackFill.opacity(0.65)))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(fallbackBorder, lineWidth: 1))
+        #endif
+    }
+
+    @ViewBuilder
+    func aptTabBarMinimizeOnScrollDown() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            self
+                .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+                .toolbarBackground(.visible, for: .tabBar)
+        }
+        #else
+        self
+            .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
+        #endif
     }
 }

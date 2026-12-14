@@ -400,11 +400,12 @@ public struct TaskDetailDossierView: View {
 
     private func linkedThreadRow(_ th: TaskThreadRefDTO) -> some View {
         Button {
-            router.pushChatDetail(
+            router.pushThreadDetail(
                 hostId: host.id,
                 scopeKey: scopeKey,
                 coordinatorId: coordinatorId,
-                projectName: viewModel.task?.projectName ?? host.name
+                threadId: th.threadId,
+                titleHint: th.title.isEmpty ? th.localId : th.title
             )
         } label: {
             APTSectionCard(padding: 11) {
@@ -493,6 +494,12 @@ public struct TaskDetailDossierView: View {
         UIPasteboard.general.string = doc.target
         let gen = UIImpactFeedbackGenerator(style: .light)
         gen.impactOccurred()
-        copiedToast = "已复制路径：\(doc.target)"
+        copiedToast = "已复制并串流打开：\(doc.target)"
+        router.openStreamingResource(
+            hostId: host.id,
+            scopeKey: scopeKey,
+            uri: doc.target,
+            displayName: doc.title
+        )
     }
 }

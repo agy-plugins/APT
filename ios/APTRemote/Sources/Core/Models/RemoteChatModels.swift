@@ -6,6 +6,89 @@ public enum CoordinatorForceMode: String, Encodable, Sendable, Equatable {
     case sendAnyway = "send_anyway"
 }
 
+public struct RemoteAttachmentUploadDTO: Codable, Sendable, Equatable {
+    public let name: String
+    public let mimeType: String
+    public let dataUrl: String
+
+    public init(name: String, mimeType: String, dataUrl: String) {
+        self.name = name
+        self.mimeType = mimeType
+        self.dataUrl = dataUrl
+    }
+}
+
+public struct RemoteMessageAttachmentDTO: Codable, Sendable, Identifiable, Equatable {
+    public var id: String { "\(uri)::\(name)" }
+    public let name: String
+    public let mimeType: String
+    public let uri: String
+    public let category: String
+
+    enum CodingKeys: String, CodingKey {
+        case name, mimeType, uri, category
+    }
+
+    public init(name: String, mimeType: String, uri: String, category: String = "") {
+        self.name = name
+        self.mimeType = mimeType
+        self.uri = uri
+        self.category = category
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = try c.decodeIfPresent(String.self, forKey: .name) ?? "attachment"
+        self.mimeType = try c.decodeIfPresent(String.self, forKey: .mimeType) ?? "application/octet-stream"
+        self.uri = try c.decodeIfPresent(String.self, forKey: .uri) ?? ""
+        self.category = try c.decodeIfPresent(String.self, forKey: .category) ?? ""
+    }
+}
+
+public struct RemoteSideThreadDTO: Codable, Sendable, Identifiable, Equatable {
+    public var id: String { threadId.isEmpty ? (conversationId.isEmpty ? localId : conversationId) : threadId }
+    public let threadId: String
+    public let localId: String
+    public let conversationId: String
+    public let title: String
+    public let status: String
+    public let engine: String
+
+    enum CodingKeys: String, CodingKey {
+        case threadId, localId, displayId, conversationId, title, status, engine
+    }
+
+    public init(
+        threadId: String,
+        localId: String,
+        conversationId: String = "",
+        title: String = "",
+        status: String = "idle",
+        engine: String = "antigravity"
+    ) {
+        self.threadId = threadId
+        self.localId = localId
+        self.conversationId = conversationId
+        self.title = title
+        self.status = status
+        self.engine = engine
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let tid = try c.decodeIfPresent(String.self, forKey: .threadId) ?? ""
+        let loc = try c.decodeIfPresent(String.self, forKey: .localId)
+        let disp = try c.decodeIfPresent(String.self, forKey: .displayId)
+        let resolvedLocal = (loc?.isEmpty == false ? loc : disp) ?? tid
+        self.threadId = tid.isEmpty ? resolvedLocal : tid
+        self.localId = resolvedLocal
+        self.conversationId = try c.decodeIfPresent(String.self, forKey: .conversationId) ?? ""
+        self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? resolvedLocal
+        self.status = try c.decodeIfPresent(String.self, forKey: .status) ?? "idle"
+        self.engine = try c.decodeIfPresent(String.self, forKey: .engine) ?? "antigravity"
+    }
+}
+
 /// 铁律：严禁定义 customAgentSpec / model / reasoningEffort / effort / cascadeConfig 等越权字段
 public struct CoordinatorSendRequest: Encodable, Sendable, Equatable {
     public let coordinatorId: String
@@ -13,19 +96,81 @@ public struct CoordinatorSendRequest: Encodable, Sendable, Equatable {
     public let clientRequestId: String
     public let message: String
     public let forceMode: CoordinatorForceMode
+    public let attachments: [RemoteAttachmentUploadDTO]?
 
     public init(
         coordinatorId: String,
         workspaceKey: String,
         clientRequestId: String,
         message: String,
-        forceMode: CoordinatorForceMode = .none
+        forceMode: CoordinatorForceMode = .none,
+        attachments: [RemoteAttachmentUploadDTO]? = nil
     ) {
         self.coordinatorId = coordinatorId
         self.workspaceKey = workspaceKey
         self.clientRequestId = clientRequestId
         self.message = message
         self.forceMode = forceMode
+        self.attachments = (attachments?.isEmpty == false) ? attachments : nil
+    }
+}
+
+/// 铁律：严禁定义 customAgentSpec / model / reasoningEffort / effort / cascadeConfig 等越权字段
+public struct ThreadSendRequest: Encodable, Sendable, Equatable {
+    public let scopeKey: String
+    public let threadId: String
+    public let conversationId: String?
+    public let text: String
+    public let attachments: [RemoteAttachmentUploadDTO]?
+    public let clientRequestId: String
+    public let forceMode: CoordinatorForceMode?
+
+    public init(
+        scopeKey: String,
+        threadId: String,
+        conversationId: String? = nil,
+        text: String,
+        attachments: [RemoteAttachmentUploadDTO]? = nil,
+        clientRequestId: String,
+        forceMode: CoordinatorForceMode? = nil
+    ) {
+        self.scopeKey = scopeKey
+        self.threadId = threadId
+        self.conversationId = (conversationId?.isEmpty == false) ? conversationId : nil
+        self.text = text
+        self.attachments = (attachments?.isEmpty == false) ? attachments : nil
+        self.clientRequestId = clientRequestId
+        self.forceMode = forceMode
+    }
+}
+
+public struct ThreadSendResponse: Decodable, Sendable, Equatable {
+    public let ok: Bool
+    public let sent: Bool
+    public let deduplicated: Bool
+    public let idempotentReplay: Bool?
+    public let verifiedViaTranscript: Bool?
+    public let clientRequestId: String?
+    public let threadId: String?
+    public let conversationId: String?
+    public let sentAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, sent, deduplicated, idempotentReplay, verifiedViaTranscript
+        case clientRequestId, threadId, conversationId, sentAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = try c.decodeIfPresent(Bool.self, forKey: .ok) ?? true
+        self.sent = try c.decodeIfPresent(Bool.self, forKey: .sent) ?? true
+        self.deduplicated = try c.decodeIfPresent(Bool.self, forKey: .deduplicated) ?? false
+        self.idempotentReplay = try c.decodeIfPresent(Bool.self, forKey: .idempotentReplay)
+        self.verifiedViaTranscript = try c.decodeIfPresent(Bool.self, forKey: .verifiedViaTranscript)
+        self.clientRequestId = try c.decodeIfPresent(String.self, forKey: .clientRequestId)
+        self.threadId = try c.decodeIfPresent(String.self, forKey: .threadId)
+        self.conversationId = try c.decodeIfPresent(String.self, forKey: .conversationId)
+        self.sentAt = try c.decodeIfPresent(String.self, forKey: .sentAt)
     }
 }
 
@@ -156,11 +301,12 @@ public struct TranscriptItemDTO: Codable, Sendable, Identifiable, Equatable {
     public let steps: [TranscriptStepItemDTO]?
     public let taskText: String?
     public let contextText: String?
+    public let attachments: [RemoteMessageAttachmentDTO]?
 
     enum CodingKeys: String, CodingKey {
         case id, kind, text, title, summary, output, activeHeader, lastFocus
         case taskId, exitCode, createdAt, threadLocalId, isMilestone, isFinalReply
-        case model, durationSec, thinking, entries, steps, taskText, contextText
+        case model, durationSec, thinking, entries, steps, taskText, contextText, attachments
     }
 
     public init(
@@ -184,7 +330,8 @@ public struct TranscriptItemDTO: Codable, Sendable, Identifiable, Equatable {
         entries: [TranscriptTraceEntryDTO]? = nil,
         steps: [TranscriptStepItemDTO]? = nil,
         taskText: String? = nil,
-        contextText: String? = nil
+        contextText: String? = nil,
+        attachments: [RemoteMessageAttachmentDTO]? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -207,6 +354,7 @@ public struct TranscriptItemDTO: Codable, Sendable, Identifiable, Equatable {
         self.steps = steps
         self.taskText = taskText
         self.contextText = contextText
+        self.attachments = attachments
     }
 }
 
@@ -223,10 +371,11 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
     public let totalItems: Int
     public let hasMore: Bool
     public let items: [TranscriptItemDTO]
+    public let sideThreads: [RemoteSideThreadDTO]
 
     enum CodingKeys: String, CodingKey {
         case ok, scopeKey, coordinatorId, projectName, lsOnline, waitingForUserLocked
-        case liveState, activeActivity, stepCount, totalItems, hasMore, items, messages
+        case liveState, activeActivity, stepCount, totalItems, hasMore, items, messages, sideThreads
     }
 
     public init(
@@ -241,7 +390,8 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
         stepCount: Int = 0,
         totalItems: Int = 0,
         hasMore: Bool = false,
-        items: [TranscriptItemDTO] = []
+        items: [TranscriptItemDTO] = [],
+        sideThreads: [RemoteSideThreadDTO] = []
     ) {
         self.ok = ok
         self.scopeKey = scopeKey
@@ -255,6 +405,7 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
         self.totalItems = totalItems
         self.hasMore = hasMore
         self.items = items
+        self.sideThreads = sideThreads
     }
 
     public init(from decoder: Decoder) throws {
@@ -276,5 +427,79 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
         self.items = finalItems
         self.totalItems = try c.decodeIfPresent(Int.self, forKey: .totalItems) ?? finalItems.count
         self.hasMore = try c.decodeIfPresent(Bool.self, forKey: .hasMore) ?? false
+        self.sideThreads = try c.decodeIfPresent([RemoteSideThreadDTO].self, forKey: .sideThreads) ?? []
+    }
+}
+
+public struct ThreadMessagesResponse: Decodable, Sendable, Equatable {
+    public let ok: Bool
+    public let hostName: String
+    public let lsOnline: Bool
+    public let scopeKey: String
+    public let coordinatorId: String
+    public let threadId: String
+    public let localId: String
+    public let conversationId: String
+    public let title: String
+    public let engine: String
+    public let status: String
+    public let liveState: CoordinatorLiveDTO
+    public let messages: [TranscriptItemDTO]
+
+    enum CodingKeys: String, CodingKey {
+        case ok, hostName, lsOnline, scopeKey, coordinatorId, threadId, localId
+        case conversationId, title, engine, status, liveState, messages, items
+    }
+
+    public init(
+        ok: Bool = true,
+        hostName: String = "APT Host",
+        lsOnline: Bool = true,
+        scopeKey: String,
+        coordinatorId: String = "",
+        threadId: String,
+        localId: String = "",
+        conversationId: String = "",
+        title: String = "",
+        engine: String = "antigravity",
+        status: String = "idle",
+        liveState: CoordinatorLiveDTO = CoordinatorLiveDTO(),
+        messages: [TranscriptItemDTO] = []
+    ) {
+        self.ok = ok
+        self.hostName = hostName
+        self.lsOnline = lsOnline
+        self.scopeKey = scopeKey
+        self.coordinatorId = coordinatorId
+        self.threadId = threadId
+        self.localId = localId
+        self.conversationId = conversationId
+        self.title = title
+        self.engine = engine
+        self.status = status
+        self.liveState = liveState
+        self.messages = messages
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = try c.decodeIfPresent(Bool.self, forKey: .ok) ?? true
+        self.hostName = try c.decodeIfPresent(String.self, forKey: .hostName) ?? "APT Host"
+        self.lsOnline = try c.decodeIfPresent(Bool.self, forKey: .lsOnline) ?? false
+        self.scopeKey = try c.decodeIfPresent(String.self, forKey: .scopeKey) ?? ""
+        self.coordinatorId = try c.decodeIfPresent(String.self, forKey: .coordinatorId) ?? ""
+        let decodedThreadId = try c.decodeIfPresent(String.self, forKey: .threadId) ?? ""
+        let decodedLocalId = try c.decodeIfPresent(String.self, forKey: .localId) ?? decodedThreadId
+        self.threadId = decodedThreadId
+        self.localId = decodedLocalId
+        self.conversationId = try c.decodeIfPresent(String.self, forKey: .conversationId) ?? ""
+        let decodedTitle = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        self.title = decodedTitle.isEmpty ? decodedLocalId : decodedTitle
+        self.engine = try c.decodeIfPresent(String.self, forKey: .engine) ?? "antigravity"
+        self.status = try c.decodeIfPresent(String.self, forKey: .status) ?? "idle"
+        self.liveState = try c.decodeIfPresent(CoordinatorLiveDTO.self, forKey: .liveState) ?? CoordinatorLiveDTO()
+        let decodedMessages = try c.decodeIfPresent([TranscriptItemDTO].self, forKey: .messages)
+        let fallbackItems = try c.decodeIfPresent([TranscriptItemDTO].self, forKey: .items)
+        self.messages = decodedMessages ?? fallbackItems ?? []
     }
 }

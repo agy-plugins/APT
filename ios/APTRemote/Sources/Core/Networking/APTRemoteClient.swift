@@ -44,6 +44,20 @@ public protocol APTRemoteClientProtocol: Sendable {
     ) async throws -> CoordinatorMessagesResponse
     func sendCoordinatorMessage(host: HostProfile, request: CoordinatorSendRequest) async throws -> CoordinatorSendResponse
     func cancelCoordinator(host: HostProfile, request: CoordinatorCancelRequest) async throws -> CoordinatorCancelResponse
+    func fetchThreadMessages(
+        host: HostProfile,
+        scopeKey: String,
+        threadId: String,
+        limit: Int
+    ) async throws -> ThreadMessagesResponse
+    func sendThreadMessage(host: HostProfile, request: ThreadSendRequest) async throws -> ThreadSendResponse
+    func fetchFilesList(host: HostProfile, scopeKey: String, uri: String?) async throws -> FilesListResponse
+    func fetchStreamFileData(
+        host: HostProfile,
+        scopeKey: String,
+        uri: String,
+        maxBytes: Int
+    ) async throws -> (data: Data, mimeType: String?)
     func fetchTaskDossier(
         host: HostProfile,
         scopeKey: String?,
@@ -254,17 +268,148 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
                 envelope: nil
             )
         }
-        return try await authenticatedPost(
-            host: host,
+        let hasAttachments = !(request.attachments ?? []).isEmpty
+        if let attachments = request.attachments, attachments.count > AttachmentPayloadBuilder.maxAttachmentCount {
+            throw APTRemoteError.serverError(
+                statusCode: 400,
+                code: "too_many_attachments",
+                message: "单次最多附加 \(AttachmentPayloadBuilder.maxAttachmentCount) 个文件。",
+                envelope: nil
+            )
+        }
+        let originURL = try OriginSecurityPolicy.validateOrigin(host.origin)
+        guard let token = try tokenVault.loadToken(for: host.id) else {
+            throw APTRemoteError.missingToken(host.id)
+        }
+        let bodyData = try encodeStrictJSON(request)
+        if bodyData.count > AttachmentPayloadBuilder.maxRequestBodyBytes {
+            throw APTRemoteError.serverError(
+                statusCode: 413,
+                code: "payload_too_large",
+                message: "发送内容与附件总请求体超过 12 MB 上限，请精简后重试。",
+                envelope: nil
+            )
+        }
+        return try await sendJSON(
+            originURL: originURL,
             path: "/_r/api/v1/coordinator/send",
-            body: request,
-            timeoutOverride: max(35, requestTimeoutSec)
+            method: "POST",
+            queryItems: nil,
+            bearerToken: token,
+            bodyData: bodyData,
+            timeoutOverride: hasAttachments ? max(45, requestTimeoutSec) : max(35, requestTimeoutSec)
         )
     }
 
     // MARK: - 15. POST /_r/api/v1/coordinator/cancel
     public func cancelCoordinator(host: HostProfile, request: CoordinatorCancelRequest) async throws -> CoordinatorCancelResponse {
         try await authenticatedPost(host: host, path: "/_r/api/v1/coordinator/cancel", body: request)
+    }
+
+    // MARK: - 15b. GET /_r/api/v1/thread/messages
+    public func fetchThreadMessages(
+        host: HostProfile,
+        scopeKey: String,
+        threadId: String,
+        limit: Int = 80
+    ) async throws -> ThreadMessagesResponse {
+        let items: [URLQueryItem] = [
+            URLQueryItem(name: "scopeKey", value: scopeKey),
+            URLQueryItem(name: "threadId", value: threadId),
+            URLQueryItem(name: "limit", value: String(min(200, max(1, limit)))),
+        ]
+        return try await authenticatedGet(host: host, path: "/_r/api/v1/thread/messages", queryItems: items)
+    }
+
+    // MARK: - 15c. POST /_r/api/v1/thread/send
+    public func sendThreadMessage(host: HostProfile, request: ThreadSendRequest) async throws -> ThreadSendResponse {
+        guard request.text.utf8.count <= Self.coordinatorSendMaxBytes else {
+            throw APTRemoteError.serverError(
+                statusCode: 400,
+                code: "message_too_large",
+                message: "消息体积超过 64 KB（65536 字节）限制，请精简后发送。",
+                envelope: nil
+            )
+        }
+        let hasAttachments = !(request.attachments ?? []).isEmpty
+        if let attachments = request.attachments, attachments.count > AttachmentPayloadBuilder.maxAttachmentCount {
+            throw APTRemoteError.serverError(
+                statusCode: 400,
+                code: "too_many_attachments",
+                message: "单次最多附加 \(AttachmentPayloadBuilder.maxAttachmentCount) 个文件。",
+                envelope: nil
+            )
+        }
+        let originURL = try OriginSecurityPolicy.validateOrigin(host.origin)
+        guard let token = try tokenVault.loadToken(for: host.id) else {
+            throw APTRemoteError.missingToken(host.id)
+        }
+        let bodyData = try encodeStrictJSON(request)
+        if bodyData.count > AttachmentPayloadBuilder.maxRequestBodyBytes {
+            throw APTRemoteError.serverError(
+                statusCode: 413,
+                code: "payload_too_large",
+                message: "发送内容与附件总请求体超过 12 MB 上限，请精简后重试。",
+                envelope: nil
+            )
+        }
+        return try await sendJSON(
+            originURL: originURL,
+            path: "/_r/api/v1/thread/send",
+            method: "POST",
+            queryItems: nil,
+            bearerToken: token,
+            bodyData: bodyData,
+            timeoutOverride: hasAttachments ? max(45, requestTimeoutSec) : max(35, requestTimeoutSec)
+        )
+    }
+
+    // MARK: - 15d. GET /_r/api/v1/files/list
+    public func fetchFilesList(host: HostProfile, scopeKey: String, uri: String? = nil) async throws -> FilesListResponse {
+        var items = [URLQueryItem(name: "scopeKey", value: scopeKey)]
+        if let uri, !uri.isEmpty {
+            items.append(URLQueryItem(name: "uri", value: uri))
+        }
+        return try await authenticatedGet(host: host, path: "/_r/api/v1/files/list", queryItems: items)
+    }
+
+    // MARK: - 15e. GET /_r/api/v1/files/stream
+    public func fetchStreamFileData(
+        host: HostProfile,
+        scopeKey: String,
+        uri: String,
+        maxBytes: Int = 24 * 1024 * 1024
+    ) async throws -> (data: Data, mimeType: String?) {
+        let streamURL = try HostFileStreamURLBuilder.buildStreamURL(host: host, scopeKey: scopeKey, uri: uri)
+        guard let token = try tokenVault.loadToken(for: host.id), !token.isEmpty else {
+            throw APTRemoteError.missingToken(host.id)
+        }
+        let effectiveTimeout = max(30, requestTimeoutSec)
+        var req = URLRequest(url: streamURL, timeoutInterval: effectiveTimeout)
+        req.httpMethod = "GET"
+        req.setValue("ios", forHTTPHeaderField: "X-APT-Remote-Client")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        let (data, response) = try await performDataRequest(req, timeoutSeconds: effectiveTimeout)
+        guard let http = response as? HTTPURLResponse else {
+            throw APTRemoteError.transport("非 HTTP 响应")
+        }
+        if (300...399).contains(http.statusCode) {
+            throw APTRemoteError.forbidden(code: "redirect_forbidden", message: "服务端重定向已被安全策略拦截")
+        }
+        guard (200...299).contains(http.statusCode) else {
+            throw mapErrorResponse(statusCode: http.statusCode, headers: http.allHeaderFields, data: data)
+        }
+        guard data.count <= maxBytes else {
+            throw APTRemoteError.serverError(
+                statusCode: 413,
+                code: "stream_too_large",
+                message: "文件体积超过在线预览上限（\(maxBytes / (1024 * 1024)) MB），请尝试视频流式播放或桌面端查看。",
+                envelope: nil
+            )
+        }
+        let contentType = http.value(forHTTPHeaderField: "Content-Type")
+        return (data, contentType)
     }
 
     // MARK: - 16. GET /_r/api/v1/tasks/dossier

@@ -90,6 +90,45 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
         return try JSONDecoder().decode(CoordinatorCancelResponse.self, from: json)
     }
 
+    var threadMessagesHandler: @Sendable (HostProfile, String, String, Int) async throws -> ThreadMessagesResponse = { host, scopeKey, threadId, _ in
+        ThreadMessagesResponse(
+            hostName: host.name,
+            lsOnline: true,
+            scopeKey: scopeKey,
+            coordinatorId: "coord-1",
+            threadId: threadId,
+            localId: threadId,
+            conversationId: "conv-\(threadId)",
+            title: "Worker \(threadId)",
+            engine: "codex",
+            status: "idle",
+            liveState: CoordinatorLiveDTO(runState: "RUN_STATE_IDLE", isRunning: false),
+            messages: []
+        )
+    }
+
+    var threadSendHandler: @Sendable (HostProfile, ThreadSendRequest) async throws -> ThreadSendResponse = { _, req in
+        let json = """
+        {"ok":true,"sent":true,"deduplicated":false,"clientRequestId":"\(req.clientRequestId)","threadId":"\(req.threadId)","sentAt":"2026-12-14T00:00:00Z"}
+        """.data(using: .utf8)!
+        return try JSONDecoder().decode(ThreadSendResponse.self, from: json)
+    }
+
+    var filesListHandler: @Sendable (HostProfile, String, String?) async throws -> FilesListResponse = { _, scopeKey, uri in
+        FilesListResponse(
+            scopeKey: scopeKey,
+            currentUri: uri ?? "file:///repo/demo",
+            currentLabel: "/repo/demo",
+            parentUri: nil,
+            roots: [RemoteFileRootDTO(label: "工作区根目录", uri: "file:///repo/demo")],
+            entries: []
+        )
+    }
+
+    var streamFileHandler: @Sendable (HostProfile, String, String, Int) async throws -> (data: Data, mimeType: String?) = { _, _, _, _ in
+        (Data("mock-file-content".utf8), "text/plain")
+    }
+
     var dossierFetchHandler: @Sendable (HostProfile, String?, String?, String) async throws -> TaskDossierResponse = { host, scopeKey, coordId, taskId in
         let tk = RemoteTaskDTO(
             taskKey: taskId,
@@ -159,6 +198,7 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
 
     private var _recordedProxyPaths: [String] = []
     private var _recordedSendRequests: [CoordinatorSendRequest] = []
+    private var _recordedThreadSendRequests: [ThreadSendRequest] = []
     private var _recordedDossierActions: [TaskDossierActionRequest] = []
     private var _recordedTaskActions: [TaskActionRequest] = []
     private var _recordedAdvanceTodoRequests: [TodoAdvanceRequest] = []
@@ -166,6 +206,7 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
 
     var recordedProxyPaths: [String] { lock.withLock { _recordedProxyPaths } }
     var recordedSendRequests: [CoordinatorSendRequest] { lock.withLock { _recordedSendRequests } }
+    var recordedThreadSendRequests: [ThreadSendRequest] { lock.withLock { _recordedThreadSendRequests } }
     var recordedDossierActions: [TaskDossierActionRequest] { lock.withLock { _recordedDossierActions } }
     var recordedTaskActions: [TaskActionRequest] { lock.withLock { _recordedTaskActions } }
     var recordedAdvanceTodoRequests: [TodoAdvanceRequest] { lock.withLock { _recordedAdvanceTodoRequests } }
@@ -272,6 +313,33 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
 
     func cancelCoordinator(host: HostProfile, request: CoordinatorCancelRequest) async throws -> CoordinatorCancelResponse {
         try await cancelHandler(host, request)
+    }
+
+    func fetchThreadMessages(
+        host: HostProfile,
+        scopeKey: String,
+        threadId: String,
+        limit: Int
+    ) async throws -> ThreadMessagesResponse {
+        try await threadMessagesHandler(host, scopeKey, threadId, limit)
+    }
+
+    func sendThreadMessage(host: HostProfile, request: ThreadSendRequest) async throws -> ThreadSendResponse {
+        lock.withLock { _recordedThreadSendRequests.append(request) }
+        return try await threadSendHandler(host, request)
+    }
+
+    func fetchFilesList(host: HostProfile, scopeKey: String, uri: String?) async throws -> FilesListResponse {
+        try await filesListHandler(host, scopeKey, uri)
+    }
+
+    func fetchStreamFileData(
+        host: HostProfile,
+        scopeKey: String,
+        uri: String,
+        maxBytes: Int
+    ) async throws -> (data: Data, mimeType: String?) {
+        try await streamFileHandler(host, scopeKey, uri, maxBytes)
     }
 
     func fetchTaskDossier(

@@ -39,10 +39,8 @@ public struct HostSwitcherSheet: View {
                             let isActive = store.activeHost?.id == host.id
                             HStack(spacing: 8) {
                                 Button {
-                                    store.activeHostId = host.id
-                                    store.activeScopeKey = nil
-                                    store.activeCoordinatorId = nil
-                                    store.ensureActiveScopeSelection()
+                                    store.selectHost(host.id)
+                                    router.resetNavigationForHostSwitch()
                                     dismiss()
                                 } label: {
                                     HostStatusRow(host: host, snapshot: snap, isActive: isActive)
@@ -70,6 +68,7 @@ public struct HostSwitcherSheet: View {
                                             scopeKey: proj.scopeKey,
                                             coordinatorId: proj.coordinatorId
                                         )
+                                        router.resetNavigationForHostSwitch()
                                         dismiss()
                                     } label: {
                                         HStack(spacing: 8) {
@@ -95,6 +94,23 @@ public struct HostSwitcherSheet: View {
                                 }
                             }
                         }
+                    }
+                }
+
+                if store.hosts.count > 1 {
+                    Section {
+                        Toggle(
+                            "全部终端汇总模式",
+                            isOn: Binding(
+                                get: { store.showAllHostsSummary },
+                                set: { store.showAllHostsSummary = $0 }
+                            )
+                        )
+                        .font(.system(size: 13.5))
+                    } header: {
+                        Text("多终端视图隔离")
+                    } footer: {
+                        Text("默认关闭：切换某终端后严格 100% 隔离收件箱、任务、总控、看板与角标；开启后可跨终端合并查看待决策与任务。")
                     }
                 }
 

@@ -5,6 +5,7 @@ public struct BusyConfirmationState: Identifiable, Sendable, Equatable {
     public var id: String { clientRequestId }
     public let clientRequestId: String
     public let message: String
+    public let attachments: [DraftAttachment]
     public let runState: String
     public let liveState: CoordinatorLiveDTO?
 
@@ -18,11 +19,13 @@ public struct BusyConfirmationState: Identifiable, Sendable, Equatable {
     public init(
         clientRequestId: String,
         message: String,
+        attachments: [DraftAttachment] = [],
         runState: String,
         liveState: CoordinatorLiveDTO?
     ) {
         self.clientRequestId = clientRequestId
         self.message = message
+        self.attachments = attachments
         self.runState = runState
         self.liveState = liveState
     }
@@ -32,11 +35,18 @@ public struct UncertainSendState: Identifiable, Sendable, Equatable {
     public var id: String { clientRequestId }
     public let clientRequestId: String
     public let message: String
+    public let attachments: [DraftAttachment]
     public let errorMessage: String
 
-    public init(clientRequestId: String, message: String, errorMessage: String) {
+    public init(
+        clientRequestId: String,
+        message: String,
+        attachments: [DraftAttachment] = [],
+        errorMessage: String
+    ) {
         self.clientRequestId = clientRequestId
         self.message = message
+        self.attachments = attachments
         self.errorMessage = errorMessage
     }
 }
@@ -50,6 +60,7 @@ public final class CoordinatorChatViewModel {
     public let projectName: String
 
     public private(set) var items: [TranscriptItemDTO] = []
+    public private(set) var sideThreads: [RemoteSideThreadDTO] = []
     public private(set) var liveState: CoordinatorLiveDTO = CoordinatorLiveDTO()
     public private(set) var waitingForUserLocked: Bool = false
     public private(set) var lsOnline: Bool
@@ -65,6 +76,7 @@ public final class CoordinatorChatViewModel {
 
     public var composerText: String = ""
     public var selectedSlashCommand: LeadingSlashCommand = .none
+    public var draftAttachments: [DraftAttachment] = []
 
     private let client: APTRemoteClientProtocol
     private let idempotencyManager: IdempotencyKeyManager
@@ -103,6 +115,10 @@ public final class CoordinatorChatViewModel {
         return "\(selectedSlashCommand.rawValue) \(trimmed)"
     }
 
+    public func reportAttachmentError(_ message: String) {
+        errorMessage = message
+    }
+
     public func loadMessages(refresh: Bool = false) async {
         isLoading = true
         defer { isLoading = false }
@@ -120,7 +136,8 @@ public final class CoordinatorChatViewModel {
             self.activeActivity = res.activeActivity
             self.stepCount = res.stepCount
             self.items = res.items
-            if let uncertain = uncertainSendState {
+            self.sideThreads = res.sideThreads
+            if let uncertain = uncertainSendState, !uncertain.message.isEmpty {
                 let normPending = IdempotencyKeyManager.normalizeMessage(uncertain.message)
                 let landed = res.items.contains {
                     $0.kind == "user" && IdempotencyKeyManager.normalizeMessage($0.text ?? "") == normPending
@@ -146,14 +163,19 @@ public final class CoordinatorChatViewModel {
     @discardableResult
     public func sendDraft() async -> Bool {
         let message = composedDraftMessage
-        guard !message.isEmpty else { return false }
+        let attachmentsSnapshot = draftAttachments
+        guard !message.isEmpty || !attachmentsSnapshot.isEmpty else { return false }
+
+        let digests = attachmentsSnapshot.map(\.sha256Digest)
         let reqId = await idempotencyManager.resolveClientRequestId(
             hostId: host.id,
             coordinatorId: coordinatorId,
-            message: message
+            message: message,
+            attachmentDigests: digests
         )
         return await executeSend(
             message: message,
+            attachments: attachmentsSnapshot,
             clientRequestId: reqId,
             forceMode: .none,
             clearDraftOnSuccess: true
@@ -163,9 +185,9 @@ public final class CoordinatorChatViewModel {
     @discardableResult
     public func confirmBusyCancelAndSend() async -> Bool {
         guard let busy = busyConfirmation else { return false }
-        // 严格复用同 clientRequestId
         return await executeSend(
             message: busy.message,
+            attachments: busy.attachments,
             clientRequestId: busy.clientRequestId,
             forceMode: .cancelAndSend,
             clearDraftOnSuccess: true
@@ -180,6 +202,7 @@ public final class CoordinatorChatViewModel {
         }
         return await executeSend(
             message: busy.message,
+            attachments: busy.attachments,
             clientRequestId: busy.clientRequestId,
             forceMode: .sendAnyway,
             clearDraftOnSuccess: true
@@ -193,9 +216,9 @@ public final class CoordinatorChatViewModel {
     @discardableResult
     public func retryUncertainSendSafely() async -> Bool {
         guard let pending = uncertainSendState else { return false }
-        // 手动安全重试：复用同一个 clientRequestId 命中后端 60s SQLite 幂等缓存
         return await executeSend(
             message: pending.message,
+            attachments: pending.attachments,
             clientRequestId: pending.clientRequestId,
             forceMode: .none,
             clearDraftOnSuccess: true
@@ -234,6 +257,7 @@ public final class CoordinatorChatViewModel {
 
     private func executeSend(
         message: String,
+        attachments: [DraftAttachment],
         clientRequestId: String,
         forceMode: CoordinatorForceMode,
         clearDraftOnSuccess: Bool
@@ -252,6 +276,18 @@ public final class CoordinatorChatViewModel {
             return false
         }
 
+        let uploadAttachments: [RemoteAttachmentUploadDTO]?
+        do {
+            if attachments.isEmpty {
+                uploadAttachments = nil
+            } else {
+                uploadAttachments = try AttachmentPayloadBuilder.buildUploadDTOs(from: attachments)
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+
         isSending = true
         errorMessage = nil
         statusMessage = nil
@@ -262,7 +298,8 @@ public final class CoordinatorChatViewModel {
             workspaceKey: scopeKey,
             clientRequestId: clientRequestId,
             message: message,
-            forceMode: forceMode
+            forceMode: forceMode,
+            attachments: uploadAttachments
         )
 
         do {
@@ -273,6 +310,7 @@ public final class CoordinatorChatViewModel {
             if clearDraftOnSuccess {
                 composerText = ""
                 selectedSlashCommand = .none
+                draftAttachments = []
             }
             if res.idempotentReplay == true || res.verifiedViaTranscript == true {
                 statusMessage = "总控已确认接收该请求（幂等安全校验通过）。"
@@ -299,6 +337,7 @@ public final class CoordinatorChatViewModel {
                 self.busyConfirmation = BusyConfirmationState(
                     clientRequestId: clientRequestId,
                     message: message,
+                    attachments: attachments,
                     runState: rs,
                     liveState: env.liveState
                 )
@@ -311,13 +350,14 @@ public final class CoordinatorChatViewModel {
                 await idempotencyManager.invalidateOnConflict(hostId: host.id, coordinatorId: coordinatorId)
                 self.busyConfirmation = nil
                 self.uncertainSendState = nil
-                self.errorMessage = msg.isEmpty ? "检测到消息正文已变更，请重新点击发送以使用新请求 ID。" : msg
+                self.errorMessage = msg.isEmpty ? "检测到消息正文或附件已变更，请重新点击发送以使用新请求 ID。" : msg
 
             case .coordinatorSendUncertain(_, _, let msg):
                 self.busyConfirmation = nil
                 self.uncertainSendState = UncertainSendState(
                     clientRequestId: clientRequestId,
                     message: message,
+                    attachments: attachments,
                     errorMessage: msg
                 )
 
@@ -326,6 +366,7 @@ public final class CoordinatorChatViewModel {
                 self.uncertainSendState = UncertainSendState(
                     clientRequestId: clientRequestId,
                     message: message,
+                    attachments: attachments,
                     errorMessage: "发送请求超时（\(seconds) 秒），送达状态未确认"
                 )
 
@@ -334,8 +375,12 @@ public final class CoordinatorChatViewModel {
                 self.uncertainSendState = UncertainSendState(
                     clientRequestId: clientRequestId,
                     message: message,
+                    attachments: attachments,
                     errorMessage: "网络连接中断（\(detail)），送达状态未确认"
                 )
+
+            case .serverError(let status, _, _, _) where !attachments.isEmpty && (status == 400 || status == 404 || status == 413):
+                self.errorMessage = "当前宿主机 APT 桌面插件可能为旧版本（rev \(host.apiRevision)），暂不支持携带图片/文件附件发送；升级桌面插件即可解锁。"
 
             default:
                 self.errorMessage = err.localizedDescription

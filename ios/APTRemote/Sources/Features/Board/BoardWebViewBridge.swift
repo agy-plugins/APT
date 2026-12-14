@@ -198,6 +198,7 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
     private let onUnauthorized: @MainActor (UUID) -> Void
     private let onToggleConversation: @MainActor (String, String?) -> Void
     private let onAuxFileCopied: @MainActor (String) -> Void
+    private let onOpenAuxFileStream: (@MainActor (String) -> Void)?
     private let onOpenExternalURL: @MainActor (URL) -> Void
     private let onBoardReady: @MainActor () -> Void
     private let onNavigationFinished: @MainActor () -> Void
@@ -213,6 +214,7 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
         onUnauthorized: @escaping @MainActor (UUID) -> Void,
         onToggleConversation: @escaping @MainActor (String, String?) -> Void,
         onAuxFileCopied: @escaping @MainActor (String) -> Void,
+        onOpenAuxFileStream: (@MainActor (String) -> Void)? = nil,
         onOpenExternalURL: @escaping @MainActor (URL) -> Void,
         onBoardReady: @escaping @MainActor () -> Void,
         onNavigationFinished: @escaping @MainActor () -> Void = {},
@@ -229,6 +231,7 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
         self.onUnauthorized = onUnauthorized
         self.onToggleConversation = onToggleConversation
         self.onAuxFileCopied = onAuxFileCopied
+        self.onOpenAuxFileStream = onOpenAuxFileStream
         self.onOpenExternalURL = onOpenExternalURL
         self.onBoardReady = onBoardReady
         self.onNavigationFinished = onNavigationFinished
@@ -319,6 +322,7 @@ public final class BoardWebViewBridge: NSObject, WKScriptMessageHandlerWithReply
                 pasteboardWriter(displayPath)
                 hapticEmitter("light")
                 onAuxFileCopied(displayPath)
+                onOpenAuxFileStream?(env.uri)
             }
             return (["ok": !displayPath.isEmpty, "path": displayPath], nil)
         case "copyText":

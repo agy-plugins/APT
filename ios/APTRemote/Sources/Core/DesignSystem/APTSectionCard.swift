@@ -34,7 +34,13 @@ public struct APTSectionCard<Content: View>: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(borderColorOverride ?? theme.border, lineWidth: 1)
+                    .strokeBorder(borderColorOverride ?? theme.border, lineWidth: 0.75)
+            )
+            .shadow(
+                color: theme.isDark ? Color.clear : Color.black.opacity(0.035),
+                radius: 10,
+                x: 0,
+                y: 3
             )
     }
 }

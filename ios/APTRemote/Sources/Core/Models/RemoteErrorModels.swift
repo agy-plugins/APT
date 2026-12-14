@@ -133,4 +133,19 @@ public enum APTRemoteError: Error, Sendable, Equatable, LocalizedError {
             return message.isEmpty ? "服务端错误（HTTP \(statusCode) / \(code)）" : message
         }
     }
+
+    public var isUnsupportedEndpoint404: Bool {
+        if case .serverError(let statusCode, _, _, _) = self {
+            return statusCode == 404
+        }
+        return false
+    }
+
+    public func friendlyV2FeatureMessage(featureName: String, apiRevision: Int? = nil) -> String {
+        if isUnsupportedEndpoint404 {
+            let revSuffix = apiRevision.map { "（当前 rev \($0)）" } ?? ""
+            return "当前宿主机 APT 桌面插件版本较低\(revSuffix)，暂不支持「\(featureName)」，升级桌面端 APT 插件后即可自动解锁。"
+        }
+        return localizedDescription
+    }
 }

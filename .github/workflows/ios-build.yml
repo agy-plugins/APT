@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build-test-ipa:
     name: Generate, Test & Package Unsigned IPA
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 25
     defaults:
       run:
@@ -32,31 +32,42 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select latest stable Xcode 16
+      - name: Select latest stable Xcode 26
         run: |
           set -euo pipefail
           LATEST_XCODE=$(python3 - <<'PY'
           import glob, os, re
 
-          stable_16 = []
-          for p in glob.glob('/Applications/Xcode_16*.app'):
+          def parse_ver(path):
+              base = os.path.basename(path)
+              m = re.match(r'^Xcode_(\d+(?:\.\d+)*)\.app$', base)
+              if not m:
+                  return None
+              return [int(n) for n in m.group(1).split('.')]
+
+          stable_26 = []
+          stable_any = []
+          for p in glob.glob('/Applications/Xcode*.app'):
               base = os.path.basename(p)
               if 'beta' in base.lower():
                   continue
               dev_dir = os.path.join(p, 'Contents', 'Developer')
               if not os.path.isdir(dev_dir):
                   continue
-              m = re.match(r'^Xcode_(16(?:\.\d+)*)\.app$', base)
-              if not m:
-                  continue
-              nums = [int(n) for n in m.group(1).split('.')]
-              stable_16.append((nums, p))
+              ver = parse_ver(p)
+              if ver:
+                  stable_any.append((ver, p))
+                  if ver[0] >= 26:
+                      stable_26.append((ver, p))
 
-          if stable_16:
-              stable_16.sort(key=lambda item: item[0])
-              print(stable_16[-1][1])
+          if stable_26:
+              stable_26.sort(key=lambda item: item[0])
+              print(stable_26[-1][1])
           elif os.path.isdir('/Applications/Xcode.app/Contents/Developer'):
               print('/Applications/Xcode.app')
+          elif stable_any:
+              stable_any.sort(key=lambda item: item[0])
+              print(stable_any[-1][1])
           PY
           )
           if [ -n "${LATEST_XCODE}" ] && [ -d "${LATEST_XCODE}/Contents/Developer" ]; then
@@ -64,6 +75,7 @@ jobs:
           fi
           xcodebuild -version
           swift --version
+          xcrun simctl list devices available
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -77,17 +89,22 @@ jobs:
         run: |
           set -euo pipefail
           SIM_ID=$(python3 - <<'PY'
-          import json, subprocess
+          import json, re, subprocess
 
           raw = subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', 'available', '-j'], text=True)
           data = json.loads(raw)
           devices_map = data.get('devices', {})
 
+          def runtime_sort_key(rt_name):
+              nums = [int(n) for n in re.findall(r'\d+', rt_name)]
+              return nums
+
           ios_runtimes = sorted(
               [rt for rt in devices_map.keys() if 'iOS' in rt],
+              key=runtime_sort_key,
               reverse=True,
           )
-          for target_name in ['iPhone 16 Pro', 'iPhone 16']:
+          for target_name in ['iPhone 17 Pro', 'iPhone 17', 'iPhone 16 Pro', 'iPhone 16', 'iPhone 15 Pro']:
               for rt in ios_runtimes:
                   for dev in devices_map.get(rt, []):
                       if dev.get('isAvailable') and dev.get('name') == target_name:

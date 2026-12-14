@@ -132,6 +132,27 @@ final class RemoteDTOCodecTests: XCTestCase {
             from: Data(#"{"ok":true,"action":"toggle_todo","scopeKey":"k1","currentSha256":"cafebabe"}"#.utf8)
         )
         XCTAssertEqual(dAction.currentSha256, "cafebabe")
+
+        // 19. v2 扩展 DTO：coordinator/messages.sideThreads + attachments, thread/messages, files/list
+        let coordMsgsV2 = try decoder.decode(
+            CoordinatorMessagesResponse.self,
+            from: Data(#"{"ok":true,"scopeKey":"k1","coordinatorId":"c1","projectName":"APT","lsOnline":true,"waitingForUserLocked":false,"liveState":{"runState":"RUN_STATE_IDLE","isRunning":false},"sideThreads":[{"threadId":"thr-1","localId":"thr-009","conversationId":"conv-9","title":"渲染管线","status":"running","engine":"codex"}],"items":[{"id":"u2","kind":"user","text":"看附件","attachments":[{"name":"shot.jpg","mimeType":"image/jpeg","uri":"file:///repo/shot.jpg","category":"image"}]}]}"#.utf8)
+        )
+        XCTAssertEqual(coordMsgsV2.sideThreads.first?.localId, "thr-009")
+        XCTAssertEqual(coordMsgsV2.items.first?.attachments?.first?.category, "image")
+
+        let threadMsgs = try decoder.decode(
+            ThreadMessagesResponse.self,
+            from: Data(#"{"ok":true,"hostName":"Home-PC","lsOnline":true,"scopeKey":"k1","coordinatorId":"c1","threadId":"thr-1","localId":"thr-009","conversationId":"conv-9","title":"渲染管线","engine":"codex","status":"running","liveState":{"runState":"RUN_STATE_RUNNING","isRunning":true},"messages":[{"id":"m1","kind":"assistant","text":"Done"}]}"#.utf8)
+        )
+        XCTAssertEqual(threadMsgs.localId, "thr-009")
+        XCTAssertEqual(threadMsgs.messages.count, 1)
+
+        let filesList = try decoder.decode(
+            FilesListResponse.self,
+            from: Data(#"{"ok":true,"scopeKey":"k1","currentUri":"file:///repo","currentLabel":"/repo","parentUri":null,"roots":[{"label":"工作区","uri":"file:///repo"}],"entries":[{"name":"preview.mp4","kind":"file","size":1024,"mtimeMs":1700000,"mimeType":"video/mp4","category":"video","uri":"file:///repo/preview.mp4"}]}"#.utf8)
+        )
+        XCTAssertEqual(filesList.entries.first?.resolvedCategory, .video)
     }
 
     func testCoordinatorSendRequestContainsZeroForbiddenOverrideKeys() throws {
