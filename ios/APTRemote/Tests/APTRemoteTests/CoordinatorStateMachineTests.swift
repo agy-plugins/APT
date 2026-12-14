@@ -1238,4 +1238,208 @@ final class CoordinatorStateMachineTests: XCTestCase {
             )
         )
     }
+
+    func testR2FixesCrossPollDeduplicationCausalBaselineAndCumulativeKeyboardReanchor() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("apt-r2-fixes-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let idem = IdempotencyKeyManager(storageURL: tempDir.appendingPathComponent("idem.json"))
+        let client = MockAPTRemoteClient()
+        let host = HostProfile(id: UUID(), name: "Home", origin: "https://home.ts.net", role: .control, deviceId: "d-r2")
+        let vm = CoordinatorChatViewModel(
+            host: host,
+            scopeKey: "/repo/r2",
+            coordinatorId: "coord-r2",
+            projectName: "RepoR2",
+            initialLsOnline: true,
+            client: client,
+            idempotencyManager: idem
+        )
+
+        // 1. 跨两轮轮询持久化消费集合：先仅落盘首条 u-dup-1，下一轮追加 t-dup-1 时绝不二次消费 u-dup-1 (thr-1079 P0-1 / P1-1)
+        client.sendHandler = { _, req in
+            let json = ##"""
+            {"ok":true,"sent":true,"deduplicated":false,"clientRequestId":"\#(req.clientRequestId)","coordinatorId":"\#(req.coordinatorId)","sentAt":"2026-12-14T00:00:00Z"}
+            """##
+            return try JSONDecoder().decode(CoordinatorSendResponse.self, from: Data(json.utf8))
+        }
+        let serverItemsBox = LockedBox([TranscriptItemDTO(id: "base-0", kind: "assistant", text: "Ready")])
+        let serverRunningBox = LockedBox(false)
+        client.messagesWithStampHandler = { _, scopeKey, coordId, _, _, _ in
+            let running = serverRunningBox.get()
+            let current = serverItemsBox.get()
+            return CoordinatorMessagesResponse(
+                scopeKey: scopeKey ?? "/repo/r2",
+                coordinatorId: coordId,
+                projectName: "RepoR2",
+                lsOnline: true,
+                waitingForUserLocked: false,
+                liveState: CoordinatorLiveDTO(
+                    conversationId: coordId,
+                    runState: running ? "RUN_STATE_RUNNING" : "RUN_STATE_IDLE",
+                    isRunning: running
+                ),
+                items: current,
+                unchanged: false,
+                stamp: "st-\(current.count)-\(running ? 1 : 0)"
+            )
+        }
+        await vm.loadMessages(refresh: false)
+
+        vm.composerText = "1"
+        XCTAssertTrue(await vm.sendDraft())
+        vm.composerText = "1"
+        XCTAssertTrue(await vm.sendDraft())
+        XCTAssertEqual(vm.optimisticMessages.count, 2)
+
+        // 轮询 N：仅 u-dup-1 落盘（无 trace）-> 仅消费第 1 条，记录 consumedOptimisticServerIds["u-dup-1"]
+        serverRunningBox.set(true)
+        serverItemsBox.set([
+            TranscriptItemDTO(id: "base-0", kind: "assistant", text: "Ready"),
+            TranscriptItemDTO(id: "u-dup-1", kind: "user", text: "1"),
+        ])
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertEqual(vm.optimisticMessages.count, 1)
+
+        // 轮询 N+1：追加 t-dup-1（第 2 条仍未落盘）-> 不得二次消费 u-dup-1，也不得因 trace 误消第 2 条
+        serverItemsBox.set([
+            TranscriptItemDTO(id: "base-0", kind: "assistant", text: "Ready"),
+            TranscriptItemDTO(id: "u-dup-1", kind: "user", text: "1"),
+            TranscriptItemDTO(id: "t-dup-1", kind: "trace", activeHeader: "思考中"),
+        ])
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertEqual(vm.optimisticMessages.count, 1, "跨轮不得二次消费已被首条占用的 u-dup-1，且 postBaseline 含 user 项时不得被 trace 误消")
+
+        // 轮询 N+2：第 2 条 u-dup-2 落盘后归零
+        serverItemsBox.set([
+            TranscriptItemDTO(id: "base-0", kind: "assistant", text: "Ready"),
+            TranscriptItemDTO(id: "u-dup-1", kind: "user", text: "1"),
+            TranscriptItemDTO(id: "t-dup-1", kind: "trace", activeHeader: "思考中"),
+            TranscriptItemDTO(id: "u-dup-2", kind: "user", text: "1"),
+        ])
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertTrue(vm.optimisticMessages.isEmpty)
+
+        // 2. 纯因果基线验证（免疫宿主机与手机端 ±60s 时钟差）：
+        // 2a) 发送时服务端处于运行态 (wasRunningAtSend=true)，即使后续 trace 的 createdAt 超前客户端 +60s，绝不提前误消
+        let futureISO = ISO8601DateFormatter().string(from: Date().addingTimeInterval(60))
+        vm.composerText = "run-clock-ahead"
+        XCTAssertTrue(await vm.sendDraft())
+        XCTAssertEqual(vm.optimisticMessages.count, 1)
+
+        serverItemsBox.set(serverItemsBox.get() + [
+            TranscriptItemDTO(id: "t-ahead-60s", kind: "trace", activeHeader: "旧任务收尾", createdAt: futureISO),
+        ])
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertEqual(vm.optimisticMessages.count, 1, "wasRunningAtSend=true 时即便宿主机时钟快 +60s 也不得误消未落盘乐观气泡")
+
+        serverItemsBox.set(serverItemsBox.get() + [
+            TranscriptItemDTO(id: "u-ahead", kind: "user", text: "run-clock-ahead"),
+        ])
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertTrue(vm.optimisticMessages.isEmpty)
+
+        // 2b) 发送时服务端处于空闲态 (wasRunningAtSend=false)，即使助手回复 createdAt 落后客户端 -60s，仍可因果确认消除
+        serverRunningBox.set(false)
+        await vm.loadMessages(refresh: false, silent: true)
+        let pastISO = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-60))
+        vm.composerText = "idle-headless-clock-behind"
+        XCTAssertTrue(await vm.sendDraft())
+        serverItemsBox.set(serverItemsBox.get() + [
+            TranscriptItemDTO(id: "a-behind-60s", kind: "assistant", text: "Done", createdAt: pastISO),
+        ])
+        await vm.loadMessages(refresh: false, silent: true)
+        XCTAssertTrue(vm.optimisticMessages.isEmpty, "wasRunningAtSend=false 且基线后无 user 项的进展步骤应无视宿主机时钟落后直接消解")
+
+        // 2c) ThreadChatViewModel 对称持久化消费集合验证
+        let threadClient = MockAPTRemoteClient()
+        let threadItemsBox = LockedBox([TranscriptItemDTO(id: "th-0", kind: "assistant", text: "Thread Ready")])
+        threadClient.threadMessagesWithStampHandler = { _, scopeKey, threadId, _, _ in
+            let current = threadItemsBox.get()
+            return ThreadMessagesResponse(
+                scopeKey: scopeKey,
+                threadId: threadId,
+                status: "running",
+                liveState: CoordinatorLiveDTO(runState: "RUN_STATE_RUNNING", isRunning: true),
+                messages: current,
+                unchanged: false,
+                stamp: "tst-\(current.count)"
+            )
+        }
+        let threadVM = ThreadChatViewModel(
+            host: host,
+            scopeKey: "/repo/r2",
+            coordinatorId: "coord-r2",
+            threadId: "thr-900",
+            titleHint: "R2 Thread",
+            initialLsOnline: true,
+            client: threadClient,
+            idempotencyManager: idem
+        )
+        await threadVM.loadMessages()
+        threadVM.composerText = "1"
+        XCTAssertTrue(await threadVM.sendDraft())
+        threadVM.composerText = "1"
+        XCTAssertTrue(await threadVM.sendDraft())
+
+        threadItemsBox.set([
+            TranscriptItemDTO(id: "th-0", kind: "assistant", text: "Thread Ready"),
+            TranscriptItemDTO(id: "tu-1", kind: "user", text: "1"),
+        ])
+        await threadVM.loadMessages(silent: true)
+        XCTAssertEqual(threadVM.optimisticMessages.count, 1)
+
+        threadItemsBox.set([
+            TranscriptItemDTO(id: "th-0", kind: "assistant", text: "Thread Ready"),
+            TranscriptItemDTO(id: "tu-1", kind: "user", text: "1"),
+            TranscriptItemDTO(id: "tt-1", kind: "trace", activeHeader: "执行中"),
+        ])
+        await threadVM.loadMessages(silent: true)
+        XCTAssertEqual(threadVM.optimisticMessages.count, 1)
+
+        threadItemsBox.set(threadItemsBox.get() + [TranscriptItemDTO(id: "tu-2", kind: "user", text: "1")])
+        await threadVM.loadMessages(silent: true)
+        XCTAssertTrue(threadVM.optimisticMessages.isEmpty)
+
+        // 3. 平滑软键盘动画多帧小步累计收缩（单帧 20~25pt <= 48pt，累计 70pt > 48pt）重锚并保近底态 (thr-1079 P2-1)
+        let tracker = ChatScrollTracker()
+        var reanchorCount = 0
+        XCTAssertTrue(tracker.isNearBottom)
+
+        tracker.processScrollGeometry(
+            oldMetrics: ChatScrollGeometryMetrics(isNearBottom: true, viewportHeightBucket: 700),
+            newMetrics: ChatScrollGeometryMetrics(isNearBottom: true, viewportHeightBucket: 675),
+            onReanchor: { reanchorCount += 1 }
+        )
+        XCTAssertEqual(reanchorCount, 0)
+        XCTAssertTrue(tracker.isNearBottom)
+
+        // 动画中段 bottomInset 增大导致瞬时 isNearBottom 变 false，单步收缩仍 < 48pt，须抑制 false 并保留参考高度
+        tracker.processScrollGeometry(
+            oldMetrics: ChatScrollGeometryMetrics(isNearBottom: true, viewportHeightBucket: 675),
+            newMetrics: ChatScrollGeometryMetrics(isNearBottom: false, viewportHeightBucket: 655),
+            onReanchor: { reanchorCount += 1 }
+        )
+        XCTAssertEqual(reanchorCount, 0)
+        XCTAssertTrue(tracker.isNearBottom, "软键盘逐帧收缩期间不得丢失近底态")
+
+        // 下一帧累计收缩达 70pt > 48pt：触发重锚且保持近底
+        tracker.processScrollGeometry(
+            oldMetrics: ChatScrollGeometryMetrics(isNearBottom: false, viewportHeightBucket: 655),
+            newMetrics: ChatScrollGeometryMetrics(isNearBottom: false, viewportHeightBucket: 630),
+            onReanchor: { reanchorCount += 1 }
+        )
+        XCTAssertEqual(reanchorCount, 1)
+        XCTAssertTrue(tracker.isNearBottom)
+
+        // 视口高度稳定后的主动上滑（非收缩帧）须如实切换 isNearBottom = false，不误触发重锚
+        tracker.processScrollGeometry(
+            oldMetrics: ChatScrollGeometryMetrics(isNearBottom: true, viewportHeightBucket: 630),
+            newMetrics: ChatScrollGeometryMetrics(isNearBottom: false, viewportHeightBucket: 630),
+            onReanchor: { reanchorCount += 1 }
+        )
+        XCTAssertEqual(reanchorCount, 1)
+        XCTAssertFalse(tracker.isNearBottom)
+    }
 }

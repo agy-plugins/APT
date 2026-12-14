@@ -1162,6 +1162,67 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
         XCTAssertNil(overflowSafe.range)
         XCTAssertFalse(overflowSafe.fulfilled)
     }
+
+    func testR2AttachmentThumbnailDownsamplingAndLocalThumbnailCacheReuse() throws {
+        // 1. 构造 1600×1200 高分原图 PNG（scale = 1），验证 prepareImageDraft 保留原图 rawData 同时产出 <= 720px previewImageData (thr-1080 P1-1)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let largeRenderer = UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 1200), format: format)
+        let largeImage = largeRenderer.image { ctx in
+            UIColor.systemIndigo.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 1600, height: 1200))
+            UIColor.systemOrange.setFill()
+            ctx.fill(CGRect(x: 120, y: 120, width: 640, height: 480))
+        }
+        let largePNG = try XCTUnwrap(largeImage.pngData())
+        let largeDraft = try AttachmentPayloadBuilder.prepareImageDraft(from: largePNG, preferredName: "large_shot.png")
+
+        XCTAssertEqual(largeDraft.rawData, largePNG, "上传原图载荷必须无损保留")
+        let thumbData = try XCTUnwrap(largeDraft.previewImageData)
+        let decodedThumb = try XCTUnwrap(UIImage(data: thumbData)?.cgImage)
+        XCTAssertLessThanOrEqual(max(decodedThumb.width, decodedThumb.height), 720, "预览缩略图最大边须严格降采样至 <= 720px")
+        XCTAssertEqual(decodedThumb.width, 720)
+        XCTAssertEqual(decodedThumb.height, 540)
+
+        // 2. 小图（64×64）不得被意外放大
+        let smallRenderer = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64), format: format)
+        let smallPNG = try XCTUnwrap(smallRenderer.image { ctx in
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }.pngData())
+        let smallDraft = try AttachmentPayloadBuilder.prepareImageDraft(from: smallPNG, preferredName: "tiny.png")
+        let decodedSmall = try XCTUnwrap(smallDraft.previewImageData.flatMap { UIImage(data: $0)?.cgImage })
+        XCTAssertLessThanOrEqual(max(decodedSmall.width, decodedSmall.height), 64)
+
+        // 3. 有界 LocalThumbnailCache 即使收到未降采样原始 Data 也走 ImageIO <= 720px 兜底，且二次读取指针完全复用、零重复解码
+        let cache = LocalThumbnailCache(countLimit: 32)
+        XCTAssertNil(cache.cachedImage(forKey: largeDraft.sha256Digest))
+        let firstHit = try XCTUnwrap(cache.image(forKey: largeDraft.sha256Digest, fallbackData: largePNG))
+        let firstCG = try XCTUnwrap(firstHit.cgImage)
+        XCTAssertLessThanOrEqual(max(firstCG.width, firstCG.height), 720)
+        XCTAssertEqual(cache.decodeCount, 1)
+
+        let secondHit = try XCTUnwrap(cache.image(forKey: largeDraft.sha256Digest, fallbackData: largePNG))
+        XCTAssertTrue(firstHit === secondHit, "同一 cacheKey 二次读取必须零解码直接复用既有 UIImage 实例")
+        XCTAssertEqual(cache.decodeCount, 1)
+
+        // 4. OptimisticAttachmentPreview.cacheKey 默认与显式语义，以及 OptimisticOutgoingMessage Equatable 语义
+        let attFromDraft = OptimisticAttachmentPreview(
+            id: largeDraft.id.uuidString,
+            name: largeDraft.name,
+            category: largeDraft.category,
+            cacheKey: largeDraft.sha256Digest,
+            previewImageData: thumbData
+        )
+        XCTAssertEqual(attFromDraft.cacheKey, largeDraft.sha256Digest)
+        let attDefault = OptimisticAttachmentPreview(id: "fallback-id", name: "photo.jpg")
+        XCTAssertEqual(attDefault.cacheKey, "fallback-id")
+
+        let msgSending = OptimisticOutgoingMessage(id: "req-eq", text: "hello", attachments: [attFromDraft], status: .sending)
+        var msgDelivered = msgSending
+        msgDelivered.status = .deliveredAwaitingFlush
+        XCTAssertNotEqual(msgSending, msgDelivered)
+    }
 }
 
 private final class StreamBoundedURLProtocol: URLProtocol {

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
@@ -67,6 +68,7 @@ public enum AttachmentPayloadBuilder {
     public static let maxTotalBytes = 8 * 1024 * 1024
     public static let maxRequestBodyBytes = 12 * 1024 * 1024
     public static let imageCompressionTargetBytes = 3_500_000
+    public static let thumbnailMaxPixelSize: CGFloat = 720
 
     public static func validateDrafts(_ drafts: [DraftAttachment]) throws {
         guard drafts.count <= maxAttachmentCount else {
@@ -103,22 +105,24 @@ public enum AttachmentPayloadBuilder {
         let baseName = normalizedImageFileName(preferredName)
         if let uiImage = UIImage(data: imageData) {
             if isPNGData(imageData), imageData.count <= targetMaxBytes {
+                let thumbData = makeThumbnailData(from: imageData) ?? imageData
                 return DraftAttachment(
                     name: baseName.hasSuffix(".png") ? baseName : replaceExtension(baseName, with: "png"),
                     mimeType: "image/png",
                     rawData: imageData,
                     category: .image,
-                    previewImageData: imageData
+                    previewImageData: thumbData
                 )
             }
             if let compressed = compressUIImageToJPEG(uiImage, maxBytes: targetMaxBytes) {
                 let jpegName = replaceExtension(baseName, with: "jpg")
+                let thumbData = makeThumbnailData(from: compressed) ?? compressed
                 return DraftAttachment(
                     name: jpegName,
                     mimeType: "image/jpeg",
                     rawData: compressed,
                     category: .image,
-                    previewImageData: compressed
+                    previewImageData: thumbData
                 )
             }
         }
@@ -128,13 +132,61 @@ public enum AttachmentPayloadBuilder {
             throw AttachmentValidationError.singleFileTooLarge(name: baseName, maxBytes: maxSingleFileBytes)
         }
         let mime = isPNGData(imageData) ? "image/png" : "image/jpeg"
+        let thumbData = makeThumbnailData(from: imageData) ?? imageData
         return DraftAttachment(
             name: baseName,
             mimeType: mime,
             rawData: imageData,
             category: .image,
-            previewImageData: imageData
+            previewImageData: thumbData
         )
+    }
+
+    public static func decodeThumbnailImage(
+        from imageData: Data,
+        maxPixelSize: CGFloat = thumbnailMaxPixelSize
+    ) -> UIImage? {
+        guard !imageData.isEmpty else { return nil }
+        let requestedMax = max(1, Int(maxPixelSize.rounded()))
+        if let source = CGImageSourceCreateWithData(imageData as CFData, nil) {
+            var effectiveMax = requestedMax
+            if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+               let pixelW = (props[kCGImagePropertyPixelWidth as String] as? NSNumber)?.intValue,
+               let pixelH = (props[kCGImagePropertyPixelHeight as String] as? NSNumber)?.intValue,
+               pixelW > 0, pixelH > 0 {
+                effectiveMax = min(max(pixelW, pixelH), requestedMax)
+            }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: max(1, effectiveMax)
+            ]
+            if let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return UIImage(cgImage: cgThumb)
+            }
+        }
+        guard let fallback = UIImage(data: imageData) else { return nil }
+        return resizeIfNeeded(fallback, maxDimension: maxPixelSize)
+    }
+
+    public static func makeThumbnailData(
+        from imageData: Data,
+        maxPixelSize: CGFloat = thumbnailMaxPixelSize
+    ) -> Data? {
+        guard let thumb = decodeThumbnailImage(from: imageData, maxPixelSize: maxPixelSize) else {
+            return nil
+        }
+        if isPNGData(imageData),
+           let cgImage = thumb.cgImage,
+           cgImage.alphaInfo != .none,
+           cgImage.alphaInfo != .noneSkipFirst,
+           cgImage.alphaInfo != .noneSkipLast,
+           let png = thumb.pngData(),
+           png.count <= 160 * 1024 {
+            return png
+        }
+        return thumb.jpegData(compressionQuality: 0.82) ?? thumb.pngData()
     }
 
     public static func prepareFileDraft(from fileURL: URL) throws -> DraftAttachment {
@@ -247,5 +299,62 @@ public enum AttachmentPayloadBuilder {
         let stem = ns.deletingPathExtension
         let cleanStem = stem.isEmpty ? "photo" : stem
         return "\(cleanStem).\(ext)"
+    }
+}
+
+@MainActor
+public final class LocalThumbnailCache {
+    public static let shared = LocalThumbnailCache()
+
+    private let cache = NSCache<NSString, UIImage>()
+    public private(set) var decodeCount: Int = 0
+
+    public init(countLimit: Int = 32, totalCostLimit: Int = 32 * 1024 * 1024) {
+        cache.countLimit = countLimit
+        cache.totalCostLimit = totalCostLimit
+    }
+
+    public func cachedImage(forKey key: String) -> UIImage? {
+        guard !key.isEmpty else { return nil }
+        return cache.object(forKey: key as NSString)
+    }
+
+    public func store(_ image: UIImage, forKey key: String) {
+        guard !key.isEmpty else { return }
+        let pixelW = image.cgImage.map { CGFloat($0.width) } ?? (image.size.width * image.scale)
+        let pixelH = image.cgImage.map { CGFloat($0.height) } ?? (image.size.height * image.scale)
+        let cost = max(1, Int(pixelW * pixelH * 4))
+        cache.setObject(image, forKey: key as NSString, cost: cost)
+    }
+
+    public func warm(
+        forKey key: String,
+        thumbnailData data: Data?,
+        maxPixelSize: CGFloat = AttachmentPayloadBuilder.thumbnailMaxPixelSize
+    ) {
+        let _ = image(forKey: key, fallbackData: data, maxPixelSize: maxPixelSize)
+    }
+
+    @discardableResult
+    public func image(
+        forKey key: String,
+        fallbackData data: Data?,
+        maxPixelSize: CGFloat = AttachmentPayloadBuilder.thumbnailMaxPixelSize
+    ) -> UIImage? {
+        let resolvedKey = key.isEmpty ? "data:\(data?.count ?? 0)" : key
+        if let cached = cache.object(forKey: resolvedKey as NSString) {
+            return cached
+        }
+        guard let data, !data.isEmpty,
+              let decoded = AttachmentPayloadBuilder.decodeThumbnailImage(from: data, maxPixelSize: maxPixelSize) else {
+            return nil
+        }
+        decodeCount += 1
+        store(decoded, forKey: resolvedKey)
+        return decoded
+    }
+
+    public func removeAll() {
+        cache.removeAllObjects()
     }
 }

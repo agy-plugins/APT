@@ -6,10 +6,16 @@ import UIKit
 public struct OptimisticDeduplicationBaseline: Sendable, Equatable {
     public let lastItemId: String?
     public let itemIds: Set<String>
+    public let wasRunningAtSend: Bool
 
-    public init(lastItemId: String? = nil, itemIds: Set<String> = []) {
+    public init(
+        lastItemId: String? = nil,
+        itemIds: Set<String> = [],
+        wasRunningAtSend: Bool = false
+    ) {
         self.lastItemId = lastItemId
         self.itemIds = itemIds
+        self.wasRunningAtSend = wasRunningAtSend
     }
 }
 
@@ -40,10 +46,14 @@ public enum ChatOptimisticHelper {
         return isoWithFractional.date(from: raw) ?? isoStandard.date(from: raw)
     }
 
-    public static func buildBaseline(from items: [TranscriptItemDTO]) -> OptimisticDeduplicationBaseline {
+    public static func buildBaseline(
+        from items: [TranscriptItemDTO],
+        wasRunningAtSend: Bool = false
+    ) -> OptimisticDeduplicationBaseline {
         OptimisticDeduplicationBaseline(
             lastItemId: items.last?.id,
-            itemIds: Set(items.map(\.id))
+            itemIds: Set(items.map(\.id)),
+            wasRunningAtSend: wasRunningAtSend
         )
     }
 
@@ -87,12 +97,33 @@ public enum ChatOptimisticHelper {
         isRunning: Bool,
         now: Date = Date()
     ) -> [OptimisticOutgoingMessage] {
+        var ephemeralConsumed = Set<String>()
+        return pruneDelivered(
+            optimisticMessages: &optimisticMessages,
+            baselines: &baselines,
+            consumedServerIds: &ephemeralConsumed,
+            against: newItems,
+            isSending: isSending,
+            isRunning: isRunning,
+            now: now
+        )
+    }
+
+    @discardableResult
+    public static func pruneDelivered(
+        optimisticMessages: inout [OptimisticOutgoingMessage],
+        baselines: inout [String: OptimisticDeduplicationBaseline],
+        consumedServerIds: inout Set<String>,
+        against newItems: [TranscriptItemDTO],
+        isSending: Bool,
+        isRunning: Bool,
+        now: Date = Date()
+    ) -> [OptimisticOutgoingMessage] {
         guard !optimisticMessages.isEmpty else { return [] }
         var removed: [OptimisticOutgoingMessage] = []
         var remaining: [OptimisticOutgoingMessage] = []
-        var consumedServerIds = Set<String>()
 
-        for opt in optimisticMessages {
+        for (index, opt) in optimisticMessages.enumerated() {
             let baseline = baselines[opt.id]
             let postBaseline = slicePostBaseline(items: newItems, baseline: baseline)
 
@@ -105,9 +136,10 @@ public enum ChatOptimisticHelper {
                 continue
             }
 
-            // 仅对队列中最早一条未确认乐观消息启用后续助手/工具步兜底，避免连发场景下被前一条的进展提前误消
-            if remaining.isEmpty && isHeadFollowUpConfirmed(
+            // 仅对本轮入口队列原始第 0 项（index == 0）启用因果兜底，避免第 0 项移出后令第 1 项在同轮误触发兜底
+            if index == 0, isHeadFollowUpConfirmed(
                 opt,
+                baseline: baseline,
                 in: postBaseline,
                 consumedServerIds: consumedServerIds,
                 isSending: isSending,
@@ -189,6 +221,7 @@ public enum ChatOptimisticHelper {
 
     private static func isHeadFollowUpConfirmed(
         _ opt: OptimisticOutgoingMessage,
+        baseline: OptimisticDeduplicationBaseline?,
         in postBaseline: ArraySlice<TranscriptItemDTO>,
         consumedServerIds: Set<String>,
         isSending: Bool,
@@ -196,24 +229,27 @@ public enum ChatOptimisticHelper {
         now: Date
     ) -> Bool {
         guard opt.status == .deliveredAwaitingFlush else { return false }
-        let unconsumed = postBaseline.filter { !consumedServerIds.contains($0.id) }
-        // 若同窗口内已有未消费的非空文本用户消息且文本不匹配，多为前序遗留或其它端发言，允许继续比对后续进展
-        let hasFollowUpProgress = unconsumed.contains { item in
-            guard item.kind == "assistant"
-                || item.kind == "trace"
-                || item.kind == "task_result"
-                || item.kind == "steps_card"
-                || item.kind == "error" else {
-                return false
+
+        // 纯本地因果判定（零跨端绝对时间戳比较）：
+        // 1) 发送时刻处于空闲态（!wasRunningAtSend），因此基线之后新增步骤只能源于本条指令；
+        // 2) postBaseline 中不含任何 user 项（避免前序已消费或其他端发言抢占进展归属）。
+        let wasIdleAtSend = !(baseline?.wasRunningAtSend ?? false)
+        let hasNoUserItemPostBaseline = !postBaseline.contains { $0.kind == "user" }
+        if wasIdleAtSend && hasNoUserItemPostBaseline {
+            let hasFollowUpProgress = postBaseline.contains { item in
+                guard !consumedServerIds.contains(item.id) else { return false }
+                return item.kind == "assistant"
+                    || item.kind == "trace"
+                    || item.kind == "task_result"
+                    || item.kind == "steps_card"
+                    || item.kind == "error"
             }
-            if let itemDate = parseISO8601Date(item.createdAt) {
-                return itemDate >= opt.createdAt.addingTimeInterval(-2.0)
+            if hasFollowUpProgress {
+                return true
             }
-            return item.kind == "assistant"
         }
-        if hasFollowUpProgress {
-            return true
-        }
+
+        // 纯客户端本地时钟兜底（仅比较客户端自身 Date()，不涉及宿主机时间戳）
         if !isSending && !isRunning && now.timeIntervalSince(opt.createdAt) > 90 {
             return true
         }
@@ -403,6 +439,7 @@ public final class ChatScrollTracker {
     public private(set) var didPerformInitialScroll: Bool = false
 
     private var lastProgrammaticScrollAt: Date = .distantPast
+    private var referenceViewportHeightBucket: Int?
 
     public init() {}
 
@@ -459,6 +496,39 @@ public final class ChatScrollTracker {
         lastProgrammaticScrollAt = Date()
         hasUnseenBottomContent = false
         scrollToAnchor(proxy: proxy, reduceMotion: reduceMotion, animated: true)
+    }
+
+    public func processScrollGeometry(
+        oldMetrics: ChatScrollGeometryMetrics,
+        newMetrics: ChatScrollGeometryMetrics,
+        onReanchor: () -> Void
+    ) {
+        let refHeight = referenceViewportHeightBucket ?? oldMetrics.viewportHeightBucket
+        let newHeight = newMetrics.viewportHeightBucket
+
+        if newHeight > refHeight || newHeight == oldMetrics.viewportHeightBucket {
+            referenceViewportHeightBucket = newHeight
+            updateNearBottom(newMetrics.isNearBottom)
+            return
+        }
+
+        if isNearBottom {
+            let cumulativeShrink = CGFloat(refHeight - newHeight)
+            if cumulativeShrink > Self.keyboardShrinkThreshold {
+                referenceViewportHeightBucket = newHeight
+                onReanchor()
+            } else {
+                // 软键盘平滑动画期间单帧收缩通常仅 8~25pt，抑制因 bottomInset 增大引起的瞬时 false 误写，
+                // 保留参考高度以累计总收缩量，超过 48pt 时触发吸底重锚。
+                referenceViewportHeightBucket = refHeight
+                if hasUnseenBottomContent {
+                    hasUnseenBottomContent = false
+                }
+            }
+        } else {
+            referenceViewportHeightBucket = newHeight
+            updateNearBottom(newMetrics.isNearBottom)
+        }
     }
 
     public func forceScrollToBottom(
@@ -574,11 +644,8 @@ public struct ChatScrollGeometryTrackerModifier: ViewModifier {
                     viewportHeightBucket: Int(visibleHeight.rounded())
                 )
             } action: { oldMetrics, newMetrics in
-                let shrunkForKeyboard = CGFloat(oldMetrics.viewportHeightBucket - newMetrics.viewportHeightBucket) > ChatScrollTracker.keyboardShrinkThreshold
-                if shrunkForKeyboard && tracker.isNearBottom {
+                tracker.processScrollGeometry(oldMetrics: oldMetrics, newMetrics: newMetrics) {
                     tracker.reanchorOnViewportShrink(proxy: proxy, reduceMotion: reduceMotion)
-                } else {
-                    tracker.updateNearBottom(newMetrics.isNearBottom)
                 }
             }
         } else {
@@ -647,12 +714,8 @@ public struct OptimisticUserBubbleRow: View {
 
     @ViewBuilder
     private func attachmentPreviewView(_ att: OptimisticAttachmentPreview) -> some View {
-        if att.category == .image,
-           let imgData = att.previewImageData,
-           let uiImg = UIImage(data: imgData) {
-            Image(uiImage: uiImg)
-                .resizable()
-                .scaledToFill()
+        if att.category == .image, let imgData = att.previewImageData, !imgData.isEmpty {
+            CachedLocalThumbnailView(cacheKey: att.cacheKey, imageData: imgData)
                 .frame(maxWidth: 240, maxHeight: 180)
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -678,6 +741,71 @@ public struct OptimisticUserBubbleRow: View {
             )
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+        }
+    }
+}
+
+@MainActor
+public struct CachedLocalThumbnailView: View {
+    @Environment(\.aptTheme) private var theme
+
+    public let cacheKey: String
+    public let imageData: Data?
+
+    @State private var loadedImage: UIImage?
+    @State private var loadedCacheKey: String = ""
+    @State private var didAttemptDecode: Bool = false
+
+    public init(cacheKey: String, imageData: Data?) {
+        self.cacheKey = cacheKey
+        self.imageData = imageData
+    }
+
+    public var body: some View {
+        let stateMatch = (loadedCacheKey == cacheKey) ? loadedImage : nil
+        let failedMatch = (loadedCacheKey == cacheKey) && didAttemptDecode && stateMatch == nil
+
+        Group {
+            if let uiImg = LocalThumbnailCache.shared.cachedImage(forKey: cacheKey) ?? stateMatch {
+                Image(uiImage: uiImg)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    theme.shell
+                    if failedMatch {
+                        Image(systemName: "photo")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(theme.textMuted)
+                    } else {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(theme.textMuted)
+                    }
+                }
+                .frame(minWidth: 54, minHeight: 54)
+            }
+        }
+        .task(id: cacheKey) {
+            if let cached = LocalThumbnailCache.shared.cachedImage(forKey: cacheKey) {
+                loadedImage = cached
+                loadedCacheKey = cacheKey
+                didAttemptDecode = true
+                return
+            }
+            guard let imageData, !imageData.isEmpty else {
+                loadedImage = nil
+                loadedCacheKey = cacheKey
+                didAttemptDecode = true
+                return
+            }
+            let downsampledData = await Task.detached(priority: .userInitiated) {
+                AttachmentPayloadBuilder.makeThumbnailData(from: imageData) ?? imageData
+            }.value
+            guard !Task.isCancelled else { return }
+            loadedImage = LocalThumbnailCache.shared.image(forKey: cacheKey, fallbackData: downsampledData)
+            loadedCacheKey = cacheKey
+            didAttemptDecode = true
         }
     }
 }

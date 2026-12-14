@@ -372,18 +372,33 @@ public struct OptimisticAttachmentPreview: Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
     public let category: HostFileCategory
+    public let cacheKey: String
     public let previewImageData: Data?
 
     public init(
         id: String = UUID().uuidString,
         name: String,
         category: HostFileCategory? = nil,
+        cacheKey: String? = nil,
         previewImageData: Data? = nil
     ) {
         self.id = id
         self.name = name
         self.category = category ?? HostFileCategory.infer(uri: name, mimeType: nil, name: name)
+        if let cacheKey, !cacheKey.isEmpty {
+            self.cacheKey = cacheKey
+        } else {
+            self.cacheKey = id
+        }
         self.previewImageData = previewImageData
+    }
+
+    public static func == (lhs: OptimisticAttachmentPreview, rhs: OptimisticAttachmentPreview) -> Bool {
+        lhs.id == rhs.id
+            && lhs.cacheKey == rhs.cacheKey
+            && lhs.category == rhs.category
+            && lhs.name == rhs.name
+            && lhs.previewImageData == rhs.previewImageData
     }
 }
 
@@ -431,6 +446,14 @@ public struct OptimisticOutgoingMessage: Identifiable, Equatable, Sendable {
         }
         self.createdAt = createdAt
         self.status = status
+    }
+
+    public static func == (lhs: OptimisticOutgoingMessage, rhs: OptimisticOutgoingMessage) -> Bool {
+        lhs.id == rhs.id
+            && lhs.status == rhs.status
+            && lhs.text == rhs.text
+            && lhs.createdAt == rhs.createdAt
+            && lhs.attachments == rhs.attachments
     }
 }
 

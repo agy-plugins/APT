@@ -45,6 +45,7 @@ public final class ThreadChatViewModel {
     private let onUnauthorized: (@MainActor (String) -> Void)?
     private let pollingDriver = ChatAdaptivePollingDriver()
     private var optimisticBaselinesById: [String: OptimisticDeduplicationBaseline] = [:]
+    private var consumedOptimisticServerIds: Set<String> = []
     private var loadGeneration: Int = 0
     private var isLoadInFlight: Bool = false
     private var visibleLoadingCount: Int = 0
@@ -194,6 +195,7 @@ public final class ThreadChatViewModel {
         lastMessagesStamp = nil
         optimisticMessages.removeAll()
         optimisticBaselinesById.removeAll()
+        consumedOptimisticServerIds.removeAll()
         liveState = CoordinatorLiveDTO()
         if status.lowercased() == "running" {
             status = "idle"
@@ -326,10 +328,15 @@ public final class ThreadChatViewModel {
                 let removedOptimistic = ChatOptimisticHelper.pruneDelivered(
                     optimisticMessages: &self.optimisticMessages,
                     baselines: &self.optimisticBaselinesById,
+                    consumedServerIds: &self.consumedOptimisticServerIds,
                     against: res.messages,
                     isSending: isSending,
                     isRunning: isLiveRunning
                 )
+                if !self.consumedOptimisticServerIds.isEmpty {
+                    let activeIds = Set(res.messages.map(\.id))
+                    self.consumedOptimisticServerIds.formIntersection(activeIds)
+                }
                 if hasCompletedInitialLoad {
                     if ChatOptimisticHelper.hasNewExternalContent(
                         previousItems: previousMessages,
@@ -445,13 +452,21 @@ public final class ThreadChatViewModel {
         defer { isSending = false }
 
         let now = Date()
-        optimisticBaselinesById[reqId] = ChatOptimisticHelper.buildBaseline(from: messages)
+        let wasBusyAtSend = isLiveRunning || !optimisticMessages.isEmpty
+        optimisticBaselinesById[reqId] = ChatOptimisticHelper.buildBaseline(
+            from: messages,
+            wasRunningAtSend: wasBusyAtSend
+        )
         optimisticMessages.removeAll { $0.id == reqId }
+        for att in attachmentsSnapshot where att.category == .image {
+            LocalThumbnailCache.shared.warm(forKey: att.sha256Digest, thumbnailData: att.previewImageData)
+        }
         let attachmentPreviews = attachmentsSnapshot.map {
             OptimisticAttachmentPreview(
                 id: $0.id.uuidString,
                 name: $0.name,
                 category: $0.category,
+                cacheKey: $0.sha256Digest,
                 previewImageData: $0.previewImageData
             )
         }

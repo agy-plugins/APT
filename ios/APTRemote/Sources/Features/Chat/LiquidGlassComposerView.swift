@@ -79,7 +79,12 @@ public struct LiquidGlassComposerView: View {
             }
 
             if !attachments.isEmpty {
-                attachmentsPreviewStrip
+                ComposerAttachmentsPreviewStrip(attachments: attachments) { removedId in
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        attachments.removeAll { $0.id == removedId }
+                    }
+                }
+                .equatable()
             }
 
             composerCapsule
@@ -100,7 +105,10 @@ public struct LiquidGlassComposerView: View {
             CameraCapturePicker(
                 onImageCaptured: { data in
                     isCameraPresented = false
-                    appendPreparedImage(data: data, name: "camera_\(Int(Date().timeIntervalSince1970)).jpg")
+                    let filename = "camera_\(Int(Date().timeIntervalSince1970)).jpg"
+                    Task {
+                        await prepareAndAppendImage(data: data, name: filename)
+                    }
                 },
                 onCancel: {
                     isCameraPresented = false
@@ -186,68 +194,6 @@ public struct LiquidGlassComposerView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(inputDisabled)
-                }
-            }
-            .padding(.horizontal, 4)
-        }
-    }
-
-    private var attachmentsPreviewStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(attachments) { att in
-                    ZStack(alignment: .topTrailing) {
-                        if let imgData = att.previewImageData, let uiImg = UIImage(data: imgData) {
-                            Image(uiImage: uiImg)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 54, height: 54)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(theme.border, lineWidth: 0.75)
-                                )
-                        } else {
-                            VStack(spacing: 3) {
-                                Image(systemName: att.category.systemImage)
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(att.category.pillForeground(isDark: theme.isDark))
-                                Text(att.name)
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                    .foregroundStyle(theme.textPrimary)
-                                    .lineLimit(1)
-                                Text(att.formattedSize)
-                                    .font(.system(size: 8.5))
-                                    .foregroundStyle(theme.textMuted)
-                            }
-                            .frame(width: 72, height: 54)
-                            .padding(.horizontal, 4)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(att.category.pillBackground(isDark: theme.isDark))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(theme.border, lineWidth: 0.75)
-                            )
-                        }
-
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.16)) {
-                                attachments.removeAll { $0.id == att.id }
-                            }
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 16))
-                                .foregroundStyle(Color.white, Color.black.opacity(0.75))
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Circle())
-                        }
-                        .offset(x: 16, y: -16)
-                        .accessibilityLabel("移除附件 \(att.name)")
-                    }
-                    .padding(.top, 6)
-                    .padding(.trailing, 6)
                 }
             }
             .padding(.horizontal, 4)
@@ -375,16 +321,19 @@ public struct LiquidGlassComposerView: View {
                     continue
                 }
                 let filename = "photo_\(Int(Date().timeIntervalSince1970))_\(idx + 1).jpg"
-                appendPreparedImage(data: data, name: filename)
+                await prepareAndAppendImage(data: data, name: filename)
             } catch {
                 onAttachmentError("读取相册图片失败：\(error.localizedDescription)")
             }
         }
     }
 
-    private func appendPreparedImage(data: Data, name: String) {
+    private func prepareAndAppendImage(data: Data, name: String) async {
         do {
-            let draft = try AttachmentPayloadBuilder.prepareImageDraft(from: data, preferredName: name)
+            let draft = try await Task.detached(priority: .userInitiated) {
+                try AttachmentPayloadBuilder.prepareImageDraft(from: data, preferredName: name)
+            }.value
+            LocalThumbnailCache.shared.warm(forKey: draft.sha256Digest, thumbnailData: draft.previewImageData)
             var next = attachments
             next.append(draft)
             try AttachmentPayloadBuilder.validateDrafts(next)
@@ -401,6 +350,9 @@ public struct LiquidGlassComposerView: View {
                 let draft = try await Task.detached(priority: .userInitiated) {
                     try AttachmentPayloadBuilder.prepareFileDraft(from: url)
                 }.value
+                if draft.category == .image {
+                    LocalThumbnailCache.shared.warm(forKey: draft.sha256Digest, thumbnailData: draft.previewImageData)
+                }
                 working = try AttachmentPayloadBuilder.appendValidatedDraft(draft, to: working)
             } catch {
                 onAttachmentError(error.localizedDescription)
@@ -408,6 +360,76 @@ public struct LiquidGlassComposerView: View {
             }
         }
         attachments = working
+    }
+}
+
+@MainActor
+private struct ComposerAttachmentsPreviewStrip: View, Equatable {
+    @Environment(\.aptTheme) private var theme
+
+    let attachments: [DraftAttachment]
+    let onRemove: @MainActor (UUID) -> Void
+
+    nonisolated static func == (lhs: ComposerAttachmentsPreviewStrip, rhs: ComposerAttachmentsPreviewStrip) -> Bool {
+        lhs.attachments == rhs.attachments
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(attachments) { att in
+                    ZStack(alignment: .topTrailing) {
+                        if let imgData = att.previewImageData, !imgData.isEmpty {
+                            CachedLocalThumbnailView(cacheKey: att.sha256Digest, imageData: imgData)
+                                .frame(width: 54, height: 54)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(theme.border, lineWidth: 0.75)
+                                )
+                        } else {
+                            VStack(spacing: 3) {
+                                Image(systemName: att.category.systemImage)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(att.category.pillForeground(isDark: theme.isDark))
+                                Text(att.name)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(theme.textPrimary)
+                                    .lineLimit(1)
+                                Text(att.formattedSize)
+                                    .font(.system(size: 8.5))
+                                    .foregroundStyle(theme.textMuted)
+                            }
+                            .frame(width: 72, height: 54)
+                            .padding(.horizontal, 4)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(att.category.pillBackground(isDark: theme.isDark))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(theme.border, lineWidth: 0.75)
+                            )
+                        }
+
+                        Button {
+                            onRemove(att.id)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 16))
+                                .foregroundStyle(Color.white, Color.black.opacity(0.75))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Circle())
+                        }
+                        .offset(x: 16, y: -16)
+                        .accessibilityLabel("移除附件 \(att.name)")
+                    }
+                    .padding(.top, 6)
+                    .padding(.trailing, 6)
+                }
+            }
+            .padding(.horizontal, 4)
+        }
     }
 }
 
