@@ -165,6 +165,23 @@ final class ClientDiagnosticsTests: XCTestCase {
         XCTAssertTrue(hugeNoMax.truncated)
         XCTAssertLessThanOrEqual(hugeNoMax.text.count, DiagnosticScrubber.maxRegexScanLength)
 
+        // 非 ASCII 多字节超长串 O(1) 预截断与 1024 边界精确性
+        let exact1024 = String(repeating: "测", count: DiagnosticScrubber.maxRegexScanLength)
+        let exact1024Res = DiagnosticScrubber.scrubText(exact1024, maxLength: nil)
+        XCTAssertFalse(exact1024Res.truncated)
+        XCTAssertEqual(exact1024Res.text.count, DiagnosticScrubber.maxRegexScanLength)
+
+        let nonAsciiHuge = "aptr_token_head_123456 " + String(repeating: "测🙂", count: 2500)
+        let nonAsciiNoMax = DiagnosticScrubber.scrubText(nonAsciiHuge, maxLength: nil)
+        XCTAssertTrue(nonAsciiNoMax.truncated)
+        XCTAssertTrue(nonAsciiNoMax.text.contains("[REDACTED_TOKEN]"))
+        XCTAssertFalse(nonAsciiNoMax.text.contains("aptr_token_head"))
+        XCTAssertLessThanOrEqual(nonAsciiNoMax.text.count, DiagnosticScrubber.maxRegexScanLength)
+
+        let nonAsciiCapped = DiagnosticScrubber.scrubText(nonAsciiHuge, maxLength: 128)
+        XCTAssertTrue(nonAsciiCapped.truncated)
+        XCTAssertLessThanOrEqual(nonAsciiCapped.text.count, 128)
+
         // 2.3 验证全部 29 个敏感 meta 键名黑名单（大小写不敏感）+ 8 键上限 + 非有限 Double 丢弃 + 128 字符截断
         XCTAssertEqual(DiagnosticScrubber.sensitiveMetaKeys.count, 29)
         var pollutedMeta: [String: DiagnosticMetaValue] = [:]
@@ -309,6 +326,12 @@ final class ClientDiagnosticsTests: XCTestCase {
         let rawEncoded = try JSONEncoder().encode(rawPayload)
         XCTAssertGreaterThan(rawEncoded.count, ClientDiagnosticsStore.maxUploadBodyBytes)
 
+        let measuredUniform = try ClientDiagnosticsStore.encodeBoundedPayloadMeasuringPasses(
+            request: rawPayload,
+            maxBodyBytes: ClientDiagnosticsStore.maxUploadBodyBytes
+        )
+        XCTAssertLessThanOrEqual(measuredUniform.encodePasses, 3)
+
         let (boundedPayload, boundedData) = try ClientDiagnosticsStore.encodeBoundedPayload(
             request: rawPayload,
             maxBodyBytes: ClientDiagnosticsStore.maxUploadBodyBytes
@@ -322,7 +345,7 @@ final class ClientDiagnosticsTests: XCTestCase {
         XCTAssertEqual(boundedPayload.ringStats?.bufferedEvents, boundedPayload.events.count)
         XCTAssertEqual(boundedPayload.ringStats?.evictedByBytes, trimmedCount)
 
-        // 4.2 偏态大小事件（前小后大 + 含特殊字符）严格收敛到 <= 192 KB 并保留最新尾部
+        // 4.2 偏态大小事件（前小后大 + 含特殊字符）在 <= 3 次编码内严格收敛到 <= 192 KB 并保留最新尾部
         let skewedStore = ClientDiagnosticsStore(maxEvents: 600, maxBytes: 512 * 1024, enableOSLog: false)
         for i in 1...180 {
             _ = await skewedStore.recordAndWait(level: .debug, category: .polling, event: "tiny_\(i)")
@@ -347,13 +370,121 @@ final class ClientDiagnosticsTests: XCTestCase {
         let skewedRawEncoded = try JSONEncoder().encode(skewedRaw)
         XCTAssertGreaterThan(skewedRawEncoded.count, ClientDiagnosticsStore.maxUploadBodyBytes)
 
-        let (skewedBounded, skewedData) = try ClientDiagnosticsStore.encodeBoundedPayload(
+        let measuredSkewed = try ClientDiagnosticsStore.encodeBoundedPayloadMeasuringPasses(
             request: skewedRaw,
             maxBodyBytes: ClientDiagnosticsStore.maxUploadBodyBytes
         )
-        XCTAssertLessThanOrEqual(skewedData.count, ClientDiagnosticsStore.maxUploadBodyBytes)
-        XCTAssertGreaterThan(skewedRaw.events.count - skewedBounded.events.count, 0)
-        XCTAssertEqual(skewedBounded.events.last?.seq, 380)
+        XCTAssertLessThanOrEqual(measuredSkewed.encodePasses, 3)
+        XCTAssertLessThanOrEqual(measuredSkewed.data.count, ClientDiagnosticsStore.maxUploadBodyBytes)
+        XCTAssertGreaterThan(skewedRaw.events.count - measuredSkewed.payload.events.count, 0)
+        XCTAssertEqual(measuredSkewed.payload.events.last?.seq, 380)
+
+        // 4.2b 跨区段偏态反例：默认 300 条 / 128 KB 环缓容量内（前 180 条无转义小事件 + 后 120 条高密度 "/\/ 重负载事件）
+        let defaultRingSkewedStore = ClientDiagnosticsStore(enableOSLog: false)
+        for i in 1...180 {
+            _ = await defaultRingSkewedStore.recordAndWait(
+                level: .info,
+                category: .polling,
+                event: "small_unencoded_\(i)"
+            )
+        }
+        let denseEscapedChunk = String(repeating: "\"\\/", count: 40) // 120 chars, 240 bytes in JSON
+        for i in 181...300 {
+            _ = await defaultRingSkewedStore.recordAndWait(
+                level: .warn,
+                category: .chat,
+                event: "dense_escaped_\(i)",
+                routeTemplate: "/_r/api/v1/threads/thr-\(i)",
+                meta: [
+                    "k1": .string(denseEscapedChunk),
+                    "k2": .string(denseEscapedChunk),
+                    "k3": .string(denseEscapedChunk),
+                ]
+            )
+        }
+        let defaultRingStats = await defaultRingSkewedStore.snapshotStats()
+        XCTAssertLessThanOrEqual(defaultRingStats.bufferedBytes, ClientDiagnosticsStore.defaultMaxBytes)
+        XCTAssertLessThanOrEqual(defaultRingStats.bufferedEvents, 300)
+
+        let defaultRingPayload = await defaultRingSkewedStore.buildUploadPayload(trigger: .manual)
+        let measuredDefaultRing = try ClientDiagnosticsStore.encodeBoundedPayloadMeasuringPasses(
+            request: defaultRingPayload,
+            maxBodyBytes: ClientDiagnosticsStore.maxUploadBodyBytes
+        )
+        XCTAssertLessThanOrEqual(measuredDefaultRing.encodePasses, 3)
+        XCTAssertLessThanOrEqual(measuredDefaultRing.data.count, ClientDiagnosticsStore.maxUploadBodyBytes)
+
+        let measuredTightDefaultRing = try ClientDiagnosticsStore.encodeBoundedPayloadMeasuringPasses(
+            request: defaultRingPayload,
+            maxBodyBytes: 64 * 1024
+        )
+        XCTAssertLessThanOrEqual(measuredTightDefaultRing.encodePasses, 3)
+        XCTAssertLessThanOrEqual(measuredTightDefaultRing.data.count, 64 * 1024)
+        XCTAssertEqual(measuredTightDefaultRing.payload.events.last?.seq, 300)
+
+        // 同步构造 300 条全量跨区段反例（180 无转义小事件 + 120 高密度 "/\/ 8 键满载事件，原始体积 > 192 KB）验证严格 <= 3 次收敛
+        let maxDenseValue = String(repeating: "\"\\/", count: 42) // 126 chars -> 252 bytes in JSON
+        var syntheticCrossEvents: [DiagnosticEvent] = []
+        syntheticCrossEvents.reserveCapacity(300)
+        for i in 1...180 {
+            syntheticCrossEvents.append(
+                DiagnosticEvent(
+                    seq: i,
+                    ts: "2026-12-15T00:00:00Z",
+                    level: .info,
+                    category: .polling,
+                    event: "tiny_\(i)"
+                )
+            )
+        }
+        for i in 181...300 {
+            syntheticCrossEvents.append(
+                DiagnosticEvent(
+                    seq: i,
+                    ts: "2026-12-15T00:00:00Z",
+                    level: .warn,
+                    category: .chat,
+                    event: "heavy_escaped_\(i)",
+                    routeTemplate: "/_r/api/v1/coordinator/messages",
+                    meta: [
+                        "a": .string(maxDenseValue),
+                        "b": .string(maxDenseValue),
+                        "c": .string(maxDenseValue),
+                        "d": .string(maxDenseValue),
+                        "e": .string(maxDenseValue),
+                        "f": .string(maxDenseValue),
+                        "g": .string(maxDenseValue),
+                        "h": .string(maxDenseValue),
+                    ]
+                )
+            )
+        }
+        let syntheticCrossPayload = ClientDiagnosticsUploadPayload(
+            generatedAt: "2026-12-15T00:00:00Z",
+            trigger: .manual,
+            client: DiagnosticClientInfo.current(),
+            ringStats: DiagnosticRingStats(
+                capacityEvents: 300,
+                capacityBytes: 128 * 1024,
+                bufferedEvents: 300,
+                bufferedBytes: 128 * 1024,
+                totalRecorded: 300,
+                evictedByCount: 0,
+                evictedByBytes: 0,
+                clientScrubbedCount: 0
+            ),
+            events: syntheticCrossEvents
+        )
+        let syntheticRawData = try JSONEncoder().encode(syntheticCrossPayload)
+        XCTAssertGreaterThan(syntheticRawData.count, ClientDiagnosticsStore.maxUploadBodyBytes)
+
+        let measuredCross = try ClientDiagnosticsStore.encodeBoundedPayloadMeasuringPasses(
+            request: syntheticCrossPayload,
+            maxBodyBytes: ClientDiagnosticsStore.maxUploadBodyBytes
+        )
+        XCTAssertLessThanOrEqual(measuredCross.encodePasses, 3)
+        XCTAssertLessThanOrEqual(measuredCross.data.count, ClientDiagnosticsStore.maxUploadBodyBytes)
+        XCTAssertEqual(measuredCross.payload.events.last?.seq, 300)
 
         // 4.3 空数组边界
         let emptyPayload = ClientDiagnosticsUploadPayload(

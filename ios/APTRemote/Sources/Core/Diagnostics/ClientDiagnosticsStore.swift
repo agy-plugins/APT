@@ -223,51 +223,46 @@ public actor ClientDiagnosticsStore {
     }
 
     /// 编码诊断载荷并确保 JSON 体积严格不超过 maxBodyBytes：
-    /// 先单遍反向累计直切尾部合法后缀，再最多一次收敛校验，将全量 JSONEncoder.encode 次数严格控制在 <= 3 次。
+    /// Pass 2 按单条字节上界反向直切尾部后缀；若仍超限，Pass 3 严格按单条释放字节保守下界前向扣减并校验收敛。
     public nonisolated static func encodeBoundedPayload(
         request: ClientDiagnosticsUploadPayload,
         maxBodyBytes: Int = ClientDiagnosticsStore.maxUploadBodyBytes
     ) throws -> (payload: ClientDiagnosticsUploadPayload, data: Data) {
+        let result = try encodeBoundedPayloadMeasuringPasses(request: request, maxBodyBytes: maxBodyBytes)
+        return (result.payload, result.data)
+    }
+
+    internal nonisolated static func encodeBoundedPayloadMeasuringPasses(
+        request: ClientDiagnosticsUploadPayload,
+        maxBodyBytes: Int = ClientDiagnosticsStore.maxUploadBodyBytes
+    ) throws -> (payload: ClientDiagnosticsUploadPayload, data: Data, encodePasses: Int) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
 
         let data1 = try encoder.encode(request)
         if data1.count <= maxBodyBytes || request.events.isEmpty {
-            return (request, data1)
+            return (request, data1, 1)
         }
 
         let workingEvents = request.events
-        let eventRawSizes = workingEvents.map { estimateUTF8Bytes(of: $0) }
-        var totalArrayCosts = 0
-        for size in eventRawSizes {
-            totalArrayCosts += size + 1
-        }
+        let eventBounds = workingEvents.map { estimateEventByteBounds(of: $0) }
+        let envelopeUpper = estimateEnvelopeUpperBytes(for: request)
+        let eventsBudget = max(0, maxBodyBytes - envelopeUpper)
 
-        let estimatedEnvelope = 420
-            + (request.hostSummary != nil ? 380 : 0)
-            + (request.ringStats != nil ? 240 : 0)
-        let safetyBuffer = min(512, max(24, maxBodyBytes / 128))
-        let eventsBudget = max(0, maxBodyBytes - estimatedEnvelope - safetyBuffer)
-        let estTotalEventsInData1 = max(1, data1.count - min(data1.count - 1, estimatedEnvelope))
-        let globalScale = max(1.0, Double(estTotalEventsInData1) / Double(max(1, totalArrayCosts)))
-
-        // 单遍反向累计，直接定位保留尾部最新事件的起始切片索引
-        var suffixArrayBytes = 0
-        var suffixRawBytes = 0
+        // Pass 2：严格使用单条字节上界反向累计，定位保留尾部最新事件的起始索引
+        var suffixUpperBytes = 0
         var keepStart = workingEvents.count
         for idx in stride(from: workingEvents.count - 1, through: 0, by: -1) {
-            let rawCost = eventRawSizes[idx]
-            let itemCost = Int(ceil(Double(rawCost + 1) * globalScale))
-            if suffixArrayBytes + itemCost <= eventsBudget {
-                suffixArrayBytes += itemCost
-                suffixRawBytes += rawCost
+            let itemUpper = eventBounds[idx].upper
+            if suffixUpperBytes + itemUpper <= eventsBudget {
+                suffixUpperBytes += itemUpper
                 keepStart = idx
             } else {
                 break
             }
         }
 
-        func buildTrimmedPayload(startIndex: Int, keptRawBytes: Int) -> ClientDiagnosticsUploadPayload {
+        func buildTrimmedPayload(startIndex: Int, keptBytes: Int) -> ClientDiagnosticsUploadPayload {
             let slice = startIndex < workingEvents.count ? Array(workingEvents[startIndex...]) : []
             let updatedStats: DiagnosticRingStats?
             if let orig = request.ringStats {
@@ -275,7 +270,7 @@ public actor ClientDiagnosticsStore {
                     capacityEvents: orig.capacityEvents,
                     capacityBytes: orig.capacityBytes,
                     bufferedEvents: slice.count,
-                    bufferedBytes: keptRawBytes,
+                    bufferedBytes: keptBytes,
                     totalRecorded: orig.totalRecorded,
                     evictedByCount: orig.evictedByCount,
                     evictedByBytes: orig.evictedByBytes + startIndex,
@@ -295,38 +290,36 @@ public actor ClientDiagnosticsStore {
             )
         }
 
-        let payload2 = buildTrimmedPayload(startIndex: keepStart, keptRawBytes: suffixRawBytes)
-        let data2 = try encoder.encode(payload2)
-        if data2.count <= maxBodyBytes || payload2.events.isEmpty {
-            return (payload2, data2)
-        }
+        var currentStart = keepStart
+        var currentUpperSum = suffixUpperBytes
+        var currentPayload = buildTrimmedPayload(startIndex: currentStart, keptBytes: currentUpperSum)
+        var currentData = try encoder.encode(currentPayload)
+        var encodePasses = 2
 
-        // 若因转义偏差导致仍略超限，基于第 2 次真实尺寸直接前向扣除多余前缀并执行第 3 次（封顶）编码
-        let excess = data2.count - maxBodyBytes
-        let actualEventsBytes = max(1, data2.count - min(data2.count - 1, estimatedEnvelope))
-        let estRatio = max(1.0, Double(actualEventsBytes) / Double(max(1, suffixRawBytes)))
-        let dropTarget = Int(ceil(Double(excess) * 1.08)) + safetyBuffer
-
-        var droppedScaled = 0
-        var extraDrop = 0
-        var finalRawBytes = suffixRawBytes
-        for idx in keepStart..<workingEvents.count {
-            let rawCost = eventRawSizes[idx]
-            droppedScaled += Int(ceil(Double(rawCost + 1) * estRatio))
-            finalRawBytes = max(0, finalRawBytes - rawCost)
-            extraDrop += 1
-            if droppedScaled >= dropTarget {
-                break
+        // Pass 3+：若仍超限，严格按单条事件释放字节保守下界前向扣减头部事件，绝不乘以 >1.0 的平均比值
+        while currentData.count > maxBodyBytes && currentStart < workingEvents.count {
+            let excess = currentData.count - maxBodyBytes
+            var guaranteedFreed = 0
+            var extraDrop = 0
+            for idx in currentStart..<workingEvents.count {
+                let minFreed = max(1, eventBounds[idx].lower - 1)
+                guaranteedFreed += minFreed
+                currentUpperSum = max(0, currentUpperSum - eventBounds[idx].upper)
+                extraDrop += 1
+                if guaranteedFreed >= excess {
+                    break
+                }
             }
+            currentStart = min(workingEvents.count, currentStart + extraDrop)
+            currentPayload = buildTrimmedPayload(
+                startIndex: currentStart,
+                keptBytes: currentStart == workingEvents.count ? 0 : currentUpperSum
+            )
+            currentData = try encoder.encode(currentPayload)
+            encodePasses += 1
         }
 
-        let finalStart = min(workingEvents.count, keepStart + extraDrop)
-        let payload3 = buildTrimmedPayload(
-            startIndex: finalStart,
-            keptRawBytes: finalStart == workingEvents.count ? 0 : finalRawBytes
-        )
-        let data3 = try encoder.encode(payload3)
-        return (payload3, data3)
+        return (currentPayload, currentData, encodePasses)
     }
 
     public func buildPlainTextSummary(
@@ -454,48 +447,152 @@ public actor ClientDiagnosticsStore {
         }
     }
 
-    /// 零分配算术 UTF-8 字节估算（避免逐条事件构造 JSONEncoder）。
+    /// 零分配算术 UTF-8 字节估算（精确计入 JSONEncoder 转义膨胀上界，避免逐条事件构造 JSONEncoder）。
     private nonisolated static func estimateUTF8Bytes(of event: DiagnosticEvent) -> Int {
-        var bytes = 60
-        bytes += event.ts.utf8.count
-        bytes += event.level.rawValue.utf8.count
-        bytes += event.category.rawValue.utf8.count
-        bytes += event.event.utf8.count
+        estimateEventByteBounds(of: event).upper
+    }
+
+    private nonisolated static func estimateEventByteBounds(of event: DiagnosticEvent) -> (lower: Int, upper: Int) {
+        let evBounds = estimateJSONStringContentBounds(event.event)
+        let tsBounds = estimateJSONStringContentBounds(event.ts)
+
+        var lower = 53
+            + exactDecimalDigits(event.seq)
+            + event.category.rawValue.utf8.count
+            + event.level.rawValue.utf8.count
+            + evBounds.lower
+            + tsBounds.lower
+        var upper = 53
+            + exactDecimalDigits(event.seq)
+            + event.category.rawValue.utf8.count
+            + event.level.rawValue.utf8.count
+            + evBounds.upper
+            + tsBounds.upper
+
         if let route = event.routeTemplate {
-            bytes += 18 + route.utf8.count
+            let b = estimateJSONStringContentBounds(route)
+            lower += 19 + b.lower
+            upper += 19 + b.upper
         }
         if let method = event.method {
-            bytes += 11 + method.utf8.count
+            let b = estimateJSONStringContentBounds(method)
+            lower += 12 + b.lower
+            upper += 12 + b.upper
         }
-        if event.httpStatus != nil {
-            bytes += 17
+        if let status = event.httpStatus {
+            let d = exactDecimalDigits(status)
+            lower += 14 + d
+            upper += 14 + d
         }
-        if event.durationMs != nil {
-            bytes += 20
+        if let dur = event.durationMs {
+            let d = exactDecimalDigits(dur)
+            lower += 14 + d
+            upper += 14 + d
         }
         if let errorCode = event.errorCode {
-            bytes += 14 + errorCode.utf8.count
+            let b = estimateJSONStringContentBounds(errorCode)
+            lower += 15 + b.lower
+            upper += 15 + b.upper
         }
         if let hostHash = event.hostHash {
-            bytes += 13 + hostHash.utf8.count
+            let b = estimateJSONStringContentBounds(hostHash)
+            lower += 14 + b.lower
+            upper += 14 + b.upper
         }
         if let meta = event.meta, !meta.isEmpty {
-            bytes += 9
+            let overhead = 9 + meta.count
+            lower += overhead
+            upper += overhead
             for (k, v) in meta {
-                bytes += 5 + k.utf8.count
+                let kb = estimateJSONStringContentBounds(k)
+                lower += 3 + kb.lower
+                upper += 3 + kb.upper
                 switch v {
                 case .string(let s):
-                    bytes += 2 + s.utf8.count
-                case .int:
-                    bytes += 12
+                    let sb = estimateJSONStringContentBounds(s)
+                    lower += 2 + sb.lower
+                    upper += 2 + sb.upper
+                case .int(let i):
+                    let d = exactDecimalDigits(i)
+                    lower += d
+                    upper += d
                 case .double:
-                    bytes += 16
+                    lower += 1
+                    upper += 24
                 case .bool(let b):
-                    bytes += b ? 4 : 5
+                    let len = b ? 4 : 5
+                    lower += len
+                    upper += len
                 }
             }
         }
-        return bytes
+        return (lower, upper)
+    }
+
+    private nonisolated static func estimateEnvelopeUpperBytes(for request: ClientDiagnosticsUploadPayload) -> Int {
+        var upper = 72
+        upper += exactDecimalDigits(request.schemaVersion)
+        upper += estimateJSONStringContentBounds(request.generatedAt).upper + 2
+        upper += estimateJSONStringContentBounds(request.trigger.rawValue).upper + 2
+
+        let c = request.client
+        upper += 128
+        upper += estimateJSONStringContentBounds(c.platform).upper
+        upper += estimateJSONStringContentBounds(c.appVersion).upper
+        upper += estimateJSONStringContentBounds(c.buildNumber).upper
+        upper += estimateJSONStringContentBounds(c.osVersion).upper
+        upper += estimateJSONStringContentBounds(c.deviceModelFamily).upper
+        upper += estimateJSONStringContentBounds(c.locale).upper
+        upper += 5
+        if let bundleId = c.bundleId {
+            upper += 14 + estimateJSONStringContentBounds(bundleId).upper
+        }
+
+        if let h = request.hostSummary {
+            upper += 330
+            upper += estimateJSONStringContentBounds(h.hostHash).upper
+            upper += estimateJSONStringContentBounds(h.originScheme).upper
+            upper += estimateJSONStringContentBounds(h.role).upper
+            upper += estimateJSONStringContentBounds(h.connectionStatus).upper
+            if let errCode = h.lastErrorCode {
+                upper += 18 + estimateJSONStringContentBounds(errCode).upper
+            }
+        }
+
+        if request.ringStats != nil {
+            upper += 280
+        }
+        return upper
+    }
+
+    private nonisolated static func estimateJSONStringContentBounds(_ string: String) -> (lower: Int, upper: Int) {
+        var lowerExtra = 0
+        var upperExtra = 0
+        var count = 0
+        for byte in string.utf8 {
+            count += 1
+            if byte == 0x22 || byte == 0x5C || byte == 0x2F {
+                lowerExtra += 1
+                upperExtra += 1
+            } else if byte < 0x20 {
+                lowerExtra += 1
+                upperExtra += 5
+            } else if byte == 0x7F {
+                upperExtra += 5
+            }
+        }
+        return (count + lowerExtra, count + upperExtra)
+    }
+
+    private nonisolated static func exactDecimalDigits(_ value: Int) -> Int {
+        if value == 0 { return 1 }
+        var digits = value < 0 ? 1 : 0
+        var n = value == Int.min ? Int.max : abs(value)
+        while n > 0 {
+            digits += 1
+            n /= 10
+        }
+        return digits
     }
 
     private nonisolated func mirrorToOSLog(_ event: DiagnosticEvent) {

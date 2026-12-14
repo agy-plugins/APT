@@ -253,8 +253,9 @@ public enum DiagnosticScrubber {
         redactURLsAndBlobs: Bool = true
     ) -> DiagnosticScrubResult {
         let scanLimit = maxRegexScanLength
-        let wasPreTruncated = raw.count > scanLimit
-        let scanInput = wasPreTruncated ? String(raw.prefix(scanLimit)) : raw
+        let cutIndex = raw.index(raw.startIndex, offsetBy: scanLimit, limitedBy: raw.endIndex)
+        let wasPreTruncated = (cutIndex != nil && cutIndex! < raw.endIndex)
+        let scanInput = wasPreTruncated ? String(raw[..<cutIndex!]) : raw
 
         let (normalized, normCount) = normalizeControlAndANSI(scanInput)
         var current = normalized
@@ -278,8 +279,10 @@ public enum DiagnosticScrubber {
         }
 
         var truncated = wasPreTruncated
-        if let maxLength, maxLength >= 0, current.count > maxLength {
-            current = String(current.prefix(maxLength))
+        if let maxLength, maxLength >= 0,
+           let maxCut = current.index(current.startIndex, offsetBy: maxLength, limitedBy: current.endIndex),
+           maxCut < current.endIndex {
+            current = String(current[..<maxCut])
             truncated = true
         }
 
