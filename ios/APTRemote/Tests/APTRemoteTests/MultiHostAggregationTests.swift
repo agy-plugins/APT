@@ -261,7 +261,29 @@ final class MultiHostAggregationTests: XCTestCase {
         XCTAssertEqual(req.lastCommit, "3ec07da")
     }
 
-    func testMarkHostUnauthorizedColdStartAndCancellationSafetyAndSingleFlightAndGenerationGuard() async throws {
+    func testMarkHostUnauthorizedColdStartCreatesSnapshotWithoutCache() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("apt-p0-unauth-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let host = HostProfile(id: UUID(), name: "Cold-PC", origin: "https://cold.ts.net", role: .control, deviceId: "d1")
+        let cache = NonSensitiveSWRStore(directoryURL: tempDir)
+        cache.saveHosts([host])
+
+        let store = MultiHostStore(client: MockAPTRemoteClient(), tokenVault: InMemoryTokenVault(), cacheStore: cache)
+        store.hydrateFromSWR()
+
+        // snapshotsByHostId[host.id] == nil 时直接调用 markHostUnauthorized 也必须构造 .unauthorized 并写盘 SWR
+        XCTAssertNil(store.snapshotsByHostId[host.id])
+        store.markHostUnauthorized(host.id, message: "凭证已吊销")
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .unauthorized)
+        XCTAssertEqual(store.snapshotsByHostId[host.id]?.errorMessage, "凭证已吊销")
+        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 0)
+        XCTAssertEqual(cache.loadSnapshots()[host.id]?.status, .unauthorized)
+    }
+
+    func testCancellationSafetyReachableRunningThreadsSingleFlightAndGenerationGuard() async throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("apt-p0-cancel-test-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
@@ -275,29 +297,23 @@ final class MultiHostAggregationTests: XCTestCase {
         let store = MultiHostStore(client: client, tokenVault: InMemoryTokenVault(), cacheStore: cache)
         store.hydrateFromSWR()
 
-        // 1. P0-1: snapshotsByHostId[host.id] == nil 时直接调用 markHostUnauthorized 也必须构造 .unauthorized 并写盘 SWR
-        XCTAssertNil(store.snapshotsByHostId[host.id])
-        store.markHostUnauthorized(host.id, message: "凭证已吊销")
-        XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .unauthorized)
-        XCTAssertEqual(store.snapshotsByHostId[host.id]?.errorMessage, "凭证已吊销")
-        XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 0)
-        XCTAssertEqual(cache.loadSnapshots()[host.id]?.status, .unauthorized)
-
-        // 2. 先建立健康在线态且带活跃总控快照，随后验证 CancellationError / URLError(.cancelled) 绝不计入失败防抖
+        // 1. 建立健康在线态且带活跃总控快照，随后验证 CancellationError / URLError(.cancelled) 绝不计入失败防抖
         client.summaryHandler = { _ in
             HostSummaryResponse(
                 hostName: "Cold-PC",
                 lsOnline: true,
                 apiRevision: 44,
                 projectCount: 1,
+                activeThreadCount: 1,
+                runningThreadCount: 1,
                 projects: [
                     ProjectSummaryDTO(
                         scopeKey: "/repo/apt",
                         coordinatorId: "c1",
                         projectName: "APT",
-                        coordinatorLive: CoordinatorLiveDTO(runState: "RUN_STATE_RUNNING", isRunning: true),
-                        activeThreadsCount: 1,
-                        runningThreadsCount: 1
+                        activeThreadCount: 1,
+                        runningThreadCount: 1,
+                        coordinatorLive: CoordinatorLiveDTO(runState: "RUN_STATE_RUNNING", isRunning: true)
                     ),
                 ]
             )
@@ -314,7 +330,7 @@ final class MultiHostAggregationTests: XCTestCase {
         XCTAssertEqual(store.consecutiveFailureCount(for: host.id), 0)
         XCTAssertEqual(store.snapshotsByHostId[host.id]?.status, .online)
 
-        // 3. 连续 2 次超时触发 .unreachable 后，isAnyCoordinatorRunning 与 hasAnyReachableRunningThreads 立即忽略离线缓存 (thr-1034 P1-3)
+        // 2. 连续 2 次超时触发 .unreachable 后，isAnyCoordinatorRunning 与 hasAnyReachableRunningThreads 立即忽略离线缓存 (thr-1034 P1-3)
         client.summaryHandler = { _ in
             throw APTRemoteError.timeout(seconds: 10)
         }

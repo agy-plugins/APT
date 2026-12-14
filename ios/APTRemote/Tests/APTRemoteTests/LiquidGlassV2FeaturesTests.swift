@@ -425,10 +425,22 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
             + String(repeating: "*b ", count: 1_500)
             + String(repeating: "[c ", count: 1_500)
             + String(repeating: "`d ", count: 1_500)
+        let mixedItalicAndBold = String(repeating: "*item ", count: 2_000) + "**结论**"
+        let mixedUnclosedLinks = String(repeating: "[tag](", count: 2_000) + "`orphan"
+        let mixedUnclosedGroups = String(repeating: "(**a ", count: 2_000) + "z** `tail"
+        let mixedLeadingGroupChain = "(**a " + String(repeating: "**b ", count: 2_000) + "__foo__bar__ z** `tail"
         let parseStart = Date()
         let parsedStress = MarkdownBlockParser.parseInlines(unclosedInput)
+        let parsedMixedItalic = MarkdownBlockParser.parseInlines(mixedItalicAndBold)
+        let parsedMixedLinks = MarkdownBlockParser.parseInlines(mixedUnclosedLinks)
+        let parsedMixedGroups = MarkdownBlockParser.parseInlines(mixedUnclosedGroups)
+        let parsedMixedChain = MarkdownBlockParser.parseInlines(mixedLeadingGroupChain)
         XCTAssertLessThan(Date().timeIntervalSince(parseStart), 1.5)
         XCTAssertFalse(parsedStress.isEmpty)
+        XCTAssertTrue(parsedMixedItalic.contains(.bold([.text("结论")])))
+        XCTAssertFalse(parsedMixedLinks.isEmpty)
+        XCTAssertFalse(parsedMixedGroups.isEmpty)
+        XCTAssertFalse(parsedMixedChain.isEmpty)
     }
 
     // MARK: - 4. 附件校验、压缩与幂等哈希 + 线程直连 404 优雅降级

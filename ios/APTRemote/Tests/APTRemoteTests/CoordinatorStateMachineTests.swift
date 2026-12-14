@@ -406,7 +406,7 @@ final class CoordinatorStateMachineTests: XCTestCase {
         XCTAssertNil(threadVM.transientBanner?.autoDismissSeconds)
 
         // 静默轮询成功后，不得清除非 .load 来源（发送/附件）错误 Toast，且 isLoading 不触发全页加载态
-        await threadVM.loadMessages(refresh: false, silent: true)
+        await threadVM.loadMessages(silent: true)
         XCTAssertFalse(threadVM.isLoading)
         XCTAssertEqual(threadVM.transientBanner?.kind, .error)
         XCTAssertEqual(threadVM.transientBanner?.origin, .attachment)
@@ -419,23 +419,30 @@ final class CoordinatorStateMachineTests: XCTestCase {
         client.threadMessagesHandler = { _, _, _, _ in
             throw APTRemoteError.unauthorized(code: "unauthorized", message: "Token revoked")
         }
-        await threadVM.loadMessages(refresh: false, silent: false)
+        await threadVM.loadMessages(silent: false)
         XCTAssertEqual(unauthorizedReason.get(), "Token revoked")
 
-        // 6. 取消弹窗清理与总控紧急取消成功 Toast 不被后续静默刷新误杀 (thr-1036 P2-5 / thr-1035 P1-2)
+        // 6. 取消弹窗清理、总控加载失败不覆盖未关闭业务错误 Toast、以及取消成功 Toast 不被后续刷新误杀 (thr-1036 P2-5 / thr-1035 P1-2 / thr-1040 P2-1)
         vm.dismissBusyConfirmation()
         XCTAssertNil(vm.busyConfirmation)
         XCTAssertNil(vm.errorMessage)
         XCTAssertNil(vm.transientBanner)
 
+        vm.reportAttachmentError("附件解码失败")
+        client.messagesHandler = { _, _, _, _, _ in
+            throw APTRemoteError.timeout(seconds: 10)
+        }
+        await vm.loadMessages(refresh: true)
+        XCTAssertEqual(vm.transientBanner?.kind, .error)
+        XCTAssertEqual(vm.transientBanner?.origin, .attachment)
+        XCTAssertEqual(vm.transientBanner?.message, "附件解码失败")
+
+        vm.dismissTransientBanner()
         client.cancelHandler = { _, _ in
             try JSONDecoder().decode(
                 CoordinatorCancelResponse.self,
                 from: Data(##"{"ok":true,"canceled":true,"alreadyIdle":false,"coordinatorId":"coord-1"}"##.utf8)
             )
-        }
-        client.messagesHandler = { _, _, _, _, _ in
-            throw APTRemoteError.timeout(seconds: 10)
         }
         await vm.emergencyCancel()
         XCTAssertEqual(vm.transientBanner?.kind, .success)

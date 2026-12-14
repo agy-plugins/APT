@@ -140,8 +140,6 @@ public enum MarkdownBlockParser {
         }
     }
 
-    public static let maxInlineRecursionDepth = 4
-
     private static func collectInlines(_ inlines: [MarkdownInline], files: inout [String], threads: inout [String]) {
         for inline in inlines {
             switch inline {
@@ -435,10 +433,11 @@ public enum MarkdownBlockParser {
         var buffer = ""
         var idx = input.startIndex
 
-        // O(n) 失配后缀与确定无闭合起点记忆：防止未闭合定界符触发 O(n^2) 回溯退化
+        // O(n) 失配后缀与确定无闭合起点记忆：防止未闭合定界符（含混合定界符）触发 O(n^2) 回溯退化
         var backtickDeadFrom: String.Index?
         var linkDeadFrom: String.Index?
         var failedLinkUntilBracket: String.Index?
+        var linkNoCloseParenWindow: (afterLastCloseParen: String.Index, stopAt: String.Index)?
         var deadEmphasisFrom: [String: String.Index] = [:]
         var failedEmphasisStarts: [String: Set<String.Index>] = [:]
         var italicDeadUntil: String.Index?
@@ -491,7 +490,9 @@ public enum MarkdownBlockParser {
             }
 
             // 3. Markdown link [label](target)
+            let inNoCloseParenWindow = linkNoCloseParenWindow.map { idx > $0.afterLastCloseParen && idx < $0.stopAt } ?? false
             if ch == "[",
+               !inNoCloseParenWindow,
                linkDeadFrom.map({ idx < $0 }) ?? true,
                failedLinkUntilBracket.map({ idx >= $0 }) ?? true {
                 let linkResult = matchMarkdownLink(in: input, from: idx)
@@ -515,10 +516,19 @@ public enum MarkdownBlockParser {
                     }
                     idx = parsedLink.nextIndex
                     continue
-                } else if let closeBracket = linkResult.closeBracket {
-                    failedLinkUntilBracket = closeBracket
                 } else {
-                    linkDeadFrom = idx
+                    if let failUntil = linkResult.failedUntil {
+                        if let existing = failedLinkUntilBracket {
+                            if failUntil > existing { failedLinkUntilBracket = failUntil }
+                        } else {
+                            failedLinkUntilBracket = failUntil
+                        }
+                    } else {
+                        linkDeadFrom = idx
+                    }
+                    if let lastClose = linkResult.lastCloseParen, let stopAt = linkResult.scanStoppedAt {
+                        linkNoCloseParenWindow = (lastClose, stopAt)
+                    }
                 }
             }
 
@@ -543,7 +553,13 @@ public enum MarkdownBlockParser {
                 let notDead = deadEmphasisFrom[delimiter].map({ idx < $0 }) ?? true
                 let notFailed = failedEmphasisStarts[delimiter]?.contains(idx) != true
                 if canOpenBoundary, notDead, notFailed {
-                    let matchRes = findClosingEmphasisDelimiter(delimiter, in: input, openStart: idx, from: afterOpen)
+                    let matchRes = findClosingEmphasisDelimiter(
+                        delimiter,
+                        in: input,
+                        openStart: idx,
+                        from: afterOpen,
+                        backtickDeadFrom: &backtickDeadFrom
+                    )
                     if let range = matchRes.range {
                         let inner = String(input[afterOpen..<range.lowerBound])
                         if !inner.isEmpty {
@@ -576,7 +592,13 @@ public enum MarkdownBlockParser {
                    !input[afterOpen].isWhitespace,
                    notDead,
                    notFailed {
-                    let matchRes = findClosingEmphasisDelimiter("~~", in: input, openStart: idx, from: afterOpen)
+                    let matchRes = findClosingEmphasisDelimiter(
+                        "~~",
+                        in: input,
+                        openStart: idx,
+                        from: afterOpen,
+                        backtickDeadFrom: &backtickDeadFrom
+                    )
                     if let range = matchRes.range {
                         let inner = String(input[afterOpen..<range.lowerBound])
                         if !inner.isEmpty {
@@ -604,7 +626,11 @@ public enum MarkdownBlockParser {
                 if afterOpen < input.endIndex,
                    !input[afterOpen].isWhitespace,
                    input[afterOpen] != "*" {
-                    let italicRes = findClosingItalicStar(in: input, from: afterOpen)
+                    let italicRes = findClosingItalicStar(
+                        in: input,
+                        from: afterOpen,
+                        backtickDeadFrom: &backtickDeadFrom
+                    )
                     if let range = italicRes.range {
                         let inner = String(input[afterOpen..<range.lowerBound])
                         if !inner.isEmpty && !inner.contains("\n") {
@@ -674,7 +700,8 @@ public enum MarkdownBlockParser {
         _ delimiter: String,
         in input: String,
         openStart: String.Index,
-        from afterOpen: String.Index
+        from afterOpen: String.Index,
+        backtickDeadFrom: inout String.Index?
     ) -> (range: Range<String.Index>?, deadToEnd: Bool, failedStarts: [String.Index]) {
         var cursor = afterOpen
         var nesting = 0
@@ -694,10 +721,14 @@ public enum MarkdownBlockParser {
             }
             if ch == "`" {
                 sawNonDelimContent = true
-                let afterTick = input.index(after: cursor)
-                if let closeTick = input[afterTick...].firstIndex(of: "`") {
-                    cursor = input.index(after: closeTick)
-                    continue
+                if backtickDeadFrom.map({ cursor < $0 }) ?? true {
+                    let afterTick = input.index(after: cursor)
+                    if let closeTick = input[afterTick...].firstIndex(of: "`") {
+                        cursor = input.index(after: closeTick)
+                        continue
+                    } else {
+                        backtickDeadFrom = cursor
+                    }
                 }
             }
             if ch == "[", let link = matchMarkdownLink(in: input, from: cursor).match {
@@ -716,9 +747,16 @@ public enum MarkdownBlockParser {
                 if !sawNonDelimContent || (isPrevBlank && !isNextBlank) {
                     nesting += 1
                     if stackExact {
-                        let cleanBoundary = (prevChar?.isWhitespace ?? true)
-                            && !(delimiter == "**" && nextChar == "*")
-                        if cleanBoundary {
+                        let validOpener: Bool = {
+                            guard !isNextBlank, !(delimiter == "**" && nextChar == "*") else { return false }
+                            if delimiter == "__", let prevChar {
+                                if (prevChar.isASCII && (prevChar.isLetter || prevChar.isNumber)) || prevChar == "_" {
+                                    return false
+                                }
+                            }
+                            return (prevChar?.isWhitespace ?? true) || prevChar == "(" || prevChar == "[" || prevChar == "{"
+                        }()
+                        if validOpener {
                             unmatchedOpeners.append(cursor)
                         } else {
                             stackExact = false
@@ -740,10 +778,10 @@ public enum MarkdownBlockParser {
                     }
                 }
 
+                // 词中下划线 foo__bar 属于纯文本，不触发关闭也不破坏开符号栈平衡
                 if delimiter == "__",
                    let nextChar,
                    (nextChar.isASCII && (nextChar.isLetter || nextChar.isNumber)) || nextChar == "_" {
-                    stackExact = false
                     cursor = delimEnd
                     continue
                 }
@@ -780,14 +818,14 @@ public enum MarkdownBlockParser {
 
     private static func findClosingItalicStar(
         in input: String,
-        from afterOpen: String.Index
+        from afterOpen: String.Index,
+        backtickDeadFrom: inout String.Index?
     ) -> (range: Range<String.Index>?, deadUntil: String.Index?) {
         var cursor = afterOpen
-        var sawDoubleStar = false
         while cursor < input.endIndex {
             let ch = input[cursor]
             if ch == "\n" {
-                return (nil, sawDoubleStar ? nil : cursor)
+                return (nil, cursor)
             }
             if ch == "\\" {
                 let next = input.index(after: cursor)
@@ -795,10 +833,14 @@ public enum MarkdownBlockParser {
                 continue
             }
             if ch == "`" {
-                let afterTick = input.index(after: cursor)
-                if let closeTick = input[afterTick...].firstIndex(of: "`") {
-                    cursor = input.index(after: closeTick)
-                    continue
+                if backtickDeadFrom.map({ cursor < $0 }) ?? true {
+                    let afterTick = input.index(after: cursor)
+                    if let closeTick = input[afterTick...].firstIndex(of: "`") {
+                        cursor = input.index(after: closeTick)
+                        continue
+                    } else {
+                        backtickDeadFrom = cursor
+                    }
                 }
             }
             if ch == "[", let link = matchMarkdownLink(in: input, from: cursor).match {
@@ -808,7 +850,6 @@ public enum MarkdownBlockParser {
             if ch == "*" {
                 let next = input.index(after: cursor)
                 if next < input.endIndex, input[next] == "*" {
-                    sawDoubleStar = true
                     // 跳过内层 **...** 的成对双星号，避免提前截断外层斜体
                     cursor = input.index(after: next)
                     continue
@@ -820,30 +861,37 @@ public enum MarkdownBlockParser {
             }
             cursor = input.index(after: cursor)
         }
-        return (nil, sawDoubleStar ? nil : input.endIndex)
+        return (nil, input.endIndex)
     }
 
     private static func matchMarkdownLink(
         in input: String,
         from start: String.Index
-    ) -> (match: (label: String, target: String, nextIndex: String.Index)?, closeBracket: String.Index?) {
+    ) -> (
+        match: (label: String, target: String, nextIndex: String.Index)?,
+        failedUntil: String.Index?,
+        lastCloseParen: String.Index?,
+        scanStoppedAt: String.Index?
+    ) {
         let afterBracket = input.index(after: start)
         guard let closeBracket = input[afterBracket...].firstIndex(of: "]") else {
-            return (nil, nil)
+            return (nil, nil, nil, nil)
         }
         let afterCloseBracket = input.index(after: closeBracket)
         guard afterCloseBracket < input.endIndex, input[afterCloseBracket] == "(" else {
-            return (nil, closeBracket)
+            return (nil, closeBracket, nil, nil)
         }
 
         let targetStart = input.index(after: afterCloseBracket)
         var depth = 1
         var cursor = targetStart
+        var lastCloseParen: String.Index?
         while cursor < input.endIndex {
             let c = input[cursor]
             if c == "(" {
                 depth += 1
             } else if c == ")" {
+                lastCloseParen = cursor
                 depth -= 1
                 if depth == 0 {
                     var label = String(input[afterBracket..<closeBracket])
@@ -855,14 +903,16 @@ public enum MarkdownBlockParser {
                     }
                     let rawTarget = String(input[targetStart..<cursor]).trimmingCharacters(in: .whitespaces)
                     let target = stripLineRangeFragment(rawTarget)
-                    return ((label.isEmpty ? HostFileCategory.displayFileName(from: target) : label, target, input.index(after: cursor)), closeBracket)
+                    return ((label.isEmpty ? HostFileCategory.displayFileName(from: target) : label, target, input.index(after: cursor)), closeBracket, cursor, nil)
                 }
             } else if c == "\n" {
-                return (nil, closeBracket)
+                let failUntil = (lastCloseParen == nil) ? cursor : closeBracket
+                return (nil, failUntil, lastCloseParen, cursor)
             }
             cursor = input.index(after: cursor)
         }
-        return (nil, closeBracket)
+        let failUntil = (lastCloseParen == nil) ? input.endIndex : closeBracket
+        return (nil, failUntil, lastCloseParen, input.endIndex)
     }
 
     private static func stripLineRangeFragment(_ target: String) -> String {

@@ -47,10 +47,6 @@ public struct CoordinatorChatView: View {
         )
     }
 
-    private var projectSummary: ProjectSummaryDTO? {
-        store.snapshotsByHostId[host.id]?.projects.first { $0.scopeKey == scopeKey }
-    }
-
     private var headerSubtitleText: String {
         if !viewModel.isControlRole {
             return "\(host.name) / 只读观战"
@@ -165,7 +161,7 @@ public struct CoordinatorChatView: View {
                 scopeKey: scopeKey,
                 coordinatorId: coordinatorId,
                 projectName: projectName,
-                workspacePath: projectSummary?.workspacePath ?? scopeKey,
+                store: store,
                 router: router
             )
         )
@@ -420,7 +416,7 @@ private struct CoordinatorToolbarModifier: ViewModifier {
     let scopeKey: String
     let coordinatorId: String
     let projectName: String
-    let workspacePath: String
+    let store: MultiHostStore
     let router: AppRouter
 
     func body(content: Content) -> some View {
@@ -453,12 +449,15 @@ private struct CoordinatorToolbarModifier: ViewModifier {
 
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
+                    let resolvedWorkspacePath = store.snapshotsByHostId[host.id]?
+                        .projects.first { $0.scopeKey == scopeKey }?
+                        .workspacePath ?? scopeKey
                     router.openBoardInspector(
                         context: BoardFocusContext(
                             hostId: host.id,
                             scopeKey: scopeKey,
                             coordinatorId: coordinatorId,
-                            workspacePath: workspacePath,
+                            workspacePath: resolvedWorkspacePath,
                             projectName: projectName
                         )
                     )

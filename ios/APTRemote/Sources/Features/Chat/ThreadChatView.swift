@@ -176,12 +176,19 @@ public struct ThreadChatView: View {
             }
         }
         .task(id: "\(host.id.uuidString)::\(threadId)::\(isPollingActive)") {
-            guard isPollingActive else { return }
+            guard isPollingActive, !store.unauthorizedHostIds.contains(host.id) else { return }
             await viewModel.loadMessages()
             while !Task.isCancelled {
+                if viewModel.isUnsupportedLegacyHost || store.unauthorizedHostIds.contains(host.id) {
+                    break
+                }
                 let intervalSec = viewModel.pollingBackoffIntervalSeconds
                 try? await Task.sleep(for: .seconds(intervalSec))
-                if Task.isCancelled || viewModel.isUnsupportedLegacyHost || !router.isSceneActive || scenePhase != .active {
+                if Task.isCancelled
+                    || viewModel.isUnsupportedLegacyHost
+                    || store.unauthorizedHostIds.contains(host.id)
+                    || !router.isSceneActive
+                    || scenePhase != .active {
                     break
                 }
                 await viewModel.loadMessages(silent: true)

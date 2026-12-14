@@ -268,7 +268,7 @@ public final class MultiHostStore {
         snapshotsByHostId.values.contains { snap in
             snap.status != .unreachable
                 && snap.status != .unauthorized
-                && snap.runningThreadCount > 0
+                && (snap.runningThreadCount > 0 || snap.projects.contains { $0.runningThreadCount > 0 })
         }
     }
 
@@ -649,8 +649,12 @@ public final class MultiHostStore {
             lastPollErrorByHostId.removeValue(forKey: hostId)
             cooldownUntilByHostId.removeValue(forKey: hostId)
             unauthorizedHostIds.remove(hostId)
-            decisionsByHostId[hostId] = decs.decisions
-            tasksByHostId[hostId] = tks.tasks
+            if decisionsByHostId[hostId] != decs.decisions {
+                decisionsByHostId[hostId] = decs.decisions
+            }
+            if tasksByHostId[hostId] != tks.tasks {
+                tasksByHostId[hostId] = tks.tasks
+            }
 
             let status: HostConnectionStatus = sum.lsOnline ? .online : .lsOffline
             snapshotsByHostId[hostId] = HostRuntimeSnapshot(

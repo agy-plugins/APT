@@ -212,21 +212,37 @@ public final class CoordinatorChatViewModel {
             if case .unauthorized(_, let msg) = err {
                 onUnauthorized?(msg)
             }
-            if preserveSuccessBanner && transientBanner?.origin == .cancel && transientBanner?.kind == .success {
+            if case .lsOffline = err {
+                self.lsOnline = false
+            }
+            if shouldPreserveExistingBannerOnLoadFailure(preserveSuccessBanner: preserveSuccessBanner) {
                 return
             }
             if case .lsOffline(let msg, _) = err {
-                self.lsOnline = false
                 presentFeedback(kind: .error, origin: .load, message: msg, autoDismissSeconds: nil, haptic: false)
             } else {
                 presentFeedback(kind: .error, origin: .load, message: err.localizedDescription, autoDismissSeconds: nil, haptic: false)
             }
         } catch {
-            if preserveSuccessBanner && transientBanner?.origin == .cancel && transientBanner?.kind == .success {
+            if shouldPreserveExistingBannerOnLoadFailure(preserveSuccessBanner: preserveSuccessBanner) {
                 return
             }
             presentFeedback(kind: .error, origin: .load, message: error.localizedDescription, autoDismissSeconds: nil, haptic: false)
         }
+    }
+
+    private func shouldPreserveExistingBannerOnLoadFailure(preserveSuccessBanner: Bool) -> Bool {
+        if preserveSuccessBanner,
+           transientBanner?.origin == .cancel,
+           transientBanner?.kind == .success {
+            return true
+        }
+        if let existing = transientBanner,
+           existing.origin != .load,
+           existing.kind == .error {
+            return true
+        }
+        return false
     }
 
     @discardableResult

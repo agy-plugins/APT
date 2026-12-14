@@ -543,6 +543,8 @@ enum MarkdownAttributedBuilder {
 
 /// 基于 TextKit 2 绘制圆角微距胶囊的行内代码 UITextView
 private final class MarkdownInlineCodeTextView: UITextView {
+    private var lastLayoutSize: CGSize = .zero
+
     var inlineCodeFillColor: UIColor = UIColor.black.withAlphaComponent(0.055) {
         didSet {
             if oldValue != inlineCodeFillColor {
@@ -555,6 +557,14 @@ private final class MarkdownInlineCodeTextView: UITextView {
             if oldValue != inlineCodeBorderColor {
                 setNeedsDisplay()
             }
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.size != lastLayoutSize {
+            lastLayoutSize = bounds.size
+            setNeedsDisplay()
         }
     }
 
@@ -645,6 +655,7 @@ private struct MarkdownRichTextView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MarkdownInlineCodeTextView {
         let tv = MarkdownInlineCodeTextView()
+        tv.contentMode = .redraw
         tv.backgroundColor = .clear
         tv.isOpaque = false
         tv.isEditable = false
@@ -685,6 +696,7 @@ private struct MarkdownRichTextView: UIViewRepresentable {
             context.coordinator.lastStyleSignature = styleSignature
             context.coordinator.lastInlines = inlines
             uiView.attributedText = built.attributedString
+            uiView.setNeedsDisplay()
             uiView.invalidateIntrinsicContentSize()
         }
     }
