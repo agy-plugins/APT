@@ -12,8 +12,10 @@ import {
   buildCachedStateSnapshot,
   getCachedCoordinatorLiveState,
   getStorePerfCounters,
+  invalidateCoordinatorLiveCache,
   normalizeKey,
   probeCoordinatorLiveState,
+  recordCoordinatorCancelWatermark,
   resetCoordinatorLiveCache,
   resetStorePerfCaches,
   saveRegistry,
@@ -1219,6 +1221,99 @@ test('probeCoordinatorLiveState ignores passive schedule timer on RUN_STATE_IDLE
       assert.equal(blockingLive.isRunning, true, 'Real blocking background task MUST keep RUN_STATE_IDLE busy');
       const blockingPeek = peekLiveActivity(coordBlocking, { runState: 'RUN_STATE_IDLE' });
       assert.equal(blockingPeek.hasBlockingBgTask, true);
+    },
+  );
+});
+
+test('thr-1038 P2-1 & P2-2: invalidateCoordinatorLiveCache bumps generation against stale in-flight write-back and watermark clamps clock rollback', async (t) => {
+  const env = createIsolatedEnv(t, 'pt-coord-gen-');
+  const coordGen = 'coord-gen-race-1';
+  const coordClock = 'coord-clock-rollback-1';
+  const baseMs = 1_800_000_000_000;
+
+  writeTranscript(env.brainDir, coordGen, [
+    { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>Work</USER_REQUEST>', created_at: new Date(baseMs).toISOString() },
+  ]);
+
+  let resolveStaleProbe;
+  const staleProbeGate = new Promise((r) => {
+    resolveStaleProbe = r;
+  });
+
+  await withEnv(
+    {
+      ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+    },
+    async () => {
+      // 1. P2-1: Non-forced probe started BEFORE invalidateCoordinatorLiveCache must not overwrite cache after resolving later
+      let callIdx = 0;
+      const stalePromise = probeCoordinatorLiveState(coordGen, {
+        nowMs: baseMs,
+        getConversation: async () => {
+          callIdx++;
+          await staleProbeGate;
+          return {
+            conversation: {
+              id: coordGen,
+              state: { runState: 'RUN_STATE_RUNNING', updateTime: new Date(baseMs).toISOString() },
+            },
+          };
+        },
+      });
+
+      // Cancel / invalidate while first probe is still in flight
+      invalidateCoordinatorLiveCache(coordGen);
+
+      const postCancelIdle = await probeCoordinatorLiveState(coordGen, {
+        forceRefresh: true,
+        nowMs: baseMs + 100,
+        getConversation: async () => ({
+          conversation: {
+            id: coordGen,
+            state: { runState: 'RUN_STATE_IDLE', updateTime: new Date(baseMs + 100).toISOString() },
+          },
+        }),
+      });
+      assert.equal(postCancelIdle.runState, 'RUN_STATE_IDLE');
+      assert.equal(postCancelIdle.isRunning, false);
+
+      // Now let stale probe resolve with RUNNING -> cache MUST still hold IDLE (gen blocked stale write-back)
+      resolveStaleProbe();
+      await stalePromise;
+      const afterStaleCached = getCachedCoordinatorLiveState(coordGen, { nowMs: baseMs + 150 });
+      assert.ok(afterStaleCached);
+      assert.equal(afterStaleCached.runState, 'RUN_STATE_IDLE', 'Stale in-flight probe must not overwrite invalidated cache');
+      assert.equal(afterStaleCached.isRunning, false);
+      assert.equal(callIdx, 1);
+
+      // 2. P2-2: Clock rollback clamp: watermark recorded at future t0 is clamped on read at rolled-back t1
+      recordCoordinatorCancelWatermark(coordClock, {
+        canceledAt: new Date(baseMs).toISOString(),
+        bgTasksKilledAt: new Date(baseMs).toISOString(),
+        nowMs: baseMs,
+      });
+
+      const rolledBackNow = baseMs - 3_600_000; // 1h earlier due to NTP step back
+      const newTaskAt = new Date(rolledBackNow + 5_000).toISOString();
+      writeTranscript(env.brainDir, coordClock, [
+        { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>Fresh task after clock rollback</USER_REQUEST>', created_at: new Date(rolledBackNow + 1000).toISOString() },
+        { step_index: 1, type: 'PLANNER_RESPONSE', tool_calls: [{ id: 'tc-clk', name: 'run_command', args: { CommandLine: 'npm test', WaitMsBeforeAsync: 500 } }], created_at: newTaskAt },
+        { step_index: 2, type: 'GENERIC', status: 'RUNNING', content: `Tool is running as a background task with task id: ${coordClock}/task-2`, created_at: newTaskAt },
+      ]);
+
+      const liveAfterRollback = await probeCoordinatorLiveState(coordClock, {
+        forceRefresh: true,
+        nowMs: rolledBackNow + 10_000,
+        getConversation: async () => ({
+          conversation: {
+            id: coordClock,
+            state: { runState: 'RUN_STATE_IDLE', updateTime: newTaskAt },
+          },
+        }),
+      });
+      assert.ok(liveAfterRollback);
+      assert.equal(liveAfterRollback.isRunning, true, 'Clamped future watermark must NOT suppress genuine new bg task after clock rollback');
     },
   );
 });

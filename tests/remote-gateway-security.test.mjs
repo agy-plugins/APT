@@ -16,6 +16,7 @@ import {
   createRemoteGateway,
   normalizeRateLimitIp,
   normalizeRemoteThreadIdsInput,
+  prepareMaybeGzippedResponse,
   REDEEM_MAX_BODY_BYTES,
   REMOTE_BLOCKED_ROUTES,
   validateRemoteGatewayConfig,
@@ -1691,4 +1692,155 @@ test('Gateway gzip compresses >= 1024-byte JSON & JS assets, skips /files/stream
   assert.equal(stream206.status, 206);
   assert.equal(stream206.headers['content-encoding'], undefined, '/files/stream 206 Range must never be gzipped');
   assert.equal(stream206.rawBuffer.length, 32);
+});
+
+test('thr-1038 P2-7/P2-9 & thr-1039 P1-1: Accept-Encoding RFC rules (q=0/x-gzip/wildcard), unified Vary, /auth/ BREACH exemption, 204/304, async >=32KB gzip, and static asset cache', async (t) => {
+  const { tempRoot, stateDir, coordId } = setupGatewayEnv(t, 'pt-gw-gzip-edge-');
+  const appDataDir = join(tempRoot, '.gemini', 'antigravity');
+  const txDir = join(appDataDir, 'brain', coordId, '.system_generated', 'logs');
+  mkdirSync(txDir, { recursive: true });
+  const bigEntries = [];
+  for (let i = 0; i < 60; i++) {
+    bigEntries.push({
+      step_index: i * 2,
+      type: 'USER_INPUT',
+      content: `<USER_REQUEST>Msg ${i}: ${'ABCD1234'.repeat(90)}</USER_REQUEST>`,
+      created_at: new Date(Date.now() - (60 - i) * 1000).toISOString(),
+    });
+    bigEntries.push({
+      step_index: i * 2 + 1,
+      type: 'PLANNER_RESPONSE',
+      content: `Reply ${i}: ${'EFGH5678'.repeat(110)}`,
+      created_at: new Date(Date.now() - (60 - i) * 1000 + 500).toISOString(),
+    });
+  }
+  writeFileSync(join(txDir, 'transcript.jsonl'), `${bigEntries.map((e) => JSON.stringify(e)).join('\n')}\n`, 'utf8');
+
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  // Issue >= 25 devices so GET /_r/api/v1/auth/devices exceeds 1024 bytes (to assert BREACH /auth/ exemption!)
+  let token = '';
+  for (let d = 0; d < 25; d++) {
+    const pair = gateway.authStore.createPairingSession({
+      hostName: 'AuthBreachHost',
+      origin: addr.origin,
+      apiRev: 44,
+      role: 'control',
+    });
+    const res = gateway.authStore.redeemPairing({
+      pairToken: pair.pairToken,
+      deviceName: `BreachGuard-Device-Padding-${String(d).padStart(2, '0')}-ExtraLongLabel`,
+    });
+    if (d === 0) token = res.token;
+  }
+  const baseHeaders = { Host: `127.0.0.1:${addr.port}`, Authorization: `Bearer ${token}` };
+
+  // 1. /_r/api/v1/auth/* MUST be excluded from gzip even when payload > 1024B & Accept-Encoding: gzip
+  const authDevices = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/auth/devices',
+    headers: { ...baseHeaders, 'Accept-Encoding': 'gzip, x-gzip' },
+  });
+  assert.equal(authDevices.status, 200);
+  assert.ok(authDevices.rawBuffer.length >= 2048, 'Test fixture /auth/devices payload must exceed 1024B');
+  assert.equal(authDevices.headers['content-encoding'], undefined, '/_r/api/v1/auth/* must NEVER be gzipped (BREACH protection)');
+
+  // 2. Compressible small response (< 1024B) & non-gzip client STILL include Vary: Accept-Encoding
+  const anonNoGzip = await rawHttpRequest({
+    port: addr.port,
+    path: '/_r/api/v1/health',
+    headers: { Host: `127.0.0.1:${addr.port}` },
+  });
+  assert.equal(anonNoGzip.status, 200);
+  assert.equal(anonNoGzip.headers['content-encoding'], undefined);
+  assert.match(String(anonNoGzip.headers['vary'] || ''), /Accept-Encoding/i, 'Uncompressed compressible JSON must still carry Vary: Accept-Encoding');
+
+  // 3. RFC Accept-Encoding variants: gzip;q=0 rejects, *;q=0 rejects, x-gzip accepts, GZIP uppercase & *;q=0.5 accept
+  const msgPath = `/_r/api/v1/coordinator/messages?coordinatorId=${coordId}&limit=120&compact=1`;
+  const q0Res = await rawHttpRequest({
+    port: addr.port,
+    path: msgPath,
+    headers: { ...baseHeaders, 'Accept-Encoding': 'gzip;q=0, br' },
+  });
+  assert.equal(q0Res.status, 200);
+  assert.equal(q0Res.headers['content-encoding'], undefined, 'gzip;q=0 must NOT compress');
+  assert.match(String(q0Res.headers['vary'] || ''), /Accept-Encoding/i);
+
+  const xgzipRes = await rawHttpRequest({
+    port: addr.port,
+    path: msgPath,
+    headers: { ...baseHeaders, 'Accept-Encoding': 'deflate;q=0.8, x-gzip;q=0.9' },
+  });
+  assert.equal(xgzipRes.status, 200);
+  assert.equal(xgzipRes.headers['content-encoding'], 'gzip', 'x-gzip must trigger gzip');
+  assert.equal(JSON.parse(gunzipSync(xgzipRes.rawBuffer).toString('utf8')).messages.length, 120);
+
+  const wildRes = await rawHttpRequest({
+    port: addr.port,
+    path: msgPath,
+    headers: { ...baseHeaders, 'Accept-Encoding': 'identity;q=0.5, *;q=0.1' },
+  });
+  assert.equal(wildRes.status, 200);
+  assert.equal(wildRes.headers['content-encoding'], 'gzip', '*;q=0.1 must trigger gzip');
+
+  // 4. Async >=32KB static /app.js compression & second-hit static cache reuse
+  const appJs1 = await rawHttpRequest({
+    port: addr.port,
+    path: '/app.js',
+    headers: { ...baseHeaders, 'Accept-Encoding': 'GZIP' },
+  });
+  assert.equal(appJs1.status, 200);
+  assert.equal(appJs1.headers['content-encoding'], 'gzip');
+  const decodedAppJs = gunzipSync(appJs1.rawBuffer).toString('utf8');
+  assert.equal(decodedAppJs, readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'app.js'), 'utf8'));
+
+  const appJs2 = await rawHttpRequest({
+    port: addr.port,
+    path: '/app.js',
+    headers: { ...baseHeaders, 'Accept-Encoding': 'gzip' },
+  });
+  assert.equal(appJs2.status, 200);
+  assert.equal(appJs2.headers['content-encoding'], 'gzip');
+  assert.equal(appJs2.rawBuffer.length, appJs1.rawBuffer.length, 'Cached pre-compressed /app.js must serve identical gzip buffer');
+
+  // 5. Direct helper verification for 204 / 304, custom Vary dedup, and gzip error fail-open fallback to plaintext
+  const hugeText = Buffer.from('A'.repeat(4096), 'utf8');
+  for (const noBodyStatus of [204, 304]) {
+    const hOut = { 'Content-Type': 'text/html; charset=utf-8' };
+    const r = await prepareMaybeGzippedResponse(
+      { method: 'GET', headers: { 'accept-encoding': 'gzip' } },
+      '/index.html',
+      noBodyStatus,
+      hugeText,
+      hOut,
+    );
+    assert.equal(hOut['Content-Encoding'], undefined, `Status ${noBodyStatus} must never be gzipped`);
+    assert.equal(r.gzBuf, null);
+  }
+
+  const hFallback = { 'Content-Type': 'application/json; charset=utf-8', Vary: 'Origin' };
+  const rFail = await prepareMaybeGzippedResponse(
+    { method: 'GET', headers: { 'accept-encoding': 'gzip' } },
+    '/_r/api/v1/coordinator/messages',
+    200,
+    hugeText,
+    hFallback,
+    {
+      compressFn: async () => {
+        throw new Error('Injected zlib failure');
+      },
+    },
+  );
+  assert.equal(hFallback['Content-Encoding'], undefined, 'zlib failure must safely fall back to uncompressed plaintext');
+  assert.equal(hFallback['Content-Length'], String(hugeText.length));
+  assert.equal(hFallback.Vary, 'Origin, Accept-Encoding', 'Vary must deduplicate and append Accept-Encoding');
+  assert.equal(rFail.outBuf.length, hugeText.length);
 });

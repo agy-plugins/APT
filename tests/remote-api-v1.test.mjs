@@ -1176,13 +1176,16 @@ test('cancel_and_send invalidates probe cache on RUN_STATE_IDLE without 409 CANC
       probeCoordinatorLiveState: async (_cid, opts = {}) => {
         probeCallCount++;
         if (opts.forceRefresh) {
+          // Real store watermark effect: when bgTasksKilledAt is provided after cancel,
+          // historical residual bg tasks are filtered out so RUN_STATE_IDLE returns isRunning=false;
+          // when omitted (if caller failed to pass watermark), stale residual would still keep isRunning=true.
+          const bgClearedByWatermark = Boolean(opts.bgTasksKilledAt) || !stalePostCancelIsRunning;
           cachedLive = {
             conversationId: coordId,
             runState: lsServerRunState,
             isRunning:
               lsServerRunState === 'RUN_STATE_RUNNING' ||
-              (lsServerRunState === 'RUN_STATE_IDLE' && stalePostCancelIsRunning && !opts.bgTasksKilledAt) ||
-              (lsServerRunState === 'RUN_STATE_IDLE' && stalePostCancelIsRunning && Boolean(opts.bgTasksKilledAt)),
+              (lsServerRunState === 'RUN_STATE_IDLE' && !bgClearedByWatermark),
           };
         }
         return cachedLive;
@@ -1365,4 +1368,153 @@ test('cancel_and_send invalidates probe cache on RUN_STATE_IDLE without 409 CANC
   });
   assert.equal(runningBlocked.status, 409);
   assert.equal(runningBlocked.json.code, 'CANCEL_CONFIRMATION_FAILED');
+});
+
+test('thr-1038 P2-8/P2-9: checkLsOnline coalesces rejected/failing probes cleanly and monotonic seq prevents stale non-force overwrite of newer force probe', async (t) => {
+  const { stateDir, projects } = setupV1Env(t, { projectCount: 1 });
+  const coordId = projects[0].coordId;
+
+  let mode = 'reject_slow'; // 'reject_slow' | 'race_stale_false_vs_force_true' | 'online'
+  let probeSeq = 0;
+  let releaseSlowReject;
+  let releaseSlowStaleFalse;
+
+  const gateway = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      lsProbeOverrideTtlMs: 3000,
+      probeLsOnline: async ({ force }) => {
+        probeSeq++;
+        if (mode === 'reject_slow') {
+          await new Promise((r) => {
+            releaseSlowReject = r;
+          });
+          throw new Error('Injected LS socket hangup');
+        }
+        if (mode === 'race_stale_false_vs_force_true') {
+          if (!force) {
+            await new Promise((r) => {
+              releaseSlowStaleFalse = r;
+            });
+            return false;
+          }
+          return true;
+        }
+        return true;
+      },
+      probeCoordinatorLiveState: async (cid) => ({
+        conversationId: cid,
+        runState: 'RUN_STATE_IDLE',
+        isRunning: false,
+      }),
+      sendUserCascadeMessage: async () => ({ ok: true }),
+      resolveTranscriptPathForWait: () => null,
+      waitForTranscriptBaseline: async () => ({ matched: false }),
+      checkTranscriptStepRecorded: () => true,
+      upsertPendingCoordinatorMessage: () => ({ id: 'pend-seq-1' }),
+    },
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+
+  const pair = gateway.authStore.createPairingSession({
+    hostName: 'Race-Host',
+    origin: addr.origin,
+    apiRev: 44,
+    role: 'control',
+  });
+  const token = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'Race Client' }).token;
+  const headers = { Authorization: `Bearer ${token}`, 'X-APT-Remote-Client': 'ios' };
+
+  // 1. 4 concurrent read probes when underlying probe rejects -> coalesces to 1 call, all 4 get lsOnline=false, inFlight clears
+  probeSeq = 0;
+  mode = 'reject_slow';
+  const failBatch = Promise.all(
+    Array.from({ length: 4 }, () => callJson({ port: addr.port, path: '/_r/api/v1/projects', headers })),
+  );
+  await new Promise((r) => setTimeout(r, 30));
+  releaseSlowReject();
+  const failRes = await failBatch;
+  for (const r of failRes) {
+    assert.equal(r.status, 200);
+    assert.equal(r.json.lsOnline, false);
+  }
+  assert.equal(probeSeq, 1, '4 concurrent rejected probes must coalesce into 1 call');
+
+  // 2. Race: slow non-force probe starts (returns false late) while force=true write probe runs and resolves true first;
+  // Wait for slow false probe to settle, then read /summary within 3s TTL -> MUST NOT see stale false!
+  // Force expiration of prev failure cache by starting fresh gateway or direct dispatch trigger:
+  // Wait: lsProbeOverrideTtlMs cached `false` for 3000ms from test 1, wait - force:true bypasses cache and resets lsProbeCache to true!
+  mode = 'race_stale_false_vs_force_true';
+  // First trigger a force:true via coordinator/send (which uses checkLsOnline({ force: true })) after resetting TTL?
+  // Better yet: test in fresh sub-phase with clean cache: create second gateway without prior reject cache
+  await gateway.stop();
+
+  let seq2 = 0;
+  let releaseNonForceFalse;
+  let nonForceStarted;
+  const nonForceStartedPromise = new Promise((r) => {
+    nonForceStarted = r;
+  });
+  const gw2 = createRemoteGateway({
+    stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: {
+      lsProbeOverrideTtlMs: 3000,
+      probeLsOnline: async ({ force }) => {
+        seq2++;
+        if (!force) {
+          nonForceStarted();
+          await new Promise((r) => {
+            releaseNonForceFalse = r;
+          });
+          return false;
+        }
+        return true;
+      },
+      probeCoordinatorLiveState: async (cid) => ({
+        conversationId: cid,
+        runState: 'RUN_STATE_IDLE',
+        isRunning: false,
+      }),
+      sendUserCascadeMessage: async () => ({ ok: true }),
+      resolveTranscriptPathForWait: () => null,
+      waitForTranscriptBaseline: async () => ({ matched: false }),
+      checkTranscriptStepRecorded: () => true,
+      upsertPendingCoordinatorMessage: () => ({ id: 'pend-seq-2' }),
+    },
+  });
+  const addr2 = await gw2.start();
+  t.after(() => gw2.stop());
+  const pair2 = gw2.authStore.createPairingSession({ hostName: 'SeqHost', origin: addr2.origin, apiRev: 44, role: 'control' });
+  const hdr2 = { Authorization: `Bearer ${gw2.authStore.redeemPairing({ pairToken: pair2.pairToken, deviceName: 'SeqDev' }).token}`, 'X-APT-Remote-Client': 'ios' };
+
+  const slowRead = callJson({ port: addr2.port, path: '/_r/api/v1/summary', headers: hdr2 });
+  await nonForceStartedPromise;
+
+  // Newer force:true probe runs and finishes FIRST with online=true (higher seq!)
+  const fastForceWrite = await callJson({
+    port: addr2.port,
+    method: 'POST',
+    path: '/_r/api/v1/coordinator/send',
+    headers: hdr2,
+    body: { coordinatorId: coordId, message: 'Write guard ok', clientRequestId: 'req-seq-force-1' },
+  });
+  assert.equal(fastForceWrite.status, 200);
+
+  // Now older slowRead settles with false (lower seq) -> lsProbeCache MUST preserve online=true from force probe!
+  releaseNonForceFalse();
+  await slowRead;
+
+  const cachedReadAfterRace = await callJson({ port: addr2.port, path: '/_r/api/v1/summary', headers: hdr2 });
+  assert.equal(cachedReadAfterRace.status, 200);
+  assert.equal(cachedReadAfterRace.json.lsOnline, true, 'Older non-force probe must NEVER overwrite newer force probe result in lsProbeCache');
+  assert.equal(seq2, 2);
 });
