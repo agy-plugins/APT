@@ -17,9 +17,15 @@ public final class ThreadChatViewModel {
     public private(set) var lsOnline: Bool
     public private(set) var liveState: CoordinatorLiveDTO = CoordinatorLiveDTO()
     public private(set) var messages: [TranscriptItemDTO] = []
+    public private(set) var optimisticMessages: [OptimisticOutgoingMessage] = []
+    public private(set) var lastMessagesStamp: String?
+    public private(set) var activityStartedAt: Date?
     public private(set) var isLoading: Bool = false
     public private(set) var isSending: Bool = false
+    public private(set) var isUnauthorized: Bool = false
     public private(set) var isUnsupportedLegacyHost: Bool = false
+    public private(set) var forceScrollToBottomToken: Int = 0
+    public private(set) var incomingContentNoticeToken: Int = 0
     public private(set) var statusMessage: String?
     public private(set) var errorMessage: String?
     public private(set) var transientBanner: ChatFeedbackBanner?
@@ -37,6 +43,12 @@ public final class ThreadChatViewModel {
     private let client: APTRemoteClientProtocol
     private let idempotencyManager: IdempotencyKeyManager
     private let onUnauthorized: (@MainActor (String) -> Void)?
+    private let pollingDriver = ChatAdaptivePollingDriver()
+    private var optimisticBaselinesById: [String: OptimisticDeduplicationBaseline] = [:]
+    private var loadGeneration: Int = 0
+    private var isLoadInFlight: Bool = false
+    private var visibleLoadingCount: Int = 0
+    private var hasCompletedInitialLoad: Bool = false
     private var dismissedLoadErrorMessage: String?
 
     public init(
@@ -78,13 +90,64 @@ public final class ThreadChatViewModel {
         waitingForUserLocked || (requiresLsForSend && !lsOnline) || isUnsupportedLegacyHost
     }
 
+    public var isLiveRunning: Bool {
+        !waitingForUserLocked && (liveState.isRunning || status.lowercased() == "running")
+    }
+
+    public var isLiveThinkingActive: Bool {
+        !waitingForUserLocked && (isLiveRunning || !optimisticMessages.isEmpty)
+    }
+
+    public var tailScrollSignature: String {
+        ChatOptimisticHelper.tailScrollSignature(
+            items: messages,
+            totalOrStepCount: messages.count,
+            optimisticMessages: optimisticMessages,
+            isRunning: isLiveRunning
+        )
+    }
+
     public var pollingBackoffIntervalSeconds: Double {
-        if consecutivePollFailures > 0 {
-            let exponent = min(3, consecutivePollFailures - 1)
-            return min(30.0, 5.0 * pow(2.0, Double(exponent)))
+        pollingIntervalSeconds()
+    }
+
+    public func pollingIntervalSeconds(now: Date = Date()) -> Double {
+        pollingDriver.consecutiveFailures = consecutivePollFailures
+        return pollingDriver.pollingIntervalSeconds(
+            isRunning: isLiveRunning,
+            hasOptimisticMessages: !optimisticMessages.isEmpty,
+            now: now
+        )
+    }
+
+    public func runForegroundPollingLoop(
+        isSceneActive: @escaping @MainActor () -> Bool,
+        isHostUnauthorized: @escaping @MainActor () -> Bool,
+        nowProvider: @escaping @MainActor () -> Date = { @MainActor in Date() },
+        sleepAction: @escaping @Sendable (TimeInterval) async throws -> Void = { @Sendable seconds in
+            try await Task.sleep(for: .seconds(seconds))
         }
-        let isLive = liveState.isRunning || status.lowercased() == "running"
-        return isLive ? 5.0 : 15.0
+    ) async {
+        await pollingDriver.runLoop(
+            shouldContinue: { [weak self] in
+                guard let self else { return false }
+                return isSceneActive()
+                    && !self.isUnsupportedLegacyHost
+                    && !isHostUnauthorized()
+                    && !self.isUnauthorized
+            },
+            intervalProvider: { [weak self] now in
+                self?.pollingIntervalSeconds(now: now) ?? ChatAdaptivePollingDriver.idleIntervalSeconds
+            },
+            nowProvider: nowProvider,
+            onInitialLoad: { [weak self] in
+                await self?.loadMessages(silent: false, forceFull: true)
+            },
+            onPoll: { [weak self] in
+                await self?.loadMessages(silent: true, forceFull: false)
+            },
+            sleepAction: sleepAction
+        )
     }
 
     public var composedDraftMessage: String {
@@ -107,6 +170,16 @@ public final class ThreadChatViewModel {
             dismissedLoadErrorMessage = current.message
         }
         transientBanner = nil
+    }
+
+    private func refreshActivityStartedAt(now: Date = Date()) {
+        if isLiveThinkingActive {
+            if activityStartedAt == nil {
+                activityStartedAt = now
+            }
+        } else if activityStartedAt != nil {
+            activityStartedAt = nil
+        }
     }
 
     private func presentFeedback(
@@ -138,35 +211,99 @@ public final class ThreadChatViewModel {
         }
     }
 
-    public func loadMessages(silent: Bool = false) async {
+    public func loadMessages(silent: Bool = false, forceFull: Bool = false) async {
+        if silent && !forceFull && isLoadInFlight {
+            return
+        }
+        loadGeneration += 1
+        let currentGen = loadGeneration
+        isLoadInFlight = true
         if !silent {
+            visibleLoadingCount += 1
             isLoading = true
             dismissedLoadErrorMessage = nil
         }
         defer {
             if !silent {
-                isLoading = false
+                visibleLoadingCount = max(0, visibleLoadingCount - 1)
+                isLoading = (visibleLoadingCount > 0)
+            }
+            if currentGen == loadGeneration {
+                isLoadInFlight = false
             }
         }
 
         do {
+            let stampToSend: String? = forceFull ? nil : lastMessagesStamp
             let res = try await client.fetchThreadMessages(
                 host: host,
                 scopeKey: scopeKey,
                 threadId: threadId,
-                limit: 80
+                limit: 80,
+                sinceStamp: stampToSend
             )
+            guard currentGen == loadGeneration else { return }
+
             consecutivePollFailures = 0
+            pollingDriver.consecutiveFailures = 0
             dismissedLoadErrorMessage = nil
+            if self.isUnauthorized { self.isUnauthorized = false }
             if self.isUnsupportedLegacyHost { self.isUnsupportedLegacyHost = false }
             if self.lsOnline != res.lsOnline { self.lsOnline = res.lsOnline }
-            if !res.localId.isEmpty && self.localId != res.localId { self.localId = res.localId }
-            if !res.conversationId.isEmpty && self.conversationId != res.conversationId { self.conversationId = res.conversationId }
-            if !res.title.isEmpty && self.title != res.title { self.title = res.title }
-            if !res.engine.isEmpty && self.engine != res.engine { self.engine = res.engine }
-            if self.status != res.status { self.status = res.status }
-            if self.liveState != res.liveState { self.liveState = res.liveState }
-            if self.messages != res.messages { self.messages = res.messages }
+
+            if res.unchanged == true {
+                if let stamp = res.stamp, !stamp.isEmpty {
+                    self.lastMessagesStamp = stamp
+                }
+                if res.hasStatusField && !res.status.isEmpty && self.status != res.status {
+                    self.status = res.status
+                }
+                if res.hasLiveStateField && self.liveState != res.liveState {
+                    self.liveState = res.liveState
+                }
+                if !self.optimisticMessages.isEmpty && !isSending && !isLiveRunning {
+                    let now = Date()
+                    self.optimisticMessages.removeAll { opt in
+                        let expired = opt.status == .deliveredAwaitingFlush && now.timeIntervalSince(opt.createdAt) > 90
+                        if expired {
+                            self.optimisticBaselinesById.removeValue(forKey: opt.id)
+                        }
+                        return expired
+                    }
+                }
+                refreshActivityStartedAt()
+            } else {
+                self.lastMessagesStamp = res.stamp
+                if !res.localId.isEmpty && self.localId != res.localId { self.localId = res.localId }
+                if !res.conversationId.isEmpty && self.conversationId != res.conversationId { self.conversationId = res.conversationId }
+                if !res.title.isEmpty && self.title != res.title { self.title = res.title }
+                if !res.engine.isEmpty && self.engine != res.engine { self.engine = res.engine }
+                if self.status != res.status { self.status = res.status }
+                if self.liveState != res.liveState { self.liveState = res.liveState }
+
+                let previousMessages = self.messages
+                if self.messages != res.messages { self.messages = res.messages }
+
+                let removedOptimistic = ChatOptimisticHelper.pruneDelivered(
+                    optimisticMessages: &self.optimisticMessages,
+                    baselines: &self.optimisticBaselinesById,
+                    against: res.messages,
+                    isSending: isSending,
+                    isRunning: isLiveRunning
+                )
+                if hasCompletedInitialLoad {
+                    if ChatOptimisticHelper.hasNewExternalContent(
+                        previousItems: previousMessages,
+                        newItems: res.messages,
+                        removedOptimisticMessages: removedOptimistic
+                    ) {
+                        incomingContentNoticeToken += 1
+                    }
+                }
+                hasCompletedInitialLoad = true
+                refreshActivityStartedAt()
+            }
+
             // 仅清理加载链路自身产生的提示，绝不抹除 sendDraft / attachment 错误 Toast
             if transientBanner == nil || transientBanner?.origin == .load {
                 if self.errorMessage != nil { self.errorMessage = nil }
@@ -177,7 +314,9 @@ public final class ThreadChatViewModel {
         } catch is CancellationError {
             return
         } catch let err as APTRemoteError {
+            guard currentGen == loadGeneration else { return }
             if case .unauthorized(_, let msg) = err {
+                isUnauthorized = true
                 onUnauthorized?(msg)
             }
             if err.isUnsupportedEndpoint404 {
@@ -191,12 +330,14 @@ public final class ThreadChatViewModel {
                 presentLoadFailure(kind: .error, message: err.localizedDescription, silent: silent)
             }
         } catch {
+            guard currentGen == loadGeneration else { return }
             presentLoadFailure(kind: .error, message: error.localizedDescription, silent: silent)
         }
     }
 
     private func presentLoadFailure(kind: ChatFeedbackKind, message: String, silent: Bool) {
         consecutivePollFailures += 1
+        pollingDriver.consecutiveFailures = consecutivePollFailures
         if silent {
             if transientBanner?.message == message || dismissedLoadErrorMessage == message {
                 errorMessage = message
@@ -210,8 +351,15 @@ public final class ThreadChatViewModel {
         presentFeedback(kind: kind, origin: .load, message: message, autoDismissSeconds: nil)
     }
 
+    private struct ThreadDraftRestoreSnapshot {
+        let text: String
+        let slash: LeadingSlashCommand
+        let attachments: [DraftAttachment]
+    }
+
     @discardableResult
     public func sendDraft() async -> Bool {
+        guard !isSending else { return false }
         guard isControlRole else {
             presentFeedback(kind: .error, origin: .send, message: "当前设备为只读观战模式，无法发送消息。", autoDismissSeconds: nil)
             return false
@@ -223,6 +371,12 @@ public final class ThreadChatViewModel {
         let text = composedDraftMessage
         let attachmentsSnapshot = draftAttachments
         guard !text.isEmpty || !attachmentsSnapshot.isEmpty else { return false }
+
+        let restoreSnapshot = ThreadDraftRestoreSnapshot(
+            text: composerText,
+            slash: selectedSlashCommand,
+            attachments: attachmentsSnapshot
+        )
 
         let uploadDTOs: [RemoteAttachmentUploadDTO]?
         do {
@@ -248,6 +402,25 @@ public final class ThreadChatViewModel {
         }
         defer { isSending = false }
 
+        let now = Date()
+        optimisticBaselinesById[reqId] = ChatOptimisticHelper.buildBaseline(from: messages)
+        optimisticMessages.removeAll { $0.id == reqId }
+        optimisticMessages.append(
+            OptimisticOutgoingMessage(
+                id: reqId,
+                text: text,
+                attachmentNames: attachmentsSnapshot.map(\.name),
+                createdAt: now,
+                status: .sending
+            )
+        )
+        composerText = ""
+        selectedSlashCommand = .none
+        draftAttachments = []
+        forceScrollToBottomToken += 1
+        refreshActivityStartedAt(now: now)
+        pollingDriver.noteSendActivity(now: now)
+
         let req = ThreadSendRequest(
             scopeKey: scopeKey,
             threadId: threadId,
@@ -260,9 +433,11 @@ public final class ThreadChatViewModel {
         do {
             let res = try await client.sendThreadMessage(host: host, request: req)
             await idempotencyManager.markDelivered(hostId: host.id, coordinatorId: targetScopeId)
-            composerText = ""
-            selectedSlashCommand = .none
-            draftAttachments = []
+            if let idx = optimisticMessages.firstIndex(where: { $0.id == reqId }) {
+                optimisticMessages[idx].status = .deliveredAwaitingFlush
+            }
+            pollingDriver.noteSendActivity()
+            refreshActivityStartedAt()
             if res.idempotentReplay == true {
                 presentFeedback(
                     kind: .success,
@@ -272,12 +447,15 @@ public final class ThreadChatViewModel {
                     haptic: true
                 )
             }
-            await loadMessages(silent: true)
+            await loadMessages(silent: true, forceFull: true)
             return true
         } catch is CancellationError {
+            rollbackFailedOptimisticMessage(id: reqId, restoreDraft: restoreSnapshot)
             return false
         } catch let err as APTRemoteError {
+            rollbackFailedOptimisticMessage(id: reqId, restoreDraft: restoreSnapshot)
             if case .unauthorized(_, let msg) = err {
+                isUnauthorized = true
                 onUnauthorized?(msg)
             }
             if err.isUnsupportedEndpoint404 {
@@ -303,8 +481,20 @@ public final class ThreadChatViewModel {
             }
             return false
         } catch {
+            rollbackFailedOptimisticMessage(id: reqId, restoreDraft: restoreSnapshot)
             presentFeedback(kind: .error, origin: .send, message: error.localizedDescription, autoDismissSeconds: nil, haptic: true)
             return false
         }
+    }
+
+    private func rollbackFailedOptimisticMessage(id: String, restoreDraft: ThreadDraftRestoreSnapshot) {
+        optimisticMessages.removeAll { $0.id == id }
+        optimisticBaselinesById.removeValue(forKey: id)
+        if composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftAttachments.isEmpty {
+            composerText = restoreDraft.text
+            selectedSlashCommand = restoreDraft.slash
+            draftAttachments = restoreDraft.attachments
+        }
+        refreshActivityStartedAt()
     }
 }

@@ -76,6 +76,8 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
         )
     }
 
+    var messagesWithStampHandler: (@Sendable (HostProfile, String?, String, Int, Bool, String?) async throws -> CoordinatorMessagesResponse)?
+
     var sendHandler: @Sendable (HostProfile, CoordinatorSendRequest) async throws -> CoordinatorSendResponse = { _, req in
         let json = """
         {"ok":true,"sent":true,"deduplicated":false,"clientRequestId":"\(req.clientRequestId)","coordinatorId":"\(req.coordinatorId)","sentAt":"2026-12-14T00:00:00Z"}
@@ -106,6 +108,8 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
             messages: []
         )
     }
+
+    var threadMessagesWithStampHandler: (@Sendable (HostProfile, String, String, Int, String?) async throws -> ThreadMessagesResponse)?
 
     var threadSendHandler: @Sendable (HostProfile, ThreadSendRequest) async throws -> ThreadSendResponse = { _, req in
         let json = """
@@ -203,6 +207,8 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
     private var _recordedTaskActions: [TaskActionRequest] = []
     private var _recordedAdvanceTodoRequests: [TodoAdvanceRequest] = []
     private var _recordedResolveDecisionRequests: [DecisionResolveRequest] = []
+    private var _recordedCoordinatorSinceStamps: [String?] = []
+    private var _recordedThreadSinceStamps: [String?] = []
 
     var recordedProxyPaths: [String] { lock.withLock { _recordedProxyPaths } }
     var recordedSendRequests: [CoordinatorSendRequest] { lock.withLock { _recordedSendRequests } }
@@ -211,6 +217,8 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
     var recordedTaskActions: [TaskActionRequest] { lock.withLock { _recordedTaskActions } }
     var recordedAdvanceTodoRequests: [TodoAdvanceRequest] { lock.withLock { _recordedAdvanceTodoRequests } }
     var recordedResolveDecisionRequests: [DecisionResolveRequest] { lock.withLock { _recordedResolveDecisionRequests } }
+    var recordedCoordinatorSinceStamps: [String?] { lock.withLock { _recordedCoordinatorSinceStamps } }
+    var recordedThreadSinceStamps: [String?] { lock.withLock { _recordedThreadSinceStamps } }
 
     func recordProxyPath(_ path: String) {
         lock.withLock { _recordedProxyPaths.append(path) }
@@ -300,10 +308,15 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
         host: HostProfile,
         scopeKey: String?,
         coordinatorId: String,
-        limit: Int,
-        refresh: Bool
+        limit: Int = 50,
+        refresh: Bool = false,
+        sinceStamp: String?
     ) async throws -> CoordinatorMessagesResponse {
-        try await messagesHandler(host, scopeKey, coordinatorId, limit, refresh)
+        lock.withLock { _recordedCoordinatorSinceStamps.append(sinceStamp) }
+        if let handler = messagesWithStampHandler {
+            return try await handler(host, scopeKey, coordinatorId, limit, refresh, sinceStamp)
+        }
+        return try await messagesHandler(host, scopeKey, coordinatorId, limit, refresh)
     }
 
     func sendCoordinatorMessage(host: HostProfile, request: CoordinatorSendRequest) async throws -> CoordinatorSendResponse {
@@ -319,9 +332,14 @@ final class MockAPTRemoteClient: APTRemoteClientProtocol, @unchecked Sendable {
         host: HostProfile,
         scopeKey: String,
         threadId: String,
-        limit: Int
+        limit: Int = 80,
+        sinceStamp: String?
     ) async throws -> ThreadMessagesResponse {
-        try await threadMessagesHandler(host, scopeKey, threadId, limit)
+        lock.withLock { _recordedThreadSinceStamps.append(sinceStamp) }
+        if let handler = threadMessagesWithStampHandler {
+            return try await handler(host, scopeKey, threadId, limit, sinceStamp)
+        }
+        return try await threadMessagesHandler(host, scopeKey, threadId, limit)
     }
 
     func sendThreadMessage(host: HostProfile, request: ThreadSendRequest) async throws -> ThreadSendResponse {

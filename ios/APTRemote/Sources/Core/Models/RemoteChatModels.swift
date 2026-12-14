@@ -368,6 +368,33 @@ public struct TranscriptItemDTO: Codable, Sendable, Identifiable, Equatable {
     }
 }
 
+public enum OptimisticSendStatus: String, Sendable, Equatable {
+    case sending
+    case deliveredAwaitingFlush
+}
+
+public struct OptimisticOutgoingMessage: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let text: String
+    public let attachmentNames: [String]
+    public let createdAt: Date
+    public var status: OptimisticSendStatus
+
+    public init(
+        id: String,
+        text: String,
+        attachmentNames: [String] = [],
+        createdAt: Date = Date(),
+        status: OptimisticSendStatus = .sending
+    ) {
+        self.id = id
+        self.text = text
+        self.attachmentNames = attachmentNames
+        self.createdAt = createdAt
+        self.status = status
+    }
+}
+
 public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
     public let ok: Bool
     public let scopeKey: String
@@ -382,10 +409,18 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
     public let hasMore: Bool
     public let items: [TranscriptItemDTO]
     public let sideThreads: [RemoteSideThreadDTO]
+    public let unchanged: Bool?
+    public let stamp: String?
+
+    public let hasLiveStateField: Bool
+    public let hasWaitingForUserLockedField: Bool
+    public let hasSideThreadsField: Bool
+    public let hasActiveActivityField: Bool
 
     enum CodingKeys: String, CodingKey {
         case ok, scopeKey, coordinatorId, projectName, lsOnline, waitingForUserLocked
         case liveState, activeActivity, stepCount, totalItems, hasMore, items, messages, sideThreads
+        case unchanged, stamp
     }
 
     public init(
@@ -401,7 +436,13 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
         totalItems: Int = 0,
         hasMore: Bool = false,
         items: [TranscriptItemDTO] = [],
-        sideThreads: [RemoteSideThreadDTO] = []
+        sideThreads: [RemoteSideThreadDTO] = [],
+        unchanged: Bool? = nil,
+        stamp: String? = nil,
+        hasLiveStateField: Bool = true,
+        hasWaitingForUserLockedField: Bool? = nil,
+        hasSideThreadsField: Bool? = nil,
+        hasActiveActivityField: Bool? = nil
     ) {
         self.ok = ok
         self.scopeKey = scopeKey
@@ -416,6 +457,12 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
         self.hasMore = hasMore
         self.items = items
         self.sideThreads = sideThreads
+        self.unchanged = unchanged
+        self.stamp = stamp
+        self.hasLiveStateField = hasLiveStateField
+        self.hasWaitingForUserLockedField = hasWaitingForUserLockedField ?? (waitingForUserLocked || unchanged != true)
+        self.hasSideThreadsField = hasSideThreadsField ?? (!sideThreads.isEmpty || unchanged != true)
+        self.hasActiveActivityField = hasActiveActivityField ?? (!activeActivity.isEmpty || unchanged != true)
     }
 
     public init(from decoder: Decoder) throws {
@@ -425,11 +472,16 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
         self.coordinatorId = try c.decodeIfPresent(String.self, forKey: .coordinatorId) ?? ""
         self.projectName = try c.decodeIfPresent(String.self, forKey: .projectName) ?? "Project"
         self.lsOnline = try c.decodeIfPresent(Bool.self, forKey: .lsOnline) ?? false
-        let live = try c.decodeIfPresent(CoordinatorLiveDTO.self, forKey: .liveState) ?? CoordinatorLiveDTO()
+        let decodedLive = try c.decodeIfPresent(CoordinatorLiveDTO.self, forKey: .liveState)
+        let live = decodedLive ?? CoordinatorLiveDTO()
         self.liveState = live
-        self.waitingForUserLocked = try c.decodeIfPresent(Bool.self, forKey: .waitingForUserLocked)
-            ?? live.waitingForUserLocked
-        self.activeActivity = try c.decodeIfPresent(String.self, forKey: .activeActivity) ?? ""
+        self.hasLiveStateField = (decodedLive != nil)
+        let decodedLocked = try c.decodeIfPresent(Bool.self, forKey: .waitingForUserLocked)
+        self.hasWaitingForUserLockedField = (decodedLocked != nil) || (decodedLive != nil)
+        self.waitingForUserLocked = decodedLocked ?? live.waitingForUserLocked
+        let decodedActivity = try c.decodeIfPresent(String.self, forKey: .activeActivity)
+        self.hasActiveActivityField = (decodedActivity != nil)
+        self.activeActivity = decodedActivity ?? ""
         self.stepCount = try c.decodeIfPresent(Int.self, forKey: .stepCount) ?? 0
         let decodedItems = try c.decodeIfPresent([TranscriptItemDTO].self, forKey: .items)
         let fallbackMessages = try c.decodeIfPresent([TranscriptItemDTO].self, forKey: .messages)
@@ -444,7 +496,29 @@ public struct CoordinatorMessagesResponse: Decodable, Sendable, Equatable {
         self.items = finalItems
         self.totalItems = try c.decodeIfPresent(Int.self, forKey: .totalItems) ?? finalItems.count
         self.hasMore = try c.decodeIfPresent(Bool.self, forKey: .hasMore) ?? false
-        self.sideThreads = try c.decodeIfPresent([RemoteSideThreadDTO].self, forKey: .sideThreads) ?? []
+        let decodedSideThreads = try c.decodeIfPresent([RemoteSideThreadDTO].self, forKey: .sideThreads)
+        self.hasSideThreadsField = (decodedSideThreads != nil)
+        self.sideThreads = decodedSideThreads ?? []
+        self.unchanged = try c.decodeIfPresent(Bool.self, forKey: .unchanged)
+        self.stamp = try c.decodeIfPresent(String.self, forKey: .stamp)
+    }
+
+    public static func == (lhs: CoordinatorMessagesResponse, rhs: CoordinatorMessagesResponse) -> Bool {
+        lhs.ok == rhs.ok
+            && lhs.scopeKey == rhs.scopeKey
+            && lhs.coordinatorId == rhs.coordinatorId
+            && lhs.projectName == rhs.projectName
+            && lhs.lsOnline == rhs.lsOnline
+            && lhs.waitingForUserLocked == rhs.waitingForUserLocked
+            && lhs.liveState == rhs.liveState
+            && lhs.activeActivity == rhs.activeActivity
+            && lhs.stepCount == rhs.stepCount
+            && lhs.totalItems == rhs.totalItems
+            && lhs.hasMore == rhs.hasMore
+            && lhs.items == rhs.items
+            && lhs.sideThreads == rhs.sideThreads
+            && lhs.unchanged == rhs.unchanged
+            && lhs.stamp == rhs.stamp
     }
 }
 
@@ -462,10 +536,16 @@ public struct ThreadMessagesResponse: Decodable, Sendable, Equatable {
     public let status: String
     public let liveState: CoordinatorLiveDTO
     public let messages: [TranscriptItemDTO]
+    public let unchanged: Bool?
+    public let stamp: String?
+
+    public let hasLiveStateField: Bool
+    public let hasStatusField: Bool
 
     enum CodingKeys: String, CodingKey {
         case ok, hostName, lsOnline, scopeKey, coordinatorId, threadId, localId
         case conversationId, title, engine, status, liveState, messages, items
+        case unchanged, stamp
     }
 
     public init(
@@ -481,7 +561,11 @@ public struct ThreadMessagesResponse: Decodable, Sendable, Equatable {
         engine: String = "antigravity",
         status: String = "idle",
         liveState: CoordinatorLiveDTO = CoordinatorLiveDTO(),
-        messages: [TranscriptItemDTO] = []
+        messages: [TranscriptItemDTO] = [],
+        unchanged: Bool? = nil,
+        stamp: String? = nil,
+        hasLiveStateField: Bool = true,
+        hasStatusField: Bool? = nil
     ) {
         self.ok = ok
         self.hostName = hostName
@@ -496,6 +580,10 @@ public struct ThreadMessagesResponse: Decodable, Sendable, Equatable {
         self.status = status
         self.liveState = liveState
         self.messages = messages
+        self.unchanged = unchanged
+        self.stamp = stamp
+        self.hasLiveStateField = hasLiveStateField
+        self.hasStatusField = hasStatusField ?? (!status.isEmpty || unchanged != true)
     }
 
     public init(from decoder: Decoder) throws {
@@ -513,8 +601,12 @@ public struct ThreadMessagesResponse: Decodable, Sendable, Equatable {
         let decodedTitle = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         self.title = decodedTitle.isEmpty ? decodedLocalId : decodedTitle
         self.engine = try c.decodeIfPresent(String.self, forKey: .engine) ?? "antigravity"
-        self.status = try c.decodeIfPresent(String.self, forKey: .status) ?? "idle"
-        self.liveState = try c.decodeIfPresent(CoordinatorLiveDTO.self, forKey: .liveState) ?? CoordinatorLiveDTO()
+        let decodedStatus = try c.decodeIfPresent(String.self, forKey: .status)
+        self.hasStatusField = (decodedStatus != nil)
+        self.status = decodedStatus ?? "idle"
+        let decodedLive = try c.decodeIfPresent(CoordinatorLiveDTO.self, forKey: .liveState)
+        self.hasLiveStateField = (decodedLive != nil)
+        self.liveState = decodedLive ?? CoordinatorLiveDTO()
         let decodedMessages = try c.decodeIfPresent([TranscriptItemDTO].self, forKey: .messages)
         let fallbackItems = try c.decodeIfPresent([TranscriptItemDTO].self, forKey: .items)
         if let decodedMessages, !decodedMessages.isEmpty {
@@ -524,5 +616,25 @@ public struct ThreadMessagesResponse: Decodable, Sendable, Equatable {
         } else {
             self.messages = decodedMessages ?? fallbackItems ?? []
         }
+        self.unchanged = try c.decodeIfPresent(Bool.self, forKey: .unchanged)
+        self.stamp = try c.decodeIfPresent(String.self, forKey: .stamp)
+    }
+
+    public static func == (lhs: ThreadMessagesResponse, rhs: ThreadMessagesResponse) -> Bool {
+        lhs.ok == rhs.ok
+            && lhs.hostName == rhs.hostName
+            && lhs.lsOnline == rhs.lsOnline
+            && lhs.scopeKey == rhs.scopeKey
+            && lhs.coordinatorId == rhs.coordinatorId
+            && lhs.threadId == rhs.threadId
+            && lhs.localId == rhs.localId
+            && lhs.conversationId == rhs.conversationId
+            && lhs.title == rhs.title
+            && lhs.engine == rhs.engine
+            && lhs.status == rhs.status
+            && lhs.liveState == rhs.liveState
+            && lhs.messages == rhs.messages
+            && lhs.unchanged == rhs.unchanged
+            && lhs.stamp == rhs.stamp
     }
 }

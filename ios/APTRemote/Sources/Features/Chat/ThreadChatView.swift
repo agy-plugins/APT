@@ -3,7 +3,6 @@ import SwiftUI
 @MainActor
 public struct ThreadChatView: View {
     @Environment(\.aptTheme) private var theme
-    @Environment(\.scenePhase) private var scenePhase
 
     public let host: HostProfile
     public let scopeKey: String
@@ -14,6 +13,7 @@ public struct ThreadChatView: View {
     public let router: AppRouter
 
     @State private var viewModel: ThreadChatViewModel
+    @State private var scrollTracker = ChatScrollTracker()
 
     public init(
         host: HostProfile,
@@ -57,75 +57,67 @@ public struct ThreadChatView: View {
         return "\(viewModel.localId)\(engineLabel) / \(stateLabel)"
     }
 
-    private var isPollingActive: Bool {
-        router.isSceneActive && scenePhase == .active
-    }
-
     public var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    if viewModel.messages.isEmpty && viewModel.isLoading {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("正在从 \(host.name) 实时拉取子线程转录…")
-                                .font(.system(size: 13))
-                                .foregroundStyle(theme.textSecondary)
-                        }
-                        .padding(.vertical, 20)
-                    } else if viewModel.messages.isEmpty {
-                        APTSectionCard(padding: 16) {
-                            Text("暂无子线程对话记录。")
-                                .font(.system(size: 13))
-                                .foregroundStyle(theme.textSecondary)
-                        }
-                    } else {
-                        ForEach(viewModel.messages) { item in
-                            TranscriptRowView(
-                                item: item,
-                                host: host,
-                                scopeKey: scopeKey,
-                                store: store,
-                                onOpenFile: { uri, label, category in
-                                    router.openStreamingResource(
-                                        hostId: host.id,
-                                        scopeKey: scopeKey,
-                                        uri: uri,
-                                        displayName: label,
-                                        categoryHint: category
-                                    )
-                                },
-                                onOpenThread: { ref in
-                                    router.openConversationOrThreadReference(
-                                        store: store,
-                                        hostId: host.id,
-                                        scopeKey: scopeKey,
-                                        coordinatorId: coordinatorId,
-                                        reference: ref
-                                    )
-                                },
-                                onOpenWebURL: { url in
-                                    router.openExternalWebURL(url)
-                                }
-                            )
-                            .id(item.id)
-                        }
+                    ThreadEmptyStateHostView(viewModel: viewModel, hostName: host.name)
+
+                    ForEach(viewModel.messages) { item in
+                        TranscriptRowView(
+                            item: item,
+                            host: host,
+                            scopeKey: scopeKey,
+                            store: store,
+                            onOpenFile: { uri, label, category in
+                                router.openStreamingResource(
+                                    hostId: host.id,
+                                    scopeKey: scopeKey,
+                                    uri: uri,
+                                    displayName: label,
+                                    categoryHint: category
+                                )
+                            },
+                            onOpenThread: { ref in
+                                router.openConversationOrThreadReference(
+                                    store: store,
+                                    hostId: host.id,
+                                    scopeKey: scopeKey,
+                                    coordinatorId: coordinatorId,
+                                    reference: ref
+                                )
+                            },
+                            onOpenWebURL: { url in
+                                router.openExternalWebURL(url)
+                            }
+                        )
+                        .id(item.id)
                     }
+
+                    ThreadOptimisticMessagesHostView(viewModel: viewModel)
+
+                    ThreadLiveStatusHostView(viewModel: viewModel)
+
+                    ChatBottomAnchorView(tracker: scrollTracker)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: viewModel.messages.count) { _, _ in
-                if let lastId = viewModel.messages.last?.id {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        proxy.scrollTo(lastId, anchor: .bottom)
-                    }
-                }
+            .modifier(ChatScrollGeometryTrackerModifier(tracker: scrollTracker))
+            .background {
+                ThreadScrollObserverHost(
+                    viewModel: viewModel,
+                    tracker: scrollTracker,
+                    proxy: proxy
+                )
+            }
+            .overlay(alignment: .bottom) {
+                NewMessagesScrollPillHost(tracker: scrollTracker, proxy: proxy)
             }
         }
         .refreshable {
-            await viewModel.loadMessages()
+            await viewModel.loadMessages(forceFull: true)
         }
         .overlay(alignment: .top) {
             ThreadToastHostView(viewModel: viewModel)
@@ -166,7 +158,7 @@ public struct ThreadChatView: View {
                 .accessibilityLabel("工作区文件")
 
                 Button {
-                    Task { await viewModel.loadMessages() }
+                    Task { await viewModel.loadMessages(forceFull: true) }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .frame(minWidth: 44, minHeight: 44)
@@ -175,24 +167,15 @@ public struct ThreadChatView: View {
                 .accessibilityLabel("刷新子线程")
             }
         }
-        .task(id: "\(host.id.uuidString)::\(threadId)::\(isPollingActive)") {
-            guard isPollingActive, !store.unauthorizedHostIds.contains(host.id) else { return }
-            await viewModel.loadMessages()
-            while !Task.isCancelled {
-                if viewModel.isUnsupportedLegacyHost || store.unauthorizedHostIds.contains(host.id) {
-                    break
-                }
-                let intervalSec = viewModel.pollingBackoffIntervalSeconds
-                try? await Task.sleep(for: .seconds(intervalSec))
-                if Task.isCancelled
-                    || viewModel.isUnsupportedLegacyHost
-                    || store.unauthorizedHostIds.contains(host.id)
-                    || !router.isSceneActive
-                    || scenePhase != .active {
-                    break
-                }
-                await viewModel.loadMessages(silent: true)
-            }
+        .background {
+            ThreadPollingHostView(
+                hostId: host.id,
+                scopeKey: scopeKey,
+                threadId: threadId,
+                store: store,
+                router: router,
+                viewModel: viewModel
+            )
         }
     }
 }
@@ -295,5 +278,123 @@ private struct APTThreadNavHeaderModifier: ViewModifier {
                     }
                 }
             }
+    }
+}
+
+@MainActor
+private struct ThreadPollingHostView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    let hostId: UUID
+    let scopeKey: String
+    let threadId: String
+    let store: MultiHostStore
+    let router: AppRouter
+    let viewModel: ThreadChatViewModel
+
+    private var isPollingActive: Bool {
+        router.isSceneActive && scenePhase == .active && !store.unauthorizedHostIds.contains(hostId)
+    }
+
+    var body: some View {
+        let routerRef = router
+        let storeRef = store
+        let targetHostId = hostId
+        Color.clear
+            .frame(width: 0, height: 0)
+            .task(id: "\(hostId.uuidString)::\(scopeKey)::\(threadId)::\(isPollingActive)") {
+                guard isPollingActive else { return }
+                await viewModel.runForegroundPollingLoop(
+                    isSceneActive: { routerRef.isSceneActive },
+                    isHostUnauthorized: { storeRef.unauthorizedHostIds.contains(targetHostId) }
+                )
+            }
+    }
+}
+
+@MainActor
+private struct ThreadScrollObserverHost: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let viewModel: ThreadChatViewModel
+    let tracker: ChatScrollTracker
+    let proxy: ScrollViewProxy
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onChange(of: viewModel.tailScrollSignature) { _, _ in
+                tracker.handleTailSignatureChange(
+                    hasContent: !viewModel.messages.isEmpty || !viewModel.optimisticMessages.isEmpty,
+                    proxy: proxy,
+                    reduceMotion: reduceMotion
+                )
+            }
+            .onChange(of: viewModel.forceScrollToBottomToken) { _, _ in
+                tracker.forceScrollToBottom(proxy: proxy, reduceMotion: reduceMotion, animated: true)
+            }
+            .onChange(of: viewModel.incomingContentNoticeToken) { _, _ in
+                tracker.handleIncomingContentNotice()
+            }
+    }
+}
+
+@MainActor
+private struct ThreadEmptyStateHostView: View {
+    @Environment(\.aptTheme) private var theme
+    let viewModel: ThreadChatViewModel
+    let hostName: String
+
+    var body: some View {
+        if viewModel.messages.isEmpty && viewModel.optimisticMessages.isEmpty {
+            if viewModel.isLoading {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在从 \(hostName) 实时拉取子线程转录…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.textSecondary)
+                }
+                .padding(.vertical, 20)
+            } else {
+                APTSectionCard(padding: 16) {
+                    Text("暂无子线程对话记录。")
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.textSecondary)
+                }
+            }
+        }
+    }
+}
+
+@MainActor
+private struct ThreadOptimisticMessagesHostView: View {
+    let viewModel: ThreadChatViewModel
+
+    var body: some View {
+        ForEach(viewModel.optimisticMessages) { opt in
+            OptimisticUserBubbleRow(message: opt)
+                .id("opt-\(opt.id)")
+        }
+    }
+}
+
+@MainActor
+private struct ThreadLiveStatusHostView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let viewModel: ThreadChatViewModel
+
+    var body: some View {
+        if viewModel.isLiveThinkingActive {
+            LiveThinkingStatusCard(
+                roleLabel: "线程",
+                liveState: viewModel.liveState,
+                activeActivity: "",
+                optimisticMessages: viewModel.optimisticMessages,
+                startedAt: viewModel.activityStartedAt ?? Date()
+            )
+            .transition(
+                reduceMotion
+                    ? .opacity
+                    : .opacity.combined(with: .scale(scale: 0.98, anchor: .bottom))
+            )
+        }
     }
 }

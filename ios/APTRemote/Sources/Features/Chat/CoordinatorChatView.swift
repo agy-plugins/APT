@@ -13,6 +13,7 @@ public struct CoordinatorChatView: View {
 
     @State private var viewModel: CoordinatorChatViewModel
     @State private var isWaitingDetailPresented = false
+    @State private var scrollTracker = ChatScrollTracker()
 
     public init(
         host: HostProfile,
@@ -69,55 +70,59 @@ public struct CoordinatorChatView: View {
 
                     CoordinatorUncertainSendCardHost(viewModel: viewModel)
 
-                    if viewModel.items.isEmpty && !viewModel.isLoading {
-                        APTSectionCard(padding: 16) {
-                            Text("暂无总控对话记录，您可以在下方输入指令、附加图片/文件或派发隔离线程。")
-                                .font(.system(size: 13))
-                                .foregroundStyle(theme.textSecondary)
-                        }
-                    } else {
-                        ForEach(viewModel.items) { item in
-                            TranscriptRowView(
-                                item: item,
-                                host: host,
-                                scopeKey: scopeKey,
-                                store: store,
-                                onOpenFile: { uri, label, category in
-                                    router.openStreamingResource(
-                                        hostId: host.id,
-                                        scopeKey: scopeKey,
-                                        uri: uri,
-                                        displayName: label,
-                                        categoryHint: category
-                                    )
-                                },
-                                onOpenThread: { ref in
-                                    router.openConversationOrThreadReference(
-                                        store: store,
-                                        hostId: host.id,
-                                        scopeKey: scopeKey,
-                                        coordinatorId: coordinatorId,
-                                        reference: ref
-                                    )
-                                },
-                                onOpenWebURL: { url in
-                                    router.openExternalWebURL(url)
-                                }
-                            )
-                            .id(item.id)
-                        }
+                    CoordinatorEmptyStateHostView(viewModel: viewModel)
+
+                    ForEach(viewModel.items) { item in
+                        TranscriptRowView(
+                            item: item,
+                            host: host,
+                            scopeKey: scopeKey,
+                            store: store,
+                            onOpenFile: { uri, label, category in
+                                router.openStreamingResource(
+                                    hostId: host.id,
+                                    scopeKey: scopeKey,
+                                    uri: uri,
+                                    displayName: label,
+                                    categoryHint: category
+                                )
+                            },
+                            onOpenThread: { ref in
+                                router.openConversationOrThreadReference(
+                                    store: store,
+                                    hostId: host.id,
+                                    scopeKey: scopeKey,
+                                    coordinatorId: coordinatorId,
+                                    reference: ref
+                                )
+                            },
+                            onOpenWebURL: { url in
+                                router.openExternalWebURL(url)
+                            }
+                        )
+                        .id(item.id)
                     }
+
+                    CoordinatorOptimisticMessagesHostView(viewModel: viewModel)
+
+                    CoordinatorLiveStatusHostView(viewModel: viewModel)
+
+                    ChatBottomAnchorView(tracker: scrollTracker)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: viewModel.items.count) { _, _ in
-                if let lastId = viewModel.items.last?.id {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        proxy.scrollTo(lastId, anchor: .bottom)
-                    }
-                }
+            .modifier(ChatScrollGeometryTrackerModifier(tracker: scrollTracker))
+            .background {
+                CoordinatorScrollObserverHost(
+                    viewModel: viewModel,
+                    tracker: scrollTracker,
+                    proxy: proxy
+                )
+            }
+            .overlay(alignment: .bottom) {
+                NewMessagesScrollPillHost(tracker: scrollTracker, proxy: proxy)
             }
         }
         .refreshable {
@@ -165,8 +170,15 @@ public struct CoordinatorChatView: View {
                 router: router
             )
         )
-        .task(id: "\(host.id.uuidString)::\(coordinatorId)") {
-            await viewModel.loadMessages(refresh: false)
+        .background {
+            CoordinatorPollingHostView(
+                hostId: host.id,
+                scopeKey: scopeKey,
+                coordinatorId: coordinatorId,
+                store: store,
+                router: router,
+                viewModel: viewModel
+            )
         }
         .modifier(CoordinatorBusySheetModifier(viewModel: viewModel))
         .modifier(
@@ -551,5 +563,112 @@ private struct APTChatNavHeaderModifier: ViewModifier {
                     }
                 }
             }
+    }
+}
+
+@MainActor
+private struct CoordinatorPollingHostView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    let hostId: UUID
+    let scopeKey: String
+    let coordinatorId: String
+    let store: MultiHostStore
+    let router: AppRouter
+    let viewModel: CoordinatorChatViewModel
+
+    private var isPollingActive: Bool {
+        router.isSceneActive && scenePhase == .active && !store.unauthorizedHostIds.contains(hostId)
+    }
+
+    var body: some View {
+        let routerRef = router
+        let storeRef = store
+        let targetHostId = hostId
+        Color.clear
+            .frame(width: 0, height: 0)
+            .task(id: "\(hostId.uuidString)::\(scopeKey)::\(coordinatorId)::\(isPollingActive)") {
+                guard isPollingActive else { return }
+                await viewModel.runForegroundPollingLoop(
+                    isSceneActive: { routerRef.isSceneActive },
+                    isHostUnauthorized: { storeRef.unauthorizedHostIds.contains(targetHostId) }
+                )
+            }
+    }
+}
+
+@MainActor
+private struct CoordinatorScrollObserverHost: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let viewModel: CoordinatorChatViewModel
+    let tracker: ChatScrollTracker
+    let proxy: ScrollViewProxy
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onChange(of: viewModel.tailScrollSignature) { _, _ in
+                tracker.handleTailSignatureChange(
+                    hasContent: !viewModel.items.isEmpty || !viewModel.optimisticMessages.isEmpty,
+                    proxy: proxy,
+                    reduceMotion: reduceMotion
+                )
+            }
+            .onChange(of: viewModel.forceScrollToBottomToken) { _, _ in
+                tracker.forceScrollToBottom(proxy: proxy, reduceMotion: reduceMotion, animated: true)
+            }
+            .onChange(of: viewModel.incomingContentNoticeToken) { _, _ in
+                tracker.handleIncomingContentNotice()
+            }
+    }
+}
+
+@MainActor
+private struct CoordinatorEmptyStateHostView: View {
+    @Environment(\.aptTheme) private var theme
+    let viewModel: CoordinatorChatViewModel
+
+    var body: some View {
+        if viewModel.items.isEmpty && !viewModel.isLoading && viewModel.optimisticMessages.isEmpty {
+            APTSectionCard(padding: 16) {
+                Text("暂无总控对话记录，您可以在下方输入指令、附加图片/文件或派发隔离线程。")
+                    .font(.system(size: 13))
+                    .foregroundStyle(theme.textSecondary)
+            }
+        }
+    }
+}
+
+@MainActor
+private struct CoordinatorOptimisticMessagesHostView: View {
+    let viewModel: CoordinatorChatViewModel
+
+    var body: some View {
+        ForEach(viewModel.optimisticMessages) { opt in
+            OptimisticUserBubbleRow(message: opt)
+                .id("opt-\(opt.id)")
+        }
+    }
+}
+
+@MainActor
+private struct CoordinatorLiveStatusHostView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let viewModel: CoordinatorChatViewModel
+
+    var body: some View {
+        if viewModel.isLiveThinkingActive {
+            LiveThinkingStatusCard(
+                roleLabel: "总控",
+                liveState: viewModel.liveState,
+                activeActivity: viewModel.activeActivity,
+                optimisticMessages: viewModel.optimisticMessages,
+                startedAt: viewModel.activityStartedAt ?? Date()
+            )
+            .transition(
+                reduceMotion
+                    ? .opacity
+                    : .opacity.combined(with: .scale(scale: 0.98, anchor: .bottom))
+            )
+        }
     }
 }

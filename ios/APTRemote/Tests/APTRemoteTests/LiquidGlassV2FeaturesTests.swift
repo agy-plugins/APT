@@ -870,7 +870,96 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
                 4.5,
                 "WCAG AA thread chip contrast violation on elevated in \(name): \(palette.warnHex) on \(palette.elevatedHex) = \(warnElevatedRatio)"
             )
+
+            // 验证 0ms 乐观用户气泡（textPrimary over accentSoft blended on canvas/card）、
+            // LiveThinkingStatusCard（accent/textPrimary/textSecondary over card & elevated）与
+            // NewMessagesScrollPill（accent/textPrimary over card）全量满足 WCAG 2.1 AA >= 4.5:1
+            let optimisticBubbleCanvasRatio = try XCTUnwrap(
+                APTContrastMath.contrastRatioOnTintedSurface(
+                    foregroundHex: palette.textPrimaryHex,
+                    tintHex: palette.accentHex,
+                    tintAlpha: palette.accentSoftAlpha,
+                    baseBackgroundHex: palette.canvasHex
+                )
+            )
+            XCTAssertGreaterThanOrEqual(optimisticBubbleCanvasRatio, 4.5)
+
+            let optimisticBubbleMetaRatio = try XCTUnwrap(
+                APTContrastMath.contrastRatio(hexA: palette.textMutedHex, hexB: palette.canvasHex)
+            )
+            XCTAssertGreaterThanOrEqual(optimisticBubbleMetaRatio, 4.5)
+
+            let cardPrimaryRatio = try XCTUnwrap(
+                APTContrastMath.contrastRatio(hexA: palette.textPrimaryHex, hexB: palette.cardHex),
+                "Invalid LiveThinkingStatusCard primary pair in \(name)"
+            )
+            XCTAssertGreaterThanOrEqual(cardPrimaryRatio, 4.5)
+
+            let pillAccentCardRatio = try XCTUnwrap(
+                APTContrastMath.contrastRatio(hexA: palette.accentHex, hexB: palette.cardHex),
+                "Invalid NewMessagesScrollPill accent pair in \(name)"
+            )
+            XCTAssertGreaterThanOrEqual(pillAccentCardRatio, 4.5)
+
+            let elapsedBadgeRatio = try XCTUnwrap(
+                APTContrastMath.contrastRatio(hexA: palette.textSecondaryHex, hexB: palette.elevatedHex),
+                "Invalid LiveThinkingStatusCard elapsed badge pair in \(name)"
+            )
+            XCTAssertGreaterThanOrEqual(elapsedBadgeRatio, 4.5)
         }
+    }
+
+    func testLiveThinkingStatusCardCopyMappingAndElapsedFormatting() {
+        let sendingMsg = OptimisticOutgoingMessage(id: "r1", text: "hi", status: .sending)
+        let flushedMsg = OptimisticOutgoingMessage(id: "r2", text: "hi", status: .deliveredAwaitingFlush)
+
+        XCTAssertEqual(
+            LiveThinkingStatusCard.resolveStatusMessage(
+                roleLabel: "总控",
+                liveState: CoordinatorLiveDTO(runState: "RUN_STATE_IDLE", isRunning: false),
+                activeActivity: "",
+                optimisticMessages: [sendingMsg]
+            ),
+            "正在发送指令…"
+        )
+        XCTAssertEqual(
+            LiveThinkingStatusCard.resolveStatusMessage(
+                roleLabel: "总控",
+                liveState: CoordinatorLiveDTO(runState: "RUN_STATE_RUNNING", isRunning: true, activeToolLabel: "read_file"),
+                activeActivity: "",
+                optimisticMessages: []
+            ),
+            "正在执行 read_file"
+        )
+        XCTAssertEqual(
+            LiveThinkingStatusCard.resolveStatusMessage(
+                roleLabel: "总控",
+                liveState: CoordinatorLiveDTO(runState: "RUN_STATE_RUNNING", isRunning: true, currentStepTitle: "checkpoint compaction"),
+                activeActivity: "",
+                optimisticMessages: []
+            ),
+            "正在整理上下文…"
+        )
+        XCTAssertEqual(
+            LiveThinkingStatusCard.resolveStatusMessage(
+                roleLabel: "总控",
+                liveState: CoordinatorLiveDTO(runState: "RUN_STATE_RUNNING", isRunning: true),
+                activeActivity: "",
+                optimisticMessages: []
+            ),
+            "总控正在思考…"
+        )
+        XCTAssertEqual(
+            LiveThinkingStatusCard.resolveStatusMessage(
+                roleLabel: "总控",
+                liveState: CoordinatorLiveDTO(runState: "RUN_STATE_IDLE", isRunning: false),
+                activeActivity: "",
+                optimisticMessages: [flushedMsg]
+            ),
+            "指令已送达，等待总控响应…"
+        )
+        XCTAssertEqual(LiveThinkingStatusCard.formatElapsedSeconds(-3), "0s")
+        XCTAssertEqual(LiveThinkingStatusCard.formatElapsedSeconds(71), "71s")
     }
 
     // MARK: - 9. AVAssetResourceLoader 弱代理零环释放、DI 配置继承与 200 OK 切片单测 (R3 P1-1 / P2-1)

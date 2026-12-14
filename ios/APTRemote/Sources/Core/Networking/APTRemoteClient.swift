@@ -40,7 +40,8 @@ public protocol APTRemoteClientProtocol: Sendable {
         scopeKey: String?,
         coordinatorId: String,
         limit: Int,
-        refresh: Bool
+        refresh: Bool,
+        sinceStamp: String?
     ) async throws -> CoordinatorMessagesResponse
     func sendCoordinatorMessage(host: HostProfile, request: CoordinatorSendRequest) async throws -> CoordinatorSendResponse
     func cancelCoordinator(host: HostProfile, request: CoordinatorCancelRequest) async throws -> CoordinatorCancelResponse
@@ -48,7 +49,8 @@ public protocol APTRemoteClientProtocol: Sendable {
         host: HostProfile,
         scopeKey: String,
         threadId: String,
-        limit: Int
+        limit: Int,
+        sinceStamp: String?
     ) async throws -> ThreadMessagesResponse
     func sendThreadMessage(host: HostProfile, request: ThreadSendRequest) async throws -> ThreadSendResponse
     func fetchFilesList(host: HostProfile, scopeKey: String, uri: String?) async throws -> FilesListResponse
@@ -73,6 +75,40 @@ public protocol APTRemoteClientProtocol: Sendable {
         headers: [String: String],
         bodyData: Data?
     ) async throws -> RawHTTPBridgeResponse
+}
+
+public extension APTRemoteClientProtocol {
+    func fetchCoordinatorMessages(
+        host: HostProfile,
+        scopeKey: String?,
+        coordinatorId: String,
+        limit: Int = 50,
+        refresh: Bool = false
+    ) async throws -> CoordinatorMessagesResponse {
+        try await fetchCoordinatorMessages(
+            host: host,
+            scopeKey: scopeKey,
+            coordinatorId: coordinatorId,
+            limit: limit,
+            refresh: refresh,
+            sinceStamp: nil
+        )
+    }
+
+    func fetchThreadMessages(
+        host: HostProfile,
+        scopeKey: String,
+        threadId: String,
+        limit: Int = 80
+    ) async throws -> ThreadMessagesResponse {
+        try await fetchThreadMessages(
+            host: host,
+            scopeKey: scopeKey,
+            threadId: threadId,
+            limit: limit,
+            sinceStamp: nil
+        )
+    }
 }
 
 public final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate, Sendable {
@@ -248,13 +284,17 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
         scopeKey: String?,
         coordinatorId: String,
         limit: Int = 50,
-        refresh: Bool = false
+        refresh: Bool = false,
+        sinceStamp: String?
     ) async throws -> CoordinatorMessagesResponse {
         var items = buildScopeQueryItems(scopeKey: scopeKey, coordinatorId: coordinatorId)
         items.append(URLQueryItem(name: "limit", value: String(min(200, max(1, limit)))))
         items.append(URLQueryItem(name: "compact", value: "1"))
         if refresh {
             items.append(URLQueryItem(name: "refresh", value: "1"))
+        }
+        if let sinceStamp, !sinceStamp.isEmpty {
+            items.append(URLQueryItem(name: "sinceStamp", value: sinceStamp))
         }
         return try await authenticatedGet(host: host, path: "/_r/api/v1/coordinator/messages", queryItems: items)
     }
@@ -312,14 +352,18 @@ public actor APTRemoteClient: APTRemoteClientProtocol {
         host: HostProfile,
         scopeKey: String,
         threadId: String,
-        limit: Int = 80
+        limit: Int = 80,
+        sinceStamp: String?
     ) async throws -> ThreadMessagesResponse {
-        let items: [URLQueryItem] = [
+        var items: [URLQueryItem] = [
             URLQueryItem(name: "scopeKey", value: scopeKey),
             URLQueryItem(name: "threadId", value: threadId),
             URLQueryItem(name: "limit", value: String(min(200, max(1, limit)))),
             URLQueryItem(name: "compact", value: "1"),
         ]
+        if let sinceStamp, !sinceStamp.isEmpty {
+            items.append(URLQueryItem(name: "sinceStamp", value: sinceStamp))
+        }
         return try await authenticatedGet(host: host, path: "/_r/api/v1/thread/messages", queryItems: items)
     }
 

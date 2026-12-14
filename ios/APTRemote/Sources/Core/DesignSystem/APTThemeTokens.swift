@@ -428,6 +428,28 @@ public enum APTContrastMath {
         let darker = min(fgLum, bgLum)
         return (lighter + 0.05) / (darker + 0.05)
     }
+
+    public static func contrastRatioOnTintedSurface(
+        foregroundHex: String,
+        tintHex: String,
+        tintAlpha: Double,
+        baseBackgroundHex: String
+    ) -> Double? {
+        guard let fg = srgbChannels(hex: foregroundHex),
+              let tint = srgbChannels(hex: tintHex),
+              let base = srgbChannels(hex: baseBackgroundHex) else {
+            return nil
+        }
+        let a = min(1.0, max(0.0, tintAlpha))
+        let surfaceR = tint.r * a + base.r * (1.0 - a)
+        let surfaceG = tint.g * a + base.g * (1.0 - a)
+        let surfaceB = tint.b * a + base.b * (1.0 - a)
+        let fgLum = relativeLuminance(r: fg.r, g: fg.g, b: fg.b)
+        let surfaceLum = relativeLuminance(r: surfaceR, g: surfaceG, b: surfaceB)
+        let lighter = max(fgLum, surfaceLum)
+        let darker = min(fgLum, surfaceLum)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
 }
 
 @MainActor

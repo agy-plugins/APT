@@ -543,6 +543,87 @@ final class RemoteDTOCodecTests: XCTestCase {
             XCTFail("Expected CancellationError, got \(error)")
         }
     }
+
+    func testSinceStampQueryParameterAndUnchangedResponseDecodingCompatibility() async throws {
+        let hostId = UUID()
+        let vault = InMemoryTokenVault(initialTokens: [hostId: "aptr_valid_token_123456789012345678901234"])
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let client = APTRemoteClient(tokenVault: vault, session: URLSession(configuration: config))
+        let host = HostProfile(id: hostId, name: "Home", origin: "https://home.tailnet.ts.net", role: .control, deviceId: "dev_1")
+
+        let capturedURLs = LockedBox<[URL]>([])
+        StubURLProtocol.handlerBox.set { req in
+            if let url = req.url {
+                capturedURLs.mutate { $0.append(url) }
+            }
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if req.url?.path == "/_r/api/v1/coordinator/messages" {
+                let json = ##"{"ok":true,"unchanged":true,"stamp":"coord-st-42","scopeKey":"k1","coordinatorId":"c1","projectName":"APT","lsOnline":true,"waitingForUserLocked":false,"liveState":{"runState":"RUN_STATE_RUNNING","isRunning":true,"activeToolLabel":"read_file","currentStepTitle":"读取代码"}}"##
+                return (resp, Data(json.utf8))
+            }
+            let threadJson = ##"{"ok":true,"unchanged":true,"stamp":"thr-st-99","hostName":"Home","lsOnline":true,"scopeKey":"k1","coordinatorId":"c1","threadId":"thr-1","status":"running","liveState":{"runState":"RUN_STATE_RUNNING","isRunning":true,"currentStepTitle":"运行单测"}}"##
+            return (resp, Data(threadJson.utf8))
+        }
+        defer { StubURLProtocol.handlerBox.set(nil) }
+
+        let coordRes = try await client.fetchCoordinatorMessages(
+            host: host,
+            scopeKey: "k1",
+            coordinatorId: "c1",
+            limit: 80,
+            refresh: false,
+            sinceStamp: "coord-st-41"
+        )
+        XCTAssertEqual(coordRes.unchanged, true)
+        XCTAssertEqual(coordRes.stamp, "coord-st-42")
+        XCTAssertEqual(coordRes.liveState.isRunning, true)
+        XCTAssertEqual(coordRes.liveState.activeToolLabel, "read_file")
+        XCTAssertFalse(coordRes.hasSideThreadsField)
+        XCTAssertTrue(coordRes.hasLiveStateField)
+
+        let threadRes = try await client.fetchThreadMessages(
+            host: host,
+            scopeKey: "k1",
+            threadId: "thr-1",
+            limit: 80,
+            sinceStamp: "thr-st-98"
+        )
+        XCTAssertEqual(threadRes.unchanged, true)
+        XCTAssertEqual(threadRes.stamp, "thr-st-99")
+        XCTAssertEqual(threadRes.status, "running")
+        XCTAssertEqual(threadRes.liveState.currentStepTitle, "运行单测")
+        XCTAssertTrue(threadRes.hasLiveStateField)
+        XCTAssertTrue(threadRes.hasStatusField)
+
+        // 手动全量（sinceStamp: nil）不附带 sinceStamp 查询参数
+        _ = try await client.fetchCoordinatorMessages(
+            host: host,
+            scopeKey: "k1",
+            coordinatorId: "c1",
+            limit: 80,
+            refresh: true,
+            sinceStamp: nil
+        )
+
+        let urls = capturedURLs.get()
+        XCTAssertEqual(urls.count, 3)
+        let coordComps = try XCTUnwrap(URLComponents(url: urls[0], resolvingAgainstBaseURL: false))
+        XCTAssertEqual(coordComps.queryItems?.first(where: { $0.name == "sinceStamp" })?.value, "coord-st-41")
+        let threadComps = try XCTUnwrap(URLComponents(url: urls[1], resolvingAgainstBaseURL: false))
+        XCTAssertEqual(threadComps.queryItems?.first(where: { $0.name == "sinceStamp" })?.value, "thr-st-98")
+        let fullComps = try XCTUnwrap(URLComponents(url: urls[2], resolvingAgainstBaseURL: false))
+        XCTAssertNil(fullComps.queryItems?.first(where: { $0.name == "sinceStamp" }))
+        XCTAssertEqual(fullComps.queryItems?.first(where: { $0.name == "refresh" })?.value, "1")
+
+        // 兼容旧版服务端响应（无 unchanged / stamp 字段）
+        let legacyDecoded = try decoder.decode(
+            CoordinatorMessagesResponse.self,
+            from: Data(##"{"ok":true,"scopeKey":"k1","coordinatorId":"c1","projectName":"APT","lsOnline":true,"waitingForUserLocked":false,"liveState":{"runState":"RUN_STATE_IDLE","isRunning":false},"items":[]}"##.utf8)
+        )
+        XCTAssertNil(legacyDecoded.unchanged)
+        XCTAssertNil(legacyDecoded.stamp)
+    }
 }
 
 private final class NonHTTPResponseURLProtocol: URLProtocol {
