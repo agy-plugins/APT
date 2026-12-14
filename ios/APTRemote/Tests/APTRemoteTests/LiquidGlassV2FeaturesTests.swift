@@ -568,12 +568,13 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
         XCTAssertEqual(mime, "text/markdown; charset=utf-8")
     }
 
-    // MARK: - 8. 全量 6 套调色板 WCAG 2.1 AA >= 4.5:1 对比度自动化守卫 (R2 P1-4)
+    // MARK: - 8. 全量 6 套调色板 WCAG 2.1 AA >= 4.5:1 对比度自动化守卫 (R2 P1-4 / R3 P2-A)
 
     func testAllSixThemePalettesSatisfyWCAG21AAContrast() throws {
         for (name, palette) in APTThemePalette.allVerifiedPalettes {
             let backgrounds = [
                 ("canvas", palette.canvasHex),
+                ("shell", palette.shellHex),
                 ("card", palette.cardHex),
                 ("elevated", palette.elevatedHex),
             ]
@@ -599,6 +600,24 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
                         "WCAG AA contrast violation in \(name): \(fgName) (\(fgHex)) on \(bgName) (\(bgHex)) = \(ratio)"
                     )
                 }
+
+                let softBadges: [(String, String, Double)] = [
+                    ("accentSoft", palette.accentHex, palette.accentSoftAlpha),
+                    ("okSoft", palette.okHex, palette.okSoftAlpha),
+                    ("warnSoft", palette.warnHex, palette.warnSoftAlpha),
+                    ("dangerSoft", palette.dangerHex, palette.dangerSoftAlpha),
+                ]
+                for (badgeName, fgHex, alpha) in softBadges {
+                    let softRatio = try XCTUnwrap(
+                        APTContrastMath.blendedContrastRatio(foregroundHex: fgHex, over: bgHex, badgeAlpha: alpha),
+                        "Invalid soft badge hex pair in \(name): \(badgeName) on \(bgName)"
+                    )
+                    XCTAssertGreaterThanOrEqual(
+                        softRatio,
+                        4.5,
+                        "WCAG AA soft badge contrast violation in \(name): \(badgeName) (\(fgHex)@\(alpha)) on \(bgName) (\(bgHex)) = \(softRatio)"
+                    )
+                }
             }
 
             let ctaRatio = try XCTUnwrap(
@@ -611,6 +630,121 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
                 "WCAG AA CTA contrast violation in \(name): \(palette.accentForegroundHex) on \(palette.accentSolidHex) = \(ctaRatio)"
             )
         }
+    }
+
+    // MARK: - 9. AVAssetResourceLoader 弱代理零环释放、DI 配置继承与 200 OK 切片单测 (R3 P1-1 / P2-1)
+
+    func testAuthenticatedAVAssetResourceLoaderDeinitDIAnd200OKSlicing() throws {
+        // 1. 验证 WeakSessionDelegateProxy 彻底打破 ownedSession <-> loader 强引用环：
+        //    即使调用方未显式调用 invalidate()，loader 离开作用域即同步释放（deinit 收尾）
+        weak var weakLoader: AuthenticatedAVAssetResourceLoader?
+        var inheritedProtocolClass = false
+        autoreleasepool {
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.protocolClasses = [StreamBoundedURLProtocol.self]
+            let injectedSession = URLSession(configuration: cfg)
+
+            let loader = AuthenticatedAVAssetResourceLoader(
+                expectedOrigin: try XCTUnwrap(URL(string: "https://home.tailnet.ts.net")),
+                token: "aptr_weak_proxy_test_token_1234567890",
+                mimeTypeHint: "video/mp4",
+                fileExtensionHint: "mp4",
+                session: injectedSession
+            )
+            weakLoader = loader
+            XCTAssertNotNil(weakLoader)
+            inheritedProtocolClass = loader.usesProtocolClass(StreamBoundedURLProtocol.self)
+        }
+        XCTAssertTrue(inheritedProtocolClass, "传入自定义 session 时应复制其 configuration（含 protocolClasses）以保留 DI 可测性")
+        XCTAssertNil(weakLoader, "WeakSessionDelegateProxy 必须打破强引用环，保证 loader 离域即释放")
+
+        // 2. 验证 200 OK 全量回落（serverChunkOffset 从 0 起算）按 requestedOffset / requestedLength 精确切片
+        let skipHead = AuthenticatedAVAssetResourceLoader.computeByteSlice(
+            serverChunkOffset: 0,
+            chunkCount: 60,
+            requestedOffset: 100,
+            deliveredOffset: 0,
+            requestedLength: 50,
+            requestsAllToEnd: false
+        )
+        XCTAssertNil(skipHead.range)
+        XCTAssertEqual(skipHead.nextChunkOffset, 60)
+        XCTAssertEqual(skipHead.nextDeliveredOffset, 0)
+        XCTAssertFalse(skipHead.fulfilled)
+
+        let straddleBoth = AuthenticatedAVAssetResourceLoader.computeByteSlice(
+            serverChunkOffset: 60,
+            chunkCount: 140,
+            requestedOffset: 100,
+            deliveredOffset: skipHead.nextDeliveredOffset,
+            requestedLength: 50,
+            requestsAllToEnd: false
+        )
+        XCTAssertEqual(straddleBoth.range, 40..<90)
+        XCTAssertEqual(straddleBoth.nextChunkOffset, 200)
+        XCTAssertEqual(straddleBoth.nextDeliveredOffset, 150)
+        XCTAssertTrue(straddleBoth.fulfilled)
+
+        // 3. 验证多分片连续推进与尾包精确截断
+        let part1 = AuthenticatedAVAssetResourceLoader.computeByteSlice(
+            serverChunkOffset: 0,
+            chunkCount: 30,
+            requestedOffset: 25,
+            deliveredOffset: 0,
+            requestedLength: 40,
+            requestsAllToEnd: false
+        )
+        XCTAssertEqual(part1.range, 25..<30)
+        XCTAssertEqual(part1.nextDeliveredOffset, 30)
+        XCTAssertFalse(part1.fulfilled)
+
+        let part2 = AuthenticatedAVAssetResourceLoader.computeByteSlice(
+            serverChunkOffset: 30,
+            chunkCount: 25,
+            requestedOffset: 25,
+            deliveredOffset: part1.nextDeliveredOffset,
+            requestedLength: 40,
+            requestsAllToEnd: false
+        )
+        XCTAssertEqual(part2.range, 0..<25)
+        XCTAssertEqual(part2.nextDeliveredOffset, 55)
+        XCTAssertFalse(part2.fulfilled)
+
+        let part3 = AuthenticatedAVAssetResourceLoader.computeByteSlice(
+            serverChunkOffset: 55,
+            chunkCount: 45,
+            requestedOffset: 25,
+            deliveredOffset: part2.nextDeliveredOffset,
+            requestedLength: 40,
+            requestsAllToEnd: false
+        )
+        XCTAssertEqual(part3.range, 0..<10)
+        XCTAssertEqual(part3.nextDeliveredOffset, 65)
+        XCTAssertTrue(part3.fulfilled)
+
+        // 4. 验证 requestsAllToEnd 及 Int64 极大偏移防溢出
+        let allToEnd = AuthenticatedAVAssetResourceLoader.computeByteSlice(
+            serverChunkOffset: 100,
+            chunkCount: 50,
+            requestedOffset: 120,
+            deliveredOffset: 0,
+            requestedLength: 0,
+            requestsAllToEnd: true
+        )
+        XCTAssertEqual(allToEnd.range, 20..<50)
+        XCTAssertEqual(allToEnd.nextDeliveredOffset, 150)
+        XCTAssertFalse(allToEnd.fulfilled)
+
+        let overflowSafe = AuthenticatedAVAssetResourceLoader.computeByteSlice(
+            serverChunkOffset: 0,
+            chunkCount: 16,
+            requestedOffset: Int64.max - 4,
+            deliveredOffset: 0,
+            requestedLength: 100,
+            requestsAllToEnd: false
+        )
+        XCTAssertNil(overflowSafe.range)
+        XCTAssertFalse(overflowSafe.fulfilled)
     }
 }
 

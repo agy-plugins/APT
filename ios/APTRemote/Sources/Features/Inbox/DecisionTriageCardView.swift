@@ -313,8 +313,10 @@ public struct DecisionTriageCardView: View {
                     }
 
                     if decision.canSendToCoordinator {
-                        APTHairlineDivider()
-                            .padding(.vertical, 3)
+                        if !decision.options.isEmpty {
+                            APTHairlineDivider()
+                                .padding(.vertical, 3)
+                        }
 
                         let customEnabled = Self.isCustomReplyEnabled(for: decision)
                         Button {

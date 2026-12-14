@@ -208,6 +208,8 @@ public struct TranscriptRowView: View {
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 .fill(cat.pillBackground(isDark: theme.isDark))
                         )
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -239,6 +241,8 @@ public struct TranscriptRowView: View {
                             APTStatusPill("\(sec)s", tone: .neutral, isMonospaced: true)
                         }
                     }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
@@ -293,6 +297,8 @@ public struct TranscriptRowView: View {
                             .font(.system(size: 10))
                             .foregroundStyle(theme.textMuted)
                     }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 

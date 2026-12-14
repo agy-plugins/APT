@@ -350,10 +350,10 @@ public struct TaskDetailDossierView: View {
                                                 .frame(minHeight: 34)
                                                 .background(Capsule().fill(viewModel.canRunCoordinatorActions ? theme.accentSoft : theme.elevated))
                                                 .foregroundStyle(viewModel.canRunCoordinatorActions ? theme.accent : theme.textMuted)
-                                                .contentShape(Capsule())
+                                                .frame(minWidth: 44, minHeight: 44)
+                                                .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
-                                        .frame(minHeight: 44)
                                         .padding(.trailing, 10)
                                         .disabled(!viewModel.canRunCoordinatorActions)
                                     }

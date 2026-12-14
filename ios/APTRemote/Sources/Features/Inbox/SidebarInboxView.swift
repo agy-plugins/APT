@@ -272,8 +272,7 @@ public struct InboxView: View {
                     }
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
-                    .background(Capsule().fill(theme.card))
-                    .overlay(Capsule().strokeBorder(theme.border, lineWidth: 1))
+                    .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border, interactive: true)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -310,8 +309,7 @@ public struct InboxView: View {
                     }
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
-                    .background(Capsule().fill(theme.card))
-                    .overlay(Capsule().strokeBorder(theme.border, lineWidth: 1))
+                    .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border, interactive: true)
                     .contentShape(Capsule())
                 }
             }

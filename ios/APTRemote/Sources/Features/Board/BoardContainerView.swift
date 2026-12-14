@@ -249,10 +249,7 @@ public struct BoardContainerView: View {
                             reference: threadRef
                         )
                     },
-                    onOpenWebURL: { url in
-                        inspectorStreamingResource = nil
-                        router.openExternalWebURL(url)
-                    }
+                    onOpenWebURL: nil
                 )
             }
         }

@@ -765,11 +765,13 @@ private final class BoundedStreamTransferBox: NSObject, URLSessionDataDelegate, 
             isCancelledBeforeStart = true
             let t = self.task
             let s = self.streamSession
-            if t == nil, let cont = self.continuation, !self.isFinished {
+            self.task = nil
+            self.streamSession = nil
+            if !self.isFinished, let cont = self.continuation {
                 self.isFinished = true
                 self.continuation = nil
                 self.accumulatedData.removeAll(keepingCapacity: false)
-                return (nil, s, cont)
+                return (t, s, cont)
             }
             return (t, s, nil)
         }

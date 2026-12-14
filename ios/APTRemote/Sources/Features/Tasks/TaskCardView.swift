@@ -129,10 +129,10 @@ public struct TaskCardView: View {
                                 .frame(minHeight: 36)
                                 .background(Capsule().fill(item.lsOnline ? theme.accentSoft : theme.elevated))
                                 .foregroundStyle(item.lsOnline ? theme.accent : theme.textMuted)
-                                .contentShape(Capsule())
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .frame(minHeight: 44)
                         .disabled(!item.lsOnline)
                     }
                 }

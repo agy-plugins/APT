@@ -514,12 +514,12 @@ private struct MarkdownRichTextView: UIViewRepresentable {
             _ textView: UITextView,
             menuConfigurationFor textItem: UITextItem,
             defaultMenu: UIMenu
-        ) -> UITextView.MenuConfiguration? {
+        ) -> UITextItem.MenuConfiguration? {
             if let url = extractLinkURL(from: textItem, in: textView),
                url.scheme?.lowercased() == "apt-inline" {
                 return nil
             }
-            return UITextView.MenuConfiguration(menu: defaultMenu)
+            return UITextItem.MenuConfiguration(menu: defaultMenu)
         }
 
         func textView(
@@ -690,12 +690,15 @@ private struct MarkdownTableView: View {
                     .background(rowIdx % 2 == 1 ? theme.elevated.opacity(0.35) : theme.card)
                 }
             }
+            .background(theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(theme.border, lineWidth: 1)
+            )
+            .padding(0.5)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(theme.border, lineWidth: 1)
-        )
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
 
     private func frameAlignment(_ col: Int) -> Alignment {

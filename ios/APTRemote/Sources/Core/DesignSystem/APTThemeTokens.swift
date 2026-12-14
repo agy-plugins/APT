@@ -70,12 +70,16 @@ public struct APTThemePalette: Sendable, Equatable {
     public let accentSolid: Color
     public let accentForeground: Color
     public let accentSoft: Color
+    public let accentSoftAlpha: Double
     public let ok: Color
     public let okSoft: Color
+    public let okSoftAlpha: Double
     public let warn: Color
     public let warnSoft: Color
+    public let warnSoftAlpha: Double
     public let danger: Color
     public let dangerSoft: Color
+    public let dangerSoftAlpha: Double
 
     public var colorScheme: ColorScheme {
         isDark ? .dark : .light
@@ -118,12 +122,12 @@ public struct APTThemePalette: Sendable, Equatable {
                 textSecondaryHex: "#A1A1AA",
                 textMutedHex: "#8E8E98",
                 borderCss: "rgba(255,255,255,0.085)",
-                accentHex: "#818CF8",
+                accentHex: "#93A2FA",
                 accentSolidHex: "#4F46E5",
                 accentForegroundHex: "#FFFFFF",
                 okHex: "#34D399",
                 warnHex: "#F59E0B",
-                dangerHex: "#F87171",
+                dangerHex: "#FB8686",
                 canvas: Color(hex: 0x16161A),
                 shell: Color(hex: 0x111114),
                 card: Color(hex: 0x1E1E23),
@@ -133,16 +137,20 @@ public struct APTThemePalette: Sendable, Equatable {
                 textPrimary: Color(hex: 0xECEEF4),
                 textSecondary: Color(hex: 0xA1A1AA),
                 textMuted: Color(hex: 0x8E8E98),
-                accent: Color(hex: 0x818CF8),
+                accent: Color(hex: 0x93A2FA),
                 accentSolid: Color(hex: 0x4F46E5),
                 accentForeground: Color(hex: 0xFFFFFF),
-                accentSoft: Color(hex: 0x818CF8).opacity(0.15),
+                accentSoft: Color(hex: 0x93A2FA).opacity(0.14),
+                accentSoftAlpha: 0.14,
                 ok: Color(hex: 0x34D399),
                 okSoft: Color(hex: 0x34D399).opacity(0.15),
+                okSoftAlpha: 0.15,
                 warn: Color(hex: 0xF59E0B),
                 warnSoft: Color(hex: 0xF59E0B).opacity(0.15),
-                danger: Color(hex: 0xF87171),
-                dangerSoft: Color(hex: 0xF87171).opacity(0.15)
+                warnSoftAlpha: 0.15,
+                danger: Color(hex: 0xFB8686),
+                dangerSoft: Color(hex: 0xFB8686).opacity(0.14),
+                dangerSoftAlpha: 0.14
             )
         case .t3Light:
             return APTThemePalette(
@@ -159,7 +167,7 @@ public struct APTThemePalette: Sendable, Equatable {
                 accentHex: "#4338CA",
                 accentSolidHex: "#4338CA",
                 accentForegroundHex: "#FFFFFF",
-                okHex: "#047857",
+                okHex: "#065F46",
                 warnHex: "#9E4706",
                 dangerHex: "#B91C1C",
                 canvas: Color(hex: 0xFFFFFF),
@@ -175,12 +183,16 @@ public struct APTThemePalette: Sendable, Equatable {
                 accentSolid: Color(hex: 0x4338CA),
                 accentForeground: Color(hex: 0xFFFFFF),
                 accentSoft: Color(hex: 0x4338CA).opacity(0.11),
-                ok: Color(hex: 0x047857),
-                okSoft: Color(hex: 0x047857).opacity(0.12),
+                accentSoftAlpha: 0.11,
+                ok: Color(hex: 0x065F46),
+                okSoft: Color(hex: 0x065F46).opacity(0.10),
+                okSoftAlpha: 0.10,
                 warn: Color(hex: 0x9E4706),
                 warnSoft: Color(hex: 0x9E4706).opacity(0.12),
+                warnSoftAlpha: 0.12,
                 danger: Color(hex: 0xB91C1C),
-                dangerSoft: Color(hex: 0xB91C1C).opacity(0.11)
+                dangerSoft: Color(hex: 0xB91C1C).opacity(0.11),
+                dangerSoftAlpha: 0.11
             )
         case .t3Grove:
             return APTThemePalette(
@@ -199,7 +211,7 @@ public struct APTThemePalette: Sendable, Equatable {
                 accentForegroundHex: "#081C15",
                 okHex: "#34D399",
                 warnHex: "#FBBF24",
-                dangerHex: "#F87171",
+                dangerHex: "#FC8B8B",
                 canvas: Color(hex: 0x131C18),
                 shell: Color(hex: 0x0F1613),
                 card: Color(hex: 0x1A2520),
@@ -213,12 +225,16 @@ public struct APTThemePalette: Sendable, Equatable {
                 accentSolid: Color(hex: 0x10B981),
                 accentForeground: Color(hex: 0x081C15),
                 accentSoft: Color(hex: 0x34D399).opacity(0.15),
+                accentSoftAlpha: 0.15,
                 ok: Color(hex: 0x34D399),
                 okSoft: Color(hex: 0x34D399).opacity(0.16),
+                okSoftAlpha: 0.16,
                 warn: Color(hex: 0xFBBF24),
                 warnSoft: Color(hex: 0xFBBF24).opacity(0.15),
-                danger: Color(hex: 0xF87171),
-                dangerSoft: Color(hex: 0xF87171).opacity(0.15)
+                warnSoftAlpha: 0.15,
+                danger: Color(hex: 0xFC8B8B),
+                dangerSoft: Color(hex: 0xFC8B8B).opacity(0.14),
+                dangerSoftAlpha: 0.14
             )
         case .aptSky:
             return APTThemePalette(
@@ -235,7 +251,7 @@ public struct APTThemePalette: Sendable, Equatable {
                 accentHex: "#8AB4F8",
                 accentSolidHex: "#2563EB",
                 accentForegroundHex: "#FFFFFF",
-                okHex: "#7AAE66",
+                okHex: "#85BA71",
                 warnHex: "#F59E0B",
                 dangerHex: "#F28B82",
                 canvas: Color(hex: 0x131416),
@@ -251,12 +267,16 @@ public struct APTThemePalette: Sendable, Equatable {
                 accentSolid: Color(hex: 0x2563EB),
                 accentForeground: Color(hex: 0xFFFFFF),
                 accentSoft: Color(hex: 0x8AB4F8).opacity(0.15),
-                ok: Color(hex: 0x7AAE66),
-                okSoft: Color(hex: 0x7AAE66).opacity(0.16),
+                accentSoftAlpha: 0.15,
+                ok: Color(hex: 0x85BA71),
+                okSoft: Color(hex: 0x85BA71).opacity(0.15),
+                okSoftAlpha: 0.15,
                 warn: Color(hex: 0xF59E0B),
                 warnSoft: Color(hex: 0xF59E0B).opacity(0.15),
+                warnSoftAlpha: 0.15,
                 danger: Color(hex: 0xF28B82),
-                dangerSoft: Color(hex: 0xF28B82).opacity(0.15)
+                dangerSoft: Color(hex: 0xF28B82).opacity(0.15),
+                dangerSoftAlpha: 0.15
             )
         }
     }
@@ -286,7 +306,7 @@ public struct APTThemePalette: Sendable, Equatable {
         accentHex: "#1D4ED8",
         accentSolidHex: "#2563EB",
         accentForegroundHex: "#FFFFFF",
-        okHex: "#15803D",
+        okHex: "#166534",
         warnHex: "#9E4706",
         dangerHex: "#B91C1C",
         canvas: Color(hex: 0xF8F9FB),
@@ -302,12 +322,16 @@ public struct APTThemePalette: Sendable, Equatable {
         accentSolid: Color(hex: 0x2563EB),
         accentForeground: Color(hex: 0xFFFFFF),
         accentSoft: Color(hex: 0x1D4ED8).opacity(0.10),
-        ok: Color(hex: 0x15803D),
-        okSoft: Color(hex: 0x15803D).opacity(0.12),
+        accentSoftAlpha: 0.10,
+        ok: Color(hex: 0x166534),
+        okSoft: Color(hex: 0x166534).opacity(0.10),
+        okSoftAlpha: 0.10,
         warn: Color(hex: 0x9E4706),
-        warnSoft: Color(hex: 0xF59E0B).opacity(0.13),
+        warnSoft: Color(hex: 0x9E4706).opacity(0.11),
+        warnSoftAlpha: 0.11,
         danger: Color(hex: 0xB91C1C),
-        dangerSoft: Color(hex: 0xB91C1C).opacity(0.11)
+        dangerSoft: Color(hex: 0xB91C1C).opacity(0.11),
+        dangerSoftAlpha: 0.11
     )
 
     private static let adaptiveDark = APTThemePalette(
@@ -340,24 +364,39 @@ public struct APTThemePalette: Sendable, Equatable {
         accentSolid: Color(hex: 0x2563EB),
         accentForeground: Color(hex: 0xFFFFFF),
         accentSoft: Color(hex: 0x60A5FA).opacity(0.15),
+        accentSoftAlpha: 0.15,
         ok: Color(hex: 0x4ADE80),
         okSoft: Color(hex: 0x4ADE80).opacity(0.14),
+        okSoftAlpha: 0.14,
         warn: Color(hex: 0xFBBF24),
         warnSoft: Color(hex: 0xFBBF24).opacity(0.14),
+        warnSoftAlpha: 0.14,
         danger: Color(hex: 0xF87171),
-        dangerSoft: Color(hex: 0xF87171).opacity(0.14)
+        dangerSoft: Color(hex: 0xF87171).opacity(0.14),
+        dangerSoftAlpha: 0.14
     )
 }
 
 public enum APTContrastMath {
-    public static func relativeLuminance(hex: String) -> Double? {
+    private static func srgbChannels(hex: String) -> (r: Double, g: Double, b: Double)? {
         let clean = hex.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
         guard clean.count == 6, let value = UInt32(clean, radix: 16) else { return nil }
-        func channel(_ shift: UInt32) -> Double {
-            let srgb = Double((value >> shift) & 0xFF) / 255.0
-            return srgb <= 0.04045 ? (srgb / 12.92) : pow((srgb + 0.055) / 1.055, 2.4)
+        let r = Double((value >> 16) & 0xFF) / 255.0
+        let g = Double((value >> 8) & 0xFF) / 255.0
+        let b = Double(value & 0xFF) / 255.0
+        return (r, g, b)
+    }
+
+    private static func relativeLuminance(r: Double, g: Double, b: Double) -> Double {
+        func linearize(_ srgb: Double) -> Double {
+            srgb <= 0.04045 ? (srgb / 12.92) : pow((srgb + 0.055) / 1.055, 2.4)
         }
-        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+    }
+
+    public static func relativeLuminance(hex: String) -> Double? {
+        guard let c = srgbChannels(hex: hex) else { return nil }
+        return relativeLuminance(r: c.r, g: c.g, b: c.b)
     }
 
     public static func contrastRatio(hexA: String, hexB: String) -> Double? {
@@ -367,6 +406,26 @@ public enum APTContrastMath {
         }
         let lighter = max(lumA, lumB)
         let darker = min(lumA, lumB)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
+
+    public static func blendedContrastRatio(
+        foregroundHex: String,
+        over backgroundHex: String,
+        badgeAlpha: Double
+    ) -> Double? {
+        guard let fg = srgbChannels(hex: foregroundHex),
+              let bg = srgbChannels(hex: backgroundHex) else {
+            return nil
+        }
+        let a = min(1.0, max(0.0, badgeAlpha))
+        let blendedR = fg.r * a + bg.r * (1.0 - a)
+        let blendedG = fg.g * a + bg.g * (1.0 - a)
+        let blendedB = fg.b * a + bg.b * (1.0 - a)
+        let fgLum = relativeLuminance(r: fg.r, g: fg.g, b: fg.b)
+        let bgLum = relativeLuminance(r: blendedR, g: blendedG, b: blendedB)
+        let lighter = max(fgLum, bgLum)
+        let darker = min(fgLum, bgLum)
         return (lighter + 0.05) / (darker + 0.05)
     }
 }

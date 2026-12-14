@@ -375,12 +375,10 @@ public struct CoordinatorChatView: View {
                             .font(.system(size: 12.5, weight: .semibold))
                             .padding(.horizontal, 12)
                             .frame(minHeight: 44)
-                            .contentShape(RoundedRectangle(cornerRadius: 9))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(theme.elevated))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(theme.border, lineWidth: 1))
+                            .background(RoundedRectangle(cornerRadius: 9).fill(theme.elevated))
+                            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(theme.border, lineWidth: 1))
                             .foregroundStyle(theme.textPrimary)
+                            .contentShape(RoundedRectangle(cornerRadius: 9))
                     }
                     .buttonStyle(.plain)
                 }

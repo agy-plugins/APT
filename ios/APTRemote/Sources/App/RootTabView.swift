@@ -104,10 +104,7 @@ public struct RootTabView: View {
                                 reference: threadRef
                             )
                         },
-                        onOpenWebURL: { url in
-                            router.activeStreamingResource = nil
-                            router.openExternalWebURL(url)
-                        }
+                        onOpenWebURL: nil
                     )
                 }
             }

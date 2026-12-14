@@ -59,10 +59,12 @@ public struct AdvanceTodoSheet: View {
                                     } label: {
                                         Text(cmd.displayName)
                                             .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
+                                            .padding(.horizontal, 11)
+                                            .frame(minHeight: 34)
                                             .background(Capsule().fill(isSelected ? theme.accentSolid : theme.elevated))
                                             .foregroundStyle(isSelected ? theme.accentForeground : theme.textPrimary)
+                                            .frame(minHeight: 44)
+                                            .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
                                 }

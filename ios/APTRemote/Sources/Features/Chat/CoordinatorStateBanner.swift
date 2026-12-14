@@ -49,13 +49,18 @@ public struct CoordinatorStateBanner: View {
                         }
 
                         HStack(spacing: 10) {
-                            Button("查看详情", action: onShowWaitingDetail)
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(RoundedRectangle(cornerRadius: 9).fill(theme.elevated))
-                                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(theme.border, lineWidth: 1))
-                                .foregroundStyle(theme.textPrimary)
+                            Button(action: onShowWaitingDetail) {
+                                Text("查看详情")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 36)
+                                    .background(RoundedRectangle(cornerRadius: 9).fill(theme.elevated))
+                                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(theme.border, lineWidth: 1))
+                                    .foregroundStyle(theme.textPrimary)
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
 
                             if isControlRole && lsOnline {
                                 Button(role: .destructive, action: onEmergencyCancel) {
@@ -67,11 +72,14 @@ public struct CoordinatorStateBanner: View {
                                     }
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
+                                    .frame(minHeight: 36)
                                     .background(RoundedRectangle(cornerRadius: 9).fill(theme.dangerSoft))
                                     .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(theme.danger.opacity(0.45), lineWidth: 1))
                                     .foregroundStyle(theme.danger)
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
                                 .disabled(isCanceling)
                             }
 

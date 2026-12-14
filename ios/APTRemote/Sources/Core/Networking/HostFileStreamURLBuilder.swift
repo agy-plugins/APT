@@ -135,7 +135,7 @@ public enum HostFileStreamURLBuilder {
     }
 }
 
-public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDelegate, URLSessionTaskDelegate, @unchecked Sendable {
+public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     public let callbackQueue = DispatchQueue(label: "dev.apt.remote.avloader", qos: .userInitiated)
 
     private let expectedOrigin: URL
@@ -144,10 +144,10 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
     private let fileExtensionHint: String
     private let onError: (@Sendable (APTRemoteError) -> Void)?
     private let delegateQueue: OperationQueue
-    private let customSession: URLSession?
+    private var delegateProxy: WeakSessionDelegateProxy?
     private var ownedSession: URLSession?
 
-    private struct LoadingContext {
+    private struct LoadingContext: @unchecked Sendable {
         let loadingRequest: AVAssetResourceLoadingRequest
         var task: URLSessionDataTask
         var serverOffset: Int64 = 0
@@ -163,6 +163,10 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
     private var taskIdByRequestKey: [ObjectIdentifier: Int] = [:]
     private var isInvalidated = false
 
+    internal func usesProtocolClass(_ protocolClass: AnyClass) -> Bool {
+        (ownedSession?.configuration.protocolClasses ?? []).contains { $0 == protocolClass }
+    }
+
     public init(
         expectedOrigin: URL,
         token: String,
@@ -176,7 +180,6 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
         self.mimeTypeHint = mimeTypeHint
         self.fileExtensionHint = fileExtensionHint
         self.onError = onError
-        self.customSession = session
 
         let opQueue = OperationQueue()
         opQueue.name = "dev.apt.remote.avloader.net"
@@ -185,7 +188,10 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
         self.delegateQueue = opQueue
         super.init()
 
-        if session == nil {
+        let effectiveConfig: URLSessionConfiguration
+        if let copied = session?.configuration.copy() as? URLSessionConfiguration {
+            effectiveConfig = copied
+        } else {
             let config = URLSessionConfiguration.ephemeral
             config.httpShouldSetCookies = false
             config.httpCookieAcceptPolicy = .never
@@ -193,29 +199,33 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
             config.urlCache = nil
             config.timeoutIntervalForRequest = 30
             config.timeoutIntervalForResource = 600
-            self.ownedSession = URLSession(configuration: config, delegate: self, delegateQueue: opQueue)
+            effectiveConfig = config
         }
+
+        let proxy = WeakSessionDelegateProxy(target: self)
+        self.delegateProxy = proxy
+        self.ownedSession = URLSession(configuration: effectiveConfig, delegate: proxy, delegateQueue: opQueue)
     }
 
     deinit {
-        let tasksToCancel = lock.withLock { () -> [URLSessionDataTask] in
+        delegateProxy?.target = nil
+        let (tasksToCancel, sessionToClose) = lock.withLock { () -> ([URLSessionDataTask], URLSession?) in
             isInvalidated = true
             let list = contextsByTaskId.values.map(\.task)
             contextsByTaskId.removeAll()
             taskIdByRequestKey.removeAll()
-            return list
+            let s = ownedSession
+            ownedSession = nil
+            return (list, s)
         }
         for t in tasksToCancel {
             t.cancel()
         }
-        ownedSession?.invalidateAndCancel()
-    }
-
-    private var activeSession: URLSession {
-        customSession ?? ownedSession ?? URLSession.shared
+        sessionToClose?.invalidateAndCancel()
     }
 
     public func invalidate() {
+        delegateProxy?.target = nil
         let (contextsToClose, sessionToClose) = lock.withLock { () -> ([LoadingContext], URLSession?) in
             isInvalidated = true
             let list = Array(contextsByTaskId.values)
@@ -279,7 +289,7 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
 
         let key = ObjectIdentifier(loadingRequest)
         let startedTask: URLSessionDataTask? = lock.withLock {
-            guard !isInvalidated else { return nil }
+            guard !isInvalidated, let activeSession = ownedSession else { return nil }
             let dataTask = activeSession.dataTask(with: urlRequest)
             let ctx = LoadingContext(
                 loadingRequest: loadingRequest,
@@ -427,32 +437,23 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
             return
         }
 
-        let chunkStart = current.serverOffset
-        let chunkEnd = chunkStart + Int64(data.count)
-        current.serverOffset = chunkEnd
+        let slice = Self.computeByteSlice(
+            serverChunkOffset: current.serverOffset,
+            chunkCount: data.count,
+            requestedOffset: dataReq.requestedOffset,
+            deliveredOffset: current.deliveredOffset,
+            requestedLength: Int64(dataReq.requestedLength),
+            requestsAllToEnd: dataReq.requestsAllDataToEndOfResource
+        )
+        current.serverOffset = slice.nextChunkOffset
 
-        let requestedStart = max(0, dataReq.requestedOffset)
-        let desiredStart = max(requestedStart, current.deliveredOffset)
-        let requestedEnd: Int64
-        if dataReq.requestsAllDataToEndOfResource {
-            requestedEnd = Int64.max
-        } else {
-            requestedEnd = requestedStart + max(0, Int64(dataReq.requestedLength))
+        if let range = slice.range, range.upperBound <= data.count {
+            let sub = data.subdata(in: range)
+            dataReq.respond(with: sub)
+            current.deliveredOffset = slice.nextDeliveredOffset
         }
 
-        if desiredStart < chunkEnd && desiredStart < requestedEnd {
-            let sliceStartOffset = max(0, Int(desiredStart - chunkStart))
-            let sliceEndLimit = min(chunkEnd, requestedEnd)
-            let sliceEndOffset = min(data.count, Int(sliceEndLimit - chunkStart))
-            if sliceEndOffset > sliceStartOffset {
-                let sub = data.subdata(in: sliceStartOffset..<sliceEndOffset)
-                dataReq.respond(with: sub)
-                current.deliveredOffset = chunkStart + Int64(sliceEndOffset)
-            }
-        }
-
-        let fulfilledTarget = !dataReq.requestsAllDataToEndOfResource && current.deliveredOffset >= requestedEnd
-        if fulfilledTarget {
+        if slice.fulfilled {
             removeContext(taskId: dataTask.taskIdentifier, loadingRequest: lr)
             if !lr.isCancelled && !lr.isFinished {
                 lr.finishLoading()
@@ -571,5 +572,119 @@ public final class AuthenticatedAVAssetResourceLoader: NSObject, AVAssetResource
         default:
             return .serverError(statusCode: statusCode, code: "http_\(statusCode)", message: HTTPURLResponse.localizedString(forStatusCode: statusCode), envelope: nil)
         }
+    }
+
+    public struct ByteSliceResult: Sendable, Equatable {
+        public let range: Range<Int>?
+        public let nextChunkOffset: Int64
+        public let nextDeliveredOffset: Int64
+        public let fulfilled: Bool
+    }
+
+    /// 计算将服务端响应分片映射到 `AVAssetResourceLoadingDataRequest` 请求区间的精确字节子范围。
+    /// 当服务端忽略 `Range` 回退 `200 OK`（从 0 起算）时，可准确跳过前序无关字节并截断超长尾部。
+    public static func computeByteSlice(
+        serverChunkOffset: Int64,
+        chunkCount: Int,
+        requestedOffset: Int64,
+        deliveredOffset: Int64,
+        requestedLength: Int64,
+        requestsAllToEnd: Bool
+    ) -> ByteSliceResult {
+        let safeCount = max(0, chunkCount)
+        let chunkStart = max(0, serverChunkOffset)
+        let chunkEnd = chunkStart + Int64(safeCount)
+
+        let requestedStart = max(0, requestedOffset)
+        let desiredStart = max(requestedStart, deliveredOffset)
+        let requestedEnd: Int64
+        if requestsAllToEnd {
+            requestedEnd = Int64.max
+        } else {
+            let safeLen = max(0, requestedLength)
+            let (sum, overflow) = requestedStart.addingReportingOverflow(safeLen)
+            requestedEnd = overflow ? Int64.max : sum
+        }
+
+        var sliceRange: Range<Int>? = nil
+        var nextDelivered = deliveredOffset
+
+        if safeCount > 0 && desiredStart < chunkEnd && desiredStart < requestedEnd {
+            let rawStartDelta = desiredStart - chunkStart
+            let sliceStartOffset = max(0, Int(min(Int64(safeCount), rawStartDelta)))
+            let sliceEndLimit = min(chunkEnd, requestedEnd)
+            let rawEndDelta = sliceEndLimit - chunkStart
+            let sliceEndOffset = Int(min(Int64(safeCount), max(0, rawEndDelta)))
+            if sliceEndOffset > sliceStartOffset {
+                sliceRange = sliceStartOffset..<sliceEndOffset
+                nextDelivered = chunkStart + Int64(sliceEndOffset)
+            }
+        }
+
+        let fulfilled = !requestsAllToEnd && (max(0, requestedLength) == 0 || nextDelivered >= requestedEnd)
+        return ByteSliceResult(
+            range: sliceRange,
+            nextChunkOffset: chunkEnd,
+            nextDeliveredOffset: nextDelivered,
+            fulfilled: fulfilled
+        )
+    }
+}
+
+private final class WeakSessionDelegateProxy: NSObject, URLSessionDataDelegate, URLSessionTaskDelegate, @unchecked Sendable {
+    private let targetLock = NSLock()
+    private weak var _target: AuthenticatedAVAssetResourceLoader?
+
+    var target: AuthenticatedAVAssetResourceLoader? {
+        get { targetLock.withLock { _target } }
+        set { targetLock.withLock { _target = newValue } }
+    }
+
+    init(target: AuthenticatedAVAssetResourceLoader) {
+        self._target = target
+        super.init()
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        if let loader = target {
+            loader.urlSession(session, task: task, willPerformHTTPRedirection: response, newRequest: request, completionHandler: completionHandler)
+        } else {
+            completionHandler(nil)
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        if let loader = target {
+            loader.urlSession(session, dataTask: dataTask, didReceive: response, completionHandler: completionHandler)
+        } else {
+            completionHandler(.cancel)
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive data: Data
+    ) {
+        target?.urlSession(session, dataTask: dataTask, didReceive: data)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        target?.urlSession(session, task: task, didCompleteWithError: error)
     }
 }
