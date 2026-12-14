@@ -608,6 +608,8 @@ public final class MultiHostStore {
                     return .success(summary: sum, decisions: decs, tasks: tks, latencyMs: max(1, latencyMs))
                 } catch is CancellationError {
                     return .cancelled
+                } catch let urlError as URLError where urlError.code == .cancelled {
+                    return .cancelled
                 } catch let err as APTRemoteError {
                     return Task.isCancelled ? .cancelled : .failure(err)
                 } catch {

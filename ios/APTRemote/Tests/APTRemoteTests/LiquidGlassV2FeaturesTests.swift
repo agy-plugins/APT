@@ -426,21 +426,37 @@ final class LiquidGlassV2FeaturesTests: XCTestCase {
             + String(repeating: "[c ", count: 1_500)
             + String(repeating: "`d ", count: 1_500)
         let mixedItalicAndBold = String(repeating: "*item ", count: 2_000) + "**结论**"
-        let mixedUnclosedLinks = String(repeating: "[tag](", count: 2_000) + "`orphan"
-        let mixedUnclosedGroups = String(repeating: "(**a ", count: 2_000) + "z** `tail"
-        let mixedLeadingGroupChain = "(**a " + String(repeating: "**b ", count: 2_000) + "__foo__bar__ z** `tail"
+        let mixedUnclosedLinks = String(repeating: "[tag](", count: 5_000) + " (note)"
+        let mixedUnclosedLinksBeforeValid = String(repeating: "[tag](", count: 5_000) + "[ok](https://example.com)"
+        let mixedOuterItalicAndLinks = "*x " + String(repeating: "[tag](", count: 5_000)
+        let mixedOuterBoldAndLinks = "**x " + String(repeating: "[tag](", count: 5_000)
+        let mixedBoldWithTripleStarTail = String(repeating: "**b ", count: 5_000) + "***x z**"
+        let mixedQuadStarChain = String(repeating: "****a ", count: 5_000)
         let parseStart = Date()
         let parsedStress = MarkdownBlockParser.parseInlines(unclosedInput)
         let parsedMixedItalic = MarkdownBlockParser.parseInlines(mixedItalicAndBold)
         let parsedMixedLinks = MarkdownBlockParser.parseInlines(mixedUnclosedLinks)
-        let parsedMixedGroups = MarkdownBlockParser.parseInlines(mixedUnclosedGroups)
-        let parsedMixedChain = MarkdownBlockParser.parseInlines(mixedLeadingGroupChain)
-        XCTAssertLessThan(Date().timeIntervalSince(parseStart), 1.5)
+        let parsedMixedLinksValid = MarkdownBlockParser.parseInlines(mixedUnclosedLinksBeforeValid)
+        let parsedOuterItalicLinks = MarkdownBlockParser.parseInlines(mixedOuterItalicAndLinks)
+        let parsedOuterBoldLinks = MarkdownBlockParser.parseInlines(mixedOuterBoldAndLinks)
+        let parsedTripleTail = MarkdownBlockParser.parseInlines(mixedBoldWithTripleStarTail)
+        let parsedQuadChain = MarkdownBlockParser.parseInlines(mixedQuadStarChain)
+        XCTAssertLessThan(Date().timeIntervalSince(parseStart), 2.0)
         XCTAssertFalse(parsedStress.isEmpty)
         XCTAssertTrue(parsedMixedItalic.contains(.bold([.text("结论")])))
         XCTAssertFalse(parsedMixedLinks.isEmpty)
-        XCTAssertFalse(parsedMixedGroups.isEmpty)
-        XCTAssertFalse(parsedMixedChain.isEmpty)
+        XCTAssertTrue(parsedMixedLinksValid.contains(.link(label: "ok", url: "https://example.com")))
+        XCTAssertFalse(parsedOuterItalicLinks.isEmpty)
+        XCTAssertFalse(parsedOuterBoldLinks.isEmpty)
+        XCTAssertFalse(parsedTripleTail.isEmpty)
+        XCTAssertFalse(parsedQuadChain.isEmpty)
+
+        // 精确 AST 产物校验：括号前导内嵌加粗不得提前误截断外层加粗 (thr-1043 P2-2 / thr-1044 P2-1)
+        let nestedParenBold = MarkdownBlockParser.parseInlines("**外 (**内**) 尾**")
+        XCTAssertEqual(
+            nestedParenBold,
+            [.bold([.text("外 ("), .bold([.text("内")]), .text(") 尾")])]
+        )
     }
 
     // MARK: - 4. 附件校验、压缩与幂等哈希 + 线程直连 404 优雅降级
