@@ -302,6 +302,9 @@ private struct HostFileStreamDetailView: View {
         errorMessage = nil
         defer { isLoading = false }
 
+        let startedAt = ContinuousClock.now
+        let categoryTag = category.rawValue
+
         do {
             let maxBytes = category == .pdf ? 32 * 1024 * 1024 : 24 * 1024 * 1024
             let (data, _) = try await store.client.fetchStreamFileData(
@@ -310,6 +313,23 @@ private struct HostFileStreamDetailView: View {
                 uri: request.uri,
                 maxBytes: maxBytes
             )
+            let elapsed = startedAt.duration(to: .now)
+            let durationMs = max(0, Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000))
+            // 严禁记录 uri、displayName 或 scopeKey 原文，仅记录脱敏类型与耗时
+            ClientDiagnosticsStore.shared.record(
+                level: .info,
+                category: .stream,
+                event: "file_stream_loaded",
+                routeTemplate: "/_r/api/v1/files/stream",
+                method: "GET",
+                httpStatus: 200,
+                durationMs: durationMs,
+                hostOrigin: host.origin,
+                meta: [
+                    "fileCategory": .string(categoryTag),
+                    "bytes": .int(data.count),
+                ]
+            )
             shareFileURL = writeTempPreviewFile(data: data, name: request.displayName)
 
             switch category {
@@ -317,6 +337,15 @@ private struct HostFileStreamDetailView: View {
                 if let img = UIImage(data: data) {
                     self.loadedImage = img
                 } else {
+                    ClientDiagnosticsStore.shared.record(
+                        level: .warn,
+                        category: .stream,
+                        event: "file_stream_image_decode_failed",
+                        routeTemplate: "/_r/api/v1/files/stream",
+                        errorCode: "image_decode_failed",
+                        hostOrigin: host.origin,
+                        meta: ["fileCategory": .string(categoryTag), "bytes": .int(data.count)]
+                    )
                     self.errorMessage = "无法解码图片数据（格式不受支持或文件为空）。"
                 }
             case .pdf:
@@ -338,7 +367,10 @@ private struct HostFileStreamDetailView: View {
                     self.quickLookURL = tempURL
                 }
             }
+        } catch is CancellationError {
+            return
         } catch let err as APTRemoteError {
+            // 传输层 fetchStreamFileData 已单层记录失败原因，避免双写重复刷爆缓冲
             self.errorMessage = err.friendlyV2FeatureMessage(featureName: "实时文件串流", apiRevision: host.apiRevision)
         } catch {
             self.errorMessage = error.localizedDescription

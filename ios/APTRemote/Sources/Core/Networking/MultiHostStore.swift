@@ -95,6 +95,7 @@ public final class MultiHostStore {
     public let tokenVault: TokenVaultProtocol
     public let cacheStore: NonSensitiveSWRStore
     public let idempotencyManager: IdempotencyKeyManager
+    private let diagnosticsStore: ClientDiagnosticsStore
     private let perHostTimeout: Duration
     private let userDefaults: UserDefaults
 
@@ -109,7 +110,8 @@ public final class MultiHostStore {
         cacheStore: NonSensitiveSWRStore = NonSensitiveSWRStore(),
         idempotencyManager: IdempotencyKeyManager = IdempotencyKeyManager(),
         perHostTimeout: Duration = .seconds(10),
-        userDefaults: UserDefaults = .standard
+        userDefaults: UserDefaults = .standard,
+        diagnosticsStore: ClientDiagnosticsStore = .shared
     ) {
         self.client = client
         self.tokenVault = tokenVault
@@ -117,6 +119,7 @@ public final class MultiHostStore {
         self.idempotencyManager = idempotencyManager
         self.perHostTimeout = perHostTimeout
         self.userDefaults = userDefaults
+        self.diagnosticsStore = diagnosticsStore
         self.showAllHostsSummary = userDefaults.bool(forKey: Self.showAllHostsStorageKey)
         if let rawId = userDefaults.string(forKey: Self.activeHostStorageKey),
            let parsed = UUID(uuidString: rawId) {
@@ -295,6 +298,30 @@ public final class MultiHostStore {
         consecutiveFailureCountByHostId[hostId] ?? 0
     }
 
+    public func makeDiagnosticHostSummary(for host: HostProfile) -> DiagnosticHostSummary {
+        let snap = snapshotsByHostId[host.id]
+        let parsedOrigin = URL(string: host.origin)
+        let scheme = parsedOrigin?.scheme?.lowercased() ?? "unknown"
+        let parsedHostName = parsedOrigin?.host ?? ""
+        let isLoopback = OriginSecurityPolicy.isLoopbackHost(parsedHostName)
+        return DiagnosticHostSummary(
+            hostHash: DiagnosticScrubber.hostHash(for: host.origin),
+            originScheme: scheme,
+            isLoopbackOrigin: isLoopback,
+            role: host.role.rawValue,
+            connectionStatus: snap?.status.rawValue ?? "unknown",
+            lsOnline: snap?.lsOnline ?? false,
+            apiRevision: snap?.apiRevision ?? host.apiRevision,
+            consecutiveFailures: consecutiveFailureCount(for: host.id),
+            inCooldown: isHostInCooldown(host.id),
+            inUnreachableBackoff: isHostInUnreachableBackoff(host.id),
+            lastLatencyMs: snap?.latencyMs,
+            lastErrorCode: lastPollErrorByHostId[host.id]?.diagnosticCode,
+            projectCount: snap?.projectCount ?? 0,
+            activeThreadCount: snap?.activeThreadCount ?? 0
+        )
+    }
+
     // MARK: - Lifecycle & SWR Hydration
 
     public func hydrateFromSWR() {
@@ -415,6 +442,19 @@ public final class MultiHostStore {
         hostGenerationById[resolvedId, default: 0] += 1
         activeHostId = resolvedId
         cacheStore.saveHosts(hosts)
+        diagnosticsStore.record(
+            level: .info,
+            category: .auth,
+            event: "host_paired",
+            routeTemplate: "/_r/api/v1/auth/redeem",
+            method: "POST",
+            hostOrigin: canonicalOrigin,
+            meta: [
+                "role": .string(profile.role.rawValue),
+                "apiRevision": .int(profile.apiRevision),
+                "replaced": .bool(replacingHostId != nil),
+            ]
+        )
 
         await refreshSingleHost(profile)
         ensureActiveScopeSelection()
@@ -429,6 +469,7 @@ public final class MultiHostStore {
     }
 
     public func removeHostLocally(_ hostId: UUID) {
+        let removedOrigin = hosts.first(where: { $0.id == hostId })?.origin
         try? tokenVault.deleteToken(for: hostId)
         hosts.removeAll { $0.id == hostId }
         snapshotsByHostId.removeValue(forKey: hostId)
@@ -448,6 +489,12 @@ public final class MultiHostStore {
         }
         cacheStore.saveHosts(hosts)
         cacheStore.saveMetadataSnapshots(snapshotsByHostId)
+        diagnosticsStore.record(
+            level: .info,
+            category: .auth,
+            event: "host_removed_locally",
+            hostOrigin: removedOrigin
+        )
     }
 
     public func markHostUnauthorized(_ hostId: UUID, message: String? = nil) {
@@ -455,6 +502,7 @@ public final class MultiHostStore {
         consecutiveFailureCountByHostId[hostId] = 0
         unreachableBackoffUntilByHostId.removeValue(forKey: hostId)
         let resolvedMessage = message ?? "授权已失效或过期，请重新扫码配对"
+        let hostOrigin = hosts.first { $0.id == hostId }?.origin
         if let prev = snapshotsByHostId[hostId] {
             snapshotsByHostId[hostId] = HostRuntimeSnapshot(
                 hostId: prev.hostId,
@@ -490,6 +538,13 @@ public final class MultiHostStore {
             )
         }
         cacheStore.saveMetadataSnapshots(snapshotsByHostId)
+        diagnosticsStore.record(
+            level: .warn,
+            category: .auth,
+            event: "host_marked_unauthorized",
+            errorCode: "unauthorized",
+            hostOrigin: hostOrigin
+        )
     }
 
     // MARK: - Concurrent Multi-Host Aggregation (withTaskGroup + Single-Flight + 10.0s Timeout + 2-Failure Debounce + SWR)
@@ -659,6 +714,20 @@ public final class MultiHostStore {
             }
 
             let status: HostConnectionStatus = sum.lsOnline ? .online : .lsOffline
+            if prev?.status != status {
+                diagnosticsStore.record(
+                    level: .info,
+                    category: .polling,
+                    event: "host_status_changed",
+                    durationMs: latencyMs,
+                    hostOrigin: host.origin,
+                    meta: [
+                        "from": .string(prev?.status.rawValue ?? "none"),
+                        "to": .string(status.rawValue),
+                        "lsOnline": .bool(sum.lsOnline),
+                    ]
+                )
+            }
             snapshotsByHostId[hostId] = HostRuntimeSnapshot(
                 hostId: hostId,
                 hostName: sum.hostName.isEmpty ? host.name : sum.hostName,
@@ -689,6 +758,15 @@ public final class MultiHostStore {
                 let cooldownSeconds = TimeInterval(max(retryAfterSec, 10))
                 let until = Date().addingTimeInterval(cooldownSeconds)
                 cooldownUntilByHostId[hostId] = until
+                diagnosticsStore.record(
+                    level: .warn,
+                    category: .polling,
+                    event: "host_poll_rate_limited",
+                    httpStatus: 429,
+                    errorCode: "rate_limited",
+                    hostOrigin: host.origin,
+                    meta: ["retryAfterSec": .int(retryAfterSec)]
+                )
                 snapshotsByHostId[hostId] = HostRuntimeSnapshot(
                     hostId: hostId,
                     hostName: prev?.hostName ?? host.name,
@@ -712,6 +790,14 @@ public final class MultiHostStore {
                 let failureCount = (consecutiveFailureCountByHostId[hostId] ?? 0) + 1
                 consecutiveFailureCountByHostId[hostId] = failureCount
                 if failureCount < Self.unreachableFailureThreshold {
+                    diagnosticsStore.record(
+                        level: .warn,
+                        category: .polling,
+                        event: "host_poll_transient_failure",
+                        errorCode: error.diagnosticCode,
+                        hostOrigin: host.origin,
+                        meta: ["failureCount": .int(failureCount)]
+                    )
                     // 单次瞬时超时/抖动：保留上一次健康快照与在线状态，不立刻变红或弹出「暂时不可达」
                     if prev == nil {
                         snapshotsByHostId[hostId] = HostRuntimeSnapshot(
@@ -739,6 +825,19 @@ public final class MultiHostStore {
                 let exponent = max(0, failureCount - Self.unreachableFailureThreshold)
                 let backoffSeconds = min(60.0, 15.0 * pow(2.0, Double(exponent)))
                 unreachableBackoffUntilByHostId[hostId] = Date().addingTimeInterval(backoffSeconds)
+                if failureCount == Self.unreachableFailureThreshold {
+                    diagnosticsStore.record(
+                        level: .error,
+                        category: .polling,
+                        event: "host_unreachable",
+                        errorCode: error.diagnosticCode,
+                        hostOrigin: host.origin,
+                        meta: [
+                            "failureCount": .int(failureCount),
+                            "backoffSec": .int(Int(backoffSeconds)),
+                        ]
+                    )
+                }
                 snapshotsByHostId[hostId] = HostRuntimeSnapshot(
                     hostId: hostId,
                     hostName: prev?.hostName ?? host.name,
