@@ -1294,6 +1294,18 @@ test('9. R1 security & scrubbing fixes: route authority/underscore IDs, non-meta
   const b64Pad2 = scrubDiagnosticString(`hdr ${'B'.repeat(50)}== end`, { allowFreeTextRules: true, maxLen: 128 });
   assert.equal(b64Pad2.value, 'hdr [REDACTED_BLOB] end');
 
+  const blobEqPayload = scrubDiagnosticString(`payload=${'A'.repeat(50)}==`, { allowFreeTextRules: true, maxLen: 128 });
+  assert.equal(blobEqPayload.value, 'payload=[REDACTED_BLOB]');
+
+  const blobEqHash = scrubDiagnosticString(`hash=${'a1b2c3d4'.repeat(8)}`, { allowFreeTextRules: true, maxLen: 128 });
+  assert.equal(blobEqHash.value, 'hash=[REDACTED_BLOB]');
+
+  const blobEqChunk = scrubDiagnosticString(`/upload?chunk=${'B'.repeat(50)}=`, { allowFreeTextRules: true, maxLen: 128 });
+  assert.equal(blobEqChunk.value, '/upload?chunk=[REDACTED_BLOB]');
+
+  const blobEqTriple = scrubDiagnosticString(`hdr ${'D'.repeat(50)}=== end`, { allowFreeTextRules: true, maxLen: 128 });
+  assert.equal(blobEqTriple.value, 'hdr [REDACTED_BLOB]= end');
+
   const dashToken = scrubDiagnosticString('bearer=aptr_abcDEF0123_- next', { allowFreeTextRules: true, maxLen: 128 });
   assert.equal(dashToken.value, 'bearer=[REDACTED_TOKEN] next');
 
