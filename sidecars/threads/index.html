@@ -1552,6 +1552,24 @@
           </label>
         </div>
 
+        <div id="remote-tailscale-assist" class="remote-ts-assist" hidden>
+          <div class="remote-ts-head">
+            <div class="remote-ts-title-wrap">
+              <span id="lbl-remote-ts-title" class="remote-ts-title">Tailscale Serve Assistant</span>
+              <span id="remote-ts-badge" class="badge remote-ts-badge">Not Probed</span>
+            </div>
+            <button type="button" id="btn-remote-tailscale-probe" class="row-act">Detect Tailscale</button>
+          </div>
+          <div id="remote-ts-summary" class="remote-ts-summary"></div>
+          <div id="remote-ts-actions" class="remote-ts-actions" hidden></div>
+          <label class="remote-toggle-row remote-ts-auto-row">
+            <input type="checkbox" id="set-remote-auto-ts-serve" />
+            <span id="lbl-remote-auto-ts-serve">Automatically manage Tailscale Serve mapping when enabled (runs serve --bg, removes only APT mapping when disabled)</span>
+          </label>
+          <div id="remote-ts-managed-summary" class="remote-ts-managed" hidden></div>
+          <div id="remote-ts-host-note" class="remote-ts-note"></div>
+        </div>
+
         <details id="remote-access-advanced-details" class="remote-adv-details">
           <summary id="lbl-remote-advanced-summary">Advanced Local Forwarding Options</summary>
           <div class="remote-adv-body">

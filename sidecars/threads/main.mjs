@@ -132,7 +132,7 @@ function resolvePluginRoot() {
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
-const SERVER_API_REVISION = 42;
+const SERVER_API_REVISION = 43;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -186,6 +186,7 @@ const SERVER_CAPABILITIES = [
   'ui_prefs_persistence',
   'task_todos_workbench',
   'remote_access_gateway',
+  'remote_access_tailscale_serve',
 ];
 
 export { SERVER_API_REVISION, SERVER_CAPABILITIES };
@@ -254,6 +255,7 @@ const EXPLICIT_API_ROUTE_META = Object.freeze({
   'POST /api/remote_access_pair': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'GET /api/remote_access_devices': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/remote_access_revoke': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/remote_access_tailscale_probe': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
 });
 
 const EVENT_LOOP_LAG_CHECK_MS = 1000;
@@ -382,6 +384,17 @@ export function registerThreadsRoutes(appLike, options = {}) {
   const onRouteRegistered =
     typeof options?.onRouteRegistered === 'function' ? options.onRouteRegistered : null;
   const deferHostMetadataOverride = Boolean(options?.deferHostMetadataOverride);
+  const tailscaleDeps =
+    options?.tailscaleRunner || options?.tailscaleDeps
+      ? {
+          ...(options?.tailscaleDeps && typeof options.tailscaleDeps === 'object'
+            ? options.tailscaleDeps
+            : {}),
+          ...(typeof options?.tailscaleRunner === 'function'
+            ? { runTailscale: options.tailscaleRunner }
+            : {}),
+        }
+      : undefined;
   const watchdogScheduler =
     options?.watchdogScheduler && typeof options.watchdogScheduler.reconcile === 'function'
       ? options.watchdogScheduler
@@ -2604,14 +2617,28 @@ async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
       watchdogScheduler.reconcile();
       const nextRemoteCfg = normalizeRemoteAccessConfig((res?.settings || loadSettings())?.remoteAccess);
       const nextRemoteCfgJson = JSON.stringify(nextRemoteCfg);
-      if (nextRemoteCfgJson !== prevRemoteCfgJson) {
-        const remoteSyncRes = await startOrSyncRemoteGatewayFromSettings({ rollbackOnFailure: true });
+      const resetSection = String(data?.section || '').trim().toLowerCase();
+      const isRemoteAccessReset =
+        parseBool(data.reset, false) &&
+        (resetSection === 'remote_access' || resetSection === 'remoteaccess' || resetSection === 'all');
+      if (
+        nextRemoteCfgJson !== prevRemoteCfgJson ||
+        (isRemoteAccessReset && existsSync(resolveManagedTailscaleServeFile(getStateDir())))
+      ) {
+        const remoteSyncRes = await startOrSyncRemoteGatewayFromSettings({
+          rollbackOnFailure: true,
+          tailscaleDeps,
+        });
         if (!remoteSyncRes.ok) {
           return {
             ok: false,
             statusCode: remoteSyncRes.statusCode || 400,
             errorCode: remoteSyncRes.errorCode || 'remote_gateway_start_failed',
             error: remoteSyncRes.error || '远程网关启动失败，已保持关闭状态。',
+            ...(remoteSyncRes.actionUrl ? { actionUrl: remoteSyncRes.actionUrl } : {}),
+            ...(remoteSyncRes.suggestedPort ? { suggestedPort: remoteSyncRes.suggestedPort } : {}),
+            ...(remoteSyncRes.suggestedOrigin ? { suggestedOrigin: remoteSyncRes.suggestedOrigin } : {}),
+            ...(remoteSyncRes.existingTarget ? { existingTarget: remoteSyncRes.existingTarget } : {}),
             settings: remoteSyncRes.persistedSettings || res.settings || loadSettings(),
             effective: res.effective,
             serverInfo: buildServerInfo(),
@@ -3801,10 +3828,15 @@ app.api('/api/hot_reload', handleHotReload, 'POST');
   }
 
   app.api('/api/remote_access_status', handleRemoteAccessStatus, 'GET');
-  app.api('/api/remote_access_save', handleRemoteAccessSave, 'POST');
+  app.api('/api/remote_access_save', (data) => handleRemoteAccessSave(data, { tailscaleDeps }), 'POST');
   app.api('/api/remote_access_pair', handleRemoteAccessPair, 'POST');
   app.api('/api/remote_access_devices', handleRemoteAccessDevices, 'GET');
   app.api('/api/remote_access_revoke', handleRemoteAccessRevoke, 'POST');
+  app.api(
+    '/api/remote_access_tailscale_probe',
+    (data) => handleRemoteAccessTailscaleProbe(data, { tailscaleDeps }),
+    'GET',
+  );
 
   return {
     routes,
@@ -3841,6 +3873,39 @@ function resolveRemoteAuthDbFile(stateDir = getStateDir()) {
   return join(String(stateDir || getStateDir()), 'apt-remote', 'auth.db');
 }
 
+function resolveManagedTailscaleServeFile(stateDir = getStateDir()) {
+  return join(String(stateDir || getStateDir()), 'apt-remote', 'managed-tailscale-serve.json');
+}
+
+async function readManagedTailscaleServeSummarySafe(stateDir = getStateDir()) {
+  const filePath = resolveManagedTailscaleServeFile(stateDir);
+  if (!existsSync(filePath)) return null;
+  try {
+    const { readManagedTailscaleServeState } = await import('../../lib/remote/tailscale-serve.mjs');
+    return readManagedTailscaleServeState(stateDir);
+  } catch {
+    return null;
+  }
+}
+
+async function cleanupManagedTailscaleServeIfPresent(stateDir = getStateDir(), tailscaleDeps = undefined) {
+  const filePath = resolveManagedTailscaleServeFile(stateDir);
+  if (!existsSync(filePath)) {
+    return { ok: true, cleaned: false, reason: 'not_managed' };
+  }
+  try {
+    const { cleanupManagedTailscaleServe } = await import('../../lib/remote/tailscale-serve.mjs');
+    return await cleanupManagedTailscaleServe({ stateDir, deps: tailscaleDeps });
+  } catch (err) {
+    return {
+      ok: false,
+      cleaned: false,
+      errorCode: 'tailscale_serve_cleanup_failed',
+      error: String(err?.message || err || '清理 Tailscale Serve 映射失败。'),
+    };
+  }
+}
+
 function buildRemoteAccessRuntimeSnapshot(configInput = null) {
   const stateDir = getStateDir();
   const cfg = configInput ? normalizeRemoteAccessConfig(configInput) : normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
@@ -3862,11 +3927,14 @@ function buildRemoteAccessRuntimeSnapshot(configInput = null) {
   };
 }
 
-function buildRemoteAccessStatusPayload() {
+async function buildRemoteAccessStatusPayload() {
+  const stateDir = getStateDir();
   const config = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+  const managedTailscaleServe = await readManagedTailscaleServeSummarySafe(stateDir);
   return {
     config,
     runtime: buildRemoteAccessRuntimeSnapshot(config),
+    managedTailscaleServe,
     apiRevision: SERVER_API_REVISION,
   };
 }
@@ -3888,13 +3956,22 @@ export async function stopRemoteGateway() {
   });
 }
 
-async function syncRemoteGatewayFromConfigUnlocked(nextCfg, { forceRestart = false } = {}) {
+async function syncRemoteGatewayFromConfigUnlocked(
+  nextCfg,
+  { forceRestart = false, tailscaleDeps = undefined } = {},
+) {
   const stateDir = getStateDir();
   const normalized = normalizeRemoteAccessConfig(nextCfg);
   if (!normalized.enabled) {
     await stopRemoteGatewayUnlocked();
+    await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
     lastRemoteGatewayError = '';
-    return { ok: true, config: normalized, runtime: buildRemoteAccessRuntimeSnapshot(normalized) };
+    return {
+      ok: true,
+      config: normalized,
+      runtime: buildRemoteAccessRuntimeSnapshot(normalized),
+      managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
+    };
   }
 
   const normalizedJson = JSON.stringify(normalized);
@@ -3912,6 +3989,7 @@ async function syncRemoteGatewayFromConfigUnlocked(nextCfg, { forceRestart = fal
       skippedRestart: true,
       config: normalized,
       runtime: buildRemoteAccessRuntimeSnapshot(normalized),
+      managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
     };
   }
 
@@ -3930,6 +4008,7 @@ async function syncRemoteGatewayFromConfigUnlocked(nextCfg, { forceRestart = fal
     });
   } catch (err) {
     await stopRemoteGatewayUnlocked();
+    await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
     lastRemoteGatewayError = String(err?.message || err || '远程网关安全配置校验未通过。');
     return {
       ok: false,
@@ -3960,6 +4039,7 @@ async function syncRemoteGatewayFromConfigUnlocked(nextCfg, { forceRestart = fal
     } catch {
       // Ignore cleanup failure after start failure
     }
+    await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
     lastRemoteGatewayError = String(err?.message || err || '远程网关启动失败。');
     return {
       ok: false,
@@ -3969,17 +4049,61 @@ async function syncRemoteGatewayFromConfigUnlocked(nextCfg, { forceRestart = fal
     };
   }
 
+  if (normalized.trustedProxy === 'tailscale' && normalized.autoManageTailscaleServe) {
+    const gwStatus = typeof gw.getStatus === 'function' ? gw.getStatus() : null;
+    const boundLocalPort = Number(gwStatus?.port || normalized.port || 47821);
+    const { applyManagedTailscaleServe } = await import('../../lib/remote/tailscale-serve.mjs');
+    const tsRes = await applyManagedTailscaleServe({
+      localPort: boundLocalPort,
+      publicOrigin: normalized.publicOrigin,
+      stateDir,
+      deps: tailscaleDeps,
+    });
+    if (!tsRes?.ok) {
+      try {
+        await gw.stop();
+      } catch {
+        // Ignore stop error during fail-closed rollback
+      }
+      await stopRemoteGatewayUnlocked();
+      await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
+      lastRemoteGatewayError = String(tsRes?.error || 'Tailscale Serve 自动托管失败。');
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: tsRes?.errorCode || 'tailscale_serve_apply_failed',
+        error: lastRemoteGatewayError,
+        ...(tsRes?.actionUrl ? { actionUrl: tsRes.actionUrl } : {}),
+        ...(tsRes?.suggestedPort ? { suggestedPort: tsRes.suggestedPort } : {}),
+        ...(tsRes?.suggestedOrigin ? { suggestedOrigin: tsRes.suggestedOrigin } : {}),
+        ...(tsRes?.existingTarget ? { existingTarget: tsRes.existingTarget } : {}),
+      };
+    }
+  } else {
+    await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
+  }
+
   activeRemoteGateway = gw;
   activeRemoteStateDir = stateDir;
   activeRemoteAppliedConfigJson = normalizedJson;
   lastRemoteGatewayError = '';
-  return { ok: true, config: normalized, runtime: buildRemoteAccessRuntimeSnapshot(normalized) };
+  return {
+    ok: true,
+    config: normalized,
+    runtime: buildRemoteAccessRuntimeSnapshot(normalized),
+    managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
+  };
 }
 
-export async function startOrSyncRemoteGatewayFromSettings({ rollbackOnFailure = false, forceRestart = false } = {}) {
+export async function startOrSyncRemoteGatewayFromSettings({
+  rollbackOnFailure = false,
+  forceRestart = false,
+  tailscaleDeps = undefined,
+} = {}) {
   return withRemoteGatewayLock(async () => {
+    const stateDir = getStateDir();
     const cfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
-    const syncRes = await syncRemoteGatewayFromConfigUnlocked(cfg, { forceRestart });
+    const syncRes = await syncRemoteGatewayFromConfigUnlocked(cfg, { forceRestart, tailscaleDeps });
     if (!syncRes.ok && rollbackOnFailure) {
       await stopRemoteGatewayUnlocked();
       const failClosedCfg = normalizeRemoteAccessConfig({ ...cfg, enabled: false });
@@ -3993,6 +4117,7 @@ export async function startOrSyncRemoteGatewayFromSettings({ rollbackOnFailure =
         ...syncRes,
         config: failClosedCfg,
         runtime: buildRemoteAccessRuntimeSnapshot(failClosedCfg),
+        managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
         persistedSettings: persistedFailClosed,
       };
     }
@@ -4025,11 +4150,46 @@ async function withRemoteAuthStoreRead(fn) {
 async function handleRemoteAccessStatus() {
   return {
     ok: true,
-    ...buildRemoteAccessStatusPayload(),
+    ...(await buildRemoteAccessStatusPayload()),
   };
 }
 
-async function handleRemoteAccessSave(data = {}) {
+async function handleRemoteAccessTailscaleProbe(data = {}, { tailscaleDeps = undefined } = {}) {
+  const stateDir = getStateDir();
+  const cfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+  const runningPort =
+    activeRemoteGateway && activeRemoteStateDir === stateDir && typeof activeRemoteGateway.getStatus === 'function'
+      ? Number(activeRemoteGateway.getStatus()?.port || 0)
+      : 0;
+  const cfgPort = Number(cfg.port);
+  const fallbackPort =
+    runningPort >= 1 && runningPort <= 65535
+      ? runningPort
+      : Number.isInteger(cfgPort) && cfgPort >= 1 && cfgPort <= 65535
+        ? cfgPort
+        : 47821;
+  const rawPort = data?.port !== undefined && data?.port !== '' ? Number(data.port) : fallbackPort;
+  const localPort =
+    Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : fallbackPort;
+  const publicOrigin =
+    data?.publicOrigin !== undefined
+      ? String(data.publicOrigin || '').trim()
+      : String(cfg.publicOrigin || '').trim();
+  const { probeTailscaleEnvironment } = await import('../../lib/remote/tailscale-serve.mjs');
+  const probe = await probeTailscaleEnvironment({
+    localPort,
+    publicOrigin,
+    stateDir,
+    deps: tailscaleDeps,
+  });
+  return {
+    ok: true,
+    probe,
+    apiRevision: SERVER_API_REVISION,
+  };
+}
+
+async function handleRemoteAccessSave(data = {}, { tailscaleDeps = undefined } = {}) {
   let rawPatch = data && Object.prototype.hasOwnProperty.call(data, 'remoteAccess') ? data.remoteAccess : data;
   if (typeof rawPatch === 'string') {
     try {
@@ -4040,7 +4200,7 @@ async function handleRemoteAccessSave(data = {}) {
         statusCode: 400,
         errorCode: 'invalid_request',
         error: 'Invalid JSON in remoteAccess payload.',
-        ...buildRemoteAccessStatusPayload(),
+        ...(await buildRemoteAccessStatusPayload()),
       };
     }
   }
@@ -4051,15 +4211,17 @@ async function handleRemoteAccessSave(data = {}) {
       statusCode: 400,
       errorCode: validation.errorCode || 'invalid_request',
       error: validation.error || 'Invalid remoteAccess configuration.',
-      ...buildRemoteAccessStatusPayload(),
+      ...(await buildRemoteAccessStatusPayload()),
     };
   }
 
   return withRemoteGatewayLock(async () => {
+    const stateDir = getStateDir();
     const prevCfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
     const nextCfg = normalizeRemoteAccessConfig({ ...prevCfg, ...validation.value });
     if (!nextCfg.enabled) {
       await stopRemoteGatewayUnlocked();
+      await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
       lastRemoteGatewayError = '';
       const saved = saveSettings({ scope: 'global', remoteAccess: nextCfg });
       const finalCfg = normalizeRemoteAccessConfig(saved.remoteAccess);
@@ -4067,10 +4229,11 @@ async function handleRemoteAccessSave(data = {}) {
         ok: true,
         config: finalCfg,
         runtime: buildRemoteAccessRuntimeSnapshot(finalCfg),
+        managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
       };
     }
 
-    const syncRes = await syncRemoteGatewayFromConfigUnlocked(nextCfg);
+    const syncRes = await syncRemoteGatewayFromConfigUnlocked(nextCfg, { tailscaleDeps });
     if (!syncRes.ok) {
       await stopRemoteGatewayUnlocked();
       const failClosedCfg = normalizeRemoteAccessConfig({ ...nextCfg, enabled: false });
@@ -4084,8 +4247,13 @@ async function handleRemoteAccessSave(data = {}) {
         statusCode: syncRes.statusCode || 400,
         errorCode: syncRes.errorCode || 'remote_gateway_start_failed',
         error: syncRes.error || '远程网关启动失败，已保持关闭状态。',
+        ...(syncRes.actionUrl ? { actionUrl: syncRes.actionUrl } : {}),
+        ...(syncRes.suggestedPort ? { suggestedPort: syncRes.suggestedPort } : {}),
+        ...(syncRes.suggestedOrigin ? { suggestedOrigin: syncRes.suggestedOrigin } : {}),
+        ...(syncRes.existingTarget ? { existingTarget: syncRes.existingTarget } : {}),
         config: failClosedCfg,
         runtime: buildRemoteAccessRuntimeSnapshot(failClosedCfg),
+        managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
       };
     }
 
@@ -4095,6 +4263,7 @@ async function handleRemoteAccessSave(data = {}) {
       ok: true,
       config: finalCfg,
       runtime: buildRemoteAccessRuntimeSnapshot(finalCfg),
+      managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
     };
   });
 }

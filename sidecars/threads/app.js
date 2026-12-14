@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 42;
+  const EXPECTED_SERVER_API_REVISION = 43;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -2823,6 +2823,40 @@
       remotePairModalCopyUrl: 'Copy Link',
       remotePairModalCopiedToast: 'Copied to clipboard',
       remotePairModalCloseBtn: 'Close',
+      remoteTsAssistTitle: 'Tailscale Serve Assistant',
+      remoteTsProbeBtn: 'Detect Tailscale',
+      remoteTsProbingBtn: 'Detecting...',
+      remoteTsBadgeIdle: 'Ready to Detect',
+      remoteTsBadgeDetecting: 'Detecting...',
+      remoteTsBadgeReady: 'Ready',
+      remoteTsBadgeNeedHttps: 'HTTPS Certs Required',
+      remoteTsBadgeConflict: 'Port Conflict',
+      remoteTsBadgeNotDetected: 'Tailscale Not Detected',
+      remoteTsSummaryIdle:
+        'Click "Detect Tailscale" to read your MagicDNS domain, HTTPS certificate state, and available Serve ports.',
+      remoteTsSummaryDetecting: 'Inspecting local Tailscale status and Serve rules...',
+      remoteTsSummaryNotInstalled: 'Tailscale CLI was not found on this machine.',
+      remoteTsSummaryNotRunning: (state) =>
+        `Tailscale is installed but not running (state: ${state}). Start Tailscale and retry.`,
+      remoteTsSummaryTestIsolated: 'Tailscale CLI probe skipped in test isolation mode.',
+      remoteTsSummaryProbeErr: 'Failed to probe Tailscale status.',
+      remoteTsSummaryNeedHttps: (dnsName) =>
+        `Detected node ${dnsName || '(unknown)'}, but HTTPS certificates are not enabled on your tailnet yet.`,
+      remoteTsSummaryConflict: (dnsName, port, target) =>
+        `Node ${dnsName || '(unknown)'}: Tailscale HTTPS port ${port} is already used by ${target || 'another rule'}.`,
+      remoteTsSummaryAlreadyMapped: (dnsName, port) =>
+        `Node ${dnsName || '(unknown)'} (HTTPS certs ready): port ${port} is already mapped cleanly to APT.`,
+      remoteTsSummaryReady: (dnsName, port) =>
+        `Node ${dnsName || '(unknown)'}: HTTPS certificates enabled and port ${port} is ready.`,
+      remoteTsOpenHttpsAdminBtn: 'Open Tailscale DNS Admin to Enable HTTPS Certs ↗',
+      remoteTsUseSuggestedOriginBtn: (portLabel) => `Use Suggested Origin (${portLabel})`,
+      remoteTsAutoManageLabel:
+        'Auto-manage Tailscale Serve mapping on save & enable (runs serve --bg when enabled; cleans only APT rule when disabled)',
+      remoteTsManagedSummary: (publicOrigin, localTarget) =>
+        `APT Managed: ${publicOrigin} -> ${localTarget}`,
+      remoteTsRewrittenHostHint:
+        'Tailscale Serve forwards requests to 127.0.0.1 with a rewritten local Host header, so allowRewrittenLocalHost is required.',
+      remoteTsErrorActionLink: 'Open Tailscale DNS Admin ↗',
     },
 
     'zh-CN': {
@@ -5459,6 +5493,40 @@
       remotePairModalCopyUrl: '复制链接',
       remotePairModalCopiedToast: '已复制到剪贴板',
       remotePairModalCloseBtn: '关闭',
+      remoteTsAssistTitle: 'Tailscale Serve 智能助手',
+      remoteTsProbeBtn: '探测本机 Tailscale',
+      remoteTsProbingBtn: '探测中...',
+      remoteTsBadgeIdle: '待探测',
+      remoteTsBadgeDetecting: '检测中...',
+      remoteTsBadgeReady: '已就绪',
+      remoteTsBadgeNeedHttps: '需开 HTTPS 证书',
+      remoteTsBadgeConflict: '端口冲突',
+      remoteTsBadgeNotDetected: '未检测到 Tailscale',
+      remoteTsSummaryIdle:
+        '点击「探测本机 Tailscale」可自动识别 MagicDNS 域名、HTTPS 证书及 Serve 空闲端口。',
+      remoteTsSummaryDetecting: '正在探测本机 Tailscale 状态与 Serve 端口映射...',
+      remoteTsSummaryNotInstalled: '当前宿主机未检测到 Tailscale CLI。',
+      remoteTsSummaryNotRunning: (state) =>
+        `检测到 Tailscale 但尚未运行（状态: ${state}），请先登录并启动后重试。`,
+      remoteTsSummaryTestIsolated: '当前处于测试隔离模式，已跳过宿主机 Tailscale CLI 探测。',
+      remoteTsSummaryProbeErr: '探测本机 Tailscale 状态失败。',
+      remoteTsSummaryNeedHttps: (dnsName) =>
+        `已识别节点 ${dnsName || '(未知)'}，但当前 tailnet 尚未开启 HTTPS 证书。`,
+      remoteTsSummaryConflict: (dnsName, port, target) =>
+        `节点 ${dnsName || '(未知)'}：HTTPS 端口 ${port} 已被其他规则占用（${target || '未知目标'}）。`,
+      remoteTsSummaryAlreadyMapped: (dnsName, port) =>
+        `节点 ${dnsName || '(未知)'}（HTTPS 证书已开启）：端口 ${port} 已安全映射到 APT。`,
+      remoteTsSummaryReady: (dnsName, port) =>
+        `节点 ${dnsName || '(未知)'}：HTTPS 证书已开启，端口 ${port} 空闲可用。`,
+      remoteTsOpenHttpsAdminBtn: '前往 Tailscale DNS 后台开启 HTTPS 证书 ↗',
+      remoteTsUseSuggestedOriginBtn: (portLabel) => `改用建议地址（${portLabel}）`,
+      remoteTsAutoManageLabel:
+        '保存启用时自动托管 Tailscale Serve 映射（开启执行 serve --bg，关闭仅清理 APT 自建映射）',
+      remoteTsManagedSummary: (publicOrigin, localTarget) =>
+        `APT 已托管：${publicOrigin} -> ${localTarget}`,
+      remoteTsRewrittenHostHint:
+        'Tailscale Serve 会将本地转发 Host 改写为 127.0.0.1，因此需勾选 allowRewrittenLocalHost 以避免 403 forbidden_host。',
+      remoteTsErrorActionLink: '前往 Tailscale DNS 后台开启 ↗',
     },
 
     'zh-TW': {
@@ -8095,6 +8163,40 @@
       remotePairModalCopyUrl: '複製連結',
       remotePairModalCopiedToast: '已複製到剪貼簿',
       remotePairModalCloseBtn: '關閉',
+      remoteTsAssistTitle: 'Tailscale Serve 智慧助手',
+      remoteTsProbeBtn: '偵測本機 Tailscale',
+      remoteTsProbingBtn: '偵測中...',
+      remoteTsBadgeIdle: '待偵測',
+      remoteTsBadgeDetecting: '檢測中...',
+      remoteTsBadgeReady: '已就緒',
+      remoteTsBadgeNeedHttps: '需啟用 HTTPS 憑證',
+      remoteTsBadgeConflict: '連接埠衝突',
+      remoteTsBadgeNotDetected: '未偵測到 Tailscale',
+      remoteTsSummaryIdle:
+        '點擊「偵測本機 Tailscale」可自動識別 MagicDNS 網域、HTTPS 憑證與可用 Serve 連接埠。',
+      remoteTsSummaryDetecting: '正在偵測本機 Tailscale 狀態與 Serve 連接埠對應...',
+      remoteTsSummaryNotInstalled: '目前主機未偵測到 Tailscale CLI。',
+      remoteTsSummaryNotRunning: (state) =>
+        `已偵測到 Tailscale 但尚未執行（狀態: ${state}），請先登入並啟動後重試。`,
+      remoteTsSummaryTestIsolated: '目前處於測試隔離模式，已略過主機 Tailscale CLI 偵測。',
+      remoteTsSummaryProbeErr: '偵測本機 Tailscale 狀態失敗。',
+      remoteTsSummaryNeedHttps: (dnsName) =>
+        `已識別節點 ${dnsName || '(未知)'}，但目前 tailnet 尚未啟用 HTTPS 憑證。`,
+      remoteTsSummaryConflict: (dnsName, port, target) =>
+        `節點 ${dnsName || '(未知)'}：HTTPS 連接埠 ${port} 已被其他規則佔用（${target || '未知目標'}）。`,
+      remoteTsSummaryAlreadyMapped: (dnsName, port) =>
+        `節點 ${dnsName || '(未知)'}（HTTPS 憑證已啟用）：連接埠 ${port} 已安全對應至 APT。`,
+      remoteTsSummaryReady: (dnsName, port) =>
+        `節點 ${dnsName || '(未知)'}：HTTPS 憑證已啟用，連接埠 ${port} 空閒可用。`,
+      remoteTsOpenHttpsAdminBtn: '前往 Tailscale DNS 後台啟用 HTTPS 憑證 ↗',
+      remoteTsUseSuggestedOriginBtn: (portLabel) => `改用建議位址（${portLabel}）`,
+      remoteTsAutoManageLabel:
+        '儲存啟用時自動託管 Tailscale Serve 對應（啟用執行 serve --bg，關閉僅清理 APT 自建對應）',
+      remoteTsManagedSummary: (publicOrigin, localTarget) =>
+        `APT 已託管：${publicOrigin} -> ${localTarget}`,
+      remoteTsRewrittenHostHint:
+        'Tailscale Serve 會將本機轉發 Host 改寫為 127.0.0.1，因此需勾選 allowRewrittenLocalHost 以避免 403 forbidden_host。',
+      remoteTsErrorActionLink: '前往 Tailscale DNS 後台啟用 ↗',
     },
   };
 
@@ -10660,6 +10762,16 @@
   const elLblRemoteAllowRewrittenHost = document.getElementById('lbl-remote-allow-rewritten-host');
   const elRemoteAccessAllowUntrustedProxy = document.getElementById('remote-access-allow-untrusted-proxy');
   const elLblRemoteAllowUntrustedProxy = document.getElementById('lbl-remote-allow-untrusted-proxy');
+  const elRemoteTsAssist = document.getElementById('remote-tailscale-assist');
+  const elLblRemoteTsTitle = document.getElementById('lbl-remote-ts-title');
+  const elRemoteTsBadge = document.getElementById('remote-ts-badge');
+  const elBtnRemoteTsProbe = document.getElementById('btn-remote-tailscale-probe');
+  const elRemoteTsSummary = document.getElementById('remote-ts-summary');
+  const elRemoteTsActions = document.getElementById('remote-ts-actions');
+  const elRemoteAutoTsServe = document.getElementById('set-remote-auto-ts-serve');
+  const elLblRemoteAutoTsServe = document.getElementById('lbl-remote-auto-ts-serve');
+  const elRemoteTsManagedSummary = document.getElementById('remote-ts-managed-summary');
+  const elRemoteTsHostNote = document.getElementById('remote-ts-host-note');
   const elRemoteAccessErr = document.getElementById('remote-access-err');
   const elBtnRemoteAccessSave = document.getElementById('btn-remote-access-save');
   const elRemoteAccessPairRole = document.getElementById('remote-access-pair-role');
@@ -30917,6 +31029,14 @@
     );
   }
 
+  function supportsRemoteTailscaleServe() {
+    return (
+      supportsRemoteAccessGateway() &&
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('remote_access_tailscale_serve')
+    );
+  }
+
   let remoteAccessStatusData = null;
   let remoteAccessDevicesData = [];
   let remoteAccessDirtyByUser = false;
@@ -30925,6 +31045,10 @@
   let remoteAccessStatusToastTimer = null;
   let remotePairCountdownTimer = null;
   let activeRemotePairTab = 'ios';
+  let remoteTailscaleProbeData = null;
+  let remoteTailscaleProbeLoading = false;
+  let remoteTailscaleProbeReqSeq = 0;
+  let remoteTailscaleLastError = '';
 
   function clearRemotePairCountdownTimer() {
     if (remotePairCountdownTimer) {
@@ -31031,11 +31155,55 @@
     }
   }
 
-  function setRemoteAccessCardError(msg) {
+  function sanitizeTailscaleActionUrl(rawUrl) {
+    const raw = String(rawUrl || '').trim();
+    if (!raw || !/^https:\/\/login\.tailscale\.com\//i.test(raw)) return '';
+    try {
+      const u = new URL(raw);
+      if (
+        u.protocol !== 'https:' ||
+        u.hostname.toLowerCase() !== 'login.tailscale.com' ||
+        u.username ||
+        u.password ||
+        u.port
+      ) {
+        return '';
+      }
+      return u.href;
+    } catch {
+      return '';
+    }
+  }
+
+  function setRemoteAccessCardError(msg, opts = {}) {
     if (!elRemoteAccessErr) return;
     const text = String(msg || '').trim();
-    elRemoteAccessErr.textContent = text;
+    elRemoteAccessErr.textContent = '';
     elRemoteAccessErr.hidden = !text;
+    if (!text) return;
+    const safeActionUrl =
+      typeof sanitizeTailscaleActionUrl === 'function'
+        ? sanitizeTailscaleActionUrl(opts?.actionUrl)
+        : '';
+    if (!safeActionUrl || typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      elRemoteAccessErr.textContent = text;
+      return;
+    }
+    const span = document.createElement('span');
+    span.className = 'remote-err-text';
+    span.textContent = text;
+    elRemoteAccessErr.appendChild(span);
+
+    const link = document.createElement('a');
+    link.className = 'btn-link-secondary remote-err-action-link';
+    link.href = safeActionUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.setAttribute?.('href', safeActionUrl);
+    link.setAttribute?.('target', '_blank');
+    link.setAttribute?.('rel', 'noopener noreferrer');
+    link.textContent = L().remoteTsErrorActionLink || 'Open Tailscale Admin';
+    elRemoteAccessErr.appendChild(link);
   }
 
   function flashRemoteAccessCardStatus(msg, tone = 'ok') {
@@ -31100,8 +31268,303 @@
     if (elBtnRemoteAccessRefreshDevices) elBtnRemoteAccessRefreshDevices.textContent = t.remoteAccessRefreshBtn;
     if (elBtnRemoteAccessRevokeAll) elBtnRemoteAccessRevokeAll.textContent = t.remoteAccessRevokeAllBtn;
     if (elRemoteAccessDevicesEmpty) elRemoteAccessDevicesEmpty.textContent = t.remoteAccessDevicesEmpty;
+    if (typeof renderRemoteTailscaleAssist === 'function') renderRemoteTailscaleAssist();
     renderRemoteAccessStatusBadge();
     renderRemoteAccessDevicesList();
+  }
+
+  function extractOriginHostnameLower(rawUrl) {
+    const s = String(rawUrl || '').trim();
+    if (!s) return '';
+    try {
+      return String(new URL(s).hostname || '').trim().toLowerCase();
+    } catch {
+      return '';
+    }
+  }
+
+  function applyTailscaleProbeAutoFill(probe) {
+    if (!probe || !probe.running || !probe.dnsName) return;
+    const probeDnsLower = String(probe.dnsName || '').trim().toLowerCase();
+    const curOrigin = String(
+      (typeof elRemoteAccessPublicOrigin !== 'undefined' && elRemoteAccessPublicOrigin?.value) || '',
+    ).trim();
+    const curHostLower = extractOriginHostnameLower(curOrigin);
+    const sameDomain = Boolean(curHostLower && probeDnsLower && curHostLower === probeDnsLower);
+    if (curOrigin && !sameDomain) return;
+
+    if (typeof elRemoteAccessPublicOrigin !== 'undefined' && elRemoteAccessPublicOrigin && !curOrigin) {
+      elRemoteAccessPublicOrigin.value = String(probe.suggestedOrigin || `https://${probe.dnsName}`);
+      remoteAccessDirtyByUser = true;
+    }
+    if (
+      typeof elRemoteAccessHostName !== 'undefined' &&
+      elRemoteAccessHostName &&
+      !String(elRemoteAccessHostName.value || '').trim() &&
+      probe.hostName
+    ) {
+      elRemoteAccessHostName.value = String(probe.hostName);
+      remoteAccessDirtyByUser = true;
+    }
+    if (
+      typeof elRemoteAccessAllowRewrittenHost !== 'undefined' &&
+      elRemoteAccessAllowRewrittenHost &&
+      !elRemoteAccessAllowRewrittenHost.checked
+    ) {
+      elRemoteAccessAllowRewrittenHost.checked = true;
+      remoteAccessDirtyByUser = true;
+    }
+  }
+
+  function renderRemoteTailscaleAssist() {
+    if (typeof elRemoteTsAssist === 'undefined' || !elRemoteTsAssist) return;
+    const isProjectScope = typeof settingsScope !== 'undefined' && settingsScope === 'project';
+    const proxyType = String(
+      (typeof elRemoteAccessTrustedProxy !== 'undefined' && elRemoteAccessTrustedProxy?.value) ||
+        remoteAccessStatusData?.config?.trustedProxy ||
+        'none',
+    )
+      .trim()
+      .toLowerCase();
+    const capabilityOk =
+      typeof supportsRemoteTailscaleServe === 'function'
+        ? supportsRemoteTailscaleServe()
+        : supportsRemoteAccessGateway();
+    const visible = capabilityOk && !isProjectScope && proxyType === 'tailscale';
+    elRemoteTsAssist.hidden = !visible;
+    if (!visible) return;
+
+    const t = L();
+    const isLoading = typeof remoteTailscaleProbeLoading !== 'undefined' && Boolean(remoteTailscaleProbeLoading);
+    const probe = typeof remoteTailscaleProbeData !== 'undefined' ? remoteTailscaleProbeData : null;
+    const lastErr = typeof remoteTailscaleLastError !== 'undefined' ? String(remoteTailscaleLastError || '') : '';
+    const managed = remoteAccessStatusData?.managedTailscaleServe || null;
+
+    if (typeof elLblRemoteTsTitle !== 'undefined' && elLblRemoteTsTitle) {
+      elLblRemoteTsTitle.textContent = t.remoteTsAssistTitle;
+    }
+    if (typeof elBtnRemoteTsProbe !== 'undefined' && elBtnRemoteTsProbe) {
+      elBtnRemoteTsProbe.textContent = isLoading ? t.remoteTsProbingBtn : t.remoteTsProbeBtn;
+      elBtnRemoteTsProbe.disabled = isLoading;
+    }
+    if (typeof elLblRemoteAutoTsServe !== 'undefined' && elLblRemoteAutoTsServe) {
+      elLblRemoteAutoTsServe.textContent = t.remoteTsAutoManageLabel;
+    }
+    if (typeof elRemoteTsHostNote !== 'undefined' && elRemoteTsHostNote) {
+      elRemoteTsHostNote.textContent = t.remoteTsRewrittenHostHint;
+    }
+
+    let badgeTone = '';
+    let badgeText = t.remoteTsBadgeIdle;
+    let summaryText = t.remoteTsSummaryIdle;
+
+    if (isLoading) {
+      badgeTone = 'is-loading';
+      badgeText = t.remoteTsBadgeDetecting;
+      summaryText = t.remoteTsSummaryDetecting;
+    } else if (lastErr) {
+      badgeTone = 'is-err';
+      badgeText = t.remoteTsBadgeNotDetected;
+      summaryText = lastErr;
+    } else if (!probe) {
+      if (managed?.managed) {
+        badgeTone = 'is-ready';
+        badgeText = t.remoteTsBadgeReady;
+      }
+    } else if (probe.skippedInTestIsolation) {
+      badgeTone = 'is-warn';
+      badgeText = t.remoteTsBadgeNotDetected;
+      summaryText = t.remoteTsSummaryTestIsolated;
+    } else if (!probe.installed) {
+      badgeTone = 'is-err';
+      badgeText = t.remoteTsBadgeNotDetected;
+      summaryText = t.remoteTsSummaryNotInstalled;
+    } else if (!probe.running) {
+      badgeTone = 'is-warn';
+      badgeText = t.remoteTsBadgeNotDetected;
+      summaryText = t.remoteTsSummaryNotRunning(probe.backendState || 'Stopped');
+    } else if (!probe.ok) {
+      badgeTone = 'is-err';
+      badgeText = t.remoteTsBadgeNotDetected;
+      summaryText = probe.error || t.remoteTsSummaryProbeErr;
+    } else if (!probe.httpsCertsEnabled) {
+      badgeTone = 'is-warn';
+      badgeText = t.remoteTsBadgeNeedHttps;
+      summaryText = t.remoteTsSummaryNeedHttps(probe.dnsName);
+    } else if (probe.portConflict) {
+      badgeTone = 'is-warn';
+      badgeText = t.remoteTsBadgeConflict;
+      summaryText = t.remoteTsSummaryConflict(
+        probe.dnsName,
+        probe.targetHttpsPort || 443,
+        probe.existingTarget || '',
+      );
+    } else if (probe.alreadyMappedByApt) {
+      badgeTone = 'is-ready';
+      badgeText = t.remoteTsBadgeReady;
+      summaryText = t.remoteTsSummaryAlreadyMapped(probe.dnsName, probe.targetHttpsPort || 443);
+    } else {
+      badgeTone = 'is-ready';
+      badgeText = t.remoteTsBadgeReady;
+      summaryText = t.remoteTsSummaryReady(probe.dnsName, probe.targetHttpsPort || 443);
+    }
+
+    if (typeof elRemoteTsBadge !== 'undefined' && elRemoteTsBadge) {
+      elRemoteTsBadge.classList?.toggle?.('is-loading', badgeTone === 'is-loading');
+      elRemoteTsBadge.classList?.toggle?.('is-ready', badgeTone === 'is-ready');
+      elRemoteTsBadge.classList?.toggle?.('is-warn', badgeTone === 'is-warn');
+      elRemoteTsBadge.classList?.toggle?.('is-err', badgeTone === 'is-err');
+      elRemoteTsBadge.textContent = badgeText;
+    }
+    if (typeof elRemoteTsSummary !== 'undefined' && elRemoteTsSummary) {
+      elRemoteTsSummary.textContent = summaryText;
+    }
+
+    if (typeof elRemoteTsActions !== 'undefined' && elRemoteTsActions) {
+      elRemoteTsActions.textContent = '';
+      if (
+        !isLoading &&
+        probe &&
+        probe.running &&
+        probe.httpsCertsEnabled === false &&
+        typeof document !== 'undefined' &&
+        typeof document.createElement === 'function'
+      ) {
+        const safeAdminUrl =
+          typeof sanitizeTailscaleActionUrl === 'function'
+            ? sanitizeTailscaleActionUrl(probe.httpsCertsAdminUrl || 'https://login.tailscale.com/admin/dns')
+            : '';
+        if (safeAdminUrl) {
+          const link = document.createElement('a');
+          link.className = 'btn-link-secondary remote-ts-action-link';
+          link.href = safeAdminUrl;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.setAttribute?.('href', safeAdminUrl);
+          link.setAttribute?.('target', '_blank');
+          link.setAttribute?.('rel', 'noopener noreferrer');
+          link.textContent = t.remoteTsOpenHttpsAdminBtn;
+          elRemoteTsActions.appendChild(link);
+        }
+      }
+      if (
+        !isLoading &&
+        probe &&
+        probe.running &&
+        probe.portConflict &&
+        probe.suggestedOrigin &&
+        typeof document !== 'undefined' &&
+        typeof document.createElement === 'function'
+      ) {
+        const suggestBtn = document.createElement('button');
+        suggestBtn.type = 'button';
+        suggestBtn.id = 'btn-remote-tailscale-use-suggested';
+        suggestBtn.className = 'btn-secondary remote-ts-suggest-btn';
+        const portSuffix = probe.suggestedPort ? `:${probe.suggestedPort}` : probe.suggestedOrigin;
+        suggestBtn.textContent = t.remoteTsUseSuggestedOriginBtn(portSuffix);
+        suggestBtn.addEventListener('click', () => {
+          if (typeof elRemoteAccessPublicOrigin !== 'undefined' && elRemoteAccessPublicOrigin) {
+            elRemoteAccessPublicOrigin.value = String(probe.suggestedOrigin);
+          }
+          if (
+            typeof elRemoteAccessHostName !== 'undefined' &&
+            elRemoteAccessHostName &&
+            !String(elRemoteAccessHostName.value || '').trim() &&
+            probe.hostName
+          ) {
+            elRemoteAccessHostName.value = String(probe.hostName);
+          }
+          if (
+            typeof elRemoteAccessAllowRewrittenHost !== 'undefined' &&
+            elRemoteAccessAllowRewrittenHost &&
+            !elRemoteAccessAllowRewrittenHost.checked
+          ) {
+            elRemoteAccessAllowRewrittenHost.checked = true;
+          }
+          remoteAccessDirtyByUser = true;
+          setRemoteAccessCardError('');
+          if (typeof probeRemoteTailscale === 'function') {
+            void probeRemoteTailscale({ autoFill: false });
+          }
+        });
+        elRemoteTsActions.appendChild(suggestBtn);
+      }
+      elRemoteTsActions.hidden = !elRemoteTsActions.children || elRemoteTsActions.children.length === 0;
+    }
+
+    if (typeof elRemoteTsManagedSummary !== 'undefined' && elRemoteTsManagedSummary) {
+      if (managed?.managed && managed.publicOrigin && managed.localTarget) {
+        elRemoteTsManagedSummary.textContent = t.remoteTsManagedSummary(
+          managed.publicOrigin,
+          managed.localTarget,
+        );
+        elRemoteTsManagedSummary.hidden = false;
+      } else {
+        elRemoteTsManagedSummary.textContent = '';
+        elRemoteTsManagedSummary.hidden = true;
+      }
+    }
+  }
+
+  async function probeRemoteTailscale({ autoFill = false } = {}) {
+    if (!supportsRemoteAccessGateway()) return null;
+    const isProjectScope = typeof settingsScope !== 'undefined' && settingsScope === 'project';
+    if (isProjectScope) return null;
+
+    const reqSeq = ++remoteTailscaleProbeReqSeq;
+    remoteTailscaleProbeLoading = true;
+    remoteTailscaleLastError = '';
+    if (typeof renderRemoteTailscaleAssist === 'function') {
+      renderRemoteTailscaleAssist();
+    }
+
+    try {
+      const portRaw = Number(
+        typeof elRemoteAccessPort !== 'undefined' && elRemoteAccessPort ? elRemoteAccessPort.value : 47821,
+      );
+      const originStr = String(
+        typeof elRemoteAccessPublicOrigin !== 'undefined' && elRemoteAccessPublicOrigin
+          ? elRemoteAccessPublicOrigin.value
+          : '',
+      ).trim();
+      const qs = new URLSearchParams(
+        typeof buildScopePayload === 'function'
+          ? buildScopePayload({}, { stripUnmatchedHostConv: true })
+          : {},
+      );
+      if (Number.isInteger(portRaw) && portRaw >= 1 && portRaw <= 65535) {
+        qs.set('port', String(portRaw));
+      }
+      if (originStr) {
+        qs.set('publicOrigin', originStr);
+      }
+      const queryStr = qs.toString();
+      const path = queryStr
+        ? `/api/remote_access_tailscale_probe?${queryStr}`
+        : '/api/remote_access_tailscale_probe';
+      const res = await requestRemoteAccessApi(path, { method: 'GET', timeoutMs: 10000 });
+      if (reqSeq !== remoteTailscaleProbeReqSeq) return null;
+      if (!res.ok || !res.json?.probe) {
+        remoteTailscaleLastError = String(res.json?.error || L().remoteTsSummaryProbeErr);
+        return null;
+      }
+      remoteTailscaleProbeData = res.json.probe;
+      if (autoFill && typeof applyTailscaleProbeAutoFill === 'function') {
+        applyTailscaleProbeAutoFill(remoteTailscaleProbeData);
+      }
+      return remoteTailscaleProbeData;
+    } catch (err) {
+      if (reqSeq !== remoteTailscaleProbeReqSeq) return null;
+      remoteTailscaleLastError = String(err?.message || L().remoteTsSummaryProbeErr);
+      return null;
+    } finally {
+      if (reqSeq === remoteTailscaleProbeReqSeq) {
+        remoteTailscaleProbeLoading = false;
+        if (typeof renderRemoteTailscaleAssist === 'function') {
+          renderRemoteTailscaleAssist();
+        }
+      }
+    }
   }
 
   function renderRemoteAccessStatusBadge() {
@@ -31215,6 +31678,7 @@
       allowInsecureLoopbackHttp: false,
       allowRewrittenLocalHost: false,
       allowUntrustedHttpsProxy: false,
+      autoManageTailscaleServe: false,
       hostName: '',
     };
 
@@ -31234,6 +31698,9 @@
       }
       if (elRemoteAccessAllowUntrustedProxy) {
         elRemoteAccessAllowUntrustedProxy.checked = Boolean(cfg.allowUntrustedHttpsProxy);
+      }
+      if (typeof elRemoteAutoTsServe !== 'undefined' && elRemoteAutoTsServe) {
+        elRemoteAutoTsServe.checked = Boolean(cfg.autoManageTailscaleServe);
       }
     }
 
@@ -31258,6 +31725,7 @@
         remoteAccessStatusData = {
           config: statusRes.json.config || {},
           runtime: statusRes.json.runtime || {},
+          managedTailscaleServe: statusRes.json.managedTailscaleServe || null,
         };
       }
       if (devRes.ok && Array.isArray(devRes.json?.devices)) {
@@ -31281,6 +31749,9 @@
       allowInsecureLoopbackHttp: Boolean(elRemoteAccessAllowLoopbackHttp?.checked),
       allowRewrittenLocalHost: Boolean(elRemoteAccessAllowRewrittenHost?.checked),
       allowUntrustedHttpsProxy: Boolean(elRemoteAccessAllowUntrustedProxy?.checked),
+      autoManageTailscaleServe: Boolean(
+        typeof elRemoteAutoTsServe !== 'undefined' ? elRemoteAutoTsServe?.checked : false,
+      ),
     };
   }
 
@@ -31297,17 +31768,51 @@
         method: 'POST',
         body: { remoteAccess: payload },
       });
-      if (res.json?.config || res.json?.runtime) {
+      if (
+        res.json?.config ||
+        res.json?.runtime ||
+        (res.json && Object.prototype.hasOwnProperty.call(res.json, 'managedTailscaleServe'))
+      ) {
         remoteAccessStatusData = {
           config: res.json.config || payload,
           runtime: res.json.runtime || {},
+          managedTailscaleServe: res.json.managedTailscaleServe || null,
         };
       }
       if (!res.ok) {
         remoteAccessDirtyByUser = false;
+        if (
+          res.json?.errorCode === 'tailscale_serve_port_conflict' &&
+          res.json?.suggestedOrigin &&
+          typeof remoteTailscaleProbeData !== 'undefined'
+        ) {
+          remoteTailscaleProbeData = {
+            ...(remoteTailscaleProbeData || {}),
+            ok: true,
+            installed: true,
+            running: true,
+            httpsCertsEnabled: true,
+            portConflict: true,
+            existingTarget: res.json.existingTarget || '',
+            suggestedPort: res.json.suggestedPort || null,
+            suggestedOrigin: res.json.suggestedOrigin,
+          };
+        } else if (
+          res.json?.errorCode === 'tailscale_https_certs_disabled' &&
+          typeof remoteTailscaleProbeData !== 'undefined'
+        ) {
+          remoteTailscaleProbeData = {
+            ...(remoteTailscaleProbeData || {}),
+            ok: true,
+            installed: true,
+            running: true,
+            httpsCertsEnabled: false,
+            ...(res.json.actionUrl ? { httpsCertsAdminUrl: res.json.actionUrl } : {}),
+          };
+        }
         renderRemoteAccessCard(true);
         const errMsg = String(res.json?.error || L().remoteAccessSaveErr);
-        setRemoteAccessCardError(errMsg);
+        setRemoteAccessCardError(errMsg, { actionUrl: res.json?.actionUrl });
         flashRemoteAccessCardStatus('', 'ok');
         return;
       }
@@ -31533,6 +32038,7 @@
       elRemoteAccessAllowLoopbackHttp,
       elRemoteAccessAllowRewrittenHost,
       elRemoteAccessAllowUntrustedProxy,
+      typeof elRemoteAutoTsServe !== 'undefined' ? elRemoteAutoTsServe : null,
     ];
     for (const el of dirtyInputs) {
       if (!el) continue;
@@ -31541,6 +32047,33 @@
         remoteAccessDirtyByUser = true;
         if (el === elRemoteAccessEnabled) {
           syncRemoteAccessEnabledSwitchUi();
+        }
+        if (el === elRemoteAccessTrustedProxy) {
+          const nextProxy = String(el.value || '').trim().toLowerCase();
+          if (nextProxy === 'tailscale') {
+            if (
+              !elRemoteAccessEnabled?.checked &&
+              elRemoteAccessAllowRewrittenHost &&
+              !elRemoteAccessAllowRewrittenHost.checked
+            ) {
+              elRemoteAccessAllowRewrittenHost.checked = true;
+            }
+            if (typeof renderRemoteTailscaleAssist === 'function') {
+              renderRemoteTailscaleAssist();
+            }
+            if (typeof probeRemoteTailscale === 'function') {
+              void probeRemoteTailscale({ autoFill: true });
+            }
+          } else if (typeof renderRemoteTailscaleAssist === 'function') {
+            renderRemoteTailscaleAssist();
+          }
+        }
+      });
+    }
+    if (typeof elBtnRemoteTsProbe !== 'undefined' && elBtnRemoteTsProbe) {
+      elBtnRemoteTsProbe.addEventListener('click', () => {
+        if (typeof probeRemoteTailscale === 'function') {
+          void probeRemoteTailscale({ autoFill: true });
         }
       });
     }
@@ -53884,6 +54417,9 @@
   }
 
   function openSettingsScreen(opts = {}) {
+    if (typeof remoteTailscaleProbeReqSeq !== 'undefined') remoteTailscaleProbeReqSeq += 1;
+    if (typeof remoteTailscaleProbeLoading !== 'undefined') remoteTailscaleProbeLoading = false;
+    if (typeof remoteTailscaleLastError !== 'undefined') remoteTailscaleLastError = '';
     if (typeof setRemoteAccessCardError === 'function') {
       setRemoteAccessCardError('');
     }
@@ -54069,6 +54605,9 @@
 
   function closeSettingsScreen() {
     remoteAccessDirtyByUser = false;
+    if (typeof remoteTailscaleProbeReqSeq !== 'undefined') remoteTailscaleProbeReqSeq += 1;
+    if (typeof remoteTailscaleProbeLoading !== 'undefined') remoteTailscaleProbeLoading = false;
+    if (typeof remoteTailscaleLastError !== 'undefined') remoteTailscaleLastError = '';
     if (typeof setRemoteAccessCardError === 'function') {
       setRemoteAccessCardError('');
     }

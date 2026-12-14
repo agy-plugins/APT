@@ -1366,11 +1366,11 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
   new vm.Script(appSrc, { filename: 'app.js' });
   assert.match(pluginJson.version, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
   const revMatch = mainSrc.match(/const\s+SERVER_API_REVISION\s*=\s*(\d+)\s*;/);
-  assert.equal(Number(revMatch?.[1]), 42);
+  assert.equal(Number(revMatch?.[1]), 43);
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   const capsList = new Function(`return [${capsMatch[1]}];`)();
-  assert.equal(capsList.length, 52);
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 52);
+  assert.equal(capsList.length, 53);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 53);
 
   const cssNoComments = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.equal((cssNoComments.match(/infinite/g) || []).length, 19);
