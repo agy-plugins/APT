@@ -64,7 +64,7 @@ final class ClientDiagnosticsTests: XCTestCase {
                 method: "GET",
                 httpStatus: 200,
                 durationMs: 2000 + i,
-                meta: ["note": .string(String(repeating: "x", count: 80))]
+                meta: ["note": .string(String(repeating: "note ", count: 16))]
             )
         }
         let byteStats = await byteStore.snapshotStats()
@@ -85,10 +85,10 @@ final class ClientDiagnosticsTests: XCTestCase {
             category: .network,
             event: "giant_event",
             meta: [
-                "k1": .string(String(repeating: "a", count: 120)),
-                "k2": .string(String(repeating: "b", count: 120)),
-                "k3": .string(String(repeating: "c", count: 120)),
-                "k4": .string(String(repeating: "d", count: 120)),
+                "k1": .string(String(repeating: "word ", count: 24)),
+                "k2": .string(String(repeating: "item ", count: 24)),
+                "k3": .string(String(repeating: "data ", count: 24)),
+                "k4": .string(String(repeating: "line ", count: 24)),
             ]
         )
         XCTAssertNil(rejectedGiant)
@@ -193,7 +193,7 @@ final class ClientDiagnosticsTests: XCTestCase {
         pollutedMeta["nanMetric"] = .double(.nan)
         pollutedMeta["infMetric"] = .double(.infinity)
         for idx in 1...10 {
-            pollutedMeta["k\(String(format: "%02d", idx))"] = .string(String(repeating: "z", count: 200))
+            pollutedMeta["k\(String(format: "%02d", idx))"] = .string(String(repeating: "item ", count: 40))
         }
 
         let store = ClientDiagnosticsStore(enableOSLog: false)
@@ -301,7 +301,7 @@ final class ClientDiagnosticsTests: XCTestCase {
     func testEncodeBoundedPayloadAutoTrimsOldestEventsUnder192KB() async throws {
         // 4.1 均匀大容量载荷（使用 512 KB / 600 条容量以确保原始载荷确切 > 192 KB）
         let store = ClientDiagnosticsStore(maxEvents: 600, maxBytes: 512 * 1024, enableOSLog: false)
-        let paddingText = String(repeating: "m", count: 120)
+        let paddingText = String(repeating: "msg ", count: 30)
         for i in 1...320 {
             _ = await store.recordAndWait(
                 level: .info,
@@ -729,7 +729,7 @@ final class ClientDiagnosticsTests: XCTestCase {
                 level: .info,
                 category: .network,
                 event: "filler_\(i)",
-                meta: ["detail": .string(String(repeating: "d", count: 120))]
+                meta: ["detail": .string(String(repeating: "log ", count: 30))]
             )
         }
         let attemptCount = LockedBox(0)
