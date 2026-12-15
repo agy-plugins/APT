@@ -112,7 +112,7 @@ final class ClientDiagnosticsTests: XCTestCase {
 
     // MARK: - 2. 12 条线性正则、29 个敏感 meta 键名、hostHash 与 routeTemplate 归一化
 
-    func testScrubber12Patterns29SensitiveKeysHostHashAndRouteTemplate() async {
+    func testScrubber12Patterns29SensitiveKeysHostHashAndRouteTemplate() async throws {
         // 2.1 hostHash 契约："h_" + sha256(canonicalOrigin).prefix(12)
         let origin = "https://HOME.tailnet.ts.net:8443/"
         let canonical = DiagnosticScrubber.canonicalOriginString(origin)
