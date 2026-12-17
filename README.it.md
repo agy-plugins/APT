@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.1.0--rc.3-38BDF8?style=flat-square" alt="Version v3.1.0-rc.3" />
+    <img src="https://img.shields.io/badge/version-v3.1.0-38BDF8?style=flat-square" alt="Version v3.1.0" />
     <img src="https://img.shields.io/badge/dependencies-zero%20(Node.js%20ESM)-34D399?style=flat-square" alt="Zero dipendenze" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -105,7 +105,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ### Evoluzione 3.x e Storico
 
-- **v3.1.x**: Area aggregata Todos (Lista / Gantt e sincronia `.md` esterna), persistenza SSR di 13 `uiPrefs`, fallback modello per modalità e globale, avvio a freddo senza degrado su 6 progetti e Diff riga per riga nei conflitti View D.
+- **v3.1.0**: Modulo opzionale integrato di Accesso Remoto (`#95`: sovraccarico nullo di default, caricamento differito `lib/remote/*`, auto-hosting sicuro Tailscale Serve, allegati da 12 MB, streaming 206 Fail-Closed, gzip asincrono a soglie, riduzione traffico del 99.86% con `sinceStamp`, invio log diagnostici anonimizzati e client nativo iOS 26 Liquid Glass), area aggregata Todos (`#94`: viste Lista / Gantt e sincronia bidirezionale senza perdite con checklist `.md` esterne), avvio multi-progetto senza falsi stati non associati e persistenza SSR di 13 `uiPrefs` (`#93`), Diff riga per riga nei conflitti View D, fallback modello per modalità e globale (`#92`), ottimizzazione concorrenza e memoria (`#90`/`#91`), `API rev 45` (`55` capacità / `55` file monitorati) e rinnovo dei 10 README con 20 SVG di flusso.
 - **v3.0.0**: Stile visivo unificato per pannello e schede, area adattiva C+D (corsie strette / doppio pannello largo) e allineamento del layout del Dossier.
 - **v2.x & v1.x**: Protocollo `v20`, `apt_coordinator` a 9 strumenti, SQLite WAL `apt.db`, memoria a livelli, supporto Codex / Claude e trasporto SSH, oltre a migrazione senza perdite `v1.x -> v2.0.0` (directory legacy mantenuta in sola lettura).
 
@@ -159,6 +159,7 @@ apt/
 │   ├── memory.mjs                          # Indice snello a due livelli, argomenti e lock
 │   ├── migration.mjs                       # Migrazione atomica inter-processo v1.x -> v2.0.0
 │   ├── model-format.mjs                    # Catalogo a due livelli, effort e inherit
+│   ├── remote/                             # Gateway remoto opzionale, Tailscale, stream 206 e diagnostica
 │   ├── slash-commands.mjs                  # Scoperta comandi / e Skill inline
 │   ├── sqlite-migration.mjs                # Migrazione senza perdite JSON -> apt.db WAL
 │   ├── store.mjs                           # Registro isolato, thr-NNN, decisioni e uiPrefs
@@ -170,10 +171,12 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Manifesto Auxiliary Pane Sidecar
 │   ├── package.json
-│   ├── main.mjs                            # Server API locale (rev 41, 51 capacità)
+│   ├── main.mjs                            # Server API locale (rev 45, 55 capacità)
 │   ├── index.html                          # Bacheca APT, dossier, area Todos e impostazioni
 │   ├── theme.css                           # Token di stile --pt-* (temi chiaro e scuro)
-│   └── app.js                              # Polling dal vivo, 13 uiPrefs, 3 motori e stato UI
+│   ├── app.js                              # Polling dal vivo, 13 uiPrefs, 3 motori e stato UI
+│   └── remote/                             # Pairing, shell e preload shim senza script inline
+├── ios/APTRemote/                          # Client nativo SwiftUI iOS 26 Liquid Glass
 └── tests/*.test.mjs                        # Suite di test Node.js a zero dipendenze
 ```
 

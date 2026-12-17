@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.1.0--rc.3-38BDF8?style=flat-square" alt="Version v3.1.0-rc.3" />
+    <img src="https://img.shields.io/badge/version-v3.1.0-38BDF8?style=flat-square" alt="Version v3.1.0" />
     <img src="https://img.shields.io/badge/dependencies-zero%20(Node.js%20ESM)-34D399?style=flat-square" alt="Zero Dependencies" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -105,7 +105,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ### 3.x & Legacy Evolution
 
-- **v3.1.x**: Aggregated Todos workbench (List / Gantt dual views & external `.md` sync), 13-key `uiPrefs` SSR persistence, per-mode & global model fallback, zero-flash 6-project cold start, and View D conflict line-level Diff.
+- **v3.1.0**: Built-in optional Remote Access module (`#95`: zero default overhead, lazy-loaded `lib/remote/*`, Tailscale Serve safe auto-hosting, 12 MB attachments, Fail-Closed 206 streaming, async tiered gzip, `sinceStamp` 99.86% bandwidth reduction, sanitized client diagnostics upload & native iOS 26 Liquid Glass client), aggregated Todos workbench (`#94`: List / Gantt dual views & bidirectional external `.md` sync), multi-project zero-flash cold start & 13-key `uiPrefs` SSR persistence (`#93`), View D conflict line-level Diff, per-mode & global model fallback (`#92`), concurrency & memory performance hardening (`#90`/`#91`), `API rev 45` (`55` capabilities / `55` drift-watched files), and 10-language README + 20 workflow SVG refresh.
 - **v3.0.0**: Unified visual styling across the board, responsive C+D master-detail workbench (narrow swimlanes / wide split rail), and Task Dossier layout alignment.
 - **v2.x & v1.x**: `v20` protocol, 9-tool `apt_coordinator`, SQLite WAL `apt.db`, layered memory, Codex / Claude multi-engine & SSH transport, and lossless `v1.x -> v2.0.0` migration (legacy state directory preserved read-only).
 
@@ -159,6 +159,7 @@ apt/
 │   ├── memory.mjs                          # Two-tier thin index, on-demand topics & locks
 │   ├── migration.mjs                       # Cross-process atomic v1.x -> v2.0.0 migration
 │   ├── model-format.mjs                    # Two-tier model catalog, effort & inherit parser
+│   ├── remote/                             # Optional remote gateway, Tailscale, 206 stream & diagnostics
 │   ├── slash-commands.mjs                  # Inline / command & Skill discovery
 │   ├── sqlite-migration.mjs                # Atomic lossless JSON -> apt.db WAL migration
 │   ├── store.mjs                           # Scoped registry, thr-NNN, decisions & uiPrefs
@@ -170,10 +171,12 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar manifest
 │   ├── package.json
-│   ├── main.mjs                            # Local API server (rev 41, 51 capabilities)
+│   ├── main.mjs                            # Local API server (rev 45, 55 capabilities)
 │   ├── index.html                          # APT board, dossiers, Todos workbench & settings
 │   ├── theme.css                           # --pt-* scoped design tokens (light & dark themes)
-│   └── app.js                              # Live polling, 13 uiPrefs, 3 engines & UI state
+│   ├── app.js                              # Live polling, 13 uiPrefs, 3 engines & UI state
+│   └── remote/                             # Zero-inline-script pairing, shell & preload shim
+├── ios/APTRemote/                          # Native SwiftUI iOS 26 Liquid Glass client
 └── tests/*.test.mjs                        # Zero-dependency Node.js test suite
 ```
 

@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.1.0--rc.3-38BDF8?style=flat-square" alt="Version v3.1.0-rc.3" />
+    <img src="https://img.shields.io/badge/version-v3.1.0-38BDF8?style=flat-square" alt="Version v3.1.0" />
     <img src="https://img.shields.io/badge/dependencies-zero%20(Node.js%20ESM)-34D399?style=flat-square" alt="Zero dependências" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -105,7 +105,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ### Evolução 3.x e Legado
 
-- **v3.1.x**: Bancada agregada de Todos (Lista / Gantt e sincronia `.md` externa), persistência SSR de 13 `uiPrefs`, fallback de modelo por modo e global, início frio em 6 projetos sem degradação e Diff linha a linha em conflitos da View D.
+- **v3.1.0**: Módulo opcional integrado de Acesso Remoto (`#95`: sobrecarga zero por padrão, `lib/remote/*` carregado sob demanda, hospedagem automática segura via Tailscale Serve, anexos de 12 MB, streaming 206 Fail-Closed, gzip assíncrono em camadas, redução de 99.86% de tráfego com `sinceStamp`, envio de diagnóstico anonimizado e cliente nativo iOS 26 Liquid Glass), bancada agregada de Todos (`#94`: Lista / Gantt e sincronia bidirecional sem perdas com `.md` externo), inicialização simultânea em múltiplos projetos sem falso estado não vinculado e persistência SSR de 13 `uiPrefs` (`#93`), Diff linha a linha em conflitos da View D, fallback de modelo por modo e global (`#92`), otimização de concorrência e memória (`#90`/`#91`), `API rev 45` (`55` capacidades / `55` arquivos monitorados) e atualização dos 10 READMEs e 20 SVGs de fluxo.
 - **v3.0.0**: Estilo visual unificado no painel e cartões, área responsiva C+D (raias estreitas / painel duplo largo) e alinhamento de layout no Dossiê.
 - **v2.x & v1.x**: Protocolo `v20`, `apt_coordinator` com 9 ferramentas, SQLite WAL `apt.db`, memória em camadas, suporte Codex / Claude e SSH, e migração sem perdas `v1.x -> v2.0.0` (diretório legado mantido somente leitura).
 
@@ -159,6 +159,7 @@ apt/
 │   ├── memory.mjs                          # Índice enxuto em duas camadas, tópicos e travas
 │   ├── migration.mjs                       # Migração atômica entre processos v1.x -> v2.0.0
 │   ├── model-format.mjs                    # Catálogo em dois níveis, esforço e inherit
+│   ├── remote/                             # Gateway remoto opcional, Tailscale, streaming 206 e diagnóstico
 │   ├── slash-commands.mjs                  # Descoberta de comandos / e Skills inline
 │   ├── sqlite-migration.mjs                # Migração sem perdas JSON -> apt.db WAL
 │   ├── store.mjs                           # Registro isolado, thr-NNN, decisões e uiPrefs
@@ -170,10 +171,12 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Manifesto Auxiliary Pane Sidecar
 │   ├── package.json
-│   ├── main.mjs                            # Servidor API local (rev 41, 51 capacidades)
+│   ├── main.mjs                            # Servidor API local (rev 45, 55 capacidades)
 │   ├── index.html                          # Painel APT, dossiês, bancada Todos e configurações
 │   ├── theme.css                           # Tokens visuais --pt-* (temas claro e escuro)
-│   └── app.js                              # Polling ao vivo, 13 uiPrefs, 3 motores e estado UI
+│   ├── app.js                              # Polling ao vivo, 13 uiPrefs, 3 motores e estado UI
+│   └── remote/                             # Pareamento, shell e shim de preload sem script inline
+├── ios/APTRemote/                          # Cliente nativo SwiftUI iOS 26 Liquid Glass
 └── tests/*.test.mjs                        # Suíte de testes Node.js com zero dependências
 ```
 

@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.1.0--rc.3-38BDF8?style=flat-square" alt="Version v3.1.0-rc.3" />
+    <img src="https://img.shields.io/badge/version-v3.1.0-38BDF8?style=flat-square" alt="Version v3.1.0" />
     <img src="https://img.shields.io/badge/dependencies-ゼロ依存%20(Node.js%20ESM)-34D399?style=flat-square" alt="ゼロ依存" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -99,13 +99,13 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### コアプロトコル、機能マトリクス＆セキュリティ境界
 
 - **プロトコルと永続化**：`v20` ライフサイクルフック（`PreInvocation` / `PreToolUse` / `Stop`）およびネイティブ `node:sqlite` WAL（`apt.db`）を基盤に、Fail-Closed の `thr-NNN` / `tsk-NNN` プロジェクト分離、13 項目 `uiPrefs` の再起動跨ぎ SSR 永続化（`ui_prefs_persistence`）、AI トピック分割、`v1.x -> v2.0.0` プロセス間ロスレス原子移行と二重導入ガード（`lib/migration.mjs`、`lib/install-guard.mjs`）を実施します。
-- **ワークベンチと API 契約（`API rev 45` / `55` 機能）**：`sidecars/threads/main.mjs` が `55` 個の `SERVER_CAPABILITIES` を公開し、タスク＆ラベル（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、タスク記録＆Diff 承認（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、統合 Todo ワークベンチ（`task_todos_workbench`）、スレッド操作＆自動復帰（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、UI 言語＆フォールバック（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`）、外部エンジン＆SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`, `remote_access_gateway`, `remote_access_tailscale_serve`, `remote_access_streaming_and_attachments`, `remote_access_client_diagnostics`）を網羅します。
+- **ワークベンチと API 契約（`API rev 45` / `55` 機能）**：`sidecars/threads/main.mjs` が `55` 個の `SERVER_CAPABILITIES` を公開し、タスク＆ラベル（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、タスク記録＆Diff 承認（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、統合 Todo ワークベンチ（`task_todos_workbench`）、スレッド操作＆自動復帰（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、UI 言語＆フォールバック（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`）、外部エンジン＆SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`、`remote_access_gateway`、`remote_access_tailscale_serve`、`remote_access_streaming_and_attachments`、`remote_access_client_diagnostics`）を網羅します。
 - **マルチエンジン、3 モード OpenSSH＆外部セッション**：**Antigravity**（`update_steps` と自動復帰）、**Codex CLI**、**Claude Code** を統合実行し、**外部セッション**ハブ（`#73`、`external_sessions_hub` / `claude-external-sessions.mjs`）でローカル `~/.codex/sessions` と `~/.claude/projects` を安全に読み取り専用プレビュー・ソフトアーカイブします。Claude OpenSSH（`claude-ssh.mjs`）はディスクレス `stdin_review` パッキング（`claude-ssh-packer.mjs`、後続ターンでの `reviewContext` 再パックとホスト単位 per-host 直列化）、増分 `remote_mirror` スナップショット（`claude-ssh-mirror.mjs`、Layer A `mirrorExcludePatterns` + `.aptmirrorignore`、Layer B `secretScanExemptPaths`、`mirrorContentSecretScanMode` 切替、制御された書き戻し）、および `remote_workspace` パスマッピングを提供します。
 - **ドリフト監視とホットリロード**：`lib/version-drift.mjs` が `55` 個のコアモジュールを監視し、プロセス間 MCP スナップショット比較、再起動待ちリロード通知、アプリ内 MCP ホットリロード（`hot_reload_mcp`）を実行します。
 
 ### 3.x および旧バージョンの歩み
 
-- **v3.1.x**：統合 Todo ワークベンチ（リスト／ガント 2 ビューと外部 `.md` 同期）、13 キー `uiPrefs` SSR 永続化、モード別・全体モデルフォールバック、6 プロジェクト並列時の初回ゼロ縮退、View D 競合行単位 Diff を追加。
+- **v3.1.0**：内蔵オプションのリモートアクセス機能（`#95`：既定負荷ゼロの遅延読込 `lib/remote/*`、Tailscale Serve 安全自動ホスト、12 MB 添付、Fail-Closed 206 ストリーミング、非同期階層 gzip、`sinceStamp` による通信量 99.86% 削減、クライアント側匿名化診断ログ送信、ネイティブ iOS 26 Liquid Glass クライアント）、統合 Todo ワークベンチ（`#94`：リスト／ガント 2 ビューおよび外部 `.md` チェックリスト双方向ロスレス同期）、複数プロジェクト並列起動時の偽未バインド防止と 13 キー `uiPrefs` SSR 永続化（`#93`）、View D 競合行単位 Diff、モード別および全体モデルフォールバック（`#92`）、並列処理とメモリ性能の最適化（`#90`／`#91`）、`API rev 45`（`55` 機能／`55` 監視対象ファイル）、ならびに 10 言語 README と 20 枚のワークフロー SVG 刷新を収録。
 - **v3.0.0**：ボード全体の見た目とカードスタイルを統一し、レスポンシブ C+D ワークベンチ（狭幅スイムレーン／広幅 2 カラム）およびタスク記録ページのレイアウト整列を実装。
 - **v2.x & v1.x**：`v20` プロトコル、9 ツール `apt_coordinator`、SQLite WAL `apt.db`、2 層メモリ、Codex / Claude マルチエンジンと SSH 転送、および `v1.x -> v2.0.0` 無損失移行（旧状態ディレクトリは読み取り専用保持）を確立。
 
@@ -159,6 +159,7 @@ apt/
 │   ├── memory.mjs                          # 2 層軽量インデックス、トピックメモリ＆ロック
 │   ├── migration.mjs                       # v1.x -> v2.0.0 プロセス間原子移行
 │   ├── model-format.mjs                    # 2 段階モデルカタログ＆ inherit 解決
+│   ├── remote/                             # 任意導入リモートゲートウェイ、Tailscale、206 配信と診断
 │   ├── slash-commands.mjs                  # インライン / コマンド＆スキル検出
 │   ├── sqlite-migration.mjs                # JSON から apt.db WAL へのロスレス移行
 │   ├── store.mjs                           # プロジェクト別レジストリ、thr-NNN、決定＆設定保存
@@ -170,10 +171,12 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 構成
 │   ├── package.json
-│   ├── main.mjs                            # ローカル API サーバー（rev 41、51 機能）
+│   ├── main.mjs                            # ローカル API サーバー（rev 45、55 機能）
 │   ├── index.html                          # APT ボード、タスク記録、Todo ワークベンチ＆設定 UI
 │   ├── theme.css                           # --pt-* スコープデザインシステム（ライト＆ダーク）
-│   └── app.js                              # ライブポーリング、13 種 uiPrefs、3 エンジン状態管理
+│   ├── app.js                              # ライブポーリング、13 種 uiPrefs、3 エンジン状態管理
+│   └── remote/                             # インラインスクリプト排除のペアリング、シェルとシム
+├── ios/APTRemote/                          # ネイティブ SwiftUI iOS 26 Liquid Glass クライアント
 └── tests/*.test.mjs                        # ゼロ依存 Node.js 自動テストスイート
 ```
 

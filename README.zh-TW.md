@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.1.0--rc.3-38BDF8?style=flat-square" alt="Version v3.1.0-rc.3" />
+    <img src="https://img.shields.io/badge/version-v3.1.0-38BDF8?style=flat-square" alt="Version v3.1.0" />
     <img src="https://img.shields.io/badge/dependencies-零依賴%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依賴" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -99,13 +99,13 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### 核心協議、能力矩陣與安全邊界
 
 - **協議與持久化**：基於 `v20` 生命週期鉤子（`PreInvocation` / `PreToolUse` / `Stop`）與原生 `node:sqlite` WAL（`apt.db`），實行跨專案 Fail-Closed `thr-NNN` / `tsk-NNN` 隔離、13 項 `uiPrefs` 跨重啟 SSR 首幀持久化（`ui_prefs_persistence`）、雙層記憶智慧拆分及 `v1.x -> v2.0.0` 跨程序原子遷移與雙裝衝突守衛（`lib/migration.mjs`、`lib/install-guard.mjs`）。
-- **工作台與 API 契約（`API rev 45` / `55` 項能力）**：`sidecars/threads/main.mjs` 暴露 `55` 項 `SERVER_CAPABILITIES`，核心涵蓋總控任務與標籤（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、任務檔案與 Diff 審閱（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、聚合待辦工作台（`task_todos_workbench`）、工作執行緒互動與封存喚回（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、語言與模型兜底（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`）及外部引擎與 SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`, `remote_access_gateway`, `remote_access_tailscale_serve`, `remote_access_streaming_and_attachments`, `remote_access_client_diagnostics`）。
+- **工作台與 API 契約（`API rev 45` / `55` 項能力）**：`sidecars/threads/main.mjs` 暴露 `55` 項 `SERVER_CAPABILITIES`，核心涵蓋總控任務與標籤（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、任務檔案與 Diff 審閱（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、聚合待辦工作台（`task_todos_workbench`）、工作執行緒互動與封存喚回（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、語言與模型兜底（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`）及外部引擎與 SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`、`remote_access_gateway`、`remote_access_tailscale_serve`、`remote_access_streaming_and_attachments`、`remote_access_client_diagnostics`）。
 - **多引擎、OpenSSH 三模式與外部工作階段**：支援 **Antigravity**（`update_steps` 與自動喚回）、**Codex CLI** 與 **Claude Code**，統一「外部工作階段」中心（`#73`，`external_sessions_hub` / `claude-external-sessions.mjs`）唯讀探索並軟封存本機 `~/.codex/sessions` 與 `~/.claude/projects`。Claude OpenSSH（`claude-ssh.mjs`）提供 `stdin_review` 無磁碟打包（`claude-ssh-packer.mjs`，後續追問自動重打包 `reviewContext` 並嚴格依主機 `per-host` 序列執行）、`remote_mirror` 增量隔離鏡像（`claude-ssh-mirror.mjs`，支援層 A `mirrorExcludePatterns` + `.aptmirrorignore` 過濾、層 B `secretScanExemptPaths` 豁免、`mirrorContentSecretScanMode` 掃描開關與受控寫回流）及 `remote_workspace` 路徑對映。
 - **漂移監控與熱重載**：`lib/version-drift.mjs` 監控 `55` 個核心模組檔案，支援跨程序 MCP 執行快照比對、熱重啟待重載提醒及應用內 MCP 一鍵熱重載（`hot_reload_mcp`）。
 
 ### 3.x 與早期版本演進
 
-- **v3.1.x**：新增聚合「待辦」工作台（清單 / 甘特雙檢視與外部 `.md` 同步）、13 鍵 `uiPrefs` 跨重啟 SSR 持久化、分模式與全域模型回退、多專案並發首屏零降級及 View D 衝突行級 Diff。
+- **v3.1.0**：新增內建可選遠端存取模組（`#95`：零預設開銷按需懶載入 `lib/remote/*`、Tailscale Serve 安全自動託管、12 MB 附件、Fail-Closed 206 即時串流、非同步分層 gzip、`sinceStamp` 99.86% 省流、端側去識別診斷日誌上報與原生 iOS 26 Liquid Glass 用戶端）、聚合「待辦」工作台（`#94`：清單 / 甘特雙檢視與外置 `.md` 清單雙向無損同步）、多專案並發防假未綁定與 13 鍵 `uiPrefs` 跨重啟 SSR 持久化（`#93`）、View D 衝突行級 Diff、分模式與全域兜底模型回退（`#92`）、並發與記憶體效能最佳化（`#90`/`#91`）、`API rev 45`（`55` 項能力 / `55` 項漂移監控檔案）及 10 語種 README 與 20 張工作流 SVG 重構。
 - **v3.0.0**：統一全盤視覺風格與卡片樣式，提供響應式 C+D 主從工作台（窄螢幕泳道 / 寬螢幕雙欄）及任務檔案版面配置對齊。
 - **v2.x & v1.x**：確立 `v20` 協議、9 工具 `apt_coordinator`、SQLite WAL `apt.db`、雙層記憶、Codex / Claude 多引擎與 SSH 傳輸，以及 `v1.x -> v2.0.0` 無損遷移（舊狀態目錄唯讀保留）。
 
@@ -159,6 +159,7 @@ apt/
 │   ├── memory.mjs                          # 雙層共享專案記憶與並發鎖
 │   ├── migration.mjs                       # v1.x -> v2.0.0 跨程序原子無損遷移
 │   ├── model-format.mjs                    # 模型目錄、思考檔位與 inherit 解析
+│   ├── remote/                             # 可選遠端閘道、Tailscale、206 串流與去識別診斷
 │   ├── slash-commands.mjs                  # 內嵌 / 指令與 Skill 掃描探索
 │   ├── sqlite-migration.mjs                # JSON 至 apt.db WAL 無損遷移
 │   ├── store.mjs                           # 專案隔離註冊表、thr-NNN、待決策與偏好持久化
@@ -170,10 +171,12 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 設定
 │   ├── package.json
-│   ├── main.mjs                            # 本機 API 服務（rev 41、51 項能力）
+│   ├── main.mjs                            # 本機 API 服務（rev 45、55 項能力）
 │   ├── index.html                          # APT 看板、任務檔案、待辦工作台與設定頁
 │   ├── theme.css                           # 獨立 --pt-* 樣式表（深淺色主題）
-│   └── app.js                              # 即時輪詢、13 項 uiPrefs、三引擎與互動狀態
+│   ├── app.js                              # 即時輪詢、13 項 uiPrefs、三引擎與互動狀態
+│   └── remote/                             # 零內嵌指令碼配對頁、遠端殼與橋接墊片
+├── ios/APTRemote/                          # 原生 SwiftUI iOS 26 Liquid Glass 用戶端
 └── tests/*.test.mjs                        # 零依賴 Node.js 自動化測試套件
 ```
 

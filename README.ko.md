@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.1.0--rc.3-38BDF8?style=flat-square" alt="Version v3.1.0-rc.3" />
+    <img src="https://img.shields.io/badge/version-v3.1.0-38BDF8?style=flat-square" alt="Version v3.1.0" />
     <img src="https://img.shields.io/badge/dependencies-무의존%20(Node.js%20ESM)-34D399?style=flat-square" alt="무의존" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -105,7 +105,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ### 3.x 및 이전 버전 타임라인
 
-- **v3.1.x**: 통합 할 일 워크벤치(목록/간트 듀얼 뷰 및 외부 `.md` 동기화), 13종 `uiPrefs` SSR 영속화, 모드별 및 전역 모델 폴백, 6개 프로젝트 동시 초기 화면 무저하 및 View D 충돌 줄 단위 Diff 추가.
+- **v3.1.0**: 내장 선택형 원격 접속 모듈(`#95`: 기본 부하 제로 지연 로딩 `lib/remote/*`, Tailscale Serve 안전 자동 호스팅, 12 MB 첨부, Fail-Closed 206 스트리밍, 비동기 계층 gzip, `sinceStamp` 99.86% 트래픽 절감, 클라이언트 비식별 진단 로그 업로드 및 네이티브 iOS 26 Liquid Glass 클라이언트), 통합 할 일 워크벤치(`#94`: 목록 / 간트 듀얼 뷰 및 외부 `.md` 체크리스트 양방향 무손실 동기화), 다중 프로젝트 동시 초기 구동 시 거짓 미바인딩 방지 및 13종 `uiPrefs` SSR 영속화(`#93`), View D 충돌 줄 단위 Diff, 모드별 및 전역 모델 폴백(`#92`), 동시성 및 메모리 성능 최적화(`#90`/`#91`), `API rev 45`(`55`개 기능 / `55`개 드리프트 감시 파일), 10개 언어 README 및 20종 워크플로 SVG 개편 반영.
 - **v3.0.0**: 보드 전반의 시각 스타일과 카드 구성을 통일하고, 반응형 C+D 워크벤치(좁은 레인 / 넓은 분할 뷰) 및 작업 기록 화면 레이아웃 정렬을 적용.
 - **v2.x & v1.x**: `v20` 프로토콜, 9도구 `apt_coordinator`, SQLite WAL `apt.db`, 계층형 메모리, Codex / Claude 멀티 엔진 및 SSH 전송, `v1.x -> v2.0.0` 무손실 마이그레이션(구 상태 디렉토리 읽기 전용 보존) 정립.
 
@@ -159,6 +159,7 @@ apt/
 │   ├── memory.mjs                          # 2계층 슬림 인덱스, 토픽 메모리 및 락
 │   ├── migration.mjs                       # v1.x -> v2.0.0 프로세스 간 원자적 마이그레이션
 │   ├── model-format.mjs                    # 2단계 모델 카탈로그 및 inherit 해석
+│   ├── remote/                             # 선택형 원격 게이트웨이, Tailscale, 206 스트리밍 및 진단
 │   ├── slash-commands.mjs                  # 인라인 / 명령어 및 스킬 검색
 │   ├── sqlite-migration.mjs                # JSON -> apt.db WAL 무손실 마이그레이션
 │   ├── store.mjs                           # 프로젝트 격리 레지스트리, thr-NNN, 결정 및 설정
@@ -170,10 +171,12 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 설정
 │   ├── package.json
-│   ├── main.mjs                            # 로컬 API 서버 (rev 41, 51개 기능)
+│   ├── main.mjs                            # 로컬 API 서버 (rev 45, 55개 기능)
 │   ├── index.html                          # APT 보드, 작업 기록, 할 일 워크벤치 및 설정 UI
 │   ├── theme.css                           # --pt-* 스코프 디자인 시스템 (라이트/다크)
-│   └── app.js                              # 실시간 폴링, 13종 uiPrefs, 3엔진 및 상태 관리
+│   ├── app.js                              # 실시간 폴링, 13종 uiPrefs, 3엔진 및 상태 관리
+│   └── remote/                             # 인라인 스크립트 없는 페어링, 원격 셸 및 브리지 심
+├── ios/APTRemote/                          # 네이티브 SwiftUI iOS 26 Liquid Glass 클라이언트
 └── tests/*.test.mjs                        # 무의존 Node.js 테스트 스위트
 ```
 

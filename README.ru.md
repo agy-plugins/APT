@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.1.0--rc.3-38BDF8?style=flat-square" alt="Version v3.1.0-rc.3" />
+    <img src="https://img.shields.io/badge/version-v3.1.0-38BDF8?style=flat-square" alt="Version v3.1.0" />
     <img src="https://img.shields.io/badge/dependencies-без%20зависимостей%20(Node.js%20ESM)-34D399?style=flat-square" alt="Без зависимостей" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -101,11 +101,11 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 - **Протокол и хранение**: основан на хуках `v20` (`PreInvocation` / `PreToolUse` / `Stop`) и нативном `node:sqlite` WAL (`apt.db`), обеспечивает Fail-Closed изоляцию `thr-NNN` / `tsk-NNN`, SSR-сохранение 13 настроек `uiPrefs` между перезапусками (`ui_prefs_persistence`), ИИ-разделение памяти, атомарную миграцию `v1.x -> v2.0.0` и защиту от двойной установки (`lib/migration.mjs`, `lib/install-guard.mjs`).
 - **Рабочая область и контракт API (`API rev 45` / `55` возможность)**: `sidecars/threads/main.mjs` публикует `55` флаг `SERVER_CAPABILITIES`, охватывая задачи и метки (`#39`, `coordinator_tasks`, `coordinator_task_labels`, `coordinator_task_archive_threads`), досье и одобрение Diff (`coordinator_task_dossier`, `task_dossier_background_refresh`, `task_dossier_todo_edit`, `task_dossier_todo_advance`, `task_dossier_todo_reorder`, `task_dossier_review_approval`), общую вкладку Todos (`task_todos_workbench`), управление тредами и автопробуждение (`#40`, `#86`, `thread_context_detail`, `thread_message_quotes`, `thread_attachments`, `thread_worktree_merge_request`, `thread_unarchive`), язык и откат (`ui_language_setting`, `model_fallback_settings`, `hot_reload_mcp`), а также внешние движки и SSH (`claude_engine`, `claude_ssh_transport`, `claude_ssh_remote_mirror`, `claude_ssh_mirror_filters`, `claude_ssh_mirror_content_scan_toggle`, `claude_ssh_remote_mirror_write`, `external_sessions_hub`, `remote_access_gateway`, `remote_access_tailscale_serve`, `remote_access_streaming_and_attachments`, `remote_access_client_diagnostics`).
 - **Мультидвижок, трёхрежимный OpenSSH и внешние сессии**: запускает **Antigravity** (`update_steps` и автопробуждение), **Codex CLI** и **Claude Code**, объединяя **Внешние сессии** (`#73`, `external_sessions_hub` / `claude-external-sessions.mjs`) для локального обзора только для чтения и мягкого архивирования `~/.codex/sessions` и `~/.claude/projects`. Claude OpenSSH (`claude-ssh.mjs`) предоставляет бездисковую упаковку `stdin_review` (`claude-ssh-packer.mjs` с автопереупаковкой `reviewContext` при продолжении и сериализацией по хосту), инкрементальное удалённое зеркалирование `remote_mirror` (`claude-ssh-mirror.mjs` с фильтрами Уровня A `mirrorExcludePatterns` + `.aptmirrorignore`, исключениями Уровня B `secretScanExemptPaths`, переключателем `mirrorContentSecretScanMode` и контролируемым переносом правок обратно) и сопоставление путей `remote_workspace`.
-- **Контроль дрейфа и горячая перезагрузка**: `lib/version-drift.mjs` отслеживает `55` ключевой файл для межпроцессной сверки снимков MCP, сохранения уведомлений и перезагрузки MCP внутри приложения (`hot_reload_mcp`).
+- **Контроль дрейфа и горячая перезагрузка**: `lib/version-drift.mjs` отслеживает `55` ключевых файлов для межпроцессной сверки снимков MCP, сохранения уведомлений и перезагрузки MCP внутри приложения (`hot_reload_mcp`).
 
 ### Эволюция 3.x и ранних версий
 
-- **v3.1.x**: агрегированная вкладка Todos (Список / Гант и внешняя синхронизация `.md`), SSR-сохранение 13 `uiPrefs`, порежимный и глобальный откат моделей, холодный старт 6 проектов без деградации и построчный Diff конфликтов во View D.
+- **v3.1.0**: встроенный опциональный модуль удалённого доступа (`#95`: нулевые накладные расходы по умолчанию, ленивая загрузка `lib/remote/*`, безопасный автохостинг Tailscale Serve, вложения 12 МБ, потоковая отдача 206 Fail-Closed, асинхронный уровневый gzip, экономия трафика 99.86% через `sinceStamp`, отправка обезличенных диагностических логов и нативный клиент iOS 26 Liquid Glass), агрегированная вкладка Todos (`#94`: Список / Гант и двусторонняя синхронизация без потерь с внешними `.md`), мультипроектный старт без ложной непривязанности и SSR-сохранение 13 `uiPrefs` (`#93`), построчный Diff конфликтов во View D, порежимный и глобальный откат моделей (`#92`), оптимизация конкурентности и памяти (`#90`/`#91`), `API rev 45` (`55` возможностей / `55` отслеживаемых файлов) и обновление 10 README с 20 SVG-схемами.
 - **v3.0.0**: единое оформление панелей и карточек, адаптивная область C+D (узкие дорожки / широкая двухпанельная раскладка) и выравнивание макета досье задачи.
 - **v2.x & v1.x**: протокол `v20`, 9 инструментов `apt_coordinator`, SQLite WAL `apt.db`, многоуровневая память, поддержка Codex / Claude и SSH, а также миграция без потерь `v1.x -> v2.0.0` (прежний каталог сохранён только для чтения).
 
@@ -159,21 +159,24 @@ apt/
 │   ├── memory.mjs                          # Тонкий индекс, темы по запросу и блокировки
 │   ├── migration.mjs                       # Атомарная межпроцессная миграция v1.x -> v2.0.0
 │   ├── model-format.mjs                    # Двухуровневый каталог моделей, effort и inherit
+│   ├── remote/                             # Опциональный удалённый шлюз, Tailscale, 206-поток и диагностика
 │   ├── slash-commands.mjs                  # Поиск inline-команд / и навыков Skill
 │   ├── sqlite-migration.mjs                # Беспотерная миграция JSON -> apt.db WAL
 │   ├── store.mjs                           # Изолированный реестр, thr-NNN, решения и uiPrefs
 │   ├── tasks.mjs                           # Задачи (tsk-NNN), досье и синхронизация Todos
 │   ├── transcript.mjs                      # Парсер журналов, кэш LRU и длительность
 │   ├── updater.mjs                         # Проверка двух каналов, hot reload и апдейтер
-│   ├── version-drift.mjs                   # Отпечатки 55 файла и межпроцессный дрейф
+│   ├── version-drift.mjs                   # Отпечатки 55 файлов и межпроцессный дрейф
 │   └── watchdog.mjs                        # Неблокирующий фоновый сторож по проекту
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Манифест Auxiliary Pane Sidecar
 │   ├── package.json
-│   ├── main.mjs                            # Локальный API-сервер (rev 41, 51 возможность)
+│   ├── main.mjs                            # Локальный API-сервер (rev 45, 55 возможностей)
 │   ├── index.html                          # Панель APT, досье, вкладка Todos и настройки
 │   ├── theme.css                           # Переменные стиля --pt-* (светлая и тёмная темы)
-│   └── app.js                              # Живой опрос, 13 uiPrefs, 3 движка и UI-состояние
+│   ├── app.js                              # Живой опрос, 13 uiPrefs, 3 движка и UI-состояние
+│   └── remote/                             # Сопряжение, оболочка и preload-shim без inline-скриптов
+├── ios/APTRemote/                          # Нативный клиент SwiftUI iOS 26 Liquid Glass
 └── tests/*.test.mjs                        # Набор тестов Node.js без зависимостей
 ```
 
