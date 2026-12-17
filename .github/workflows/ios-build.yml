@@ -1,0 +1,179 @@
+name: iOS APTRemote Build & Test
+
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - "ios/APTRemote/**"
+      - ".github/workflows/ios-build.yml"
+  pull_request:
+    paths:
+      - "ios/APTRemote/**"
+      - ".github/workflows/ios-build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-apt-remote-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-ipa:
+    name: Generate, Test & Package Unsigned IPA
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      PROJECT_DIR: ios/APTRemote
+      SCHEME: APTRemote
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest stable Xcode 26
+        run: |
+          set -euo pipefail
+          LATEST_XCODE=$(python3 - <<'PY'
+          import glob, os, re
+
+          def parse_ver(path):
+              base = os.path.basename(path)
+              m = re.match(r'^Xcode_(\d+(?:\.\d+)*)\.app$', base)
+              if not m:
+                  return None
+              return [int(n) for n in m.group(1).split('.')]
+
+          stable_26 = []
+          stable_any = []
+          for p in glob.glob('/Applications/Xcode*.app'):
+              base = os.path.basename(p)
+              if 'beta' in base.lower():
+                  continue
+              dev_dir = os.path.join(p, 'Contents', 'Developer')
+              if not os.path.isdir(dev_dir):
+                  continue
+              ver = parse_ver(p)
+              if ver:
+                  stable_any.append((ver, p))
+                  if ver[0] >= 26:
+                      stable_26.append((ver, p))
+
+          if stable_26:
+              stable_26.sort(key=lambda item: item[0])
+              print(stable_26[-1][1])
+          elif os.path.isdir('/Applications/Xcode.app/Contents/Developer'):
+              print('/Applications/Xcode.app')
+          elif stable_any:
+              stable_any.sort(key=lambda item: item[0])
+              print(stable_any[-1][1])
+          PY
+          )
+          if [ -n "${LATEST_XCODE}" ] && [ -d "${LATEST_XCODE}/Contents/Developer" ]; then
+            sudo xcode-select -s "${LATEST_XCODE}/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
+          xcrun simctl list devices available
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project from project.yml
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: xcodegen generate --spec project.yml
+
+      - name: Run Swift Unit Tests on iOS Simulator
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -euo pipefail
+          SIM_ID=$(python3 - <<'PY'
+          import json, re, subprocess
+
+          raw = subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', 'available', '-j'], text=True)
+          data = json.loads(raw)
+          devices_map = data.get('devices', {})
+
+          def runtime_sort_key(rt_name):
+              nums = [int(n) for n in re.findall(r'\d+', rt_name)]
+              return nums
+
+          ios_runtimes = sorted(
+              [rt for rt in devices_map.keys() if 'iOS' in rt],
+              key=runtime_sort_key,
+              reverse=True,
+          )
+          preferred_names = ['iPhone 17 Pro', 'iPhone 17', 'iPhone 16 Pro', 'iPhone 16', 'iPhone 15 Pro']
+          for rt in ios_runtimes:
+              avail = [d for d in devices_map.get(rt, []) if d.get('isAvailable')]
+              for target_name in preferred_names:
+                  for dev in avail:
+                      if dev.get('name') == target_name:
+                          print(dev['udid'])
+                          raise SystemExit(0)
+              for dev in avail:
+                  if 'iPhone' in dev.get('name', ''):
+                      print(dev['udid'])
+                      raise SystemExit(0)
+
+          raise SystemExit('No available iPhone Simulator device found')
+          PY
+          )
+          echo "Selected Simulator UDID: ${SIM_ID}"
+          xcrun simctl boot "${SIM_ID}" 2>/dev/null || true
+          xcodebuild test \
+            -project APTRemote.xcodeproj \
+            -scheme "${SCHEME}" \
+            -destination "platform=iOS Simulator,id=${SIM_ID}" \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            -resultBundlePath build/TestResults.xcresult
+
+      - name: Build Unsigned Release Device App (arm64)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project APTRemote.xcodeproj \
+            -scheme "${SCHEME}" \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build/DerivedData \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Package Unsigned APTRemote.ipa for SideStore / AltStore
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/APTRemote.app"
+          test -d "${APP_PATH}"
+          test -f "${APP_PATH}/APTRemote"
+          test -f "${APP_PATH}/Info.plist"
+          rm -rf build/Payload build/APTRemote-unsigned.ipa build/APTRemote-unsigned.ipa.sha256
+          mkdir -p build/Payload
+          cp -R "${APP_PATH}" build/Payload/APTRemote.app
+          xattr -cr build/Payload/APTRemote.app || true
+          (cd build && zip -qry APTRemote-unsigned.ipa Payload)
+          unzip -l build/APTRemote-unsigned.ipa | grep -q "Payload/APTRemote.app/APTRemote"
+          unzip -l build/APTRemote-unsigned.ipa | grep -q "Payload/APTRemote.app/Info.plist"
+          (cd build && shasum -a 256 APTRemote-unsigned.ipa > APTRemote-unsigned.ipa.sha256)
+          (cd build && shasum -a 256 -c APTRemote-unsigned.ipa.sha256)
+          ls -lh build/APTRemote-unsigned.ipa
+          cat build/APTRemote-unsigned.ipa.sha256
+
+      - name: Upload Unsigned IPA & Checksum Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: APTRemote-unsigned-ipa
+          if-no-files-found: error
+          path: |
+            ${{ env.PROJECT_DIR }}/build/APTRemote-unsigned.ipa
+            ${{ env.PROJECT_DIR }}/build/APTRemote-unsigned.ipa.sha256
+          retention-days: 30

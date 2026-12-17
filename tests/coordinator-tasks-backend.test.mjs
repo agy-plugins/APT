@@ -899,13 +899,16 @@ test('Issue #39 Stage 1: MCP manage_tasks (all 7 actions), fail-closed isolation
   mkdirSync(join(fakePluginRoot, 'mcp'), { recursive: true });
   mkdirSync(join(fakePluginRoot, 'scripts'), { recursive: true });
   mkdirSync(join(fakePluginRoot, 'sidecars', 'threads'), { recursive: true });
+  mkdirSync(join(fakePluginRoot, 'sidecars', 'threads', 'remote'), { recursive: true });
   mkdirSync(join(fakePluginRoot, 'lib', 'engines'), { recursive: true });
+  mkdirSync(join(fakePluginRoot, 'lib', 'remote'), { recursive: true });
   writeFileSync(join(fakePluginRoot, 'plugin.json'), JSON.stringify({ name: 'apt', version: '2.0.1' }), 'utf8');
   for (const rel of DEFAULT_DRIFT_WATCH_FILES) {
     if (rel === 'plugin.json') continue;
     writeFileSync(join(fakePluginRoot, rel), '// stub\n', 'utf8');
   }
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 40);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
+  assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/remote/file-stream.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-external-sessions.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror-pullback.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh.mjs'));

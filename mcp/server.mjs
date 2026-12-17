@@ -10,6 +10,7 @@ import {
   buildBoardDecisions,
   dismissDecision,
   dispatchThread,
+  formatFallbackSummary,
   getTaskDisplayId,
   getThreadDetail,
   getThreadDisplayId,
@@ -225,7 +226,7 @@ const DRIFT_NOTICE_TOOLS = new Set([
 
 const SERVER_INFO = {
   name: 'apt-coordinator',
-  version: '3.0.0',
+  version: '3.1.0',
 };
 
 const TOOLS = [
@@ -1055,6 +1056,9 @@ async function handleToolCall(name, args = {}) {
       const text = [
         `Dispatched Worker Thread ${idHeading}: ${titlePart}`,
         overrideBanner,
+        t.fallbackInfo?.applied
+          ? `> **Auto-Fallback Applied** (${t.fallbackInfo.reason || 'fallback'}, hop ${t.fallbackInfo.hopIndex}/${Math.max(1, (t.fallbackInfo.totalHops || 1) - 1)}): ${formatFallbackSummary(t.fallbackInfo, 'en')}`
+          : '',
         t.permissionModeNotice ? `> **Note**: ${t.permissionModeNotice}` : '',
         `- Engine: \`${t.engine || 'antigravity'}\` (source: \`${engineSourceLabel}\`)${engineMetaNote}`,
         `- Conversation ID: \`${t.conversationId}\``,

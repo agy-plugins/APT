@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>APT 远程总控与面板</title>
+  <link rel="stylesheet" href="/_r/shell.css" />
+  <script src="/_r/shell.js" defer></script>
+</head>
+<body class="pt-remote-body pt-shell-page">
+  <div id="shell-app" class="pt-shell-root">
+    <header class="pt-shell-topbar">
+      <div class="pt-topbar-left">
+        <span class="pt-brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z" />
+            <path d="M2 17l10 5 10-5" />
+            <path d="M2 12l10 5 10-5" />
+          </svg>
+        </span>
+        <span id="shell-host-name" class="pt-host-pill">APT Host</span>
+        <span id="shell-ls-pill" class="pt-ls-pill is-offline" title="Language Server 状态">
+          <span class="pt-status-dot" aria-hidden="true"></span>
+          <span id="shell-ls-text">检测中</span>
+        </span>
+        <span id="shell-readonly-badge" class="pt-role-badge" hidden>只读模式</span>
+      </div>
+
+      <div class="pt-topbar-center">
+        <label for="shell-project-select" class="pt-sr-only">切换项目工作区</label>
+        <select id="shell-project-select" class="pt-select" aria-label="切换项目工作区">
+          <option value="">加载项目中…</option>
+        </select>
+      </div>
+
+      <div class="pt-topbar-right">
+        <button type="button" id="shell-theme-btn" class="pt-icon-btn" title="切换浅/深色主题" aria-label="切换浅/深色主题">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+        <button type="button" id="shell-logout-btn" class="pt-btn pt-btn-ghost pt-btn-sm">退出设备</button>
+      </div>
+    </header>
+
+    <section id="shell-unauth-gate" class="pt-unauth-gate" hidden>
+      <div class="pt-unauth-card">
+        <h2>未连接或会话已过期</h2>
+        <p>当前浏览器会话尚未授权或已吊销。请通过宿主机 APT 设置页生成配对链接或 8 位短码进行配对。</p>
+        <div class="pt-pair-actions">
+          <a href="/_r/pair" class="pt-btn pt-btn-solid">前往配对认证</a>
+          <button type="button" id="shell-retry-auth-btn" class="pt-btn pt-btn-ghost">重新检查会话</button>
+        </div>
+      </div>
+    </section>
+
+    <main id="shell-workspace-main" class="pt-shell-main" hidden>
+      <section id="shell-chat-pane" class="pt-chat-pane" aria-label="远程总控对话">
+        <div class="pt-pane-subhead">
+          <div class="pt-pane-title-group">
+            <span class="pt-pane-title">远程总控对话</span>
+            <span id="chat-coord-state" class="pt-state-chip">IDLE</span>
+          </div>
+          <button type="button" id="chat-refresh-btn" class="pt-btn pt-btn-ghost pt-btn-xs">刷新</button>
+        </div>
+
+        <div id="chat-banner-ls-offline" class="pt-alert-bar is-warn" hidden>
+          宿主机 Antigravity Language Server 当前离线：可继续浏览项目历史与面板只读信息，总控对话发送暂不可用（503 LS_OFFLINE）。
+        </div>
+
+        <div id="chat-banner-waiting" class="pt-alert-bar is-lock" hidden>
+          <div class="pt-alert-copy">
+            <strong>等待宿主机桌面确认（WAITING_FOR_USER）</strong>
+            <span>总控当前挂起在需本机人工审批的高危操作，远端发送已锁定。若需中止当前回合，可执行紧急取消。</span>
+          </div>
+          <button type="button" id="chat-emergency-cancel-btn" class="pt-btn pt-btn-danger pt-btn-sm">紧急 Cancel</button>
+        </div>
+
+        <div id="chat-messages" class="pt-chat-messages" aria-live="polite"></div>
+
+        <div class="pt-chat-composer-wrap">
+          <div class="pt-slash-bar" role="group" aria-label="快捷指令">
+            <button type="button" class="pt-slash-pill" data-slash="/goal ">/goal</button>
+            <button type="button" class="pt-slash-pill" data-slash="/plan ">/plan</button>
+            <button type="button" class="pt-slash-pill" data-slash="/compact ">/compact</button>
+          </div>
+          <div id="chat-send-feedback" class="pt-send-feedback" hidden></div>
+          <form id="chat-send-form" class="pt-composer-form">
+            <label for="chat-input" class="pt-sr-only">输入总控指令</label>
+            <textarea id="chat-input" class="pt-composer-input" rows="2" placeholder="向总控发送指令或问题（Enter 发送，Shift+Enter 换行）"></textarea>
+            <div class="pt-composer-actions">
+              <button type="button" id="chat-cancel-btn" class="pt-btn pt-btn-ghost pt-btn-sm" hidden>Cancel</button>
+              <button type="submit" id="chat-send-btn" class="pt-btn pt-btn-solid pt-btn-sm">发送</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section id="shell-panel-pane" class="pt-panel-pane" aria-label="Zero-Fork APT 面板">
+        <iframe id="apt-panel-frame" class="pt-panel-frame" title="Antigravity Project Threads Panel"></iframe>
+      </section>
+    </main>
+
+    <nav id="shell-mobile-tabs" class="pt-mobile-tabs" aria-label="移动端视图切换" hidden>
+      <button type="button" id="mobile-tab-chat" class="pt-mobile-tab is-active" aria-pressed="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+        <span>总控</span>
+      </button>
+      <button type="button" id="mobile-tab-panel" class="pt-mobile-tab" aria-pressed="false">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <path d="M9 3v18" />
+        </svg>
+        <span>APT 面板</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="shell-modal-backdrop" class="pt-shell-modal-backdrop" hidden>
+    <div class="pt-shell-modal" role="dialog" aria-modal="true" aria-labelledby="shell-modal-title">
+      <h3 id="shell-modal-title" class="pt-shell-modal-title">总控正在运行中</h3>
+      <p id="shell-modal-desc" class="pt-shell-modal-desc">当前总控仍在执行上一回合任务（409 COORDINATOR_BUSY）。建议先停止当前回合再发送新消息。</p>
+      <div id="shell-modal-error" class="pt-error-box pt-shell-modal-error" role="alert" hidden></div>
+      <div class="pt-shell-modal-actions">
+        <button type="button" id="shell-modal-cancel" class="pt-btn pt-btn-ghost">暂不发送</button>
+        <button type="button" id="shell-modal-confirm" class="pt-btn pt-btn-solid">先停再发</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

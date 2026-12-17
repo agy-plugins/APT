@@ -18,6 +18,7 @@ import {
   queryRetiredCoordinator,
   queryTasksByKeys,
   queryThreadByConversationId,
+  queryThreadById,
   runInWriteTransaction,
   updateCoordinatorHookState,
   updateCoordinatorStepCount,
@@ -38,9 +39,11 @@ import {
   hasPostArchiveUserTurnEvidence,
   initCoordinator,
   inspectWorktreeGit,
+  isFallbackSwitchingPlaceholderActive,
   isSameScopeKey,
   isTaskDossierRefreshThread,
   loadSettings,
+  maybeExecuteAsyncFirstTurnFallback,
   syncCompletionToCoordinator,
   unarchiveThread,
 } from '../lib/store.mjs';
@@ -56,6 +59,7 @@ import {
 import {
   extractThreadCompletion,
   getTranscriptPath,
+  peekLiveActivity,
   resolvePendingBgMaxAgeMs,
 } from '../lib/transcript.mjs';
 import {
@@ -984,8 +988,54 @@ async function main() {
                 );
               }
               if (!stopCompPre.waitingOnBackgroundTask) {
-                try {
-                  await syncCompletionToCoordinator({
+                let suppressCompletionSync = false;
+                if (!resumedFromCancel && !activeThread.canceledAt && activeThread._fallbackPlan?.enabled) {
+                  try {
+                    const stopAct = peekLiveActivity(convId, {
+                      runState: 'RUN_STATE_IDLE',
+                      canceledAt: '',
+                      bgTasksKilledAt: activeThread.bgTasksKilledAt || '',
+                      maxAgeMs: stopPendingBgMaxAgeMs,
+                    });
+                    if (stopAct?.hasTurnError) {
+                      const fbRes = await maybeExecuteAsyncFirstTurnFallback({
+                        threadId: activeThread.threadId,
+                        trigger: 'hook_stop',
+                        caller: 'stop_hook',
+                        act: stopAct,
+                        errorMessage: stopAct.lastError || '',
+                      });
+                      let suppressByNoPlanRace = false;
+                      if (fbRes?.reason === 'no_plan') {
+                        const freshProbe = queryThreadById(db, activeThread.threadId, {
+                          includeTaskPrompt: true,
+                        });
+                        if (
+                          freshProbe &&
+                          ((freshProbe.conversationId && freshProbe.conversationId !== convId) ||
+                            freshProbe.fallbackInfo?.exhausted === true ||
+                            isFallbackSwitchingPlaceholderActive(freshProbe._fallbackPlan))
+                        ) {
+                          suppressByNoPlanRace = true;
+                        }
+                      }
+                      suppressCompletionSync = Boolean(
+                        fbRes?.triggered ||
+                          fbRes?.deferred ||
+                          fbRes?.exhausted ||
+                          fbRes?.reason === 'lock_contended' ||
+                          fbRes?.reason === 'stale_after_lock' ||
+                          fbRes?.reason === 'stale_after_dispatch' ||
+                          suppressByNoPlanRace,
+                      );
+                    }
+                  } catch {
+                    // Non-fatal: continue with normal Stop completion flow
+                  }
+                }
+                if (!suppressCompletionSync) {
+                  try {
+                    await syncCompletionToCoordinator({
                     threadId: activeThread.threadId,
                     transcriptPath: input.transcriptPath || '',
                     force: false,
@@ -1024,6 +1074,10 @@ async function main() {
                       db,
                       activeThread.threadId,
                       (freshT) => {
+                        if (!freshT) return null;
+                        if (freshT.conversationId && freshT.conversationId !== convId) return null;
+                        if (freshT.fallbackInfo?.exhausted) return null;
+                        if (isFallbackSwitchingPlaceholderActive(freshT._fallbackPlan)) return null;
                         if (freshT.canceledAt) {
                           const freshComp = extractAnyEngineCompletion(
                             freshT,
@@ -1054,6 +1108,7 @@ async function main() {
                       { nowIso: completedAt },
                     );
                   }
+                }
                 }
               }
             }

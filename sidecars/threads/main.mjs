@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { hostname as osHostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Response, SidecarApp } from 'sidecar_sdk';
 import {
   assertNodeSqliteRuntime,
   checkpointStoreDb,
@@ -15,6 +15,7 @@ import { inspectPluginInstallGuard } from '../../lib/install-guard.mjs';
 import {
   getAppDataDir,
   getCascadeModelCatalog,
+  getConversation,
   getStateDir,
   resolveLsEndpoint,
   THREAD_ATTACHMENT_MAX_COUNT,
@@ -59,17 +60,21 @@ import {
   executeMirrorPullbackAction,
   executeTaskAction,
   executeTaskDossierAction,
+  executeTaskTodosAction,
   finalizeAuthorizedCoordinatorScope,
   getEffectiveSettings,
   getExternalCodexSessionDetailAsync,
   getExternalSessionDetailAsync,
   getMirrorPullbackDetail,
   getTaskDossierForScope,
+  getTaskTodosForScope,
+  computeScopeTodoSummaryFast,
   getThreadContextDetailForScope,
   getThreadMessages,
   hasActiveSyncThreadsInFlight,
   initCoordinator,
   installCodexFromScope,
+  isPureUiPrefsSavePayload,
   listCoordinatorCandidates,
   listExternalCodexSessionsAsync,
   listExternalSessionsAsync,
@@ -77,9 +82,14 @@ import {
   listScopedWorkspaceFiles,
   listTasksForScope,
   loadSettings,
+  saveSettings,
   markThreadRead,
   migrateProjectMemory,
   normalizeThreadType,
+  normalizeUiPrefsConfig,
+  defaultRemoteAccessConfig,
+  normalizeRemoteAccessConfig,
+  validateRemoteAccessPatchInput,
   parseAndValidateRawScopeInputs,
   previewClaudeSshReviewContextForScope,
   probeClaudeEnvironment,
@@ -98,7 +108,10 @@ import {
   resolveAppLocaleState,
   resolveClaudeProbeContextForScope,
   resolveProjectScope,
+  resolveUiPrefsMetaState,
+  resolveUiPrefsState,
   saveSettingsWithFastResponse,
+  saveUiPrefsFast,
   sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
@@ -119,8 +132,7 @@ function resolvePluginRoot() {
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
-const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 38;
+const SERVER_API_REVISION = 45;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -170,101 +182,100 @@ const SERVER_CAPABILITIES = [
   'task_dossier_review_approval',
   'ui_language_setting',
   'coordinator_task_labels',
+  'model_fallback_settings',
+  'ui_prefs_persistence',
+  'task_todos_workbench',
+  'remote_access_gateway',
+  'remote_access_tailscale_serve',
+  'remote_access_streaming_and_attachments',
+  'remote_access_client_diagnostics',
 ];
-try {
-  assertNodeSqliteRuntime('sidecar');
-} catch (err) {
-  process.stderr.write(`[apt sidecar] FATAL: ${err?.message || err}\n`);
-  process.exit(1);
+
+export { SERVER_API_REVISION, SERVER_CAPABILITIES };
+
+export class DefaultSidecarResponse {
+  constructor(body = '', init = {}) {
+    this.body = body;
+    this.init = init && typeof init === 'object' ? { ...init } : {};
+    this.status = Number(this.init.status) || 200;
+    this.contentType = String(
+      this.init.contentType ||
+        this.init.headers?.['Content-Type'] ||
+        this.init.headers?.['content-type'] ||
+        '',
+    );
+    this.headers =
+      this.init.headers && typeof this.init.headers === 'object' ? { ...this.init.headers } : {};
+  }
 }
 
-configureStoreDbRuntime({
-  busyTimeoutMs: 750,
-  slowWriteLogMs: 500,
-  onSlowWrite: ({ elapsedMs, async: isAsync, attempts }) => {
-    logSidecarStderr(
-      `[apt sidecar] WARNING: slow SQLite write transaction (${elapsedMs}ms, async=${Boolean(isAsync)}, attempts=${attempts})`,
+export function assertValidRouteSideEffect(sideEffect, routeLabel = 'route') {
+  if (sideEffect !== 'read' && sideEffect !== 'write') {
+    throw new TypeError(
+      `Invalid sideEffect for ${routeLabel}: expected 'read' or 'write', got ${JSON.stringify(sideEffect)}.`,
     );
-  },
+  }
+  return sideEffect;
+}
+
+const EXPLICIT_API_ROUTE_META = Object.freeze({
+  'GET /api/state': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false, readRequiresSnapshot: true }),
+  'GET /api/thread_messages': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/thread_context_detail': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/workspace_files': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/thread_media': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/thread_merge_request': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/create_and_rebind_coordinator': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/thread_unarchive': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/mirror_pullback_detail': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/mirror_pullback_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/memory': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/claude_probe': Object.freeze({ sideEffect: 'write', dualRegistered: true, legacyGetAlias: false }),
+  'GET /api/claude_probe': Object.freeze({ sideEffect: 'read', dualRegistered: true, legacyGetAlias: false }),
+  'GET /api/claude_probe_get': Object.freeze({ sideEffect: 'read', dualRegistered: true, legacyGetAlias: true }),
+  'POST /api/claude_ssh_preview': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/codex_install': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/external_codex_sessions': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/external_codex_session_detail': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/external_codex_archive': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/external_codex_unarchive': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/external_sessions': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/external_session_detail': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/external_session_archive': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/external_session_unarchive': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/tasks': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/task_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/task_dossier': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/task_dossier_doc': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/task_dossier_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/task_todos': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/task_todos_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/hot_reload': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /_sidecar/get-conversation-metadata': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/remote_access_status': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/remote_access_save': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/remote_access_pair': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/remote_access_devices': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/remote_access_revoke': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/remote_access_tailscale_probe': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
 });
 
 const EVENT_LOOP_LAG_CHECK_MS = 1000;
 const EVENT_LOOP_LAG_WARN_MS = 500;
-let lastEventLoopTickAt = Date.now();
-const eventLoopLagTimer = setInterval(() => {
-  const now = Date.now();
-  const lagMs = now - lastEventLoopTickAt - EVENT_LOOP_LAG_CHECK_MS;
-  lastEventLoopTickAt = now;
-  if (lagMs > EVENT_LOOP_LAG_WARN_MS) {
-    logSidecarStderr(
-      `[apt sidecar] WARNING: event loop lag ${lagMs}ms (>${EVENT_LOOP_LAG_WARN_MS}ms)`,
-    );
-  }
-}, EVENT_LOOP_LAG_CHECK_MS);
-eventLoopLagTimer.unref?.();
-
-const app = new SidecarApp();
-const watchdogScheduler = createWatchdogScheduler();
-
-resolveLsEndpoint();
-
+const WAL_PASSIVE_CHECKPOINT_INTERVAL_MS = 5 * 60 * 1000;
 const INSTALL_GUARD_THROTTLE_MS = 5000;
-let installGuardCache = { checkedAt: 0, value: null };
+const STATE_SYNC_BUDGET_MS = 7000;
+const STATE_INFLIGHT_STALE_MS = 30_000;
+const SLOW_STATE_LOG_THRESHOLD_MS = 5000;
+const SCOPE_TODO_SUMMARY_CACHE_MAX = 64;
+const sharedAppliedPluginUpdateRef = { value: null };
 
-function getInstallGuardCached({ force = false } = {}) {
-  const now = Date.now();
-  if (!force && installGuardCache.value && now - installGuardCache.checkedAt < INSTALL_GUARD_THROTTLE_MS) {
-    return installGuardCache.value;
-  }
-  try {
-    const guard = inspectPluginInstallGuard({ pluginRoot: PLUGIN_ROOT });
-    installGuardCache = { checkedAt: now, value: guard };
-    return guard;
-  } catch {
-    return (
-      installGuardCache.value || {
-        status: 'clean',
-        hasConflict: false,
-        severity: 'none',
-        installs: [],
-        conflicts: [],
-        fingerprint: '',
-      }
-    );
-  }
+function resolveDriftThrottleMs() {
+  const raw = String(
+    process.env.APT_DRIFT_THROTTLE_MS ?? process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS ?? '',
+  ).trim();
+  return raw !== '' && Number.isFinite(Number(raw)) ? Math.max(0, Number(raw)) : 1500;
 }
-
-try {
-  const initialGuard = getInstallGuardCached({ force: true });
-  if (initialGuard?.hasConflict) {
-    const conflictSummary = (initialGuard.conflicts || [])
-      .map((c) => `${c.dirPath} (enabled=${c.enabled})`)
-      .join(', ');
-    process.stderr.write(
-      `[apt sidecar] WARNING: Duplicate APT / project-threads plugin install detected (${initialGuard.severity}): ${conflictSummary}\n`,
-    );
-  }
-} catch {
-  // Non-fatal startup guard check
-}
-
-const RAW_DRIFT_THROTTLE = String(
-  process.env.APT_DRIFT_THROTTLE_MS ?? process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS ?? '',
-).trim();
-const DRIFT_THROTTLE_MS =
-  RAW_DRIFT_THROTTLE !== '' && Number.isFinite(Number(RAW_DRIFT_THROTTLE))
-    ? Math.max(0, Number(RAW_DRIFT_THROTTLE))
-    : 1500;
-const driftMonitor = createDriftMonitor({
-  pluginRoot: PLUGIN_ROOT,
-  throttleMs: DRIFT_THROTTLE_MS,
-});
-const STARTED_VERSION = driftMonitor.startedVersion;
-const STARTED_AT = new Date().toISOString();
-const BOOT_TOKEN = randomUUID();
-let startedGitSha = '';
-let appliedPluginUpdate = null;
-let cachedAggregateDrift = null;
 
 function resolvePendingReloadTtlMs() {
   const raw = String(process.env.APT_PENDING_RELOAD_TTL_MS ?? '').trim();
@@ -274,83 +285,32 @@ function resolvePendingReloadTtlMs() {
   return undefined;
 }
 
-execFile(
-  'git',
-  ['rev-parse', '--short', 'HEAD'],
-  { cwd: PLUGIN_ROOT, encoding: 'utf8', timeout: 2000, windowsHide: true },
-  (err, stdout) => {
-    if (!err && stdout) {
-      startedGitSha = String(stdout).trim();
-    }
-  },
-);
-
-function buildServerInfo(opts = {}) {
-  const force = Boolean(opts?.force || opts?.forceDriftCheck);
-  const forceInstallGuard = Boolean(opts?.force || opts?.forceInstallGuard || opts?.forceDriftCheck);
-  const drift = driftMonitor.check({ force });
-  const installGuard = getInstallGuardCached({ force: forceInstallGuard });
-  const migrationError = getLastMigrationError(getAppDataDir());
-  const applied = appliedPluginUpdate ? { ...appliedPluginUpdate } : null;
-
-  let agg = null;
-  if (
-    !force &&
-    DRIFT_THROTTLE_MS > 0 &&
-    cachedAggregateDrift &&
-    cachedAggregateDrift.checkedAt === drift.checkedAt &&
-    cachedAggregateDrift.appliedRef === appliedPluginUpdate
-  ) {
-    agg = cachedAggregateDrift.value;
-  } else {
-    const ttlOverride = resolvePendingReloadTtlMs();
-    agg = evaluatePluginDriftState({
-      pluginRoot: PLUGIN_ROOT,
-      stateDir: getStateDir(),
-      driftMonitor,
-      sidecarDrift: drift,
-      force,
-      appliedUpdate: applied,
-      ...(ttlOverride !== undefined ? { pendingReloadTtlMs: ttlOverride } : {}),
-    });
-    cachedAggregateDrift = {
-      checkedAt: drift.checkedAt,
-      appliedRef: appliedPluginUpdate,
-      value: agg,
-    };
-  }
-
-  const diskFiles = [...(agg.changedFiles || drift.changedFiles || [])];
-  return {
-    startedVersion: agg.startedVersion || drift.startedVersion,
-    sidecarStartedVersion: agg.sidecarStartedVersion || drift.startedVersion,
-    diskVersion: agg.diskVersion || drift.diskVersion || applied?.currentVersion || drift.startedVersion,
-    currentVersion: agg.currentVersion || agg.diskVersion || drift.diskVersion || drift.startedVersion,
-    startedGitSha,
-    startedAt: STARTED_AT,
-    bootToken: BOOT_TOKEN,
-    apiRevision: SERVER_API_REVISION,
-    capabilities: SERVER_CAPABILITIES,
-    versionDrifted: Boolean(agg.versionDrifted),
-    driftSource: agg.driftSource || 'none',
-    driftReason: agg.driftReason || '',
-    changedFiles: diskFiles,
-    driftedFiles: [...diskFiles],
-    driftSummary: agg.driftSummary || '',
-    diskFingerprint: agg.diskFingerprint || drift.diskFingerprint,
-    mcpDrift: agg.mcpDrift || null,
-    pendingReload: agg.pendingReload || null,
-    appliedUpdate: applied,
-    installGuard,
-    migrationError,
-  };
+function logSidecarStderr(message) {
+  const ts = new Date().toISOString();
+  process.stderr.write(`[${ts}] ${message}\n`);
 }
 
-function buildStaticHeaders() {
+function resolvePositiveMs(raw, fallback) {
+  const val = Number(raw);
+  return Number.isFinite(val) && val > 0 ? val : fallback;
+}
+
+function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
+  if (!snap || typeof snap !== 'object' || archivedOnly || snap.error) return snap;
   return {
-    'Cache-Control': 'no-store',
-    'X-PT-Server-Version': STARTED_VERSION || 'unknown',
-    'X-PT-Api-Revision': String(SERVER_API_REVISION),
+    ...snap,
+    tasks: Array.isArray(snap.tasks) ? snap.tasks : [],
+    tasksDigest:
+      typeof snap.tasksDigest === 'string' && snap.tasksDigest ? snap.tasksDigest : '0:0:empty',
+    archivedTasksCount: Number.isFinite(Number(snap.archivedTasksCount))
+      ? Number(snap.archivedTasksCount)
+      : 0,
+    archivedTasksDigest:
+      typeof snap.archivedTasksDigest === 'string' && snap.archivedTasksDigest
+        ? snap.archivedTasksDigest
+        : '0:empty',
+    coordinatorLive:
+      snap.coordinatorLive && typeof snap.coordinatorLive === 'object' ? snap.coordinatorLive : null,
   };
 }
 
@@ -363,42 +323,19 @@ function escapeHtmlAttr(value) {
     .replace(/>/g, '&gt;');
 }
 
-function buildClientBootMetaPayload() {
-  const localeState = resolveAppLocaleState();
-  return {
-    startedVersion: STARTED_VERSION,
-    startedGitSha,
-    apiRevision: SERVER_API_REVISION,
-    capabilities: SERVER_CAPABILITIES,
-    bootToken: BOOT_TOKEN,
-    locale: localeState.locale,
-    uiLanguage: localeState.uiLanguage,
-    detectedLocale: localeState.detectedLocale,
-  };
-}
-
-function renderIndexHtml() {
-  const rawHtml = readStaticAsset('index.html', '<!doctype html><title>APT</title>');
-  const bootPayload = buildClientBootMetaPayload();
-  const bootJson = JSON.stringify(bootPayload);
-  const metaTag = `<meta name="pt-client-boot" content="${escapeHtmlAttr(bootJson)}">`;
-  let html = rawHtml;
-  const bootLocale = String(bootPayload.locale || 'en').trim() || 'en';
-  if (/<html\b[^>]*\slang\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i.test(html)) {
-    html = html.replace(
-      /(<html\b[^>]*\slang\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
-      (_m, prefix) => `${prefix}"${escapeHtmlAttr(bootLocale)}"`,
-    );
-  } else if (/<html\b/i.test(html)) {
-    html = html.replace(/<html\b/i, () => `<html lang="${escapeHtmlAttr(bootLocale)}"`);
+function setHtmlTagAttr(htmlStr, attrName, attrVal) {
+  const safeVal = escapeHtmlAttr(attrVal);
+  const attrRe = new RegExp(
+    `(<html\\b[^>]*\\s${attrName}\\s*=\\s*)(?:"[^"]*"|'[^']*'|[^\\s>]+)`,
+    'i',
+  );
+  if (attrRe.test(htmlStr)) {
+    return htmlStr.replace(attrRe, (_m, prefix) => `${prefix}"${safeVal}"`);
   }
-  if (/<\/head>/i.test(html)) {
-    return html.replace(/<\/head>/i, () => `  ${metaTag}\n</head>`);
+  if (/<html\b/i.test(htmlStr)) {
+    return htmlStr.replace(/<html\b/i, (m) => `${m} ${attrName}="${safeVal}"`);
   }
-  if (/<head[^>]*>/i.test(html)) {
-    return html.replace(/<head[^>]*>/i, (m) => `${m}\n  ${metaTag}`);
-  }
-  return `${metaTag}\n${html}`;
+  return htmlStr;
 }
 
 function readStaticAsset(filename, fallback = '') {
@@ -411,11 +348,370 @@ function readStaticAsset(filename, fallback = '') {
   }
 }
 
-function registerDualApi(basePath, handler) {
-  app.api(basePath, (data) => handler(data, { method: 'POST' }), 'POST');
-  app.api(basePath, (data) => handler(data, { method: 'GET' }), 'GET');
-  app.api(`${basePath}_get`, (data) => handler(data, { method: 'GET' }), 'GET');
+async function handleThreadSyncCoord(data = {}) {
+  try {
+    const res = await syncCompletionToCoordinator({
+      threadId: data.threadId || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      force: true,
+    });
+    return { ...res, locale: resolveAppLocale() };
+  } catch (err) {
+    return { ok: false, error: err.message, locale: resolveAppLocale() };
+  }
 }
+
+/**
+ * Pure side-effect-free route factory for APT Sidecar & optional Remote Gateway.
+ * Never spawns background timers, binds sockets, or attaches process exit hooks.
+ */
+export function registerThreadsRoutes(appLike, options = {}) {
+  if (!appLike || typeof appLike.page !== 'function' || typeof appLike.api !== 'function') {
+    throw new TypeError(
+      'registerThreadsRoutes(appLike, options) requires appLike with page(path, handler) and api(path, handler, method).',
+    );
+  }
+
+  const Response =
+    typeof options?.ResponseCtor === 'function' ? options.ResponseCtor : DefaultSidecarResponse;
+  const PLUGIN_ROOT = String(options?.pluginRoot || '').trim()
+    ? resolve(String(options.pluginRoot).trim())
+    : resolvePluginRoot();
+  const disableLegacyGetWriteFallback = Boolean(options?.disableLegacyGetWriteFallback);
+  const forceSnapshotOnlyState = Boolean(options?.forceSnapshotOnlyState);
+  const onRouteRegistered =
+    typeof options?.onRouteRegistered === 'function' ? options.onRouteRegistered : null;
+  const deferHostMetadataOverride = Boolean(options?.deferHostMetadataOverride);
+  const tailscaleDeps =
+    options?.tailscaleRunner || options?.tailscaleDeps
+      ? {
+          ...(options?.tailscaleDeps && typeof options.tailscaleDeps === 'object'
+            ? options.tailscaleDeps
+            : {}),
+          ...(typeof options?.tailscaleRunner === 'function'
+            ? { runTailscale: options.tailscaleRunner }
+            : {}),
+        }
+      : undefined;
+  const watchdogScheduler =
+    options?.watchdogScheduler && typeof options.watchdogScheduler.reconcile === 'function'
+      ? options.watchdogScheduler
+      : { reconcile() {} };
+  const DRIFT_THROTTLE_MS = resolveDriftThrottleMs();
+  const driftMonitor =
+    options?.driftMonitor ||
+    createDriftMonitor({
+      pluginRoot: PLUGIN_ROOT,
+      throttleMs: DRIFT_THROTTLE_MS,
+    });
+  const STARTED_VERSION = driftMonitor.startedVersion;
+  const STARTED_AT = new Date().toISOString();
+  const BOOT_TOKEN = randomUUID();
+  const readStartedGitSha = () =>
+    typeof options?.getStartedGitSha === 'function'
+      ? String(options.getStartedGitSha() || '')
+      : String(options?.startedGitSha || '');
+
+  let installGuardCache = { checkedAt: 0, value: null };
+  const appliedUpdateRef =
+    options?.appliedUpdateRef && typeof options.appliedUpdateRef === 'object'
+      ? options.appliedUpdateRef
+      : sharedAppliedPluginUpdateRef;
+  if (!('value' in appliedUpdateRef)) {
+    appliedUpdateRef.value = null;
+  }
+  let cachedAggregateDrift = null;
+
+  function getInstallGuardCached({ force = false } = {}) {
+    const now = Date.now();
+    if (!force && installGuardCache.value && now - installGuardCache.checkedAt < INSTALL_GUARD_THROTTLE_MS) {
+      return installGuardCache.value;
+    }
+    try {
+      const guard = inspectPluginInstallGuard({ pluginRoot: PLUGIN_ROOT });
+      installGuardCache = { checkedAt: now, value: guard };
+      return guard;
+    } catch {
+      return (
+        installGuardCache.value || {
+          status: 'clean',
+          hasConflict: false,
+          severity: 'none',
+          installs: [],
+          conflicts: [],
+          fingerprint: '',
+        }
+      );
+    }
+  }
+
+  function buildServerInfo(opts = {}) {
+    const force = Boolean(opts?.force || opts?.forceDriftCheck);
+    const forceInstallGuard = Boolean(opts?.force || opts?.forceInstallGuard || opts?.forceDriftCheck);
+    const drift = driftMonitor.check({ force });
+    const installGuard = getInstallGuardCached({ force: forceInstallGuard });
+    const migrationError = getLastMigrationError(getAppDataDir());
+    const applied = appliedUpdateRef.value ? { ...appliedUpdateRef.value } : null;
+
+    let agg = null;
+    if (
+      !force &&
+      DRIFT_THROTTLE_MS > 0 &&
+      cachedAggregateDrift &&
+      cachedAggregateDrift.checkedAt === drift.checkedAt &&
+      cachedAggregateDrift.appliedRef === appliedUpdateRef.value
+    ) {
+      agg = cachedAggregateDrift.value;
+    } else {
+      const ttlOverride = resolvePendingReloadTtlMs();
+      agg = evaluatePluginDriftState({
+        pluginRoot: PLUGIN_ROOT,
+        stateDir: getStateDir(),
+        driftMonitor,
+        sidecarDrift: drift,
+        force,
+        appliedUpdate: applied,
+        ...(ttlOverride !== undefined ? { pendingReloadTtlMs: ttlOverride } : {}),
+      });
+      cachedAggregateDrift = {
+        checkedAt: drift.checkedAt,
+        appliedRef: appliedUpdateRef.value,
+        value: agg,
+      };
+    }
+
+    const diskFiles = [...(agg.changedFiles || drift.changedFiles || [])];
+    return {
+      startedVersion: agg.startedVersion || drift.startedVersion,
+      sidecarStartedVersion: agg.sidecarStartedVersion || drift.startedVersion,
+      diskVersion: agg.diskVersion || drift.diskVersion || applied?.currentVersion || drift.startedVersion,
+      currentVersion: agg.currentVersion || agg.diskVersion || drift.diskVersion || drift.startedVersion,
+      startedGitSha: readStartedGitSha(),
+      startedAt: STARTED_AT,
+      bootToken: BOOT_TOKEN,
+      apiRevision: SERVER_API_REVISION,
+      capabilities: SERVER_CAPABILITIES,
+      versionDrifted: Boolean(agg.versionDrifted),
+      driftSource: agg.driftSource || 'none',
+      driftReason: agg.driftReason || '',
+      changedFiles: diskFiles,
+      driftedFiles: [...diskFiles],
+      driftSummary: agg.driftSummary || '',
+      diskFingerprint: agg.diskFingerprint || drift.diskFingerprint,
+      mcpDrift: agg.mcpDrift || null,
+      pendingReload: agg.pendingReload || null,
+      appliedUpdate: applied,
+      installGuard,
+      migrationError,
+    };
+  }
+
+  function buildStaticHeaders() {
+    return {
+      'Cache-Control': 'no-store',
+      'X-PT-Server-Version': STARTED_VERSION || 'unknown',
+      'X-PT-Api-Revision': String(SERVER_API_REVISION),
+    };
+  }
+
+  function buildClientBootMetaPayload() {
+    const localeState = resolveAppLocaleState();
+    const uiPrefsMeta = resolveUiPrefsMetaState();
+    return {
+      startedVersion: STARTED_VERSION,
+      startedGitSha: readStartedGitSha(),
+      apiRevision: SERVER_API_REVISION,
+      capabilities: SERVER_CAPABILITIES,
+      bootToken: BOOT_TOKEN,
+      locale: localeState.locale,
+      uiLanguage: localeState.uiLanguage,
+      detectedLocale: localeState.detectedLocale,
+      uiPrefs: uiPrefsMeta.uiPrefs,
+      uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+      uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
+    };
+  }
+
+  function renderIndexHtml() {
+    const rawHtml = readStaticAsset('index.html', '<!doctype html><title>APT</title>');
+    const bootPayload = buildClientBootMetaPayload();
+    const bootJson = JSON.stringify(bootPayload);
+    const metaTag = `<meta name="pt-client-boot" content="${escapeHtmlAttr(bootJson)}">`;
+    let html = rawHtml;
+    const bootLocale = String(bootPayload.locale || 'en').trim() || 'en';
+    const bootPrefs = bootPayload.uiPrefs || {};
+    html = setHtmlTagAttr(html, 'lang', bootLocale);
+    html = setHtmlTagAttr(html, 'data-status-tint', bootPrefs.statusTintMode || 'off');
+    html = setHtmlTagAttr(html, 'data-layout-width', bootPrefs.layoutWidthMode || 'wide');
+    html = setHtmlTagAttr(html, 'data-motion', bootPrefs.motionPreference || 'normal');
+    if (/<script\s+id="pt-client-boot"\b/i.test(html)) {
+      return html.replace(/<script\s+id="pt-client-boot"\b/i, (m) => `${metaTag}\n  ${m}`);
+    }
+    if (/<\/head>/i.test(html)) {
+      return html.replace(/<\/head>/i, () => `  ${metaTag}\n</head>`);
+    }
+    if (/<head[^>]*>/i.test(html)) {
+      return html.replace(/<head[^>]*>/i, (m) => `${m}\n  ${metaTag}`);
+    }
+    return `${metaTag}\n${html}`;
+  }
+
+  const pages = [];
+  const routes = [];
+  const manifest = [];
+
+  function recordManifestEntry({
+    path,
+    method,
+    kind,
+    sideEffect,
+    dualRegistered,
+    legacyGetAlias,
+    readRequiresSnapshot = false,
+    handler,
+  }) {
+    const manifestEntry = Object.freeze({
+      path,
+      method,
+      kind,
+      sideEffect,
+      dualRegistered: Boolean(dualRegistered),
+      legacyGetAlias: Boolean(legacyGetAlias),
+      ...(readRequiresSnapshot ? { readRequiresSnapshot: true } : {}),
+    });
+    manifest.push(manifestEntry);
+    if (kind === 'page') {
+      pages.push({ ...manifestEntry, handler });
+    } else {
+      routes.push({ ...manifestEntry, handler });
+    }
+    if (onRouteRegistered) {
+      onRouteRegistered(manifestEntry);
+    }
+    return manifestEntry;
+  }
+
+  function registerPageRoute(path, handler) {
+    const cleanPath = String(path || '').trim();
+    if (!cleanPath) {
+      throw new TypeError('app.page requires a non-empty path.');
+    }
+    if (typeof handler !== 'function') {
+      throw new TypeError(`app.page(${cleanPath}) requires a handler function.`);
+    }
+    appLike.page(cleanPath, handler);
+    recordManifestEntry({
+      path: cleanPath,
+      method: 'GET',
+      kind: 'page',
+      sideEffect: 'read',
+      dualRegistered: false,
+      legacyGetAlias: false,
+      handler,
+    });
+  }
+
+  function registerApiRoute(path, handler, method = 'POST', metaOverride = null) {
+    const cleanPath = String(path || '').trim();
+    const normMethod = String(method || 'POST').trim().toUpperCase();
+    if (!cleanPath) {
+      throw new TypeError('app.api requires a non-empty path.');
+    }
+    if (typeof handler !== 'function') {
+      throw new TypeError(`app.api(${normMethod} ${cleanPath}) requires a handler function.`);
+    }
+    const meta = metaOverride || EXPLICIT_API_ROUTE_META[`${normMethod} ${cleanPath}`];
+    if (!meta || typeof meta !== 'object') {
+      throw new TypeError(
+        `Missing explicit sideEffect metadata for API route ${normMethod} ${cleanPath}.`,
+      );
+    }
+    const sideEffect = assertValidRouteSideEffect(meta.sideEffect, `${normMethod} ${cleanPath}`);
+    const dualRegistered = Boolean(meta.dualRegistered);
+    const legacyGetAlias =
+      meta.legacyGetAlias !== undefined ? Boolean(meta.legacyGetAlias) : cleanPath.endsWith('_get');
+    const readRequiresSnapshot = Boolean(meta.readRequiresSnapshot);
+    const shouldBlockLegacyGetWrite =
+      disableLegacyGetWriteFallback &&
+      sideEffect === 'write' &&
+      (normMethod === 'GET' || legacyGetAlias);
+    const finalHandler = shouldBlockLegacyGetWrite
+      ? () => {
+          const localeState = resolveAppLocaleState();
+          const payload = {
+            ok: false,
+            statusCode: 405,
+            errorCode: 'method_not_allowed',
+            error: 'GET write fallback is disabled on this endpoint; use POST.',
+            locale: localeState.locale,
+            uiLanguage: localeState.uiLanguage,
+            detectedLocale: localeState.detectedLocale,
+            serverInfo: buildServerInfo(),
+          };
+          return new Response(JSON.stringify(payload), {
+            status: 405,
+            contentType: 'application/json; charset=utf-8',
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'X-Content-Type-Options': 'nosniff',
+              'Cache-Control': 'no-store',
+              Allow: 'POST',
+            },
+          });
+        }
+      : handler;
+    appLike.api(cleanPath, finalHandler, normMethod);
+    recordManifestEntry({
+      path: cleanPath,
+      method: normMethod,
+      kind: 'api',
+      sideEffect,
+      dualRegistered,
+      legacyGetAlias,
+      readRequiresSnapshot,
+      handler: finalHandler,
+    });
+  }
+
+  const app = {
+    page: registerPageRoute,
+    api: (path, handler, method = 'POST') => registerApiRoute(path, handler, method),
+  };
+
+  function registerDualApi(basePath, handler, opts) {
+    const cleanPath = String(basePath || '').trim();
+    if (!cleanPath) {
+      throw new TypeError('registerDualApi requires a non-empty basePath.');
+    }
+    if (typeof handler !== 'function') {
+      throw new TypeError(`registerDualApi(${cleanPath}) requires a handler function.`);
+    }
+    if (!opts || typeof opts !== 'object' || Array.isArray(opts)) {
+      throw new TypeError(
+        `registerDualApi(${cleanPath}) requires { sideEffect: 'read' | 'write' }.`,
+      );
+    }
+    const sideEffect = assertValidRouteSideEffect(opts.sideEffect, cleanPath);
+    registerApiRoute(cleanPath, (data) => handler(data, { method: 'POST' }), 'POST', {
+      sideEffect,
+      dualRegistered: true,
+      legacyGetAlias: false,
+    });
+    registerApiRoute(cleanPath, (data) => handler(data, { method: 'GET' }), 'GET', {
+      sideEffect,
+      dualRegistered: true,
+      legacyGetAlias: false,
+    });
+    registerApiRoute(`${cleanPath}_get`, (data) => handler(data, { method: 'GET' }), 'GET', {
+      sideEffect,
+      dualRegistered: true,
+      legacyGetAlias: true,
+    });
+  }
 
 app.page('/', () =>
   new Response(renderIndexHtml(), {
@@ -438,21 +734,8 @@ app.page('/app.js', () =>
   }),
 );
 
-const STATE_SYNC_BUDGET_MS = 7000;
-const STATE_INFLIGHT_STALE_MS = 30_000;
-const SLOW_STATE_LOG_THRESHOLD_MS = 5000;
 const stateApiInFlight = new Map(); // scopeSig -> { promise, startedAt }
 const stateBgSyncInFlight = new Map(); // scopeSig -> { promise, startedAt, settled }
-
-function logSidecarStderr(message) {
-  const ts = new Date().toISOString();
-  process.stderr.write(`[${ts}] ${message}\n`);
-}
-
-function resolvePositiveMs(raw, fallback) {
-  const val = Number(raw);
-  return Number.isFinite(val) && val > 0 ? val : fallback;
-}
 
 function hasActiveBgStateSync() {
   const now = Date.now();
@@ -468,26 +751,45 @@ function hasActiveBgStateSync() {
   return false;
 }
 
-function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
-  if (!snap || typeof snap !== 'object' || archivedOnly || snap.error) return snap;
-  return {
-    ...snap,
-    tasks: Array.isArray(snap.tasks) ? snap.tasks : [],
-    tasksDigest:
-      typeof snap.tasksDigest === 'string' && snap.tasksDigest ? snap.tasksDigest : '0:0:empty',
-    archivedTasksCount: Number.isFinite(Number(snap.archivedTasksCount))
-      ? Number(snap.archivedTasksCount)
-      : 0,
-    archivedTasksDigest:
-      typeof snap.archivedTasksDigest === 'string' && snap.archivedTasksDigest
-        ? snap.archivedTasksDigest
-        : '0:empty',
-    coordinatorLive:
-      snap.coordinatorLive && typeof snap.coordinatorLive === 'object' ? snap.coordinatorLive : null,
-  };
+if (typeof options?.onSyncStateReady === 'function') {
+  options.onSyncStateReady({
+    hasActiveStateSync: () => stateApiInFlight.size > 0 || hasActiveBgStateSync(),
+  });
 }
 
-function buildDegradedStateResponse({
+const scopeTodoSummaryCache =
+  options?.todoSummaryCache instanceof Map
+    ? options.todoSummaryCache
+    : new Map();
+
+function cacheScopeTodoSummary(scopeKey, summary) {
+  const cleanKey = String(scopeKey || '').trim().toLowerCase();
+  if (!cleanKey || !summary || typeof summary !== 'object') return;
+  if (scopeTodoSummaryCache.has(cleanKey)) {
+    scopeTodoSummaryCache.delete(cleanKey);
+  } else {
+    while (scopeTodoSummaryCache.size >= SCOPE_TODO_SUMMARY_CACHE_MAX) {
+      const oldest = scopeTodoSummaryCache.keys().next().value;
+      if (oldest === undefined) break;
+      scopeTodoSummaryCache.delete(oldest);
+    }
+  }
+  scopeTodoSummaryCache.set(cleanKey, {
+    todoOpenCount: Math.max(0, Number(summary.todoOpenCount) || 0),
+    todoDocOpenCount: Math.max(0, Number(summary.todoDocOpenCount) || 0),
+  });
+}
+
+function getCachedScopeTodoSummary(scopeKey) {
+  const cleanKey = String(scopeKey || '').trim().toLowerCase();
+  if (!cleanKey || !scopeTodoSummaryCache.has(cleanKey)) return null;
+  const hit = scopeTodoSummaryCache.get(cleanKey);
+  scopeTodoSummaryCache.delete(cleanKey);
+  scopeTodoSummaryCache.set(cleanKey, hit);
+  return { ...hit };
+}
+
+function buildCachedStateResponse({
   workspacePath,
   conversationId,
   coordinatorId,
@@ -497,6 +799,7 @@ function buildDegradedStateResponse({
   compact,
   allWorkspaces,
   degradedReason = 'sync_timeout',
+  snapshotOnly = false,
 }) {
   const fallbackSnap = buildCachedStateSnapshot({
     workspacePath,
@@ -509,17 +812,47 @@ function buildDegradedStateResponse({
     allWorkspaces,
     degradedReason,
   });
+  const cachedTodoSummary =
+    !archivedOnly && fallbackSnap && !fallbackSnap.error && fallbackSnap.scopeKey
+      ? getCachedScopeTodoSummary(fallbackSnap.scopeKey)
+      : null;
   const migrationNotice = getMigrationNoticeState({
     appDataDir: getAppDataDir(),
     scopeKey: fallbackSnap?.scopeKey || '',
     coordinatorId: fallbackSnap?.coordinator?.conversationId || '',
   });
   const localeState = resolveAppLocaleState();
+  const uiPrefsMeta = resolveUiPrefsMetaState();
+  const basePayload = ensureStateTasksFields(fallbackSnap, { archivedOnly });
+  if (snapshotOnly) {
+    const {
+      degraded: _omitDegraded,
+      degradedReason: _omitDegradedReason,
+      ...cleanSnapshot
+    } = basePayload && typeof basePayload === 'object' ? basePayload : {};
+    return {
+      ...cleanSnapshot,
+      ...(cachedTodoSummary || {}),
+      locale: localeState.locale,
+      uiLanguage: localeState.uiLanguage,
+      detectedLocale: localeState.detectedLocale,
+      uiPrefs: uiPrefsMeta.uiPrefs,
+      uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+      uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
+      snapshotOnly: true,
+      migrationNotice,
+      serverInfo: buildServerInfo(),
+    };
+  }
   return {
-    ...ensureStateTasksFields(fallbackSnap, { archivedOnly }),
+    ...basePayload,
+    ...(cachedTodoSummary || {}),
     locale: localeState.locale,
     uiLanguage: localeState.uiLanguage,
     detectedLocale: localeState.detectedLocale,
+    uiPrefs: uiPrefsMeta.uiPrefs,
+    uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+    uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
     degraded: true,
     degradedReason,
     migrationNotice,
@@ -527,11 +860,14 @@ function buildDegradedStateResponse({
   };
 }
 
+function buildDegradedStateResponse(params) {
+  return buildCachedStateResponse({ ...params, snapshotOnly: false });
+}
+
 app.api(
   '/api/state',
   async (data = {}) => {
-    resolveLsEndpoint();
-    const workspacePath = data.workspace || '';
+    const workspacePath = data.workspace || data.workspacePath || '';
     const conversationId = data.conversationId || '';
     const coordinatorId = data.coordinatorId || '';
     const projectId = data.projectId || '';
@@ -545,6 +881,21 @@ app.api(
         : data.compact === '1' || data.compact === 'true' || data.compact === true;
     const allWorkspaces =
       data.allWorkspaces === '1' || data.allWorkspaces === 'true' || data.allWorkspaces === true;
+    const snapshotOnly = Boolean(forceSnapshotOnlyState) || parseBool(data.snapshotOnly, false);
+    if (snapshotOnly) {
+      return buildCachedStateResponse({
+        workspacePath,
+        conversationId,
+        coordinatorId,
+        projectId,
+        includeArchived,
+        archivedOnly,
+        compact,
+        allWorkspaces,
+        snapshotOnly: true,
+      });
+    }
+    resolveLsEndpoint();
     const scopeSig = JSON.stringify([
       String(workspacePath || '').trim().toLowerCase(),
       String(conversationId || '').trim(),
@@ -658,17 +1009,39 @@ app.api(
           );
         }
         const snap = raceResult;
+        let todoSummaryFields = {};
+        if (!archivedOnly && snap && !snap.error && snap.scopeKey) {
+          try {
+            const ts = computeScopeTodoSummaryFast({
+              scopeKey: snap.scopeKey,
+              baseDir: snap.workspacePath || workspacePath || '',
+              tasks: snap.tasks || [],
+              tasksDigest: snap.tasksDigest || '',
+            });
+            if (ts && typeof ts === 'object') {
+              todoSummaryFields = ts;
+              cacheScopeTodoSummary(snap.scopeKey, ts);
+            }
+          } catch {
+            // Ignore optional fast todo summary failure
+          }
+        }
         const migrationNotice = getMigrationNoticeState({
           appDataDir: getAppDataDir(),
           scopeKey: snap?.scopeKey || '',
           coordinatorId: snap?.coordinator?.conversationId || '',
         });
         const localeState = resolveAppLocaleState();
+        const uiPrefsMeta = resolveUiPrefsMetaState();
         return {
           ...ensureStateTasksFields(snap, { archivedOnly }),
+          ...todoSummaryFields,
           locale: localeState.locale,
           uiLanguage: localeState.uiLanguage,
           detectedLocale: localeState.detectedLocale,
+          uiPrefs: uiPrefsMeta.uiPrefs,
+          uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+          uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
           migrationNotice,
           serverInfo: buildServerInfo(),
         };
@@ -682,12 +1055,16 @@ app.api(
           `[apt sidecar] ERROR: /api/state failed (${elapsedMs}ms): ${err?.stack || err?.message || err}`,
         );
         const localeState = resolveAppLocaleState();
+        const uiPrefsMeta = resolveUiPrefsMetaState();
         return {
           error: 'sync_failed',
           message: err.message,
           locale: localeState.locale,
           uiLanguage: localeState.uiLanguage,
           detectedLocale: localeState.detectedLocale,
+          uiPrefs: uiPrefsMeta.uiPrefs,
+          uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+          uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
           serverInfo: buildServerInfo(),
         };
       }
@@ -878,7 +1255,7 @@ async function handleModels(data = {}) {
     };
   }
 }
-registerDualApi('/api/models', handleModels);
+registerDualApi('/api/models', handleModels, { sideEffect: 'read' });
 
 async function handleCommands(data = {}) {
   try {
@@ -908,7 +1285,7 @@ async function handleCommands(data = {}) {
     };
   }
 }
-registerDualApi('/api/commands', handleCommands);
+registerDualApi('/api/commands', handleCommands, { sideEffect: 'read' });
 
 const THREAD_SEND_MAX_ATTACHMENTS_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const THREAD_SEND_MAX_SEGMENTS_PAYLOAD_BYTES = 2 * 1024 * 1024;
@@ -1082,7 +1459,7 @@ async function handleThreadSend(data = {}) {
     };
   }
 }
-registerDualApi('/api/thread_send', handleThreadSend);
+registerDualApi('/api/thread_send', handleThreadSend, { sideEffect: 'write' });
 
 async function handleThreadCancel(data = {}) {
   try {
@@ -1120,25 +1497,9 @@ async function handleThreadCancel(data = {}) {
     };
   }
 }
-registerDualApi('/api/thread_cancel', handleThreadCancel);
+registerDualApi('/api/thread_cancel', handleThreadCancel, { sideEffect: 'write' });
 
-async function handleThreadSyncCoord(data = {}) {
-  try {
-    const res = await syncCompletionToCoordinator({
-      threadId: data.threadId || '',
-      workspacePath: data.workspacePath || data.workspace || '',
-      workspaceKey: data.workspaceKey || '',
-      coordinatorId: data.coordinatorId || '',
-      conversationId: data.conversationId || '',
-      projectId: data.projectId || '',
-      force: true,
-    });
-    return { ...res, locale: resolveAppLocale() };
-  } catch (err) {
-    return { ok: false, error: err.message, locale: resolveAppLocale() };
-  }
-}
-registerDualApi('/api/thread_sync_coord', handleThreadSyncCoord);
+registerDualApi('/api/thread_sync_coord', handleThreadSyncCoord, { sideEffect: 'write' });
 
 async function handleThreadMarkRead(data = {}) {
   try {
@@ -1154,7 +1515,7 @@ async function handleThreadMarkRead(data = {}) {
     return { ok: false, error: err.message, locale: resolveAppLocale() };
   }
 }
-registerDualApi('/api/thread_mark_read', handleThreadMarkRead);
+registerDualApi('/api/thread_mark_read', handleThreadMarkRead, { sideEffect: 'write' });
 
 async function handleThreadMergeRequest(data = {}) {
   const safeData = data && typeof data === 'object' ? data : {};
@@ -1209,7 +1570,7 @@ async function handleInit(data = {}) {
     return { ok: false, error: err.message, locale: resolveAppLocale() };
   }
 }
-registerDualApi('/api/init', handleInit);
+registerDualApi('/api/init', handleInit, { sideEffect: 'write' });
 
 async function handleRebindCoordinator(data = {}) {
   try {
@@ -1244,7 +1605,7 @@ async function handleRebindCoordinator(data = {}) {
     };
   }
 }
-registerDualApi('/api/rebind_coordinator', handleRebindCoordinator);
+registerDualApi('/api/rebind_coordinator', handleRebindCoordinator, { sideEffect: 'write' });
 
 async function handleCreateAndRebindCoordinator(data = {}) {
   try {
@@ -1299,7 +1660,7 @@ async function handleCoordinatorCandidates(data = {}) {
     };
   }
 }
-registerDualApi('/api/coordinator_candidates', handleCoordinatorCandidates);
+registerDualApi('/api/coordinator_candidates', handleCoordinatorCandidates, { sideEffect: 'read' });
 
 async function handleDispatch(data = {}) {
   try {
@@ -1385,6 +1746,12 @@ async function handleDispatch(data = {}) {
       permissionMode: rawPermissionMode,
       sandboxMode: data.sandboxMode || '',
       taskId: data.taskId || '',
+      ...(data.fromSettingsDefault !== undefined
+        ? { fromSettingsDefault: parseBool(data.fromSettingsDefault, false) }
+        : {}),
+      ...(data.allowFallback !== undefined && data.allowFallback !== ''
+        ? { allowFallback: data.allowFallback }
+        : {}),
       ...(parsedReviewContext !== undefined ? { reviewContext: parsedReviewContext } : {}),
       ...(hasExplicitCreateWt ? { createWorktree: explicitCreateWt } : {}),
     });
@@ -1409,7 +1776,7 @@ async function handleDispatch(data = {}) {
     };
   }
 }
-registerDualApi('/api/dispatch', handleDispatch);
+registerDualApi('/api/dispatch', handleDispatch, { sideEffect: 'write' });
 
 function parseBool(val, defaultVal = false) {
   if (val === undefined || val === null || val === '') return defaultVal;
@@ -1437,7 +1804,7 @@ async function handleArchive(data = {}) {
     return { ok: false, error: err.message, locale: resolveAppLocale() };
   }
 }
-registerDualApi('/api/archive', handleArchive);
+registerDualApi('/api/archive', handleArchive, { sideEffect: 'write' });
 
 async function handleThreadUnarchive(data = {}) {
   const safeData = data && typeof data === 'object' ? data : {};
@@ -1588,7 +1955,7 @@ async function handleCleanupWorktree(data = {}) {
     return { ok: false, error: err.message, locale: resolveAppLocale() };
   }
 }
-registerDualApi('/api/cleanup_worktree', handleCleanupWorktree);
+registerDualApi('/api/cleanup_worktree', handleCleanupWorktree, { sideEffect: 'write' });
 
 async function handleArchiveReadyWorktrees(data = {}) {
   try {
@@ -1618,7 +1985,7 @@ async function handleArchiveReadyWorktrees(data = {}) {
     };
   }
 }
-registerDualApi('/api/archive_ready_worktrees', handleArchiveReadyWorktrees);
+registerDualApi('/api/archive_ready_worktrees', handleArchiveReadyWorktrees, { sideEffect: 'write' });
 
 async function handleDecisionAction(data = {}) {
   try {
@@ -1656,7 +2023,7 @@ async function handleDecisionAction(data = {}) {
     };
   }
 }
-registerDualApi('/api/decision_action', handleDecisionAction);
+registerDualApi('/api/decision_action', handleDecisionAction, { sideEffect: 'write' });
 
 app.api(
   '/api/memory',
@@ -1761,7 +2128,7 @@ async function handleSaveMemory(data = {}) {
     };
   }
 }
-registerDualApi('/api/memory_save', handleSaveMemory);
+registerDualApi('/api/memory_save', handleSaveMemory, { sideEffect: 'write' });
 
 async function handleMigrateMemory(data = {}) {
   const normAction = String(data.action || '').trim().toLowerCase();
@@ -1791,7 +2158,7 @@ async function handleMigrateMemory(data = {}) {
     };
   }
 }
-registerDualApi('/api/memory_migrate', handleMigrateMemory);
+registerDualApi('/api/memory_migrate', handleMigrateMemory, { sideEffect: 'write' });
 
 function buildSettingsScopeOpts(data = {}) {
   return {
@@ -1919,11 +2286,15 @@ function buildClaudeProbePayload(probe, fallbackError = '', probeCtx = null) {
   };
 }
 
-async function handleSettings(data = {}) {
+async function handleSettings(data = {}, { method = 'POST' } = {}) {
   try {
     const scopeOpts = buildSettingsScopeOpts(data);
     const scopeKey = await resolveSettingsScopeKey(data);
-    const forceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
+    const requestedForceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
+    const readOnlyRemoteGet =
+      (disableLegacyGetWriteFallback || forceSnapshotOnlyState) &&
+      String(method || 'POST').toUpperCase() === 'GET';
+    const forceRefresh = readOnlyRemoteGet ? false : requestedForceRefresh;
     const settings = loadSettings();
     const probeCtxRes = await resolveClaudeProbeContextForScope({
       ...pickProbeScopeFields(data),
@@ -1936,13 +2307,14 @@ async function handleSettings(data = {}) {
       resetClaudeProbeCache();
     }
     // Never spawn implicit SSH network calls on settings load: SSH uses unexpired cache only.
+    // Under remote/readonly GET mode, ignore ?refresh=1 and force cacheOnly: true (zero local CLI probes).
     const claudeProbeOpts = {
       configuredPath: String(effClaude.binaryPath || '').trim(),
       transport: effClaude.transport || 'local',
       ssh: effClaude.ssh,
       remoteWorkDir: probeCtx?.remoteWorkDir || '',
-      forceRefresh: isSshTransport ? false : forceRefresh,
-      cacheOnly: isSshTransport,
+      forceRefresh: isSshTransport || readOnlyRemoteGet ? false : forceRefresh,
+      cacheOnly: isSshTransport || readOnlyRemoteGet,
     };
     const [effective, rawClaudeProbe] = await Promise.all([
       getEffectiveSettings({
@@ -1960,11 +2332,15 @@ async function handleSettings(data = {}) {
       ),
     ]);
     const localeState = resolveAppLocaleState();
+    const uiPrefsMeta = resolveUiPrefsMetaState();
     return {
       ok: true,
       locale: localeState.locale,
       uiLanguage: settings?.uiLanguage || localeState.uiLanguage || 'auto',
       detectedLocale: localeState.detectedLocale,
+      uiPrefs: uiPrefsMeta.uiPrefs,
+      uiPrefsPersisted: uiPrefsMeta.uiPrefsPersisted,
+      uiPrefsPersistedKeys: uiPrefsMeta.uiPrefsPersistedKeys,
       settings,
       effective,
       claudeProbe: rawClaudeProbe
@@ -1993,7 +2369,7 @@ async function handleSettings(data = {}) {
     };
   }
 }
-registerDualApi('/api/settings', handleSettings);
+registerDualApi('/api/settings', handleSettings, { sideEffect: 'read' });
 
 async function handleMigrationNoticeDismiss(data = {}) {
   try {
@@ -2047,7 +2423,7 @@ async function handleMigrationNoticeDismiss(data = {}) {
     };
   }
 }
-registerDualApi('/api/migration_notice_dismiss', handleMigrationNoticeDismiss);
+registerDualApi('/api/migration_notice_dismiss', handleMigrationNoticeDismiss, { sideEffect: 'write' });
 
 function pickProbeScopeFields(src = {}) {
   const out = {};
@@ -2173,6 +2549,15 @@ function findForbiddenGetSettingsField(data = {}) {
   if (hasForbiddenGetSshFieldInput(data, 'claude') || hasForbiddenGetSshFieldInput(data, 'ssh')) {
     return 'claude';
   }
+  if (hasForbiddenGetSshFieldInput(data, 'fallbacks')) {
+    return 'fallbacks';
+  }
+  if (hasForbiddenGetSshFieldInput(data, 'uiPrefs')) {
+    return 'uiPrefs';
+  }
+  if (hasForbiddenGetSshFieldInput(data, 'remoteAccess')) {
+    return 'remoteAccess';
+  }
   return '';
 }
 
@@ -2202,6 +2587,14 @@ async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
     });
   }
   try {
+    if (isPureUiPrefsSavePayload(data)) {
+      const fastUiRes = saveUiPrefsFast(data);
+      return {
+        ...fastUiRes,
+        action: 'settings_save',
+        serverInfo: buildServerInfo(),
+      };
+    }
     const scopeOnlyData = pickProbeScopeFields(data);
     const prevProbeCtxRes = await resolveClaudeProbeContextForScope(scopeOnlyData).catch(() => null);
     const prevEffClaude = prevProbeCtxRes?.ok ? prevProbeCtxRes.effectiveClaude : null;
@@ -2219,9 +2612,41 @@ async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
       prevEffClaude?.ssh?.mirrorRoot || '',
       prevEffClaude?.ssh?.connectTimeoutSec ?? null,
     ]);
+    const prevRemoteCfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+    const prevRemoteCfgJson = JSON.stringify(prevRemoteCfg);
     const res = await saveSettingsWithFastResponse(data);
     if (res?.ok) {
       watchdogScheduler.reconcile();
+      const nextRemoteCfg = normalizeRemoteAccessConfig((res?.settings || loadSettings())?.remoteAccess);
+      const nextRemoteCfgJson = JSON.stringify(nextRemoteCfg);
+      const resetSection = String(data?.section || '').trim().toLowerCase();
+      const isRemoteAccessReset =
+        parseBool(data.reset, false) &&
+        (resetSection === 'remote_access' || resetSection === 'remoteaccess' || resetSection === 'all');
+      if (
+        nextRemoteCfgJson !== prevRemoteCfgJson ||
+        (isRemoteAccessReset && existsSync(resolveManagedTailscaleServeFile(getStateDir())))
+      ) {
+        const remoteSyncRes = await startOrSyncRemoteGatewayFromSettings({
+          rollbackOnFailure: true,
+          tailscaleDeps,
+        });
+        if (!remoteSyncRes.ok) {
+          return {
+            ok: false,
+            statusCode: remoteSyncRes.statusCode || 400,
+            errorCode: remoteSyncRes.errorCode || 'remote_gateway_start_failed',
+            error: remoteSyncRes.error || '远程网关启动失败，已保持关闭状态。',
+            ...(remoteSyncRes.actionUrl ? { actionUrl: remoteSyncRes.actionUrl } : {}),
+            ...(remoteSyncRes.suggestedPort ? { suggestedPort: remoteSyncRes.suggestedPort } : {}),
+            ...(remoteSyncRes.suggestedOrigin ? { suggestedOrigin: remoteSyncRes.suggestedOrigin } : {}),
+            ...(remoteSyncRes.existingTarget ? { existingTarget: remoteSyncRes.existingTarget } : {}),
+            settings: remoteSyncRes.persistedSettings || res.settings || loadSettings(),
+            effective: res.effective,
+            serverInfo: buildServerInfo(),
+          };
+        }
+      }
       const nextProbeCtxRes = await resolveClaudeProbeContextForScope(scopeOnlyData).catch(() => null);
       const nextEffClaude =
         (nextProbeCtxRes?.ok ? nextProbeCtxRes.effectiveClaude : null) ||
@@ -2299,7 +2724,7 @@ async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
     };
   }
 }
-registerDualApi('/api/settings_save', handleSaveSettings);
+registerDualApi('/api/settings_save', handleSaveSettings, { sideEffect: 'write' });
 
 async function handleClaudeProbe(data = {}, { method = 'POST' } = {}) {
   try {
@@ -2337,10 +2762,16 @@ async function handleClaudeProbe(data = {}, { method = 'POST' } = {}) {
     }
     const effClaude = probeCtx.effectiveClaude || {};
     const isSshTransport = effClaude.transport === 'ssh';
-    // Defense-in-depth (P2-A): GET /api/claude_probe (and _get) MUST NEVER initiate a live SSH network probe.
-    // Under transport === 'ssh', GET forces cacheOnly: true (ignoring refresh=1/forceRefresh);
-    // only explicit POST (without explicit cacheOnly: true) may perform a live SSH check.
-    const cacheOnly = method === 'GET' && isSshTransport ? true : requestedCacheOnly;
+    const readOnlyRemoteGet =
+      (disableLegacyGetWriteFallback || forceSnapshotOnlyState) &&
+      String(method || 'POST').toUpperCase() === 'GET';
+    // Defense-in-depth (P2-A): GET /api/claude_probe (and _get) MUST NEVER initiate a live SSH network probe,
+    // and in remote/readonly mode GET also avoids spawning local CLI probes (?refresh=1 ignored).
+    // Only explicit POST (without explicit cacheOnly: true) may perform a live check.
+    let cacheOnly = method === 'GET' && isSshTransport ? true : requestedCacheOnly;
+    if (readOnlyRemoteGet) {
+      cacheOnly = true;
+    }
     const forceRefresh = cacheOnly || (method === 'GET' && isSshTransport) ? false : requestedForceRefresh;
     if (forceRefresh) {
       resetClaudeProbeCache();
@@ -2437,7 +2868,7 @@ async function handleCodexProbe(data = {}) {
     };
   }
 }
-registerDualApi('/api/codex_probe', handleCodexProbe);
+registerDualApi('/api/codex_probe', handleCodexProbe, { sideEffect: 'write' });
 
 async function handleCodexInstall(data = {}) {
   try {
@@ -3033,6 +3464,7 @@ async function handleTaskDossierAction(data = {}) {
       ...(data.note !== undefined ? { note: data.note } : {}),
       ...(data.message !== undefined ? { message: data.message } : {}),
       ...(data.reason !== undefined ? { reason: data.reason } : {}),
+      ...(data.includeAllSections !== undefined ? { includeAllSections: data.includeAllSections } : {}),
     });
     return {
       ...res,
@@ -3069,6 +3501,113 @@ async function handleTaskDossierAction(data = {}) {
 }
 app.api('/api/task_dossier_action', handleTaskDossierAction, 'POST');
 
+async function handleTaskTodos(data = {}) {
+  try {
+    const res = await getTaskTodosForScope({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      sources: [],
+      counts: { total: 0, done: 0, open: 0, next: 0, running: 0, backlog: 0 },
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/task_todos', handleTaskTodos, 'GET');
+
+async function handleTaskTodosAction(data = {}) {
+  const normAction = String(data?.action || '').trim().toLowerCase();
+  try {
+    let items = data.items;
+    if (typeof items === 'string') {
+      const trimmed = items.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          items = JSON.parse(trimmed);
+        } catch {
+          // Let executeTaskTodosAction reject malformed JSON cleanly
+        }
+      }
+    }
+    const rawFilePath =
+      data.filePath !== undefined
+        ? data.filePath
+        : data.path !== undefined
+          ? data.path
+          : data.target;
+    const res = await executeTaskTodosAction({
+      action: data.action || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      ...(data.docId !== undefined ? { docId: data.docId } : {}),
+      ...(data.sourceId !== undefined ? { sourceId: data.sourceId } : {}),
+      ...(rawFilePath !== undefined ? { filePath: rawFilePath } : {}),
+      ...(data.label !== undefined ? { label: data.label } : {}),
+      ...(data.selector !== undefined ? { selector: data.selector } : {}),
+      ...(data.lineHash !== undefined ? { lineHash: data.lineHash } : {}),
+      ...(data.todoIndex !== undefined ? { todoIndex: data.todoIndex } : {}),
+      ...(data.lineIndex !== undefined ? { lineIndex: data.lineIndex } : {}),
+      ...(data.checked !== undefined ? { checked: data.checked } : {}),
+      ...(data.text !== undefined ? { text: data.text } : {}),
+      ...(data.sectionGroup !== undefined ? { sectionGroup: data.sectionGroup } : {}),
+      ...(data.sectionHeading !== undefined ? { sectionHeading: data.sectionHeading } : {}),
+      ...(data.sectionOrder !== undefined ? { sectionOrder: data.sectionOrder } : {}),
+      ...(data.position !== undefined ? { position: data.position } : {}),
+      ...(data.expectedBaseSha256 !== undefined
+        ? { expectedBaseSha256: data.expectedBaseSha256 }
+        : {}),
+      ...(data.expectedCurrentSha256 !== undefined
+        ? { expectedCurrentSha256: data.expectedCurrentSha256 }
+        : {}),
+      ...(items !== undefined ? { items } : {}),
+      ...(data.note !== undefined ? { note: data.note } : {}),
+      ...(data.message !== undefined ? { message: data.message } : {}),
+    });
+    return {
+      ...res,
+      action: res?.action || normAction,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      ...(normAction ? { action: normAction } : {}),
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      ...(err?.deduplicated !== undefined ? { deduplicated: Boolean(err.deduplicated) } : {}),
+      ...(err?.currentSha256 !== undefined ? { currentSha256: err.currentSha256 } : {}),
+      ...(err?.expectedCurrentSha256 !== undefined
+        ? { expectedCurrentSha256: err.expectedCurrentSha256 }
+        : {}),
+      ...(err?.sourceId !== undefined ? { sourceId: err.sourceId } : {}),
+      ...(err?.source !== undefined ? { source: err.source } : {}),
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/task_todos_action', handleTaskTodosAction, 'POST');
+
 async function handleWatchdogStatus(data = {}) {
   try {
     const res = await getWatchdogStatus({
@@ -3088,7 +3627,7 @@ async function handleWatchdogStatus(data = {}) {
     };
   }
 }
-registerDualApi('/api/watchdog_status', handleWatchdogStatus);
+registerDualApi('/api/watchdog_status', handleWatchdogStatus, { sideEffect: 'read' });
 
 async function handleWatchdogPatrol(data = {}) {
   try {
@@ -3111,7 +3650,7 @@ async function handleWatchdogPatrol(data = {}) {
     };
   }
 }
-registerDualApi('/api/watchdog_patrol', handleWatchdogPatrol);
+registerDualApi('/api/watchdog_patrol', handleWatchdogPatrol, { sideEffect: 'write' });
 
 async function handleWatchdogSnooze(data = {}) {
   try {
@@ -3135,13 +3674,16 @@ async function handleWatchdogSnooze(data = {}) {
     };
   }
 }
-registerDualApi('/api/watchdog_snooze', handleWatchdogSnooze);
+registerDualApi('/api/watchdog_snooze', handleWatchdogSnooze, { sideEffect: 'write' });
 
-async function handleUpdateStatus(data = {}) {
+async function handleUpdateStatus(data = {}, { method = 'POST' } = {}) {
   try {
+    const readOnlyRemoteGet =
+      (disableLegacyGetWriteFallback || forceSnapshotOnlyState) &&
+      String(method || 'POST').toUpperCase() === 'GET';
     const status = await getPluginUpdateStatus({
       channel: data.channel || '',
-      backgroundRefresh: parseBool(data.bg, true),
+      backgroundRefresh: readOnlyRemoteGet ? false : parseBool(data.bg, true),
       pluginDir: PLUGIN_ROOT,
     });
     return { ...status, locale: resolveAppLocale(), serverInfo: buildServerInfo({ force: true }) };
@@ -3154,7 +3696,7 @@ async function handleUpdateStatus(data = {}) {
     };
   }
 }
-registerDualApi('/api/update_status', handleUpdateStatus);
+registerDualApi('/api/update_status', handleUpdateStatus, { sideEffect: 'read' });
 
 async function handleUpdateCheck(data = {}) {
   try {
@@ -3174,7 +3716,7 @@ async function handleUpdateCheck(data = {}) {
     };
   }
 }
-registerDualApi('/api/update_check', handleUpdateCheck);
+registerDualApi('/api/update_check', handleUpdateCheck, { sideEffect: 'write' });
 
 async function handleUpdateApply(data = {}) {
   try {
@@ -3184,7 +3726,7 @@ async function handleUpdateApply(data = {}) {
       pluginDir: PLUGIN_ROOT,
     });
     if (res?.ok && (res.updated || res.needsReload)) {
-      appliedPluginUpdate = {
+      appliedUpdateRef.value = {
         appliedAt: new Date().toISOString(),
         previousVersion: String(res.previousVersion || ''),
         currentVersion: String(
@@ -3211,7 +3753,7 @@ async function handleUpdateApply(data = {}) {
     };
   }
 }
-registerDualApi('/api/update_apply', handleUpdateApply);
+registerDualApi('/api/update_apply', handleUpdateApply, { sideEffect: 'write' });
 
 async function handleHotReload() {
   try {
@@ -3223,7 +3765,7 @@ async function handleHotReload() {
     if (res?.ok && res.mcpHotReloaded) {
       cachedAggregateDrift = null;
       if (!res.sidecarDrifted && !res.versionDrifted) {
-        appliedPluginUpdate = null;
+        appliedUpdateRef.value = null;
       }
     }
     return {
@@ -3248,56 +3790,777 @@ async function handleHotReload() {
 }
 app.api('/api/hot_reload', handleHotReload, 'POST');
 
-// Background watcher: ensures thread completions sync back to Coordinator even when side panel is collapsed
-let completionSyncInFlight = false;
-const completionSyncTimer = setInterval(() => {
-  if (
-    completionSyncInFlight ||
-    stateApiInFlight.size > 0 ||
-    hasActiveBgStateSync() ||
-    hasActiveSyncThreadsInFlight()
-  ) {
-    return;
+  let hostMetadataRegistered = false;
+  function registerHostMetadataOverride(targetApp = appLike) {
+    if (!targetApp || typeof targetApp.api !== 'function') {
+      throw new TypeError('registerHostMetadataOverride requires targetApp.api().');
+    }
+    const cleanPath = '/_sidecar/get-conversation-metadata';
+    const meta = EXPLICIT_API_ROUTE_META[`POST ${cleanPath}`];
+    const handler = async (data = {}) => getSidecarConversationMetadata(data?.conversationId || '');
+    targetApp.api(cleanPath, handler, 'POST');
+    if (!hostMetadataRegistered) {
+      hostMetadataRegistered = true;
+      recordManifestEntry({
+        path: cleanPath,
+        method: 'POST',
+        kind: 'api',
+        sideEffect: meta.sideEffect,
+        dualRegistered: Boolean(meta.dualRegistered),
+        legacyGetAlias: Boolean(meta.legacyGetAlias),
+        handler,
+      });
+    }
   }
-  completionSyncInFlight = true;
-  syncThreads({ allWorkspaces: true, backgroundSideEffects: true, skipGitInspect: true })
-    .catch((err) => {
-      logSidecarStderr(
-        `[apt sidecar] ERROR: background completion sync failed: ${err?.stack || err?.message || err}`,
-      );
-    })
-    .finally(() => {
-      completionSyncInFlight = false;
-    });
-}, 3500);
-completionSyncTimer.unref?.();
 
-// Per-project non-blocking Watchdog patrol scheduler (zero LLM token idle loop)
-watchdogScheduler.start();
+  if (!deferHostMetadataOverride) {
+    registerHostMetadataOverride(appLike);
+  }
 
-// Periodic non-blocking WAL PASSIVE checkpoint (every 5 minutes) to prevent unbounded -wal growth
-const WAL_PASSIVE_CHECKPOINT_INTERVAL_MS = 5 * 60 * 1000;
-const walCheckpointTimer = setInterval(() => {
+  function clearLocalCaches({ shared = false } = {}) {
+    stateApiInFlight.clear();
+    stateBgSyncInFlight.clear();
+    scopeTodoSummaryCache.clear();
+    installGuardCache = { checkedAt: 0, value: null };
+    cachedAggregateDrift = null;
+    if (shared) {
+      appliedUpdateRef.value = null;
+      resetSidecarConversationMetadataCache();
+    }
+  }
+
+  app.api('/api/remote_access_status', handleRemoteAccessStatus, 'GET');
+  app.api('/api/remote_access_save', (data) => handleRemoteAccessSave(data, { tailscaleDeps }), 'POST');
+  app.api('/api/remote_access_pair', handleRemoteAccessPair, 'POST');
+  app.api('/api/remote_access_devices', handleRemoteAccessDevices, 'GET');
+  app.api('/api/remote_access_revoke', handleRemoteAccessRevoke, 'POST');
+  app.api(
+    '/api/remote_access_tailscale_probe',
+    (data) => handleRemoteAccessTailscaleProbe(data, { tailscaleDeps }),
+    'GET',
+  );
+
+  return {
+    routes,
+    pages,
+    getRouteManifest: () => Object.freeze(manifest.map((entry) => Object.freeze({ ...entry }))),
+    buildServerInfo,
+    clearLocalCaches,
+    getCachedTodoSummary: (scopeKey) => getCachedScopeTodoSummary(scopeKey),
+    registerHostMetadataOverride,
+    registerDualApi,
+  };
+}
+
+// ============================================================================
+// Optional Built-in Remote Access Gateway Lazy-Load Lifecycle (Phase 1B)
+// ============================================================================
+// INVARIANT: Never static-import any lib/remote/*.mjs at top-level.
+// Only dynamic await import(...) when remoteAccess.enabled === true or
+// managing persisted auth.db devices while stopped.
+
+let activeRemoteGateway = null;
+let activeRemoteStateDir = '';
+let activeRemoteAppliedConfigJson = '';
+let lastRemoteGatewayError = '';
+let remoteGatewayOpChain = Promise.resolve();
+
+function withRemoteGatewayLock(fn) {
+  const next = remoteGatewayOpChain.then(fn, fn);
+  remoteGatewayOpChain = next.catch(() => {});
+  return next;
+}
+
+function resolveRemoteAuthDbFile(stateDir = getStateDir()) {
+  return join(String(stateDir || getStateDir()), 'apt-remote', 'auth.db');
+}
+
+function resolveManagedTailscaleServeFile(stateDir = getStateDir()) {
+  return join(String(stateDir || getStateDir()), 'apt-remote', 'managed-tailscale-serve.json');
+}
+
+async function readManagedTailscaleServeSummarySafe(stateDir = getStateDir()) {
+  const filePath = resolveManagedTailscaleServeFile(stateDir);
+  if (!existsSync(filePath)) return null;
   try {
-    checkpointStoreDb('', 'PASSIVE');
+    const { readManagedTailscaleServeState } = await import('../../lib/remote/tailscale-serve.mjs');
+    return readManagedTailscaleServeState(stateDir);
   } catch {
-    // Periodic checkpoint failure is non-fatal
+    return null;
   }
-}, WAL_PASSIVE_CHECKPOINT_INTERVAL_MS);
-walCheckpointTimer.unref?.();
+}
+
+async function cleanupManagedTailscaleServeIfPresent(stateDir = getStateDir(), tailscaleDeps = undefined) {
+  const filePath = resolveManagedTailscaleServeFile(stateDir);
+  if (!existsSync(filePath)) {
+    return { ok: true, cleaned: false, reason: 'not_managed' };
+  }
+  try {
+    const { cleanupManagedTailscaleServe } = await import('../../lib/remote/tailscale-serve.mjs');
+    return await cleanupManagedTailscaleServe({ stateDir, deps: tailscaleDeps });
+  } catch (err) {
+    return {
+      ok: false,
+      cleaned: false,
+      errorCode: 'tailscale_serve_cleanup_failed',
+      error: String(err?.message || err || '清理 Tailscale Serve 映射失败。'),
+    };
+  }
+}
+
+function buildRemoteAccessRuntimeSnapshot(configInput = null) {
+  const stateDir = getStateDir();
+  const cfg = configInput ? normalizeRemoteAccessConfig(configInput) : normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+  const runningGateway =
+    activeRemoteGateway && activeRemoteStateDir === stateDir ? activeRemoteGateway : null;
+  const gwStatus = runningGateway && typeof runningGateway.getStatus === 'function' ? runningGateway.getStatus() : null;
+  const isRunning = Boolean(gwStatus && gwStatus.running);
+  return {
+    running: isRunning,
+    host: String((isRunning && gwStatus.host) || cfg.host || '127.0.0.1'),
+    port: Number((isRunning && gwStatus.port) || cfg.port || 47821),
+    origin: isRunning ? String(gwStatus.origin || '') : '',
+    publicOrigin: String(cfg.publicOrigin || ''),
+    trustedProxy: String(cfg.trustedProxy || 'none'),
+    hostName: String((isRunning && gwStatus.hostName) || cfg.hostName || osHostname() || 'APT Host'),
+    allowedHosts: isRunning && Array.isArray(gwStatus.allowedHosts) ? gwStatus.allowedHosts : [],
+    startedAt: isRunning ? gwStatus.startedAt || null : null,
+    lastError: String(lastRemoteGatewayError || ''),
+  };
+}
+
+async function buildRemoteAccessStatusPayload() {
+  const stateDir = getStateDir();
+  const config = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+  const managedTailscaleServe = await readManagedTailscaleServeSummarySafe(stateDir);
+  return {
+    config,
+    runtime: buildRemoteAccessRuntimeSnapshot(config),
+    managedTailscaleServe,
+    apiRevision: SERVER_API_REVISION,
+  };
+}
+
+async function stopRemoteGatewayUnlocked() {
+  const gw = activeRemoteGateway;
+  activeRemoteGateway = null;
+  activeRemoteStateDir = '';
+  activeRemoteAppliedConfigJson = '';
+  if (gw && typeof gw.stop === 'function') {
+    await gw.stop();
+  }
+}
+
+export async function stopRemoteGateway() {
+  return withRemoteGatewayLock(async () => {
+    await stopRemoteGatewayUnlocked();
+    return { ok: true };
+  });
+}
+
+async function syncRemoteGatewayFromConfigUnlocked(
+  nextCfg,
+  { forceRestart = false, tailscaleDeps = undefined } = {},
+) {
+  const stateDir = getStateDir();
+  const normalized = normalizeRemoteAccessConfig(nextCfg);
+  if (!normalized.enabled) {
+    await stopRemoteGatewayUnlocked();
+    await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
+    lastRemoteGatewayError = '';
+    return {
+      ok: true,
+      config: normalized,
+      runtime: buildRemoteAccessRuntimeSnapshot(normalized),
+      managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
+    };
+  }
+
+  const normalizedJson = JSON.stringify(normalized);
+  if (
+    !forceRestart &&
+    activeRemoteGateway &&
+    activeRemoteStateDir === stateDir &&
+    typeof activeRemoteGateway.getStatus === 'function' &&
+    activeRemoteGateway.getStatus()?.running &&
+    activeRemoteAppliedConfigJson === normalizedJson
+  ) {
+    lastRemoteGatewayError = '';
+    return {
+      ok: true,
+      skippedRestart: true,
+      config: normalized,
+      runtime: buildRemoteAccessRuntimeSnapshot(normalized),
+      managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
+    };
+  }
+
+  const { createRemoteGateway, validateRemoteGatewayConfig } = await import('../../lib/remote/gateway.mjs');
+  const resolvedHostName = String(normalized.hostName || osHostname() || 'APT Host').trim();
+  try {
+    validateRemoteGatewayConfig({
+      host: normalized.host,
+      port: normalized.port,
+      publicOrigin: normalized.publicOrigin,
+      trustedProxy: normalized.trustedProxy,
+      allowInsecureLoopbackHttp: normalized.allowInsecureLoopbackHttp,
+      allowRewrittenLocalHost: normalized.allowRewrittenLocalHost,
+      allowUntrustedHttpsProxy: normalized.allowUntrustedHttpsProxy,
+      hostName: resolvedHostName,
+    });
+  } catch (err) {
+    await stopRemoteGatewayUnlocked();
+    await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
+    lastRemoteGatewayError = String(err?.message || err || '远程网关安全配置校验未通过。');
+    return {
+      ok: false,
+      statusCode: 400,
+      errorCode: 'remote_gateway_config_invalid',
+      error: lastRemoteGatewayError,
+    };
+  }
+
+  if (normalized.trustedProxy === 'tailscale' && normalized.autoManageTailscaleServe) {
+    const configuredBindHost = String(normalized.host || '').trim();
+    if (configuredBindHost !== '127.0.0.1') {
+      await stopRemoteGatewayUnlocked();
+      await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
+      lastRemoteGatewayError =
+        'Tailscale Serve 自动托管仅支持绑定 IPv4 回环地址 127.0.0.1（不支持 ::1 / localhost 等其它地址）。';
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: 'tailscale_serve_requires_ipv4_loopback',
+        error: lastRemoteGatewayError,
+      };
+    }
+  }
+
+  await stopRemoteGatewayUnlocked();
+  const gw = createRemoteGateway({
+    stateDir,
+    host: normalized.host,
+    port: normalized.port,
+    publicOrigin: normalized.publicOrigin,
+    trustedProxy: normalized.trustedProxy,
+    allowInsecureLoopbackHttp: normalized.allowInsecureLoopbackHttp,
+    allowRewrittenLocalHost: normalized.allowRewrittenLocalHost,
+    allowUntrustedHttpsProxy: normalized.allowUntrustedHttpsProxy,
+    hostName: resolvedHostName,
+  });
+
+  try {
+    await gw.start();
+  } catch (err) {
+    try {
+      await gw.stop();
+    } catch {
+      // Ignore cleanup failure after start failure
+    }
+    await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
+    lastRemoteGatewayError = String(err?.message || err || '远程网关启动失败。');
+    return {
+      ok: false,
+      statusCode: 400,
+      errorCode: 'remote_gateway_start_failed',
+      error: lastRemoteGatewayError,
+    };
+  }
+
+  if (normalized.trustedProxy === 'tailscale' && normalized.autoManageTailscaleServe) {
+    const gwStatus = typeof gw.getStatus === 'function' ? gw.getStatus() : null;
+    const actualBindHost = String(gwStatus?.host || normalized.host || '').trim();
+    if (actualBindHost !== '127.0.0.1') {
+      try {
+        await gw.stop();
+      } catch {
+        // Ignore stop error during fail-closed rollback
+      }
+      await stopRemoteGatewayUnlocked();
+      await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
+      lastRemoteGatewayError =
+        'Tailscale Serve 自动托管仅支持网关实际绑定 IPv4 127.0.0.1。';
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: 'tailscale_serve_requires_ipv4_loopback',
+        error: lastRemoteGatewayError,
+      };
+    }
+    const boundLocalPort = Number(gwStatus?.port || normalized.port || 47821);
+    const { applyManagedTailscaleServe } = await import('../../lib/remote/tailscale-serve.mjs');
+    const tsRes = await applyManagedTailscaleServe({
+      localHost: actualBindHost,
+      localPort: boundLocalPort,
+      publicOrigin: normalized.publicOrigin,
+      stateDir,
+      deps: tailscaleDeps,
+    });
+    if (!tsRes?.ok) {
+      try {
+        await gw.stop();
+      } catch {
+        // Ignore stop error during fail-closed rollback
+      }
+      await stopRemoteGatewayUnlocked();
+      await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
+      lastRemoteGatewayError = String(tsRes?.error || 'Tailscale Serve 自动托管失败。');
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: tsRes?.errorCode || 'tailscale_serve_apply_failed',
+        error: lastRemoteGatewayError,
+        ...(tsRes?.actionUrl ? { actionUrl: tsRes.actionUrl } : {}),
+        ...(tsRes?.suggestedPort ? { suggestedPort: tsRes.suggestedPort } : {}),
+        ...(tsRes?.suggestedOrigin ? { suggestedOrigin: tsRes.suggestedOrigin } : {}),
+        ...(tsRes?.existingTarget ? { existingTarget: tsRes.existingTarget } : {}),
+      };
+    }
+  } else {
+    await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
+  }
+
+  activeRemoteGateway = gw;
+  activeRemoteStateDir = stateDir;
+  activeRemoteAppliedConfigJson = normalizedJson;
+  lastRemoteGatewayError = '';
+  return {
+    ok: true,
+    config: normalized,
+    runtime: buildRemoteAccessRuntimeSnapshot(normalized),
+    managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
+  };
+}
+
+export async function startOrSyncRemoteGatewayFromSettings({
+  rollbackOnFailure = false,
+  forceRestart = false,
+  tailscaleDeps = undefined,
+} = {}) {
+  return withRemoteGatewayLock(async () => {
+    const stateDir = getStateDir();
+    const cfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+    const syncRes = await syncRemoteGatewayFromConfigUnlocked(cfg, { forceRestart, tailscaleDeps });
+    if (!syncRes.ok && rollbackOnFailure) {
+      await stopRemoteGatewayUnlocked();
+      const failClosedCfg = normalizeRemoteAccessConfig({ ...cfg, enabled: false });
+      let persistedFailClosed = null;
+      try {
+        persistedFailClosed = saveSettings({ scope: 'global', remoteAccess: failClosedCfg });
+      } catch {
+        // Best-effort fail-closed persistence
+      }
+      return {
+        ...syncRes,
+        config: failClosedCfg,
+        runtime: buildRemoteAccessRuntimeSnapshot(failClosedCfg),
+        managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
+        persistedSettings: persistedFailClosed,
+      };
+    }
+    return syncRes;
+  });
+}
+
+async function withRemoteAuthStoreRead(fn) {
+  const stateDir = getStateDir();
+  if (activeRemoteGateway && activeRemoteStateDir === stateDir && activeRemoteGateway.authStore) {
+    return fn(activeRemoteGateway.authStore);
+  }
+  const authDbPath = resolveRemoteAuthDbFile(stateDir);
+  if (!existsSync(authDbPath)) {
+    return fn(null);
+  }
+  const { createRemoteAuthStore } = await import('../../lib/remote/auth.mjs');
+  const tempStore = createRemoteAuthStore({ authDbPath });
+  try {
+    return await fn(tempStore);
+  } finally {
+    try {
+      tempStore.close();
+    } catch {
+      // Ignore transient authStore close failure
+    }
+  }
+}
+
+async function handleRemoteAccessStatus() {
+  return {
+    ok: true,
+    ...(await buildRemoteAccessStatusPayload()),
+  };
+}
+
+async function handleRemoteAccessTailscaleProbe(data = {}, { tailscaleDeps = undefined } = {}) {
+  const stateDir = getStateDir();
+  const cfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+  const runningPort =
+    activeRemoteGateway && activeRemoteStateDir === stateDir && typeof activeRemoteGateway.getStatus === 'function'
+      ? Number(activeRemoteGateway.getStatus()?.port || 0)
+      : 0;
+  const cfgPort = Number(cfg.port);
+  const fallbackPort =
+    runningPort >= 1 && runningPort <= 65535
+      ? runningPort
+      : Number.isInteger(cfgPort) && cfgPort >= 1 && cfgPort <= 65535
+        ? cfgPort
+        : 47821;
+  const rawPort = data?.port !== undefined && data?.port !== '' ? Number(data.port) : fallbackPort;
+  const localPort =
+    Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : fallbackPort;
+  const publicOrigin =
+    data?.publicOrigin !== undefined
+      ? String(data.publicOrigin || '').trim()
+      : String(cfg.publicOrigin || '').trim();
+  const { probeTailscaleEnvironment } = await import('../../lib/remote/tailscale-serve.mjs');
+  const probe = await probeTailscaleEnvironment({
+    localPort,
+    publicOrigin,
+    stateDir,
+    deps: tailscaleDeps,
+  });
+  return {
+    ok: true,
+    probe,
+    apiRevision: SERVER_API_REVISION,
+  };
+}
+
+async function handleRemoteAccessSave(data = {}, { tailscaleDeps = undefined } = {}) {
+  let rawPatch = data && Object.prototype.hasOwnProperty.call(data, 'remoteAccess') ? data.remoteAccess : data;
+  if (typeof rawPatch === 'string') {
+    try {
+      rawPatch = JSON.parse(rawPatch);
+    } catch {
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: 'invalid_request',
+        error: 'Invalid JSON in remoteAccess payload.',
+        ...(await buildRemoteAccessStatusPayload()),
+      };
+    }
+  }
+  const validation = validateRemoteAccessPatchInput(rawPatch, { isProjectOverride: false });
+  if (!validation.ok) {
+    return {
+      ok: false,
+      statusCode: 400,
+      errorCode: validation.errorCode || 'invalid_request',
+      error: validation.error || 'Invalid remoteAccess configuration.',
+      ...(await buildRemoteAccessStatusPayload()),
+    };
+  }
+
+  return withRemoteGatewayLock(async () => {
+    const stateDir = getStateDir();
+    const prevCfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+    const nextCfg = normalizeRemoteAccessConfig({ ...prevCfg, ...validation.value });
+    if (!nextCfg.enabled) {
+      await stopRemoteGatewayUnlocked();
+      await cleanupManagedTailscaleServeIfPresent(stateDir, tailscaleDeps);
+      lastRemoteGatewayError = '';
+      const saved = saveSettings({ scope: 'global', remoteAccess: nextCfg });
+      const finalCfg = normalizeRemoteAccessConfig(saved.remoteAccess);
+      return {
+        ok: true,
+        config: finalCfg,
+        runtime: buildRemoteAccessRuntimeSnapshot(finalCfg),
+        managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
+      };
+    }
+
+    const syncRes = await syncRemoteGatewayFromConfigUnlocked(nextCfg, { tailscaleDeps });
+    if (!syncRes.ok) {
+      await stopRemoteGatewayUnlocked();
+      const failClosedCfg = normalizeRemoteAccessConfig({ ...nextCfg, enabled: false });
+      try {
+        saveSettings({ scope: 'global', remoteAccess: failClosedCfg });
+      } catch {
+        // Best-effort fail-closed persistence
+      }
+      return {
+        ok: false,
+        statusCode: syncRes.statusCode || 400,
+        errorCode: syncRes.errorCode || 'remote_gateway_start_failed',
+        error: syncRes.error || '远程网关启动失败，已保持关闭状态。',
+        ...(syncRes.actionUrl ? { actionUrl: syncRes.actionUrl } : {}),
+        ...(syncRes.suggestedPort ? { suggestedPort: syncRes.suggestedPort } : {}),
+        ...(syncRes.suggestedOrigin ? { suggestedOrigin: syncRes.suggestedOrigin } : {}),
+        ...(syncRes.existingTarget ? { existingTarget: syncRes.existingTarget } : {}),
+        config: failClosedCfg,
+        runtime: buildRemoteAccessRuntimeSnapshot(failClosedCfg),
+        managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
+      };
+    }
+
+    const saved = saveSettings({ scope: 'global', remoteAccess: nextCfg });
+    const finalCfg = normalizeRemoteAccessConfig(saved.remoteAccess);
+    return {
+      ok: true,
+      config: finalCfg,
+      runtime: buildRemoteAccessRuntimeSnapshot(finalCfg),
+      managedTailscaleServe: await readManagedTailscaleServeSummarySafe(stateDir),
+    };
+  });
+}
+
+async function handleRemoteAccessPair(data = {}) {
+  const rawRole =
+    data?.role === undefined || data?.role === null || data?.role === ''
+      ? 'control'
+      : String(data.role).trim().toLowerCase();
+  if (rawRole !== 'control' && rawRole !== 'readonly') {
+    return {
+      ok: false,
+      statusCode: 400,
+      errorCode: 'invalid_role',
+      error: 'Invalid pairing role: expected "control" or "readonly".',
+    };
+  }
+  const enableShortCode =
+    data?.enableShortCode === undefined
+      ? true
+      : typeof data.enableShortCode === 'string'
+        ? data.enableShortCode.trim().toLowerCase() !== 'false'
+        : Boolean(data.enableShortCode);
+
+  return withRemoteGatewayLock(async () => {
+    const stateDir = getStateDir();
+    const gw = activeRemoteGateway && activeRemoteStateDir === stateDir ? activeRemoteGateway : null;
+    const gwStatus = gw && typeof gw.getStatus === 'function' ? gw.getStatus() : null;
+    if (!gw || !gwStatus?.running || !gw.authStore) {
+      return {
+        ok: false,
+        statusCode: 409,
+        errorCode: 'remote_gateway_not_running',
+        error: '远程访问网关当前未运行，请先启用并保存有效配置后再生成配对二维码。',
+      };
+    }
+
+    const cfg = normalizeRemoteAccessConfig(loadSettings()?.remoteAccess);
+    const origin = String(gwStatus.origin || cfg.publicOrigin || `http://${gwStatus.host}:${gwStatus.port}`)
+      .trim()
+      .replace(/\/+$/, '');
+    const hostName = String(cfg.hostName || gwStatus.hostName || osHostname() || 'APT Host').trim();
+    const pairing = gw.authStore.createPairingSession({
+      hostName,
+      origin,
+      apiRev: SERVER_API_REVISION,
+      role: rawRole,
+      enableShortCode,
+    });
+    const { renderQrSvg } = await import('../../lib/remote/qr-svg.mjs');
+    const qrPayloadJson =
+      pairing.qrPayloadJson ||
+      JSON.stringify({
+        v: 1,
+        hostName,
+        origin,
+        pairToken: pairing.pairToken,
+        apiRev: SERVER_API_REVISION,
+      });
+    const pairUrl = pairing.pairUrl || `${origin}/_r/pair#p=${encodeURIComponent(pairing.pairToken)}`;
+    return {
+      ok: true,
+      pairingId: pairing.pairingId || pairing.id || '',
+      role: pairing.role || rawRole,
+      hostName: pairing.hostName || hostName,
+      origin: pairing.origin || origin,
+      apiRev: SERVER_API_REVISION,
+      pairUrl,
+      shortCode: pairing.shortCode || null,
+      expiresAt: pairing.expiresAt,
+      qrPayload: pairing.qrPayload || JSON.parse(qrPayloadJson),
+      qrPayloadJson,
+      iosQrSvg: renderQrSvg(qrPayloadJson),
+      webQrSvg: renderQrSvg(pairUrl),
+    };
+  });
+}
+
+async function handleRemoteAccessDevices() {
+  const devices = await withRemoteAuthStoreRead(async (store) => {
+    if (!store) return [];
+    return store.listDevices();
+  });
+  return {
+    ok: true,
+    devices,
+    total: devices.length,
+  };
+}
+
+async function handleRemoteAccessRevoke(data = {}) {
+  const revokeAll =
+    data?.all === true ||
+    (typeof data?.all === 'string' && data.all.trim().toLowerCase() === 'true') ||
+    data?.revokeAll === true ||
+    (typeof data?.revokeAll === 'string' && data.revokeAll.trim().toLowerCase() === 'true');
+  const deviceId = String(data?.deviceId || '').trim();
+  if (!revokeAll && !deviceId) {
+    return {
+      ok: false,
+      statusCode: 400,
+      errorCode: 'invalid_request',
+      error: 'deviceId or all=true is required.',
+    };
+  }
+
+  return withRemoteGatewayLock(async () => {
+    return withRemoteAuthStoreRead(async (store) => {
+      if (!store) {
+        if (revokeAll) {
+          return { ok: true, revokedAll: true, revokedCount: 0, devices: [] };
+        }
+        return {
+          ok: false,
+          statusCode: 404,
+          errorCode: 'device_not_found',
+          error: '未找到指定设备或设备库尚未初始化。',
+          devices: [],
+        };
+      }
+      if (revokeAll) {
+        const res = store.revokeAllDevices();
+        const devices = store.listDevices();
+        return {
+          ok: true,
+          revokedAll: true,
+          revokedCount: Number(res?.revokedCount || 0),
+          devices,
+        };
+      }
+      const res = store.revokeDevice(deviceId);
+      const devices = store.listDevices();
+      if (!res || !res.revoked) {
+        return {
+          ok: false,
+          statusCode: 404,
+          errorCode: 'device_not_found',
+          error: '未找到指定设备或无法吊销。',
+          devices,
+        };
+      }
+      return {
+        ok: true,
+        revoked: true,
+        alreadyRevoked: Boolean(res.alreadyRevoked),
+        device: res.device || null,
+        devices,
+      };
+    });
+  });
+}
+
+let activeBackgroundLoopHandle = null;
+
+/**
+ * Start background maintenance loops (event-loop lag check, completion sync, watchdog patrol,
+ * and SQLite WAL passive checkpointing) strictly when invoked by the Sidecar runtime entrypoint.
+ */
+export function startThreadsBackgroundLoops({
+  watchdogScheduler = createWatchdogScheduler(),
+  hasActiveForegroundStateSync = () => false,
+  registerExitHook = true,
+} = {}) {
+  let stopped = false;
+  let lastEventLoopTickAt = Date.now();
+  const eventLoopLagTimer = setInterval(() => {
+    const now = Date.now();
+    const lagMs = now - lastEventLoopTickAt - EVENT_LOOP_LAG_CHECK_MS;
+    lastEventLoopTickAt = now;
+    if (lagMs > EVENT_LOOP_LAG_WARN_MS) {
+      logSidecarStderr(
+        `[apt sidecar] WARNING: event loop lag ${lagMs}ms (>${EVENT_LOOP_LAG_WARN_MS}ms)`,
+      );
+    }
+  }, EVENT_LOOP_LAG_CHECK_MS);
+  eventLoopLagTimer.unref?.();
+
+  // Background watcher: ensures thread completions sync back to Coordinator even when side panel is collapsed
+  let completionSyncInFlight = false;
+  const completionSyncTimer = setInterval(() => {
+    if (
+      completionSyncInFlight ||
+      hasActiveForegroundStateSync() ||
+      hasActiveSyncThreadsInFlight()
+    ) {
+      return;
+    }
+    completionSyncInFlight = true;
+    syncThreads({
+      allWorkspaces: true,
+      backgroundSideEffects: true,
+      skipGitInspect: true,
+      compact: true,
+      skipSnapshotBuild: true,
+    })
+      .catch((err) => {
+        logSidecarStderr(
+          `[apt sidecar] ERROR: background completion sync failed: ${err?.stack || err?.message || err}`,
+        );
+      })
+      .finally(() => {
+        completionSyncInFlight = false;
+      });
+  }, 3500);
+  completionSyncTimer.unref?.();
+
+  // Per-project non-blocking Watchdog patrol scheduler (zero LLM token idle loop)
+  if (watchdogScheduler && typeof watchdogScheduler.start === 'function') {
+    watchdogScheduler.start();
+  }
+
+  // Periodic non-blocking WAL PASSIVE checkpoint (every 5 minutes) to prevent unbounded -wal growth
+  const walCheckpointTimer = setInterval(() => {
+    try {
+      checkpointStoreDb('', 'PASSIVE');
+    } catch {
+      // Periodic checkpoint failure is non-fatal
+    }
+  }, WAL_PASSIVE_CHECKPOINT_INTERVAL_MS);
+  walCheckpointTimer.unref?.();
+
+  const stop = ({ closeDb = true } = {}) => {
+    void stopRemoteGateway().catch(() => {});
+    if (stopped) return;
+    stopped = true;
+    clearInterval(eventLoopLagTimer);
+    clearInterval(completionSyncTimer);
+    clearInterval(walCheckpointTimer);
+    if (watchdogScheduler && typeof watchdogScheduler.stop === 'function') {
+      watchdogScheduler.stop();
+    }
+    if (closeDb) {
+      try {
+        closeStoreDb('', { checkpoint: 'TRUNCATE' });
+      } catch {
+        // Shutdown checkpoint/close must not throw or affect exit code
+      }
+    }
+  };
+
+  if (registerExitHook) {
+    process.once('exit', () => stop({ closeDb: true }));
+  }
+
+  const handle = { watchdogScheduler, stop };
+  activeBackgroundLoopHandle = handle;
+  return handle;
+}
 
 function shutdownBackgroundLoops() {
-  clearInterval(eventLoopLagTimer);
-  clearInterval(completionSyncTimer);
-  clearInterval(walCheckpointTimer);
-  watchdogScheduler.stop();
+  if (activeBackgroundLoopHandle) {
+    activeBackgroundLoopHandle.stop({ closeDb: true });
+    return;
+  }
   try {
     closeStoreDb('', { checkpoint: 'TRUNCATE' });
   } catch {
     // Shutdown checkpoint/close must not throw or affect exit code
   }
 }
-process.once('exit', shutdownBackgroundLoops);
 
 let processDiagnosticsRegistered = false;
 
@@ -3323,11 +4586,13 @@ export function registerProcessDiagnostics() {
   if (processDiagnosticsRegistered) return false;
   processDiagnosticsRegistered = true;
   process.once('SIGINT', () => {
+    void stopRemoteGateway().catch(() => {});
     logSidecarStderr('[apt sidecar] received SIGINT; shutting down');
     shutdownBackgroundLoops();
     process.exit(0);
   });
   process.once('SIGTERM', () => {
+    void stopRemoteGateway().catch(() => {});
     logSidecarStderr('[apt sidecar] received SIGTERM; shutting down');
     shutdownBackgroundLoops();
     process.exit(0);
@@ -3346,8 +4611,253 @@ export function registerProcessDiagnostics() {
   return true;
 }
 
-if (isMainModuleEntry()) {
-  registerProcessDiagnostics();
+const SIDECAR_META_TIMEOUT_MS = 1500;
+const SIDECAR_META_POS_TTL_MS = 15_000;
+const SIDECAR_META_NEG_TTL_MS = 8_000;
+const SIDECAR_META_CACHE_MAX = 120;
+const sidecarConvMetaCache = new Map(); // `${endpointKey}\0${convId}` -> { expiresAt, payload }
+const sidecarConvMetaInFlight = new Map(); // `${endpointKey}\0${convId}` -> Promise
+
+export function resetSidecarConversationMetadataCache() {
+  sidecarConvMetaCache.clear();
+  sidecarConvMetaInFlight.clear();
 }
 
-app.run();
+function buildSidecarConvMetadataPayload(metadata = {}, errorCode = '') {
+  const safeMeta = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
+  const payload = {
+    response: {
+      conversationMetadata: {
+        metadata: safeMeta,
+      },
+    },
+  };
+  if (errorCode) {
+    payload.error = String(errorCode);
+  }
+  return payload;
+}
+
+function setSidecarConvMetaCacheEntry(cacheKey, entry) {
+  sidecarConvMetaCache.delete(cacheKey);
+  sidecarConvMetaCache.set(cacheKey, entry);
+  while (sidecarConvMetaCache.size > SIDECAR_META_CACHE_MAX) {
+    const oldest = sidecarConvMetaCache.keys().next().value;
+    if (oldest === undefined) break;
+    sidecarConvMetaCache.delete(oldest);
+  }
+}
+
+export async function getSidecarConversationMetadata(conversationId, options = {}) {
+  const convId = String(conversationId || '').trim();
+  if (!convId) {
+    return buildSidecarConvMetadataPayload({});
+  }
+
+  const ep = resolveLsEndpoint();
+  const endpointKey = String(ep?.address || '');
+  const cacheKey = `${endpointKey}\0${convId}`;
+  const nowMs = Date.now();
+  const forceRefresh = Boolean(options?.forceRefresh);
+
+  if (!forceRefresh) {
+    const cached = sidecarConvMetaCache.get(cacheKey);
+    if (cached && cached.expiresAt > nowMs) {
+      sidecarConvMetaCache.delete(cacheKey);
+      sidecarConvMetaCache.set(cacheKey, cached);
+      return cached.payload;
+    }
+    const inFlight = sidecarConvMetaInFlight.get(cacheKey);
+    if (inFlight) {
+      return inFlight;
+    }
+  }
+
+  const timeoutMs = resolvePositiveMs(options?.timeoutMs, SIDECAR_META_TIMEOUT_MS);
+  if (!ep) {
+    const emptyPayload = buildSidecarConvMetadataPayload({}, 'metadata_unavailable');
+    setSidecarConvMetaCacheEntry(cacheKey, {
+      expiresAt: nowMs + SIDECAR_META_NEG_TTL_MS,
+      payload: emptyPayload,
+    });
+    return emptyPayload;
+  }
+
+  const flight = (async () => {
+    const abortCtrl = typeof AbortController === 'function' ? new AbortController() : null;
+    let timeoutTimer = null;
+    try {
+      const rpcPromise = getConversation(
+        convId,
+        timeoutMs,
+        abortCtrl ? { signal: abortCtrl.signal } : undefined,
+      );
+      const timeoutPromise = new Promise((_, reject) => {
+        timeoutTimer = setTimeout(() => {
+          abortCtrl?.abort();
+          const err = new Error(`sidecar get-conversation-metadata timed out after ${timeoutMs}ms`);
+          err.code = 'ETIMEDOUT';
+          reject(err);
+        }, timeoutMs + 50);
+        timeoutTimer.unref?.();
+      });
+      const res = await Promise.race([rpcPromise, timeoutPromise]);
+      const conv = res?.conversation || res || null;
+      if (!conv || typeof conv !== 'object' || Object.keys(conv).length === 0) {
+        const emptyPayload = buildSidecarConvMetadataPayload({}, 'metadata_unavailable');
+        setSidecarConvMetaCacheEntry(cacheKey, {
+          expiresAt: Date.now() + SIDECAR_META_NEG_TTL_MS,
+          payload: emptyPayload,
+        });
+        return emptyPayload;
+      }
+      const rawMeta =
+        conv?.metadata && typeof conv.metadata === 'object' && !Array.isArray(conv.metadata)
+          ? { ...conv.metadata }
+          : {};
+      if (!rawMeta.projectId && !rawMeta.project_id && conv?.projectId) {
+        rawMeta.projectId = String(conv.projectId).trim();
+      }
+      const payload = buildSidecarConvMetadataPayload(rawMeta);
+      setSidecarConvMetaCacheEntry(cacheKey, {
+        expiresAt: Date.now() + SIDECAR_META_POS_TTL_MS,
+        payload,
+      });
+      return payload;
+    } catch {
+      abortCtrl?.abort();
+      const emptyPayload = buildSidecarConvMetadataPayload({}, 'metadata_unavailable');
+      setSidecarConvMetaCacheEntry(cacheKey, {
+        expiresAt: Date.now() + SIDECAR_META_NEG_TTL_MS,
+        payload: emptyPayload,
+      });
+      return emptyPayload;
+    } finally {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      if (sidecarConvMetaInFlight.get(cacheKey) === flight) {
+        sidecarConvMetaInFlight.delete(cacheKey);
+      }
+    }
+  })();
+
+  if (!forceRefresh) {
+    sidecarConvMetaInFlight.set(cacheKey, flight);
+  }
+  return flight;
+}
+
+function isAutostartSuppressed() {
+  return (
+    process.env.APT_SIDECAR_NO_AUTOSTART === '1' ||
+    globalThis.__APT_SIDECAR_NO_AUTOSTART === true
+  );
+}
+
+async function tryImportSidecarSdk() {
+  try {
+    return await import('sidecar_sdk');
+  } catch (err) {
+    if (err?.code === 'ERR_MODULE_NOT_FOUND' || err?.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function bootstrapDefaultSidecar(sdkModule = null) {
+  try {
+    assertNodeSqliteRuntime('sidecar');
+  } catch (err) {
+    process.stderr.write(`[apt sidecar] FATAL: ${err?.message || err}\n`);
+    process.exit(1);
+  }
+
+  const sdk = sdkModule || (await import('sidecar_sdk'));
+  const { Response: SdkResponse, SidecarApp } = sdk;
+
+  configureStoreDbRuntime({
+    busyTimeoutMs: 750,
+    slowWriteLogMs: 500,
+    onSlowWrite: ({ elapsedMs, async: isAsync, attempts }) => {
+      logSidecarStderr(
+        `[apt sidecar] WARNING: slow SQLite write transaction (${elapsedMs}ms, async=${Boolean(isAsync)}, attempts=${attempts})`,
+      );
+    },
+  });
+
+  const pluginRoot = resolvePluginRoot();
+  const app = new SidecarApp();
+  const watchdogScheduler = createWatchdogScheduler();
+
+  resolveLsEndpoint();
+
+  try {
+    const initialGuard = inspectPluginInstallGuard({ pluginRoot });
+    if (initialGuard?.hasConflict) {
+      const conflictSummary = (initialGuard.conflicts || [])
+        .map((c) => `${c.dirPath} (enabled=${c.enabled})`)
+        .join(', ');
+      process.stderr.write(
+        `[apt sidecar] WARNING: Duplicate APT / project-threads plugin install detected (${initialGuard.severity}): ${conflictSummary}\n`,
+      );
+    }
+  } catch {
+    // Non-fatal startup guard check
+  }
+
+  let startedGitSha = '';
+  execFile(
+    'git',
+    ['rev-parse', '--short', 'HEAD'],
+    { cwd: pluginRoot, encoding: 'utf8', timeout: 2000, windowsHide: true },
+    (err, stdout) => {
+      if (!err && stdout) {
+        startedGitSha = String(stdout).trim();
+      }
+    },
+  );
+
+  let syncStateProbe = { hasActiveStateSync: () => false };
+  const factory = registerThreadsRoutes(app, {
+    pluginRoot,
+    ResponseCtor: SdkResponse,
+    watchdogScheduler,
+    getStartedGitSha: () => startedGitSha,
+    deferHostMetadataOverride: true,
+    onSyncStateReady: (probe) => {
+      if (probe && typeof probe.hasActiveStateSync === 'function') {
+        syncStateProbe = probe;
+      }
+    },
+  });
+
+  const backgroundLoops = startThreadsBackgroundLoops({
+    watchdogScheduler,
+    hasActiveForegroundStateSync: () => syncStateProbe.hasActiveStateSync(),
+  });
+
+  if (isMainModuleEntry()) {
+    registerProcessDiagnostics();
+  }
+
+  app.run();
+  // Override sidecar_sdk's blocking built-in metadata handler with an async cached LS RPC route after app.run().
+  factory.registerHostMetadataOverride(app);
+  if (
+    process.env.APT_SIDECAR_NO_AUTOSTART !== '1' &&
+    normalizeRemoteAccessConfig(loadSettings()?.remoteAccess).enabled
+  ) {
+    void startOrSyncRemoteGatewayFromSettings().catch(() => {});
+  }
+  return { app, factory, backgroundLoops };
+}
+
+if (!isAutostartSuppressed()) {
+  const mainEntry = isMainModuleEntry();
+  const sdkMod = await tryImportSidecarSdk();
+  if (sdkMod) {
+    await bootstrapDefaultSidecar(sdkMod);
+  } else if (mainEntry) {
+    await import('sidecar_sdk');
+  }
+}

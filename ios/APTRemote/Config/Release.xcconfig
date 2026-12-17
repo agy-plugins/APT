@@ -1,0 +1,11 @@
+#include "Base.xcconfig"
+
+// Release configuration: strict HTTPS-only transport policy (no loopback HTTP compile flag)
+SWIFT_OPTIMIZATION_LEVEL = -O
+SWIFT_COMPILATION_MODE = wholemodule
+ENABLE_TESTABILITY = NO
+DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
+INFOPLIST_FILE = Sources/Resources/Info.plist
+SWIFT_ACTIVE_COMPILATION_CONDITIONS =
+GCC_PREPROCESSOR_DEFINITIONS = $(inherited)
+VALIDATE_PRODUCT = YES

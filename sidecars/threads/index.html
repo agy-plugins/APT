@@ -1,9 +1,125 @@
 <!doctype html>
-<html lang="en" data-status-tint="off">
+<html lang="en" data-status-tint="off" data-layout-width="wide">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>APT</title>
+  <script id="pt-client-boot">
+    (function () {
+      var root = document && document.documentElement;
+      if (!root || !root.dataset) return;
+      var prefs = null;
+      var prefsPersisted = false;
+      try {
+        var meta =
+          typeof document.querySelector === 'function'
+            ? document.querySelector('meta[name="pt-client-boot"]')
+            : null;
+        var rawMeta = meta && typeof meta.getAttribute === 'function' ? meta.getAttribute('content') : '';
+        if (rawMeta) {
+          var parsed = JSON.parse(rawMeta);
+          if (parsed && parsed.uiPrefs && typeof parsed.uiPrefs === 'object') {
+            prefs = parsed.uiPrefs;
+            prefsPersisted = Object.prototype.hasOwnProperty.call(parsed, 'uiPrefsPersisted')
+              ? Boolean(parsed.uiPrefsPersisted)
+              : true;
+          }
+        }
+      } catch (e) {}
+      var readLs = function (k) {
+        try {
+          return typeof localStorage !== 'undefined' && localStorage
+            ? String(localStorage.getItem(k) || '').trim()
+            : '';
+        } catch (e) {
+          return '';
+        }
+      };
+      var writeLs = function (k, v) {
+        try {
+          if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.setItem === 'function') {
+            localStorage.setItem(k, String(v));
+          }
+        } catch (e) {}
+      };
+      var srvWidth =
+        prefs &&
+        (prefs.layoutWidthMode === 'fixed' ||
+          prefs.layoutWidthMode === 'wide' ||
+          prefs.layoutWidthMode === 'fill')
+          ? prefs.layoutWidthMode
+          : '';
+      var lsWidth = readLs('apt.layoutWidthMode');
+      var validLsWidth =
+        lsWidth === 'fixed' || lsWidth === 'wide' || lsWidth === 'fill' ? lsWidth : '';
+      var width = prefsPersisted ? srvWidth || validLsWidth || 'wide' : validLsWidth || srvWidth || 'wide';
+      if (prefsPersisted && srvWidth) {
+        writeLs('apt.layoutWidthMode', width);
+      }
+      root.dataset.layoutWidth = width;
+
+      var srvTint =
+        prefs && (prefs.statusTintMode === 'on' || prefs.statusTintMode === 'off')
+          ? prefs.statusTintMode
+          : '';
+      var lsTint = readLs('apt.statusTintMode');
+      var validLsTint = lsTint === 'on' || lsTint === 'off' ? lsTint : '';
+      var tint = prefsPersisted ? srvTint || validLsTint : validLsTint || srvTint;
+      if (prefsPersisted && srvTint) {
+        writeLs('apt.statusTintMode', tint);
+      }
+      if (tint) root.dataset.statusTint = tint;
+
+      var srvMotion =
+        prefs &&
+        (prefs.motionPreference === 'normal' ||
+          prefs.motionPreference === 'soft' ||
+          prefs.motionPreference === 'off')
+          ? prefs.motionPreference
+          : '';
+      var lsMotion = readLs('apt.motionPreference');
+      var validLsMotion =
+        lsMotion === 'normal' || lsMotion === 'soft' || lsMotion === 'off' ? lsMotion : '';
+      var motion = prefsPersisted ? srvMotion || validLsMotion : validLsMotion || srvMotion;
+      if (prefsPersisted && srvMotion) {
+        writeLs('apt.motionPreference', motion);
+      }
+      if (motion) root.dataset.motion = motion;
+
+      if (prefsPersisted && prefs && typeof prefs === 'object') {
+        if (typeof prefs.companionSkin === 'string' && prefs.companionSkin) {
+          writeLs('apt.companionSkin', prefs.companionSkin);
+        }
+        if (prefs.boardGroupMode === 'grouped' || prefs.boardGroupMode === 'flat') {
+          writeLs('apt.boardGroupMode', prefs.boardGroupMode);
+        }
+        if (prefs.todoViewMode === 'list' || prefs.todoViewMode === 'gantt') {
+          writeLs('apt.todoViewMode', prefs.todoViewMode);
+        }
+        if (prefs.todoGanttMode === 'phase' || prefs.todoGanttMode === 'time') {
+          writeLs('apt.todoGanttMode', prefs.todoGanttMode);
+        }
+        if (prefs.detailArchivedSortOrder === 'desc' || prefs.detailArchivedSortOrder === 'asc') {
+          writeLs('apt.detailArchivedSortOrder', prefs.detailArchivedSortOrder);
+        }
+        if (prefs.archivedSortOrder === 'desc' || prefs.archivedSortOrder === 'asc') {
+          writeLs('apt.archivedSortOrder', prefs.archivedSortOrder);
+        }
+        if (typeof prefs.threadsSectionCollapsed === 'boolean') {
+          writeLs('apt.threadsSectionCollapsed', prefs.threadsSectionCollapsed ? '1' : '0');
+        }
+        if (typeof prefs.tasksCollapsed === 'boolean') {
+          writeLs('apt.tasksCollapsed', prefs.tasksCollapsed ? '1' : '0');
+        }
+        if (typeof prefs.archivedThreadsCollapsed === 'boolean') {
+          writeLs('pt_archived_threads_collapsed', prefs.archivedThreadsCollapsed ? '1' : '0');
+        }
+        if (typeof prefs.settingsActiveTab === 'string' && prefs.settingsActiveTab) {
+          writeLs('apt.settingsActiveTab', prefs.settingsActiveTab);
+        }
+      }
+    })();
+  </script>
   <script src="/preload.js"></script>
   <link rel="stylesheet" href="/theme.css">
 </head>
@@ -88,6 +204,10 @@
           <span id="lbl-tab-threads">Threads</span>
           <span id="badge-waiting" class="tab-badge warn tabular"></span>
           <span id="cnt-threads" class="tab-count tabular"></span>
+        </button>
+        <button type="button" role="tab" class="nav-tab" data-tab="todos" id="tab-todos" aria-selected="false" hidden>
+          <span id="lbl-tab-todos">Todos</span>
+          <span id="cnt-todos" class="tab-count tabular"></span>
         </button>
         <button type="button" role="tab" class="nav-tab" data-tab="library" id="tab-library" aria-selected="false">
           <span id="lbl-tab-library">Library</span>
@@ -276,6 +396,9 @@
         <div id="threads-cards"></div>
       </div>
 
+      <!-- Tab 1b: Aggregated Todo Workbench (List & Gantt Dual Views) -->
+      <div id="todos-pane" class="pt-todos-pane" hidden></div>
+
       <!-- Tab 2: Library (Two-Tier Shared Project Memory & Active Git Worktrees) -->
       <div id="library-pane" hidden>
         <div id="mem-migrate-banner" class="mem-migrate-banner" hidden>
@@ -431,6 +554,14 @@
                 <span id="cnt-arch-pending-wt" class="arch-filter-count tabular">0</span>
               </button>
             </div>
+            <div id="archived-sort-bar" class="pt-arch-sort-group" role="group" aria-label="Sort archived threads">
+              <button type="button" id="btn-arch-sort-desc" class="pt-arch-sort-btn is-active" data-arch-sort="desc" aria-pressed="true">
+                <span id="lbl-arch-sort-desc" class="pt-arch-sort-lbl">Newest</span>
+              </button>
+              <button type="button" id="btn-arch-sort-asc" class="pt-arch-sort-btn" data-arch-sort="asc" aria-pressed="false">
+                <span id="lbl-arch-sort-asc" class="pt-arch-sort-lbl">Oldest</span>
+              </button>
+            </div>
             <div id="archived-task-filter-wrap" class="pt-ctask-arch-filter-wrap" hidden>
               <label id="lbl-archived-task-filter" class="pt-ctask-arch-filter-lbl" for="archived-task-filter">Task</label>
               <select id="archived-task-filter" class="pt-ctask-arch-filter-select">
@@ -458,6 +589,7 @@
         <span id="chat-tid" class="hdr-tid"></span>
         <span id="chat-engine-badge" class="o2-engine-badge" hidden>Codex</span>
         <span id="chat-ssh-badge" class="o2-ssh-pill" hidden></span>
+        <span id="chat-fallback-badge" class="o2-fb-pill" hidden></span>
         <span id="chat-title-text" class="hdr-title"></span>
       </div>
 
@@ -493,6 +625,8 @@
         </div>
       </div>
     </div>
+
+    <div id="thread-fallback-banner" class="pt-thread-fallback-banner" role="status" hidden></div>
 
     <div id="mirror-pullback-panel" class="pt-mirror-pullback-panel" hidden></div>
 
@@ -604,6 +738,30 @@
             </div>
           </div>
           <div id="desc-set-worktree" class="settings-field-hint"></div>
+          <div id="set-worktree-fb-wrap" class="settings-fb-wrap">
+            <button type="button" id="btn-set-worktree-fb-toggle" class="settings-fb-toggle" aria-expanded="false" aria-controls="set-worktree-fb-body">
+              <span class="settings-fb-chev" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+              <span id="lbl-set-worktree-fb-toggle" class="settings-fb-toggle-lbl">Fallback model &amp; engine</span>
+              <span id="pill-set-worktree-fb" class="settings-fb-pill" hidden></span>
+            </button>
+            <div id="set-worktree-fb-body" class="settings-fb-body" hidden>
+              <div class="settings-model-row has-engine">
+                <div class="settings-col-engine">
+                  <label id="lbl-set-worktree-fb-engine" for="set-worktree-fb-engine" class="settings-sublabel">Engine</label>
+                  <select id="set-worktree-fb-engine"></select>
+                </div>
+                <div class="settings-col-model">
+                  <label id="lbl-set-worktree-fb-model" for="set-worktree-fb-model" class="settings-sublabel">Model</label>
+                  <select id="set-worktree-fb-model"></select>
+                </div>
+                <div class="settings-col-tier">
+                  <label id="lbl-set-worktree-fb-tier" for="set-worktree-fb-tier" class="settings-sublabel">Effort</label>
+                  <select id="set-worktree-fb-tier"></select>
+                </div>
+              </div>
+              <div id="desc-set-worktree-fb" class="settings-field-hint"></div>
+            </div>
+          </div>
         </div>
 
         <div class="field settings-model-group">
@@ -623,6 +781,30 @@
             </div>
           </div>
           <div id="desc-set-readonly" class="settings-field-hint"></div>
+          <div id="set-readonly-fb-wrap" class="settings-fb-wrap">
+            <button type="button" id="btn-set-readonly-fb-toggle" class="settings-fb-toggle" aria-expanded="false" aria-controls="set-readonly-fb-body">
+              <span class="settings-fb-chev" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+              <span id="lbl-set-readonly-fb-toggle" class="settings-fb-toggle-lbl">Fallback model &amp; engine</span>
+              <span id="pill-set-readonly-fb" class="settings-fb-pill" hidden></span>
+            </button>
+            <div id="set-readonly-fb-body" class="settings-fb-body" hidden>
+              <div class="settings-model-row has-engine">
+                <div class="settings-col-engine">
+                  <label id="lbl-set-readonly-fb-engine" for="set-readonly-fb-engine" class="settings-sublabel">Engine</label>
+                  <select id="set-readonly-fb-engine"></select>
+                </div>
+                <div class="settings-col-model">
+                  <label id="lbl-set-readonly-fb-model" for="set-readonly-fb-model" class="settings-sublabel">Model</label>
+                  <select id="set-readonly-fb-model"></select>
+                </div>
+                <div class="settings-col-tier">
+                  <label id="lbl-set-readonly-fb-tier" for="set-readonly-fb-tier" class="settings-sublabel">Effort</label>
+                  <select id="set-readonly-fb-tier"></select>
+                </div>
+              </div>
+              <div id="desc-set-readonly-fb" class="settings-field-hint"></div>
+            </div>
+          </div>
         </div>
 
         <div class="field settings-model-group">
@@ -642,6 +824,52 @@
             </div>
           </div>
           <div id="desc-set-review" class="settings-field-hint"></div>
+          <div id="set-review-fb-wrap" class="settings-fb-wrap">
+            <button type="button" id="btn-set-review-fb-toggle" class="settings-fb-toggle" aria-expanded="false" aria-controls="set-review-fb-body">
+              <span class="settings-fb-chev" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+              <span id="lbl-set-review-fb-toggle" class="settings-fb-toggle-lbl">Fallback model &amp; engine</span>
+              <span id="pill-set-review-fb" class="settings-fb-pill" hidden></span>
+            </button>
+            <div id="set-review-fb-body" class="settings-fb-body" hidden>
+              <div class="settings-model-row has-engine">
+                <div class="settings-col-engine">
+                  <label id="lbl-set-review-fb-engine" for="set-review-fb-engine" class="settings-sublabel">Engine</label>
+                  <select id="set-review-fb-engine"></select>
+                </div>
+                <div class="settings-col-model">
+                  <label id="lbl-set-review-fb-model" for="set-review-fb-model" class="settings-sublabel">Model</label>
+                  <select id="set-review-fb-model"></select>
+                </div>
+                <div class="settings-col-tier">
+                  <label id="lbl-set-review-fb-tier" for="set-review-fb-tier" class="settings-sublabel">Effort</label>
+                  <select id="set-review-fb-tier"></select>
+                </div>
+              </div>
+              <div id="desc-set-review-fb" class="settings-field-hint"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="set-global-fb-group" class="field settings-model-group settings-global-fb-group">
+          <div class="settings-fb-group-hdr">
+            <div id="lbl-set-global-fb" class="settings-group-label">Global Ultimate Fallback</div>
+            <span id="pill-set-global-fb" class="settings-fb-pill" hidden></span>
+          </div>
+          <div class="settings-model-row has-engine">
+            <div class="settings-col-engine">
+              <label id="lbl-set-global-fb-engine" for="set-global-fb-engine" class="settings-sublabel">Engine</label>
+              <select id="set-global-fb-engine"></select>
+            </div>
+            <div class="settings-col-model">
+              <label id="lbl-set-global-fb-model" for="set-global-fb-model" class="settings-sublabel">Model</label>
+              <select id="set-global-fb-model"></select>
+            </div>
+            <div class="settings-col-tier">
+              <label id="lbl-set-global-fb-tier" for="set-global-fb-tier" class="settings-sublabel">Effort</label>
+              <select id="set-global-fb-tier"></select>
+            </div>
+          </div>
+          <div id="desc-set-global-fb" class="settings-field-hint"></div>
         </div>
 
         <div id="settings-inherit-note" class="settings-inherit-note" hidden></div>
@@ -1188,6 +1416,16 @@
           <div id="desc-appearance-motion" class="settings-field-hint"></div>
         </div>
 
+        <div class="field settings-model-group">
+          <div id="lbl-set-layout-width" class="settings-group-label">Panel Width &amp; Fill</div>
+          <div id="set-layout-width-seg" class="seg-group appearance-motion-seg" role="radiogroup" aria-labelledby="lbl-set-layout-width">
+            <button type="button" role="radio" class="seg-btn" data-layout-width-opt="fixed" id="btn-layout-width-fixed" aria-checked="false" tabindex="-1">Fixed</button>
+            <button type="button" role="radio" class="seg-btn active" data-layout-width-opt="wide" id="btn-layout-width-wide" aria-checked="true" tabindex="0">Wide</button>
+            <button type="button" role="radio" class="seg-btn" data-layout-width-opt="fill" id="btn-layout-width-fill" aria-checked="false" tabindex="-1">Fill</button>
+          </div>
+          <div id="desc-set-layout-width" class="settings-field-hint">Adjust max content width and side padding in wide tabs. Applies immediately on this client; narrow sidebars stay compact.</div>
+        </div>
+
         <div class="field settings-model-group appearance-switch-group">
           <div class="appearance-switch-row">
             <div class="appearance-switch-copy">
@@ -1268,6 +1506,124 @@
           <span id="update-status-msg" class="toast update-toast" role="status" aria-live="polite"></span>
         </div>
       </div>
+
+      <div id="settings-remote-access-card" class="pt-card settings-remote-card" hidden>
+        <div class="settings-card-hdr settings-remote-hdr">
+          <span id="lbl-remote-access-title" class="settings-card-title">Remote Access</span>
+          <div class="settings-remote-head-controls">
+            <span id="remote-access-status-pill" class="badge remote-status-pill">Disabled</span>
+            <label id="remote-access-switch-label" class="pt-switch" title="Enable Remote Access">
+              <input type="checkbox" id="remote-access-enabled" class="remote-switch-native" role="switch" aria-checked="false" aria-labelledby="lbl-remote-access-title" />
+              <span class="pt-switch-track" aria-hidden="true">
+                <span class="pt-switch-thumb"></span>
+              </span>
+            </label>
+          </div>
+        </div>
+        <p id="lbl-remote-access-desc" class="settings-desc">Built-in optional HTTPS/Tunnel gateway for mobile Web &amp; iOS multi-host access (disabled by default).</p>
+
+        <div id="remote-access-security-note" class="remote-security-note">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          </svg>
+          <span id="lbl-remote-security-note">Devices paired with Control role share local user privileges. Tailscale Serve, Cloudflare Tunnel, or SSH forwarding is strongly recommended.</span>
+        </div>
+
+        <div class="remote-form-grid">
+          <label class="remote-field">
+            <span id="lbl-remote-public-origin" class="remote-field-label">Public Origin (HTTPS or loopback)</span>
+            <input type="text" id="remote-access-public-origin" class="pt-input" placeholder="https://apt.example.ts.net" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="remote-field">
+            <span id="lbl-remote-trusted-proxy" class="remote-field-label">Trusted Proxy</span>
+            <select id="remote-access-trusted-proxy" class="pt-select">
+              <option value="none">None (Direct / SSH)</option>
+              <option value="tailscale">Tailscale Serve</option>
+              <option value="cloudflare">Cloudflare Tunnel</option>
+            </select>
+          </label>
+          <label class="remote-field">
+            <span id="lbl-remote-port" class="remote-field-label">Port</span>
+            <input type="number" id="remote-access-port" class="pt-input" min="1" max="65535" step="1" value="47821" />
+          </label>
+          <label class="remote-field">
+            <span id="lbl-remote-host-name" class="remote-field-label">Host Display Name</span>
+            <input type="text" id="remote-access-host-name" class="pt-input" maxlength="64" placeholder="Workstation" autocomplete="off" />
+          </label>
+        </div>
+
+        <div id="remote-tailscale-assist" class="remote-ts-assist" hidden>
+          <div class="remote-ts-head">
+            <div class="remote-ts-title-wrap">
+              <span id="lbl-remote-ts-title" class="remote-ts-title">Tailscale Serve Assistant</span>
+              <span id="remote-ts-badge" class="badge remote-ts-badge">Not Probed</span>
+            </div>
+            <button type="button" id="btn-remote-tailscale-probe" class="row-act">Detect Tailscale</button>
+          </div>
+          <div id="remote-ts-summary" class="remote-ts-summary"></div>
+          <div id="remote-ts-actions" class="remote-ts-actions" hidden></div>
+          <label class="remote-toggle-row remote-ts-auto-row">
+            <input type="checkbox" id="set-remote-auto-ts-serve" />
+            <span id="lbl-remote-auto-ts-serve">Automatically manage Tailscale Serve mapping when enabled (runs serve --bg, removes only APT mapping when disabled)</span>
+          </label>
+          <div id="remote-ts-managed-summary" class="remote-ts-managed" hidden></div>
+          <div id="remote-ts-host-note" class="remote-ts-note"></div>
+        </div>
+
+        <details id="remote-access-advanced-details" class="remote-adv-details">
+          <summary id="lbl-remote-advanced-summary">Advanced Local Forwarding Options</summary>
+          <div class="remote-adv-body">
+            <label class="remote-field">
+              <span id="lbl-remote-bind-host" class="remote-field-label">Bind Host</span>
+              <input type="text" id="remote-access-bind-host" class="pt-input" value="127.0.0.1" autocomplete="off" spellcheck="false" />
+            </label>
+            <div class="remote-adv-toggles">
+              <label class="remote-toggle-row">
+                <input type="checkbox" id="remote-access-allow-loopback-http" />
+                <span id="lbl-remote-allow-loopback-http">Allow insecure loopback HTTP (allowInsecureLoopbackHttp)</span>
+              </label>
+              <label class="remote-toggle-row">
+                <input type="checkbox" id="remote-access-allow-rewritten-host" />
+                <span id="lbl-remote-allow-rewritten-host">Allow rewritten local Host header (allowRewrittenLocalHost)</span>
+              </label>
+              <label class="remote-toggle-row">
+                <input type="checkbox" id="remote-access-allow-untrusted-proxy" />
+                <span id="lbl-remote-allow-untrusted-proxy">Allow untrusted HTTPS proxy (allowUntrustedHttpsProxy)</span>
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <div id="remote-access-err" class="err remote-err" hidden></div>
+
+        <div class="remote-actions-row">
+          <button type="button" id="btn-remote-access-save" class="btn-solid">Save &amp; Apply</button>
+          <div class="remote-pair-controls">
+            <select id="remote-access-pair-role" class="pt-select remote-role-select" aria-label="Pairing Role">
+              <option value="control">control</option>
+              <option value="readonly">readonly</option>
+            </select>
+            <label class="remote-shortcode-check">
+              <input type="checkbox" id="remote-access-pair-shortcode" checked />
+              <span id="lbl-remote-pair-shortcode">8-Char Short Code</span>
+            </label>
+            <button type="button" id="btn-remote-access-pair" class="btn-secondary">Generate Pairing QR</button>
+          </div>
+          <span id="remote-access-status-msg" class="toast" role="status" aria-live="polite"></span>
+        </div>
+
+        <div id="remote-access-devices-section" class="remote-devices-section">
+          <div class="remote-devices-head">
+            <span id="lbl-remote-devices-title" class="remote-devices-title">Authorized Devices</span>
+            <div class="remote-devices-actions">
+              <button type="button" id="btn-remote-access-refresh-devices" class="row-act">Refresh</button>
+              <button type="button" id="btn-remote-access-revoke-all" class="row-act danger" hidden>Revoke All</button>
+            </div>
+          </div>
+          <div id="remote-access-devices-empty" class="remote-devices-empty">No remote devices authorized yet.</div>
+          <div id="remote-access-devices-list" class="remote-devices-list"></div>
+        </div>
+      </div>
       </div>
     </div>
   </section>
@@ -1288,7 +1644,7 @@
         <button type="button" id="btn-dossier-refresh" class="icon-ghost-btn" title="Refresh dossier" aria-label="Refresh dossier">
           <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
         </button>
-        <button type="button" id="btn-dossier-edit-main" class="row-act" hidden>Edit in Main</button>
+        <button type="button" id="btn-dossier-edit-main" class="row-act pt-dossier-edit-main-btn" title="Edit in Main" aria-label="Edit in Main" hidden><svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg><span id="lbl-dossier-edit-main" class="pt-btn-label">Edit in Main</span></button>
         <button type="button" id="btn-dossier-coord-summarize" class="row-act act-primary">Summarize via Coordinator</button>
       </div>
     </header>
@@ -1467,6 +1823,26 @@
           </div>
           <div id="coord-tasks-modal-archive-info" class="pt-ctask-modal-archive-info" hidden></div>
         </div>
+        <div id="pt-modal-mount-doc-box" class="pt-todos-mount-modal" hidden>
+          <div class="field pt-ctask-modal-field">
+            <label id="lbl-pt-modal-mount-path" for="pt-modal-mount-path-input">Markdown checklist path</label>
+            <input id="pt-modal-mount-path-input" type="text" maxlength="600" autocomplete="off" spellcheck="false">
+            <div id="pt-modal-mount-path-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
+          </div>
+          <div class="field pt-ctask-modal-field">
+            <label id="lbl-pt-modal-mount-title" for="pt-modal-mount-title-input">Display title (optional)</label>
+            <input id="pt-modal-mount-title-input" type="text" maxlength="120" autocomplete="off">
+          </div>
+        </div>
+        <div id="pt-modal-todo-adv-box" class="pt-modal-todo-adv-box" hidden>
+          <div id="pt-modal-todo-adv-summary" class="pt-modal-todo-adv-summary"></div>
+          <div class="field pt-ctask-modal-field pt-modal-todo-adv-field">
+            <label id="lbl-pt-modal-todo-adv-note" for="pt-modal-todo-adv-note">Supplemental instruction or /command (optional)</label>
+            <input id="pt-modal-todo-adv-note" class="pt-modal-todo-adv-input" type="text" maxlength="1200" autocomplete="off">
+            <div id="pt-modal-todo-adv-chips" class="pt-todo-slash-chips" role="group"></div>
+            <div id="pt-modal-todo-adv-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
+          </div>
+        </div>
         <div id="pt-modal-warn" class="pt-modal-warn" hidden></div>
         <label id="pt-modal-remove-row" class="chk pt-modal-chk" hidden>
           <input id="pt-modal-remove-wt" type="checkbox">
@@ -1480,6 +1856,26 @@
           <input id="pt-modal-force-wt" type="checkbox">
           <span id="lbl-modal-force-wt"></span>
         </label>
+        <div id="pt-modal-remote-pair-box" class="remote-pair-modal-box" hidden>
+          <div class="remote-pair-seg" role="tablist">
+            <button type="button" id="btn-pt-modal-pair-tab-ios" class="seg-btn active" role="tab" aria-selected="true">iOS Client QR</button>
+            <button type="button" id="btn-pt-modal-pair-tab-web" class="seg-btn" role="tab" aria-selected="false">Browser QR (#p=)</button>
+          </div>
+          <div class="remote-pair-countdown-wrap">
+            <div class="remote-pair-countdown-track"><div id="pt-modal-remote-pair-bar" class="remote-pair-countdown-bar"></div></div>
+            <span id="pt-modal-remote-pair-countdown" class="remote-pair-countdown-text">05:00</span>
+          </div>
+          <div id="pt-modal-remote-pair-svg" class="remote-pair-svg-wrap"></div>
+          <div id="pt-modal-remote-pair-meta" class="remote-pair-meta"></div>
+          <div id="pt-modal-remote-pair-shortcode-row" class="remote-pair-copy-row" hidden>
+            <code id="pt-modal-remote-pair-shortcode" class="remote-pair-code"></code>
+            <button type="button" id="btn-pt-modal-remote-copy-code" class="row-act">Copy</button>
+          </div>
+          <div class="remote-pair-copy-row">
+            <code id="pt-modal-remote-pair-url" class="remote-pair-url"></code>
+            <button type="button" id="btn-pt-modal-remote-copy-url" class="row-act">Copy Link</button>
+          </div>
+        </div>
         <div id="pt-modal-err" class="err" hidden></div>
         <div id="pt-modal-codex-copy-row" class="codex-login-hint-row" hidden>
           <code id="pt-modal-codex-cmd" class="codex-login-cmd">npm install -g @openai/codex</code>
@@ -1493,6 +1889,8 @@
       </div>
     </div>
   </div>
+
+  <div id="pt-todo-slash-menu" class="pt-slash-menu pt-todo-slash-menu" role="listbox" hidden></div>
 
   <script src="/app.js"></script>
 </body>

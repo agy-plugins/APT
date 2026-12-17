@@ -454,10 +454,10 @@ test('Sidecar rev 17 exposes installGuard, migrationNotice, POST /api/migration_
 
   assert.match(run1.stderr, /WARNING: Duplicate APT/);
   const { sBefore, setRes, dismissRes, sAfter } = run1.parsed;
-  assert.equal(sBefore.serverInfo.apiRevision, 38);
+  assert.equal(sBefore.serverInfo.apiRevision, 45);
   assert.equal(sBefore.serverInfo.capabilities.includes('dual_install_guard'), true);
   assert.equal(sBefore.serverInfo.capabilities.includes('migration_transition_notice'), true);
-  assert.equal(sBefore.serverInfo.capabilities.length, 48);
+  assert.equal(sBefore.serverInfo.capabilities.length, 55);
   assert.equal(sBefore.serverInfo.installGuard.status, 'dual_install');
   assert.equal(sBefore.serverInfo.installGuard.severity, 'critical');
   assert.equal(setRes.serverInfo.installGuard.status, 'dual_install');
@@ -877,8 +877,8 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   assert.equal(appJs.includes('\u00b7'), false);
   assert.equal(/execFileSync/.test(mainMjs), false);
 
-  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (40 files)
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 40);
+  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (46 files)
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/db.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/sqlite-migration.mjs'));

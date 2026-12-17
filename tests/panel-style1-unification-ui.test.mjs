@@ -601,7 +601,7 @@ test('tsk-069: View D task dossier aligns tabs, neutralizes segmented slider, so
   assert.match(ghostTodoActs, /opacity:/);
 
   const reorderRule = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-reorder {');
-  assert.match(reorderRule, /opacity:\s*0\.[2-6]/);
+  assert.match(reorderRule, /opacity:\s*0;/);
   assert.match(
     extractCssRuleBlock(
       cssNoComments,
@@ -616,10 +616,10 @@ test('tsk-069: View D task dossier aligns tabs, neutralizes segmented slider, so
 
   const todoChk = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-chk {');
   assert.match(todoChk, /appearance:\s*none;/);
-  assert.match(todoChk, /border-radius:\s*(?:4px|var\(--pt-r-xs\));/);
+  assert.match(todoChk, /border-radius:\s*var\(--pt-r-pill\);/);
   const selectPill = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-select-pill {');
-  assert.match(selectPill, /border-radius:\s*var\(--pt-r-pill\);/);
-  assert.match(selectPill, /border:\s*1\.25px dashed/);
+  assert.match(selectPill, /border-radius:\s*(?:4px|var\(--pt-r-xs\));/);
+  assert.match(selectPill, /border:\s*1\.5px solid/);
 
   const doneCode = extractCssRuleBlock(cssNoComments, '.pt-dossier-todo-text.is-done code {');
   assert.match(doneCode, /background:\s*color-mix\(/);
@@ -666,4 +666,65 @@ test('tsk-069: View D task dossier aligns tabs, neutralizes segmented slider, so
   ]) {
     assert.match(cssNoComments, offPattern);
   }
+});
+
+test('thr-837: 宽屏弹性外边距 (--pt-col/--pt-inline)、设置页收敛、逐级加宽左导航轨与任务标题双行展示', () => {
+  const cssRaw = readLf(THEME_CSS_PATH);
+  const css = stripCssComments(cssRaw);
+
+  // 1. 全局列宽放宽至 1440px 与弹性左右外边距 clamp(var(--pt-pad-x), 2.1%, 40px)
+  const rootBlk = extractCssRuleBlock(css, ':root {');
+  assert.match(rootBlk, /--pt-pad-x:\s*16px;/);
+  assert.match(rootBlk, /--pt-col:\s*1440px;/);
+  assert.match(
+    rootBlk,
+    /--pt-inline:\s*max\(clamp\(var\(--pt-pad-x\),\s*2\.1%,\s*40px\),\s*calc\(\(100% - var\(--pt-col\)\) \/ 2\)\);/,
+  );
+
+  // 2. 设置页 #settings-screen 局部收敛至 1040px 与弹性外边距，且不破坏 .settings-body 契约
+  const settingsScreenBlk = extractCssRuleBlock(css, '#settings-screen {');
+  assert.match(settingsScreenBlk, /--pt-col:\s*1040px;/);
+  assert.match(
+    settingsScreenBlk,
+    /--pt-inline:\s*max\(clamp\(var\(--pt-pad-x\),\s*2\.1%,\s*40px\),\s*calc\(\(100% - var\(--pt-col\)\) \/ 2\)\);/,
+  );
+  const settingsBodyBlk = extractCssRuleBlock(css, '.settings-body {');
+  assert.match(settingsBodyBlk, /padding:\s*0 var\(--pt-inline\) 32px;\s*scroll-padding-top:\s*56px;/);
+
+  // 3. 宽屏左导航轨逐级加宽至 316px (980px)、356px (1180px) 与 380px (1400px)，且其后无浅色底座覆写
+  const wide980Match = /@container\s+pt-threads\s*\(min-width:\s*980px\)\s*\{([\s\S]*?)\n\}/.exec(css);
+  assert.ok(wide980Match, '缺少 @container pt-threads (min-width: 980px) 规则块');
+  assert.match(wide980Match[1], /\.pt-threads-master-detail\s*\{[^}]*--pt-master-col:\s*316px;/s);
+
+  const wide1180Match = /@container\s+pt-threads\s*\(min-width:\s*1180px\)\s*\{([\s\S]*?)\n\}/.exec(css);
+  assert.ok(wide1180Match, '缺少 @container pt-threads (min-width: 1180px) 规则块');
+  assert.match(wide1180Match[1], /\.pt-threads-master-detail\s*\{[^}]*--pt-master-col:\s*356px;/s);
+
+  const wide1400Match = /@container\s+pt-threads\s*\(min-width:\s*1400px\)\s*\{([\s\S]*?)\n\}/.exec(css);
+  assert.ok(wide1400Match, '缺少 @container pt-threads (min-width: 1400px) 规则块');
+  assert.match(wide1400Match[1], /\.pt-threads-master-detail\s*\{[^}]*--pt-master-col:\s*380px;/s);
+
+  assert.ok(wide1180Match.index > wide980Match.index, 'min-width: 1180px 应排在 min-width: 980px 之后');
+  assert.ok(wide1400Match.index > wide1180Match.index, 'min-width: 1400px 应排在 min-width: 1180px 之后');
+  const cssAfter1400 = css.slice(wide1400Match.index + wide1400Match[0].length);
+  assert.doesNotMatch(
+    cssAfter1400,
+    /:root\[data-theme="light"\]\s+\.pt-threads-master(?:-detail)?\s*\{/,
+    '宽屏 @container (1400px) 之后不应再出现会覆盖全高渐变的浅色底座规则',
+  );
+
+  // 4. 左导航轨任务标题双行优雅展示（保留 .pt-ctask-master-title 单行基础样式）
+  const baseMasterTitleBlk = extractCssRuleBlock(css, '.pt-ctask-master-title {');
+  assert.match(baseMasterTitleBlk, /white-space:\s*nowrap;/);
+  assert.match(baseMasterTitleBlk, /text-overflow:\s*ellipsis;/);
+
+  const clampedMasterTitleBlk = extractCssRuleBlock(css, 'button.pt-ctask-master-item > .pt-ctask-master-title {');
+  assert.match(clampedMasterTitleBlk, /display:\s*-webkit-box;/);
+  assert.match(clampedMasterTitleBlk, /-webkit-line-clamp:\s*2;/);
+  assert.match(clampedMasterTitleBlk, /-webkit-box-orient:\s*vertical;/);
+  assert.match(clampedMasterTitleBlk, /white-space:\s*normal;/);
+  assert.match(clampedMasterTitleBlk, /overflow:\s*hidden;/);
+  assert.match(clampedMasterTitleBlk, /text-overflow:\s*ellipsis;/);
+  assert.match(clampedMasterTitleBlk, /line-height:\s*1\.35;/);
+  assert.match(clampedMasterTitleBlk, /overflow-wrap:\s*anywhere;/);
 });

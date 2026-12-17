@@ -788,6 +788,7 @@ async function bootDossierTodoSandbox({
       `      deferredDossierOverviewRefresh: typeof deferredDossierOverviewRefresh !== 'undefined' ? Boolean(deferredDossierOverviewRefresh) : false,\n` +
       `      deferredDossierSnapshot: typeof deferredDossierSnapshot !== 'undefined' ? Boolean(deferredDossierSnapshot) : false,\n` +
       `      activeModalMode: typeof activeModalCtx !== 'undefined' && activeModalCtx ? activeModalCtx.mode : '',\n` +
+      `      todoSlashMenuOpen: typeof todoSlashMenuOpen !== 'undefined' ? Boolean(todoSlashMenuOpen) : false,\n` +
       `    }),\n` +
       `  };\n})();\n`,
   );
@@ -1034,14 +1035,14 @@ test('Static contracts: rev 38, 48 capabilities, 3-locale I18N symmetry, CSS lig
     assert.equal(UNICODE_TRIANGLE_RE.test(src), false, `${name} must not contain Unicode triangles`);
   }
 
-  assert.match(main, /const\s+SERVER_API_REVISION\s*=\s*38\s*;/);
-  assert.match(app, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*38\s*;/);
+  assert.match(main, /const\s+SERVER_API_REVISION\s*=\s*45\s*;/);
+  assert.match(app, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*45\s*;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   const capsMatch = main.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 48, `Expected 48 capabilities, got ${capItems.length}`);
+  assert.equal(capItems.length, 55, `Expected 55 capabilities, got ${capItems.length}`);
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_edit')"));
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_advance')"));
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_reorder')"));
@@ -3856,6 +3857,203 @@ test('Nested todo visual hierarchy (thr-488 P2-3): emits data-todo-depth, clampe
       assert.equal(items[i].classList.contains('is-nested'), expected[i].nested);
       assert.equal(items[i].getAttribute('data-todo-indent'), expected[i].indent);
     }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('View D Focus Next advance modal, slash chips/menu & 409 conflict recovery (tsk-081)', async () => {
+  const todos = [
+    {
+      todoIndex: 0,
+      lineIndex: 3,
+      lineHash: 'h-focus-0',
+      checked: false,
+      text: '**P0** Inspect camera rig before deployment',
+      inTodosSection: true,
+      sectionHeading: 'Hardware Prep',
+      priorityTag: 'P0',
+      linkedThreadIds: [],
+    },
+    {
+      todoIndex: 1,
+      lineIndex: 4,
+      lineHash: 'h-focus-1',
+      checked: false,
+      text: 'Backup raw footage to NAS',
+      inTodosSection: true,
+      sectionHeading: 'Storage',
+      priorityTag: '',
+      linkedThreadIds: [],
+    },
+  ];
+  const sha1 = 'a'.repeat(64);
+  const sha2 = 'b'.repeat(64);
+  let curSha = sha1;
+  let nextAdvanceOutcome = 'ok'; // 'ok' | 'conflict_409'
+  const postedActions = [];
+  const serverInfo = {
+    apiRevision: 45,
+    capabilities: [
+      'coordinator_tasks',
+      'coordinator_task_dossier',
+      'task_dossier_todo_edit',
+      'task_dossier_todo_advance',
+      'slash_commands',
+    ],
+  };
+
+  const makePayload = (list = todos, s = curSha) => ({
+    ok: true,
+    scopeKey: 'ws:/repo-todo',
+    task: {
+      taskKey: 'tsk-001',
+      localId: 'tsk-001',
+      title: 'Rig Verification',
+      status: 'active',
+      briefPath: '.agents/tasks/tsk-001.md',
+      roadmapSummary: summarizeTodos(list),
+      counts: { active: 0, archived: 0, total: 0 },
+    },
+    dossier: {
+      exists: true,
+      briefPath: '.agents/tasks/tsk-001.md',
+      content: buildTodoDossierMarkdown('[tsk-001] Rig Verification', list),
+      contentSha256: s,
+      roadmapSummary: summarizeTodos(list),
+      todos: list,
+      hasTodosSection: true,
+      updatedAt: '2026-12-04T10:00:00.000Z',
+    },
+    timeline: [],
+    docs: [],
+    serverInfo,
+  });
+
+  const env = await bootDossierTodoSandbox({
+    onFetch: ({ url, body }) => {
+      if (url.startsWith('/api/commands')) {
+        return {
+          json: {
+            ok: true,
+            commands: [],
+            hostCommands: [
+              { name: 'goal', command: '/goal', description: 'Execute autonomously' },
+              { name: 'plan', command: '/plan', description: 'Step-by-step plan' },
+            ],
+            skills: [],
+            serverInfo,
+          },
+        };
+      }
+      if (url.startsWith('/api/state')) {
+        return {
+          json: {
+            ok: true,
+            scopeKey: 'ws:/repo-todo',
+            workspacePath: '/repo-todo',
+            hasGitRepo: true,
+            coordinator: { conversationId: 'conv-coord-1', title: '[Coordinator]' },
+            tasks: [makePayload().task],
+            threads: [],
+            archivedCount: 0,
+            decisions: [],
+            serverInfo,
+          },
+        };
+      }
+      if (url.startsWith('/api/task_dossier?')) {
+        return { json: makePayload() };
+      }
+      if (url.startsWith('/api/task_dossier_action')) {
+        postedActions.push(body);
+        if (body?.action === 'advance_todos' && nextAdvanceOutcome === 'conflict_409') {
+          nextAdvanceOutcome = 'ok';
+          curSha = sha2;
+          return {
+            status: 409,
+            json: {
+              ok: false,
+              action: 'advance_todos',
+              statusCode: 409,
+              errorCode: 'dossier_conflict',
+              error: 'Stale digest',
+              ...makePayload(todos, sha2),
+            },
+          };
+        }
+        return {
+          json: {
+            ok: true,
+            action: body?.action,
+            sentCount: body?.todoIndices?.length || 1,
+            todoIndices: body?.todoIndices || [0],
+            serverInfo,
+          },
+        };
+      }
+      return { json: { ok: true, serverInfo } };
+    },
+  });
+
+  try {
+    const { api, doc } = env;
+    await api.openTaskDossierDrawer('tsk-001', { view: 'overview' });
+    await flushMicrotasks(6);
+    const pane = doc.getElementById('dossier-pane-overview');
+
+    // 1. Focus Next card Advance opens unified #pt-modal-todo-adv-box (zero premature POST)
+    const focusAdvBtn = pane.querySelector('[data-action="dossier-next-advance"]');
+    assert.ok(focusAdvBtn);
+    focusAdvBtn.click();
+    assert.equal(postedActions.length, 0);
+    assert.equal(api.getState().activeModalMode, 'todo_advance_confirm');
+    assert.equal(doc.getElementById('pt-modal-backdrop').hidden, false);
+    assert.equal(doc.getElementById('pt-modal-todo-adv-box').hidden, false);
+    assert.equal(doc.getElementById('pt-modal-todo-adv-summary').textContent, 'Inspect camera rig before deployment');
+
+    // Quick slash chip + supplemental note -> Enter submits advance_todos
+    const modalNote = doc.getElementById('pt-modal-todo-adv-note');
+    doc.getElementById('pt-modal-todo-adv-chips').querySelector('[data-slash-cmd="goal"]').click();
+    assert.equal(modalNote.value, '/goal ');
+    modalNote.value = '/plan verify cables first';
+    modalNote.selectionStart = 25;
+    modalNote.selectionEnd = 25;
+    modalNote.dispatchEvent({ type: 'input', bubbles: true });
+    assert.equal(api.getState().todoSlashMenuOpen, false, 'Menu stays closed once typing arguments after space');
+    modalNote.dispatchEvent({ type: 'keydown', key: 'Enter', bubbles: true });
+    await flushMicrotasks(6);
+    assert.equal(postedActions.length, 1);
+    assert.equal(postedActions[0].action, 'advance_todos');
+    assert.equal(postedActions[0].note, '/plan verify cables first');
+    assert.deepEqual(postedActions[0].todoIndices, [0]);
+    assert.equal(doc.getElementById('pt-modal-backdrop').hidden, true);
+    assert.equal(api.getState().dossierToastTone, 'ok');
+
+    // 2. 409 dossier_conflict on Focus Next modal closes modal & sets dossierTodoConflictNotice
+    nextAdvanceOutcome = 'conflict_409';
+    pane.querySelector('[data-action="dossier-next-advance"]').click();
+    assert.equal(doc.getElementById('pt-modal-backdrop').hidden, false);
+    doc.getElementById('pt-modal-confirm').click();
+    await flushMicrotasks(6);
+    assert.equal(doc.getElementById('pt-modal-backdrop').hidden, true);
+    assert.ok(api.getState().dossierTodoConflictNotice);
+
+    // 3. Inline single-advance tray & bulk bar keep quick slash chips + '/' autocomplete
+    pane.querySelector('[data-action="dossier-todo-open-advance"][data-todo-index="1"]').click();
+    const trayChip = pane.querySelector('.pt-dossier-todo-adv-tray [data-action="todo-slash-chip"][data-slash-cmd="goal"]');
+    assert.ok(trayChip);
+    trayChip.click();
+    const singleNote = doc.getElementById('dossier-todo-single-adv-note');
+    assert.equal(singleNote.value, '/goal ');
+    singleNote.value = '/pl';
+    singleNote.selectionStart = 3;
+    singleNote.selectionEnd = 3;
+    singleNote.dispatchEvent({ type: 'input', bubbles: true });
+    assert.equal(api.getState().todoSlashMenuOpen, true);
+    singleNote.dispatchEvent({ type: 'keydown', key: 'Tab', bubbles: true });
+    assert.equal(singleNote.value, '/plan ');
+    assert.equal(api.getState().todoSlashMenuOpen, false);
   } finally {
     env.cleanup();
   }

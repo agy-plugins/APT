@@ -755,7 +755,7 @@ test('Issue #19 P1-1 Backend & Sidecar /api/state slim payload + separated archi
     });
 
     const [defaultState, fullLegacyState, archivedOnlyRes, detailRes] = routeResponses;
-    assert.equal(defaultState.json.serverInfo.apiRevision, 38);
+    assert.equal(defaultState.json.serverInfo.apiRevision, 45);
     assert.equal(defaultState.json.serverInfo.capabilities.includes('compact_state_payload'), true);
     assert.equal(defaultState.json.threads.length, 3);
     assert.equal(defaultState.json.archivedCount, 105);
@@ -1621,6 +1621,7 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
               source: \\\`
                 import * as real from ${JSON.stringify(DB_URL)};
                 export const {
+                  acquireScopedOperationLockInDb,
                   allocateAndInsertThreadInDb,
                   claimCompletionSyncLocksInDb,
                   claimExplicitDecisionInDb,
@@ -1682,10 +1683,12 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
                   releaseCompletionSyncLocksInDb,
                   releaseExplicitDecisionClaimInDb,
                   releaseInFlightLockInDb,
+                  releaseScopedOperationLockInDb,
                   resetDbPerfStats,
                   resolveDecisionInDb,
                   runInWriteTransaction,
                   runInWriteTransactionAsync,
+                  transitionScopedOperationLockToCooldownInDb,
                   updateCoordinatorStepCount,
                   updateTaskLastDossierRefreshInDb,
                   updateThreadFieldsOptimistic,
