@@ -63,8 +63,8 @@ test('DIRECTIVE_VERSION=22 Plan B static alignment: hooks.json omits run_command
   assert.equal(preToolEntries[0].matcher, 'invoke_subagent|run_workflow|edit_file|write_file');
   assert.equal(preToolEntries.some((entry) => String(entry?.matcher || '').includes('run_command')), false);
 
-  // 2. DIRECTIVE_VERSION bumped to 25
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*26\s*;/);
+  // 2. DIRECTIVE_VERSION bumped to 27
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*27\s*;/);
 
   // 3. Three-surface whitelist parity (hook-handler.mjs, rules/AGENTS.md, skills/coord/SKILL.md)
   for (const [name, src] of [
@@ -107,6 +107,33 @@ test('DIRECTIVE_VERSION=22 Plan B static alignment: hooks.json omits run_command
   // 6. mcp/server.mjs dispatch_thread docs align createWorktree=false & Codex read-only sandbox guard
   assert.match(serverMjs, /createWorktree=false for read-only investigations, test\/build\/regression runs, and main-repo integration\/release execution/);
   assert.match(serverMjs, /Codex enforces read-only sandbox on createWorktree=false\/readonly\/review threads.*Antigravity engine.*ask the user/i);
+
+  // 6b. DIRECTIVE_VERSION=27 (dec-469): all four surfaces unambiguously allow .agents/tasks/ auxiliary notes
+  //     (e.g. tsk-037-panorama.md, notes.md) directly and restrict MCP-only enforcement to exact ^tsk-\d+\.md$
+  for (const [name, src] of [
+    ['scripts/hook-handler.mjs', hookMjs],
+    ['rules/AGENTS.md', rulesMd],
+    ['skills/coord/SKILL.md', skillMd],
+    ['mcp/server.mjs', serverMjs],
+  ]) {
+    assert.doesNotMatch(src, /non-tsk-NNN\.md/i, `${name} must NOT use ambiguous non-tsk-NNN.md wording`);
+    assert.match(
+      src,
+      /tsk-037-panorama\.md[\s\S]{0,160}(?:allowed|permitted|directly)/i,
+      `${name} must explicitly allow direct edits to auxiliary notes like tsk-037-panorama.md`,
+    );
+    assert.match(src, /notes\.md/i, `${name} must include auxiliary notes.md example`);
+    assert.match(
+      src,
+      /ONLY exact[^\n]*?\^tsk-\\\\?d\+\\\\?\.md\$[\s\S]{0,160}tsk-037\.md[\s\S]{0,160}manage_tasks[\s\S]{0,60}manage_task_todos/i,
+      `${name} must limit MCP-only dossier discipline to exact ^tsk-\\d+\\.md$ files like tsk-037.md`,
+    );
+  }
+  assert.match(
+    hookMjs,
+    /evaluateCoordinatorRepoEditGuard[\s\S]*?tsk-037-panorama\.md[\s\S]*?\^tsk-\\\\d\+\\\\\.md\$[\s\S]*?tsk-037\.md[\s\S]*?manage_tasks\/manage_task_todos/,
+    'PreToolUse deny hint must align with auxiliary notes vs exact tsk-NNN.md whitelist wording',
+  );
 
   // 7. Strict LF on .mjs files & zero U+00B7 across all touched surfaces
   for (const rel of [
@@ -170,7 +197,13 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
   assert.match(injected, /\[BOARD_ACTION\]/);
   assert.match(injected, /\[LEGACY_TOPIC_SPLIT_REQUEST\]/);
   assert.match(injected, /\[MEMORY_MIGRATION_REQUEST\]/);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[key].directiveVersion, 26);
+  assert.doesNotMatch(injected, /non-tsk-NNN\.md/i);
+  assert.match(injected, /tsk-037-panorama\.md[\s\S]{0,160}allowed for direct `edit_file` \/ `write_file`/i);
+  assert.match(
+    injected,
+    /ONLY exact canonical `\^tsk-\\d\+\\\.md\$` task dossiers such as `\.agents\/tasks\/tsk-037\.md` MUST go through `manage_tasks` & `manage_task_todos`/i,
+  );
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[key].directiveVersion, 27);
 
   // 2. PreToolUse allows run_command (Plan B), image-generator (plain & quoted), .agents, .worktrees, and external Artifact
   for (const tc of [
@@ -178,6 +211,8 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
     { name: 'invoke_subagent', args: { TypeName: 'image-generator' } },
     { name: 'invoke_subagent', args: { TypeName: '"image-generator"' } },
     { name: 'write_file', args: { Path: join(repoDir, '.agents', 'tasks', 'tsk-034.md') } },
+    { name: 'write_file', args: { Path: join(repoDir, '.agents', 'tasks', 'tsk-037-panorama.md') } },
+    { name: 'edit_file', args: { Path: join(repoDir, '.agents', 'tasks', 'notes.md') } },
     { name: 'edit_file', args: { Path: join(repoDir, '.worktrees', 'thr-497', 'hooks.json') } },
     { name: 'write_file', args: { Path: join(env.appDataDir, 'brain', coordConv, 'notes.md') } },
   ]) {
@@ -276,12 +311,22 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
   const dispatchTool = msgs
     .find((m) => m.id === 2)
     ?.result?.tools?.find((tool) => tool.name === 'dispatch_thread');
+  const manageTasksTool = msgs
+    .find((m) => m.id === 2)
+    ?.result?.tools?.find((tool) => tool.name === 'manage_tasks');
   assert.ok(dispatchTool);
+  assert.ok(manageTasksTool);
   assert.match(dispatchTool.description, /createWorktree=false for read-only investigations, test\/build\/regression runs, and main-repo integration\/release execution/);
   assert.match(dispatchTool.description, /Codex enforces read-only sandbox on createWorktree=false\/readonly\/review threads.*Antigravity engine.*ask the user/i);
   assert.match(dispatchTool.inputSchema.properties.engine.description, /"codex" enforces read-only sandbox on all createWorktree=false\/readonly\/review threads.*require "antigravity".*ask the user first/i);
   assert.match(dispatchTool.inputSchema.properties.threadType.description, /main-repo integration\/release tasks/);
   assert.match(dispatchTool.inputSchema.properties.createWorktree.description, /bound-repo file\/version\/doc edits/);
+  assert.doesNotMatch(manageTasksTool.description, /non-tsk-NNN\.md/i);
+  assert.match(manageTasksTool.description, /tsk-037-panorama\.md[\s\S]{0,120}allowed for direct `edit_file` \/ `write_file`/i);
+  assert.match(
+    manageTasksTool.description,
+    /ONLY exact canonical `\.agents\/tasks\/tsk-NNN\.md` \(`\^tsk-\\d\+\\\.md\$`[\s\S]{0,80}\.agents\/tasks\/tsk-037\.md`\) task dossiers MUST be maintained via `manage_tasks` \/ `manage_task_todos`/i,
+  );
 
   // 5. P2-1: buildWorkerPrompt shared-checkout guidance preserves default read-only guard while allowing Coordinator-authorized integration/verification/release
   const zhSharedPrompt = buildWorkerPrompt({

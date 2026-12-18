@@ -289,7 +289,7 @@ test('Task 1 & 3.2: four-surface engine/model discipline, DIRECTIVE_VERSION=21 r
   const serverMjs = readFileSync(join(REPO_ROOT, 'mcp/server.mjs'), 'utf8');
 
   // 1. hook-handler.mjs source & DIRECTIVE_VERSION=25
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*26\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*27\s*;/);
   const omitPairs =
     hookMjs.match(
       /omit BOTH \\?`engine\\?` and \\?`model\\?` by default so the user's configured per-mode Settings apply automatically/g,
@@ -346,7 +346,7 @@ test('Task 1 & 3.2: four-surface engine/model discipline, DIRECTIVE_VERSION=21 r
   const injected = hookOut?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
   assert.match(injected, /omit BOTH `engine` and `model` by default/i);
   assert.match(injected, /NEVER pass `engine`, `model`, `reasoningEffort`, or `sandboxMode` unless the USER explicitly requests/i);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators['__v20_upgrade__'].directiveVersion, 26);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators['__v20_upgrade__'].directiveVersion, 27);
 
   // 5. MCP tools/list exposes tightened descriptions and max/ultra reasoningEffort enum on both tools
   assert.equal(CODEX_EFFORT_SET.has('max'), true);

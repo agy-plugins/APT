@@ -721,7 +721,7 @@ test('Issue #84 remote_mirror boundary: off skips source content scan while enfo
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] Stdin Isolation',
-    directiveVersion: 26,
+    directiveVersion: 27,
   };
   saveRegistry(reg);
   saveSettings({
@@ -829,7 +829,7 @@ test('Issue #84 anti-cache-poisoning & live Turn 2 re-enable enforcement across 
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] Poison Turns',
-    directiveVersion: 26,
+    directiveVersion: 27,
   };
   saveRegistry(reg);
 
@@ -967,7 +967,7 @@ test('Issue #84 Sidecar HTTP contracts: GET 405 guard on settings_save(_get), PO
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] HTTP 84',
-    directiveVersion: 26,
+    directiveVersion: 27,
   };
   saveRegistry(reg);
 

@@ -725,7 +725,7 @@ const TOOLS = [
   {
     name: 'manage_tasks',
     description:
-      'Create, update, list, link/unlink threads, complete, archive, or manage task dossiers & linked docs for project-scoped Coordinator tasks (tsk-NNN). For task checklist todos (`## 当前待办与路线图` / mounted `.md` checklists), prefer the dedicated `manage_task_todos` tool (`list`/`insert`/`update`/`delete`/`batch`) instead of rewriting the whole section via `update_dossier`. Enforces strict fail-closed project isolation and retired-coordinator rejection; archiving a task never deletes unmerged or dirty Worktrees.',
+      'Create, update, list, link/unlink threads, complete, archive, or manage task dossiers & linked docs for project-scoped Coordinator tasks (tsk-NNN). Auxiliary `.agents/tasks/` notes/reports (such as `tsk-037-panorama.md` or `notes.md`, i.e., any filename other than exact `tsk-NNN.md`) ARE allowed for direct `edit_file` / `write_file`; ONLY exact canonical `.agents/tasks/tsk-NNN.md` (`^tsk-\\d+\\.md$`, e.g., `.agents/tasks/tsk-037.md`) task dossiers MUST be maintained via `manage_tasks` / `manage_task_todos` rather than direct `edit_file` / `write_file`. For task checklist todos (`## 当前待办与路线图` / mounted `.md` checklists), prefer the dedicated `manage_task_todos` tool (`list`/`insert`/`update`/`delete`/`batch`) instead of rewriting the whole section via `update_dossier`. Enforces strict fail-closed project isolation and retired-coordinator rejection; archiving a task never deletes unmerged or dirty Worktrees.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -887,7 +887,7 @@ const TOOLS = [
   {
     name: 'manage_task_todos',
     description:
-      'Lossless line-level Markdown todo CRUD (`list`, `insert`, `update`, `delete`, `batch`) across task dossier checklists (`taskId`) and authorized external `.md` checklists (`docId`). Addresses items by deterministic anchor `todoId` (`<lineHash16>#<occurrence>`) without writing HTML comments, supports atomic `batch` transactions, safe subtree deletion (`cascade`), and optional optimistic CAS (`expectedBaseSha256`). Preferred over full/section `update_dossier` for managing task todos; never blocked by running background refreshes.',
+      'Lossless line-level Markdown todo CRUD (`list`, `insert`, `update`, `delete`, `batch`) across exact canonical task dossier checklists (`taskId`, `.agents/tasks/tsk-NNN.md` matching `^tsk-\\d+\\.md$`) and authorized external `.md` checklists (`docId`). Addresses items by deterministic anchor `todoId` (`<lineHash16>#<occurrence>`) without writing HTML comments, supports atomic `batch` transactions, safe subtree deletion (`cascade`), and optional optimistic CAS (`expectedBaseSha256`). Preferred over full/section `update_dossier` for managing task todos; never blocked by running background refreshes.',
     inputSchema: {
       type: 'object',
       properties: {

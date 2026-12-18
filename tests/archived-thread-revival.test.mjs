@@ -542,7 +542,7 @@ test('Issue #86 static contracts & hygiene: API rev 38, 48 capabilities (thread_
   // Drift files & DB schema & Directive invariants preserved
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 56, 'DEFAULT_DRIFT_WATCH_FILES must stay 56');
   assert.equal(CURRENT_SCHEMA_VERSION, 2, 'SQLite schema must stay v2');
-  assert.match(hookSrc, /const\s+DIRECTIVE_VERSION\s*=\s*26\s*;/);
+  assert.match(hookSrc, /const\s+DIRECTIVE_VERSION\s*=\s*27\s*;/);
 
   // Strict POST-only registration, zero GET fallback
   assert.match(

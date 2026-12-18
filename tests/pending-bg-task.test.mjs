@@ -1856,7 +1856,7 @@ test('watchdog end-to-end: resolvePendingBgMaxAgeMs + real scanPendingBackground
     repoRoot: repoDir,
     projectId: '',
     title: '[Coordinator] WdBgTest',
-    directiveVersion: 26,
+    directiveVersion: 27,
     rebindSeq: 0,
     boundAt: customLaunchIso,
     updatedAt: customLaunchIso,
