@@ -3433,6 +3433,7 @@ async function handleTaskDossierAction(data = {}) {
       ...(data.engine !== undefined ? { engine: data.engine } : {}),
       ...(data.model !== undefined ? { model: data.model } : {}),
       ...(data.reasoningEffort !== undefined ? { reasoningEffort: data.reasoningEffort } : {}),
+      ...(data.refreshMode !== undefined ? { refreshMode: data.refreshMode } : {}),
       ...(data.forceOverwrite !== undefined ? { forceOverwrite: data.forceOverwrite } : {}),
       ...(data.expectedBaseSha256 !== undefined ? { expectedBaseSha256: data.expectedBaseSha256 } : {}),
       ...(data.expectedCurrentSha256 !== undefined
@@ -3482,6 +3483,7 @@ async function handleTaskDossierAction(data = {}) {
       ...(err?.deduplicated !== undefined ? { deduplicated: Boolean(err.deduplicated) } : {}),
       ...(err?.conflictReason !== undefined ? { conflictReason: err.conflictReason } : {}),
       ...(err?.conflictSource !== undefined ? { conflictSource: err.conflictSource } : {}),
+      ...(err?.conflictDetail !== undefined ? { conflictDetail: err.conflictDetail } : {}),
       ...(err?.backgroundRefresh !== undefined ? { backgroundRefresh: err.backgroundRefresh } : {}),
       ...(err?.pendingReview !== undefined ? { pendingReview: err.pendingReview } : {}),
       ...(err?.dossier !== undefined ? { dossier: err.dossier } : {}),
