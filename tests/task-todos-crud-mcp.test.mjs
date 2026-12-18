@@ -698,3 +698,277 @@ test('manageTaskTodos respects #89 host-state os.tmpdir write-through guard (blo
   );
   assert.equal(guardOut.status, 0, guardOut.stderr);
 });
+
+test('R1 P0-1/P1-1/P1-2/P1-3 pure engine: nested cascade multi-delete, blank-gap moveTo, fenced block reindent, and 40KB trailing-space ReDoS immunity', () => {
+  // 1. P0-1: Deleting both [parentId, childId] (and [childId, parentId]) with cascade=true must not double-splice sibling or ## Docs
+  const nestedDoc = [
+    '# [tsk-001] Nested Cascade & Blank Gap',
+    '',
+    '## 当前待办与路线图',
+    '',
+    '- [ ] Parent task',
+    '  - Parent note',
+    '  - [ ] Child task A',
+    '    - Child note',
+    '- [ ] Neighbor sibling task',
+    '',
+    '## 关联文档与链接',
+    '',
+    '- [Spec](docs/spec.md)',
+  ].join('\n') + '\n';
+
+  const scannedNested = scanMarkdownTodos(nestedDoc);
+  const parentId = scannedNested.todos[0].todoId;
+  const childId = scannedNested.todos[1].todoId;
+  for (const order of [
+    [parentId, childId],
+    [childId, parentId],
+  ]) {
+    const delDirect = applyTodoOpsToMarkdown(nestedDoc, {
+      action: 'delete',
+      todoIds: order,
+      cascade: true,
+    });
+    assert.match(delDirect.content, /^- \[ \] Neighbor sibling task/m);
+    assert.match(delDirect.content, /^## 关联文档与链接/m);
+    assert.match(delDirect.content, /^- \[Spec\]\(docs\/spec\.md\)/m);
+    assert.equal(delDirect.content.includes('Parent task'), false);
+    assert.equal(delDirect.content.includes('Child task A'), false);
+
+    const delBatch = applyTodoOpsToMarkdown(nestedDoc, {
+      action: 'batch',
+      ops: [{ op: 'delete', todoIds: order, cascade: true }],
+    });
+    assert.equal(delBatch.content, delDirect.content);
+  }
+
+  // 2. P1-1: moveTo when blank line sits between moved child and trailing parent boundary must stay inside `todos` section
+  const blankGapDoc = [
+    '# [tsk-001] Blank Gap MoveTo',
+    '',
+    '## 当前待办与路线图',
+    '',
+    '- [ ] Parent task',
+    '',
+    '  - [ ] Target child',
+    '',
+    '- [ ] Next sibling',
+    '',
+    '## 关联文档与链接',
+    '',
+    '- keep docs intact',
+  ].join('\n') + '\n';
+  const scannedGap = scanMarkdownTodos(blankGapDoc);
+  const gapParentId = scannedGap.todos[0].todoId;
+  const gapChildId = scannedGap.todos[1].todoId;
+  const gapMoved = applyTodoOpsToMarkdown(blankGapDoc, {
+    action: 'update',
+    todoId: gapChildId,
+    moveTo: { afterTodoId: gapParentId },
+  });
+  assert.ok(gapMoved.todo !== null, 'Moved todo must remain detectable inside todos section');
+  const todosSecIdx = gapMoved.content.indexOf('## 当前待办与路线图');
+  const docsSecIdx = gapMoved.content.indexOf('## 关联文档与链接');
+  const movedChildIdx = gapMoved.content.indexOf('- [ ] Target child');
+  assert.ok(movedChildIdx > todosSecIdx && movedChildIdx < docsSecIdx, 'Moved child must stay inside todos section');
+
+  // 3. P1-2: Cross-depth moveTo on todo containing indented fenced code block preserves relative body indent and fence parity
+  const fenceMoveDoc = [
+    '# [tsk-001] Fence Move',
+    '',
+    '## 当前待办与路线图',
+    '',
+    '- [ ] Container',
+    '  - [ ] Nested wrapper',
+    '    - [ ] Item with code block',
+    '      ```js',
+    '        const nested = true;',
+    '      console.log(nested);',
+    '      ```',
+    '- [ ] Tail item',
+  ].join('\n') + '\n';
+  const scannedFence = scanMarkdownTodos(fenceMoveDoc);
+  const codeTodoId = scannedFence.todos[2].todoId;
+  const tailId = scannedFence.todos[3].todoId;
+
+  const outdented = applyTodoOpsToMarkdown(fenceMoveDoc, {
+    action: 'update',
+    todoId: codeTodoId,
+    moveTo: { afterTodoId: tailId },
+  });
+  assert.match(outdented.content, /^- \[ \] Item with code block/m);
+  assert.match(outdented.content, /^  ```js\n    const nested = true;\n  console\.log\(nested\);\n  ```$/m);
+
+  const reIndented = applyTodoOpsToMarkdown(outdented.content, {
+    action: 'update',
+    todoId: outdented.todo.todoId,
+    moveTo: { parentTodoId: scannedFence.todos[0].todoId, position: 'bottom' },
+  });
+  assert.match(reIndented.content, /^  - \[ \] Item with code block/m);
+  assert.match(reIndented.content, /^    ```js\n      const nested = true;\n    console\.log\(nested\);\n    ```$/m);
+
+  // Also test clamp when opening fence is indented under deep todo (4 spaces) while an inner code line is shallow (2 spaces) and parent moves out by delta = -4
+  const clampDoc = [
+    '# [tsk-001] Fence Clamp',
+    '',
+    '## 当前待办与路线图',
+    '',
+    '    - [ ] Deep todo',
+    '      ```txt',
+    '        indented inner line',
+    '  shallow inner line',
+    '      ```',
+    '- [ ] Anchor root',
+  ].join('\n') + '\n';
+  const scannedClamp = scanMarkdownTodos(clampDoc);
+  const clamped = applyTodoOpsToMarkdown(clampDoc, {
+    action: 'update',
+    todoId: scannedClamp.todos[0].todoId,
+    moveTo: { afterTodoId: scannedClamp.todos[1].todoId },
+  });
+  assert.match(
+    clamped.content,
+    /^- \[ \] Deep todo\n  ```txt\n    indented inner line\nshallow inner line\n  ```/m,
+  );
+
+  // 4. P1-3: 40 KB single-line trailing whitespace does not cause catastrophic regex backtracking
+  const hugeTrailingDoc = [
+    `# [tsk-001] ReDoS Test   ${' '.repeat(40_000)}`,
+    '',
+    `## 当前待办与路线图${' '.repeat(40_000)}`,
+    '',
+    `- [ ] Huge trailing spaces${' '.repeat(40_000)}`,
+    `- [ ]${' '.repeat(40_000)}`,
+    '- [x] Normal item',
+  ].join('\n') + '\n';
+  const t0 = Date.now();
+  const hugeScanned = scanMarkdownTodos(hugeTrailingDoc);
+  const elapsedMs = Date.now() - t0;
+  assert.ok(elapsedMs < 500, `40KB trailing-space scan must complete linearly (<500ms), got ${elapsedMs}ms`);
+  assert.equal(hugeScanned.todos.length, 2, 'All-space checkbox line must not be treated as a valid todo');
+  assert.equal(hugeScanned.todos[0].text, 'Huge trailing spaces');
+  assert.equal(hugeScanned.todos[1].text, 'Normal item');
+});
+
+test('R1 P1-4/P1-5/P2-7/P2-10: 260+ todo pagination & counts accuracy, SHA normalization, cache view isolation, and zero MCP duplicate switch cases', async (t) => {
+  const mcpSrc = readFileSync(join(REPO_ROOT, 'mcp', 'server.mjs'), 'utf8');
+  const seenCases = new Map();
+  for (const line of mcpSrc.split(/\r?\n/)) {
+    const m = /^\s*case\s+'([^']+)'\s*:/.exec(line);
+    if (m) seenCases.set(m[1], (seenCases.get(m[1]) || 0) + 1);
+  }
+  const dupCases = [...seenCases.entries()].filter(([, cnt]) => cnt > 1);
+  assert.deepEqual(dupCases, [], `mcp/server.mjs must not have duplicate switch cases: ${JSON.stringify(dupCases)}`);
+
+  const env = createTempEnv(t, 'pt-todos-pagination-');
+  const repoDir = join(env.tempRoot, 'repo-page');
+  initGitRepo(repoDir);
+  await initCoordinator({ workspacePath: repoDir, conversationId: 'conv-page', title: 'Page' });
+  const created = await manageTasks({
+    action: 'create',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-page',
+    title: '265 Todos Scale Test',
+  });
+  const taskId = created.task.localId;
+
+  const manyLines = Array.from({ length: 265 }, (_, idx) => `- [${idx % 2 === 0 ? 'x' : ' '}] Scale item ${idx + 1}`);
+  const bulkMd = [
+    `# [${taskId}] 265 Todos Scale Test`,
+    '',
+    '## 背景与目标',
+    '',
+    '- [ ] Outside todos section bullet',
+    '',
+    '## 当前待办与路线图',
+    '',
+    ...manyLines,
+    '',
+    '## 关联文档与链接',
+    '',
+    '- _暂无_',
+    '',
+  ].join('\n');
+  mkdirSync(join(repoDir, '.agents', 'tasks'), { recursive: true });
+  writeFileSync(join(repoDir, '.agents', 'tasks', `${taskId}.md`), bulkMd, 'utf8');
+
+  const page1 = await manageTaskTodos({
+    action: 'list',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-page',
+    taskId,
+    offset: 200,
+    limit: 50,
+  });
+  assert.equal(page1.totalMatched, 265);
+  assert.equal(page1.hasMore, true);
+  assert.equal(page1.todos.length, 50);
+  assert.equal(page1.todos[0].todoIndex, 200);
+  assert.equal(page1.todos[0].text, 'Scale item 201');
+  assert.equal(page1.sources[0].counts.total, 265);
+  assert.equal(page1.sources[0].counts.done, 133);
+  assert.equal(page1.sources[0].counts.open, 132);
+
+  // P2-10: Cache isolation between includeAllSections=false vs true
+  const pageAll = await manageTaskTodos({
+    action: 'list',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-page',
+    taskId,
+    includeAllSections: true,
+    offset: 0,
+    limit: 5,
+  });
+  assert.equal(pageAll.totalMatched, 266);
+  assert.equal(pageAll.todos[0].text, 'Outside todos section bullet');
+
+  const page2 = await manageTaskTodos({
+    action: 'list',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-page',
+    taskId,
+    offset: 250,
+    limit: 50,
+  });
+  assert.equal(page2.totalMatched, 265);
+  assert.equal(page2.hasMore, false);
+  assert.equal(page2.todos.length, 15);
+  assert.equal(page2.todos[0].todoIndex, 250);
+
+  // P2-7: Whitespace + uppercase expectedBaseSha256 works identically; whitespace-only string does not false-409
+  const shaUpperPadded = `  ${page2.sources[0].contentSha256.toUpperCase()}  `;
+  const insRes = await manageTaskTodos({
+    action: 'insert',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-page',
+    taskId,
+    text: 'Scale item 266',
+    expectedBaseSha256: shaUpperPadded,
+  });
+  assert.equal(insRes.source.counts.total, 266, 'Write source.counts must not truncate at 200');
+  assert.equal(insRes.source.counts.open, 133);
+
+  const updEmptySha = await manageTaskTodos({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-page',
+    taskId,
+    todoId: insRes.todo.todoId,
+    checked: true,
+    expectedBaseSha256: '   ',
+  });
+  assert.equal(updEmptySha.todo.checked, true);
+  assert.equal(updEmptySha.source.counts.done, 134);
+
+  const dosEmptySha = await manageTasks({
+    action: 'update_dossier',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-page',
+    taskId,
+    section: 'background',
+    mode: 'replace',
+    content: 'Updated background with blank CAS string.',
+    expectedBaseSha256: '  ',
+  });
+  assert.equal(dosEmptySha.section, 'background');
+});

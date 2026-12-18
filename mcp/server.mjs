@@ -725,7 +725,7 @@ const TOOLS = [
   {
     name: 'manage_tasks',
     description:
-      'Create, update, list, link/unlink threads, complete, archive, or manage task dossiers & linked docs for project-scoped Coordinator tasks (tsk-NNN). Enforces strict fail-closed project isolation and retired-coordinator rejection; archiving a task never deletes unmerged or dirty Worktrees.',
+      'Create, update, list, link/unlink threads, complete, archive, or manage task dossiers & linked docs for project-scoped Coordinator tasks (tsk-NNN). For task checklist todos (`## 当前待办与路线图` / mounted `.md` checklists), prefer the dedicated `manage_task_todos` tool (`list`/`insert`/`update`/`delete`/`batch`) instead of rewriting the whole section via `update_dossier`. Enforces strict fail-closed project isolation and retired-coordinator rejection; archiving a task never deletes unmerged or dirty Worktrees.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1267,87 +1267,9 @@ async function handleToolCall(name, args = {}) {
           structuredContent: snap,
         };
       } catch (err) {
-        if (err?.code === 'dossier_conflict') {
-          const curShaHint = err.currentSha256 ? ` (currentSha256: \`${err.currentSha256}\`)` : '';
-          const srcHint = err.conflictSource ? ` [source: ${err.conflictSource}]` : '';
-          return {
-            isError: true,
-            content: [
-              {
-                type: 'text',
-                text: `${err.message}${curShaHint}${srcHint}. Re-read via \`get_dossier\` before retrying.`,
-              },
-            ],
-          };
-        }
         return {
           isError: true,
           content: [{ type: 'text', text: err.message }],
-        };
-      }
-    }
-
-    case 'manage_task_todos': {
-      try {
-        const res = await manageTaskTodos({ ...args, callerSource: 'mcp' });
-        const action = res.action || String(args.action || '').trim().toLowerCase();
-        if (action === 'list') {
-          const sources = Array.isArray(res.sources) ? res.sources : [];
-          const todos = Array.isArray(res.todos) ? res.todos : [];
-          const lines = [
-            `Task Todos (\`${res.totalMatched || 0}\` matched across \`${sources.length}\` source(s)${res.hasMore ? ', more available' : ''})`,
-          ];
-          for (const src of sources) {
-            const c = src.counts || {};
-            lines.push(
-              `- Source **\`${src.localId || src.sourceId}\`** [${src.kind}] (${src.sourceId}): ${c.done || 0}/${c.total || 0} done | sha256: \`${String(src.contentSha256 || '').slice(0, 12)}\``,
-            );
-          }
-          if (todos.length > 0) {
-            lines.push('');
-            for (const td of todos) {
-              const indent = '  '.repeat(Math.max(0, Number(td.depth) || 0));
-              const prio = td.priorityTag ? ` [${td.priorityTag}]` : '';
-              lines.push(
-                `${indent}- [${td.checked ? 'x' : ' '}] ${td.text}${prio} (\`todoId: ${td.todoId}\`, L${td.lineIndex + 1})`,
-              );
-              for (const nl of td.noteLines || []) {
-                lines.push(`${indent}  - ${nl}`);
-              }
-            }
-          }
-          return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
-        }
-
-        const src = res.source || {};
-        const c = src.counts || {};
-        const lines = [
-          `Updated todos via \`${action}\` on **\`${src.localId || src.sourceId || res.docId || ''}\`** (${c.done || 0}/${c.total || 0} done | sha256: \`${String(res.contentSha256 || '').slice(0, 12)}\`).`,
-        ];
-        if (Array.isArray(res.touchedTodoIds) && res.touchedTodoIds.length > 0) {
-          lines.push(`- Touched todoIds: ${res.touchedTodoIds.map((id) => `\`${id}\``).join(', ')}`);
-        }
-        if (res.todo && action !== 'delete') {
-          lines.push(
-            `- Result: [${res.todo.checked ? 'x' : ' '}] ${res.todo.text} (\`todoId: ${res.todo.todoId}\`)`,
-          );
-        }
-        if (Array.isArray(res.deleted) && res.deleted.length > 0) {
-          lines.push(
-            `- Deleted ${res.deleted.length} item(s): ${res.deleted.map((d) => `"${d.text}"`).join(', ')}`,
-          );
-        }
-        return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
-      } catch (err) {
-        const extraParts = [];
-        if (err?.code) extraParts.push(`code: ${err.code}`);
-        if (Number.isInteger(err?.failedOpIndex)) extraParts.push(`failedOpIndex: ${err.failedOpIndex}`);
-        if (Number.isInteger(err?.childCount)) extraParts.push(`childCount: ${err.childCount}`);
-        if (err?.currentSha256) extraParts.push(`currentSha256: ${err.currentSha256}`);
-        const detail = extraParts.length > 0 ? ` (${extraParts.join(', ')})` : '';
-        return {
-          isError: true,
-          content: [{ type: 'text', text: `${err.message}${detail}` }],
         };
       }
     }
@@ -1368,87 +1290,9 @@ async function handleToolCall(name, args = {}) {
           structuredContent: t,
         };
       } catch (err) {
-        if (err?.code === 'dossier_conflict') {
-          const curShaHint = err.currentSha256 ? ` (currentSha256: \`${err.currentSha256}\`)` : '';
-          const srcHint = err.conflictSource ? ` [source: ${err.conflictSource}]` : '';
-          return {
-            isError: true,
-            content: [
-              {
-                type: 'text',
-                text: `${err.message}${curShaHint}${srcHint}. Re-read via \`get_dossier\` before retrying.`,
-              },
-            ],
-          };
-        }
         return {
           isError: true,
           content: [{ type: 'text', text: err.message }],
-        };
-      }
-    }
-
-    case 'manage_task_todos': {
-      try {
-        const res = await manageTaskTodos({ ...args, callerSource: 'mcp' });
-        const action = res.action || String(args.action || '').trim().toLowerCase();
-        if (action === 'list') {
-          const sources = Array.isArray(res.sources) ? res.sources : [];
-          const todos = Array.isArray(res.todos) ? res.todos : [];
-          const lines = [
-            `Task Todos (\`${res.totalMatched || 0}\` matched across \`${sources.length}\` source(s)${res.hasMore ? ', more available' : ''})`,
-          ];
-          for (const src of sources) {
-            const c = src.counts || {};
-            lines.push(
-              `- Source **\`${src.localId || src.sourceId}\`** [${src.kind}] (${src.sourceId}): ${c.done || 0}/${c.total || 0} done | sha256: \`${String(src.contentSha256 || '').slice(0, 12)}\``,
-            );
-          }
-          if (todos.length > 0) {
-            lines.push('');
-            for (const td of todos) {
-              const indent = '  '.repeat(Math.max(0, Number(td.depth) || 0));
-              const prio = td.priorityTag ? ` [${td.priorityTag}]` : '';
-              lines.push(
-                `${indent}- [${td.checked ? 'x' : ' '}] ${td.text}${prio} (\`todoId: ${td.todoId}\`, L${td.lineIndex + 1})`,
-              );
-              for (const nl of td.noteLines || []) {
-                lines.push(`${indent}  - ${nl}`);
-              }
-            }
-          }
-          return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
-        }
-
-        const src = res.source || {};
-        const c = src.counts || {};
-        const lines = [
-          `Updated todos via \`${action}\` on **\`${src.localId || src.sourceId || res.docId || ''}\`** (${c.done || 0}/${c.total || 0} done | sha256: \`${String(res.contentSha256 || '').slice(0, 12)}\`).`,
-        ];
-        if (Array.isArray(res.touchedTodoIds) && res.touchedTodoIds.length > 0) {
-          lines.push(`- Touched todoIds: ${res.touchedTodoIds.map((id) => `\`${id}\``).join(', ')}`);
-        }
-        if (res.todo && action !== 'delete') {
-          lines.push(
-            `- Result: [${res.todo.checked ? 'x' : ' '}] ${res.todo.text} (\`todoId: ${res.todo.todoId}\`)`,
-          );
-        }
-        if (Array.isArray(res.deleted) && res.deleted.length > 0) {
-          lines.push(
-            `- Deleted ${res.deleted.length} item(s): ${res.deleted.map((d) => `"${d.text}"`).join(', ')}`,
-          );
-        }
-        return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
-      } catch (err) {
-        const extraParts = [];
-        if (err?.code) extraParts.push(`code: ${err.code}`);
-        if (Number.isInteger(err?.failedOpIndex)) extraParts.push(`failedOpIndex: ${err.failedOpIndex}`);
-        if (Number.isInteger(err?.childCount)) extraParts.push(`childCount: ${err.childCount}`);
-        if (err?.currentSha256) extraParts.push(`currentSha256: ${err.currentSha256}`);
-        const detail = extraParts.length > 0 ? ` (${extraParts.join(', ')})` : '';
-        return {
-          isError: true,
-          content: [{ type: 'text', text: `${err.message}${detail}` }],
         };
       }
     }
@@ -1563,87 +1407,9 @@ async function handleToolCall(name, args = {}) {
           structuredContent: result,
         };
       } catch (err) {
-        if (err?.code === 'dossier_conflict') {
-          const curShaHint = err.currentSha256 ? ` (currentSha256: \`${err.currentSha256}\`)` : '';
-          const srcHint = err.conflictSource ? ` [source: ${err.conflictSource}]` : '';
-          return {
-            isError: true,
-            content: [
-              {
-                type: 'text',
-                text: `${err.message}${curShaHint}${srcHint}. Re-read via \`get_dossier\` before retrying.`,
-              },
-            ],
-          };
-        }
         return {
           isError: true,
           content: [{ type: 'text', text: err.message }],
-        };
-      }
-    }
-
-    case 'manage_task_todos': {
-      try {
-        const res = await manageTaskTodos({ ...args, callerSource: 'mcp' });
-        const action = res.action || String(args.action || '').trim().toLowerCase();
-        if (action === 'list') {
-          const sources = Array.isArray(res.sources) ? res.sources : [];
-          const todos = Array.isArray(res.todos) ? res.todos : [];
-          const lines = [
-            `Task Todos (\`${res.totalMatched || 0}\` matched across \`${sources.length}\` source(s)${res.hasMore ? ', more available' : ''})`,
-          ];
-          for (const src of sources) {
-            const c = src.counts || {};
-            lines.push(
-              `- Source **\`${src.localId || src.sourceId}\`** [${src.kind}] (${src.sourceId}): ${c.done || 0}/${c.total || 0} done | sha256: \`${String(src.contentSha256 || '').slice(0, 12)}\``,
-            );
-          }
-          if (todos.length > 0) {
-            lines.push('');
-            for (const td of todos) {
-              const indent = '  '.repeat(Math.max(0, Number(td.depth) || 0));
-              const prio = td.priorityTag ? ` [${td.priorityTag}]` : '';
-              lines.push(
-                `${indent}- [${td.checked ? 'x' : ' '}] ${td.text}${prio} (\`todoId: ${td.todoId}\`, L${td.lineIndex + 1})`,
-              );
-              for (const nl of td.noteLines || []) {
-                lines.push(`${indent}  - ${nl}`);
-              }
-            }
-          }
-          return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
-        }
-
-        const src = res.source || {};
-        const c = src.counts || {};
-        const lines = [
-          `Updated todos via \`${action}\` on **\`${src.localId || src.sourceId || res.docId || ''}\`** (${c.done || 0}/${c.total || 0} done | sha256: \`${String(res.contentSha256 || '').slice(0, 12)}\`).`,
-        ];
-        if (Array.isArray(res.touchedTodoIds) && res.touchedTodoIds.length > 0) {
-          lines.push(`- Touched todoIds: ${res.touchedTodoIds.map((id) => `\`${id}\``).join(', ')}`);
-        }
-        if (res.todo && action !== 'delete') {
-          lines.push(
-            `- Result: [${res.todo.checked ? 'x' : ' '}] ${res.todo.text} (\`todoId: ${res.todo.todoId}\`)`,
-          );
-        }
-        if (Array.isArray(res.deleted) && res.deleted.length > 0) {
-          lines.push(
-            `- Deleted ${res.deleted.length} item(s): ${res.deleted.map((d) => `"${d.text}"`).join(', ')}`,
-          );
-        }
-        return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
-      } catch (err) {
-        const extraParts = [];
-        if (err?.code) extraParts.push(`code: ${err.code}`);
-        if (Number.isInteger(err?.failedOpIndex)) extraParts.push(`failedOpIndex: ${err.failedOpIndex}`);
-        if (Number.isInteger(err?.childCount)) extraParts.push(`childCount: ${err.childCount}`);
-        if (err?.currentSha256) extraParts.push(`currentSha256: ${err.currentSha256}`);
-        const detail = extraParts.length > 0 ? ` (${extraParts.join(', ')})` : '';
-        return {
-          isError: true,
-          content: [{ type: 'text', text: `${err.message}${detail}` }],
         };
       }
     }

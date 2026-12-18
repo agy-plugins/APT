@@ -74,6 +74,9 @@ import {
   truncateUtf8ToBytes,
   updateTaskDossierSection,
 } from '../lib/tasks.mjs';
+import {
+  stepFenceState,
+} from '../lib/task-todos.mjs';
 import { buildCoordinatorReport, extractLatestRawAssistantText } from '../lib/transcript.mjs';
 import {
   buildWatchdogBoardSummary,
@@ -1904,4 +1907,91 @@ test('Issue #97 fallback parsing forces pending_review + failed/canceled never a
   assert.equal(dispatchAttempts, 1);
 
   assert.equal(existsSync(sentLogPath), false);
+
+  // D. R1 P2-8: Guard B tolerates monotonic nextIsoAfter timestamp slightly ahead of Date.now()
+  const guardBMsgTime = Date.now();
+  db.prepare(
+    `UPDATE tasks SET extra_json = json_set(extra_json, '$.lastManualOrCoordWriteAt', ?) WHERE task_key = ?`,
+  ).run(new Date(guardBMsgTime + 5).toISOString(), taskKey);
+  const resGuardBMonotonic = await svcWithGuards.maybeScheduleAutoDossierRefresh({
+    scopeKey,
+    taskKey,
+    reason: 'thread_completed',
+    thread: queryThreadById(db, w1.threadId),
+    nowMs: guardBMsgTime,
+  });
+  assert.equal(resGuardBMonotonic.scheduled, false);
+  assert.equal(resGuardBMonotonic.reason, 'recent_manual_write');
+  assert.ok(resGuardBMonotonic.retryAfterMs > 0 && resGuardBMonotonic.retryAfterMs <= 120_000);
+});
+
+test('R1 P2-11: >32KB skeleton auto-closes truncated fenced code blocks & sorts mixed-timezone linked threads numerically', () => {
+  const bigBgLines = [
+    'Overview before code block.',
+    '```js',
+    ...Array.from({ length: 45 }, (_, i) => `const value${i} = ${i}; // padding line for truncation test`),
+    '```',
+  ];
+  const bigTlLines = [
+    ...Array.from({ length: 40 }, (_, i) => `- [2026-01-${String((i % 28) + 1).padStart(2, '0')}] Extra pad `.padEnd(900, 'x')),
+    '- [2026-01-29] Entry with fence sliced in tail',
+    '  ```sh',
+    ...Array.from({ length: 18 }, (_, i) => `  echo "step ${i}"`),
+    '  ```',
+    '- [2026-01-30] Final timeline bullet',
+  ];
+  const oversizedDossier = [
+    '# [tsk-010] Large Skeleton Fences',
+    '',
+    '## 背景与目标',
+    '',
+    ...bigBgLines,
+    '',
+    '## 解决方案',
+    '',
+    '```python',
+    ...Array.from({ length: 45 }, (_, i) => `print("solution line ${i} payload")`),
+    '```',
+    '',
+    '## 处理经过',
+    '',
+    ...bigTlLines,
+    '',
+    '## 当前待办与路线图',
+    '',
+    '- [ ] Keep skeleton balanced',
+    '',
+    '## 关联文档与链接',
+    '',
+    '- _暂无_',
+    '',
+  ].join('\n');
+  assert.ok(Buffer.byteLength(oversizedDossier, 'utf8') > 32 * 1024);
+
+  const threadsMixedTz = [
+    { threadId: 'thr-utc', localId: 'thr-001', projectSeq: 1, title: 'UTC Earlier', updatedAt: '2026-05-01T10:00:00.000Z' },
+    // 2026-05-01T18:30:00+08:00 == 2026-05-01T10:30:00Z (NEWER than 10:00Z, though string '18' vs '10' varies across formats!)
+    { threadId: 'thr-tz', localId: 'thr-002', projectSeq: 2, title: 'Offset Newer', updatedAt: '2026-05-01T18:30:00+08:00' },
+  ];
+
+  const prompt = buildDossierRefreshPrompt({
+    task: { taskKey: 'task_test', localId: 'tsk-010', title: 'Large Skeleton Fences' },
+    dossierContent: oversizedDossier,
+    briefPath: '.agents/tasks/tsk-010.md',
+    linkedThreads: threadsMixedTz,
+    locale: 'zh-CN',
+  });
+
+  assert.ok(Buffer.byteLength(prompt, 'utf8') <= MAX_DOSSIER_REFRESH_PROMPT_BYTES);
+  const startThreadsIdx = prompt.indexOf('## 关联线程增量窗口与摘要');
+  const skeletonPart = prompt.slice(prompt.indexOf('## 当前任务档案骨架'), startThreadsIdx);
+  let fence = null;
+  for (const line of skeletonPart.split('\n')) {
+    fence = stepFenceState(line, fence);
+  }
+  assert.equal(fence, null, 'Truncated skeleton sections must leave all Markdown code fences closed');
+
+  const idxNewer = prompt.indexOf('Offset Newer');
+  const idxEarlier = prompt.indexOf('UTC Earlier');
+  assert.ok(idxNewer > 0 && idxEarlier > 0 && idxNewer < idxEarlier, 'Mixed-timezone threads must sort numerically newest-first');
 });
