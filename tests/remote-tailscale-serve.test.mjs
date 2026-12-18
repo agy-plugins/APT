@@ -1160,7 +1160,7 @@ test('Frontend UI VM & static hygiene: Tailscale Serve Assistant, 3-locale symme
   assert.equal(capItems.length, 55);
   assert.ok(capItems.includes("'remote_access_tailscale_serve'"));
   assert.equal(capItems[capItems.length - 1], "'remote_access_client_diagnostics'");
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 56);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/remote/tailscale-serve.mjs'));
 
   const strippedCss = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');

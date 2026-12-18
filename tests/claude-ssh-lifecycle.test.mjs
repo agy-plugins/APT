@@ -209,7 +209,7 @@ test('stdin_review forbids Worktree & images (400 zero side-effect), trims state
   const dossierSkip = await maybeScheduleAutoDossierRefresh({
     scopeKey: key,
     taskKey: taskRes.task.taskKey,
-    reason: 'thread_completed',
+    reason: 'task_completed',
   });
   assert.equal(dossierSkip.scheduled, false);
   assert.equal(dossierSkip.reason, 'claude_ssh_auto_refresh_forbidden');

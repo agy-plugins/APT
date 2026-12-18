@@ -1370,7 +1370,7 @@ test('[P1-2 / P2] Frontend VM booting state prevents false unbound flash, blocks
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   const capsList = new Function(`return [${capsMatch[1]}];`)();
   assert.equal(capsList.length, 55);
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 56);
 
   const cssNoComments = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.equal((cssNoComments.match(/infinite/g) || []).length, 19);

@@ -689,7 +689,7 @@ test('Issue #82 Phase 1 Config & Tool Boundary: local-only mirrorWriteMode, corr
   const mainRepo = initGitRepoWithWorktree(tempRoot, { name: 'repo-cfg' });
 
   // Verify drift watch list count = 46 and includes new pullback module
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 56);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror-pullback.mjs'));
 
   // 1. Default strict fail-closed off + HTTP 400 validator
@@ -769,7 +769,7 @@ test('Issue #82 Phase 1 Config & Tool Boundary: local-only mirrorWriteMode, corr
     repoRoot: mainRepo,
     defaultBranch: 'dev',
     title: '[Coordinator] Cfg',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -1161,7 +1161,7 @@ test('Issue #82 Windows CRLF Fidelity, autocrlf Equivalence & Real-Git End-to-En
     repoRoot: mainRepo,
     defaultBranch: 'dev',
     title: '[Coordinator] E2E',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -1547,7 +1547,7 @@ test('Issue #82 Abnormal SSH Exit, serialOnly Lock Contention on manual_pullback
     repoRoot: mainRepo,
     defaultBranch: 'dev',
     title: '[Coordinator] Extra',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -1746,7 +1746,7 @@ test('Issue #82 thr-736 Security Hardening: P1 acceptEdits lock & git flags, P1 
     repoRoot: mainRepo,
     defaultBranch: 'dev',
     title: '[Coordinator] Hardening',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -2408,7 +2408,7 @@ test('Issue #82 thr-737 Round 2 Polish: P2-A .claude/hooks 100755 exec_sensitive
     repoRoot: mainRepo,
     defaultBranch: 'dev',
     title: '[Coordinator] R2',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 

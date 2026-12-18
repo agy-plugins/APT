@@ -1187,5 +1187,5 @@ test('static hygiene checks for modified modules and new test file', () => {
   assert.equal(/lib\/remote\//.test(topLines), false, 'main.mjs must have zero top-level static imports from lib/remote/*');
   const apiV1Src = readFileSync(join(REPO_ROOT, 'lib', 'remote', 'api-v1.mjs'), 'utf8');
   assert.equal(/\bstatSync\b|\brealpathSync\b/.test(apiV1Src), false, 'api-v1.mjs must not perform sync statSync/realpathSync');
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 56);
 });

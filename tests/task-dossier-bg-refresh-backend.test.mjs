@@ -46,24 +46,32 @@ import {
   loadRegistry,
   loadSettings,
   manageTasks,
+  manageTaskTodos,
+  maybeScheduleAutoDossierRefresh,
   mutateRegistry,
   probeTaskDossierRefreshThread,
   resetRepoInfoCache,
-    resetStorePerfCaches,
+  resetStorePerfCaches,
   saveSettings,
   sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
 } from '../lib/store.mjs';
 import {
+  buildDossierRefreshPrompt,
   computeDossierContentSha256,
+  createTaskService,
+  DOSSIER_AUTO_REFRESH_DEFAULTS,
   DOSSIER_BEGIN_MARKER,
   DOSSIER_END_MARKER,
   extractDossierBlockFromText,
   isTaskDossierRefreshThread,
+  MAX_DOSSIER_REFRESH_PROMPT_BYTES,
+  normalizeKey,
   parseDossierRoadmapSummary,
   TASK_DOSSIER_MAX_BYTES,
   THREAD_PURPOSE_TASK_DOSSIER_REFRESH,
+  truncateUtf8ToBytes,
   updateTaskDossierSection,
 } from '../lib/tasks.mjs';
 import { buildCoordinatorReport, extractLatestRawAssistantText } from '../lib/transcript.mjs';
@@ -1464,6 +1472,436 @@ test('Review thr-379 regressions: P1-1 dispatching cancel, P1-2 follow-up/link r
   } finally {
     memDb.close();
   }
+
+  assert.equal(existsSync(sentLogPath), false);
+});
+
+test('Issue #97 Layer 1: 175KB dossier + 250 threads stays <= 96KB, top-2KB contract, skeletonization, newest-first incremental watermark, & UTF-8 codepoint safety', () => {
+  // 1. Codepoint-safe multibyte UTF-8 truncation: CJK (3-byte) + emoji surrogate pairs (4-byte) -> zero U+FFFD
+  const multiSample = '中文前缀😀🚀混合文本🎉结尾';
+  for (let limit = 0; limit <= Buffer.byteLength(multiSample, 'utf8') + 2; limit += 1) {
+    const out = truncateUtf8ToBytes(multiSample, limit);
+    assert.ok(Buffer.byteLength(out, 'utf8') <= limit, `Byte limit ${limit} exceeded`);
+    assert.equal(out.includes('\uFFFD'), false, `Replacement char U+FFFD produced at limit=${limit}`);
+  }
+
+  // 2. Reproduce #97: 175 KB Chinese dossier + 250 linked threads
+  const longLine = `- [2026-12-01] 处理多线程协作节点验证回归记录以及中文摘要信息_${'详情内容'.repeat(25)}`;
+  const timelineBlock = Array.from({ length: 480 }, (_, idx) => `${longLine}_#${idx + 1}`).join('\n');
+  const hugeDossier = [
+    '# [tsk-097] 超大任务档案与多关联线程汇总测试 🚀',
+    '',
+    '## 背景与目标',
+    '核心目标是防止超大中文任务档案和大量历史线程撑爆 192KB AgentAPI 限制并丢失输出标记😀。',
+    '',
+    '## 解决方案',
+    '采用 96KB 总预算、顶部 2KB 前置输出契约、大档案骨架化与增量水位线分层渲染。',
+    '',
+    '## 处理经过（时间线）',
+    timelineBlock,
+    '',
+    '## 当前待办与路线图',
+    '- [x] 完成根因定位 (thr-001)',
+    '- [ ] 实现 Phase 1 防线 (thr-250)',
+    '',
+    '## 关联文档与链接',
+    '- **Architecture**: `docs/arch.md`',
+    '',
+  ].join('\n');
+  assert.ok(
+    Buffer.byteLength(hugeDossier, 'utf8') > 160 * 1024,
+    'Fixture dossier must exceed 160 KB to stress-test #97 skeletonization',
+  );
+
+  // Supply unsorted 250 linked threads (oldest first, newest = thr-250)
+  const unsortedThreads = Array.from({ length: 250 }, (_, idx) => {
+    const num = idx + 1;
+    const day = String(1 + Math.floor(idx / 12)).padStart(2, '0');
+    const hour = String(idx % 24).padStart(2, '0');
+    const ts = `2026-12-${day}T${hour}:00:00.000Z`;
+    return {
+      threadId: `pt-demo-thr-${String(num).padStart(3, '0')}`,
+      localId: `thr-${String(num).padStart(3, '0')}`,
+      projectSeq: num,
+      title: `Worker task #${num} 中文主题`,
+      engine: 'codex',
+      archived: num <= 240,
+      lastCompletedAt: ts,
+      updatedAt: ts,
+      completionSummary: `完成第 ${num} 项任务改造与全量测试验证：${'细节'.repeat(40)}`,
+    };
+  });
+
+  const promptFull = buildDossierRefreshPrompt({
+    task: {
+      taskKey: 'pt-demo-tsk-097',
+      localId: 'tsk-097',
+      title: '超大任务档案与多关联线程汇总测试',
+      status: 'active',
+      labels: [],
+    },
+    dossierContent: hugeDossier,
+    briefPath: '.agents/tasks/tsk-097.md',
+    linkedThreads: unsortedThreads,
+    locale: 'zh-CN',
+  });
+
+  const promptBytes = Buffer.byteLength(promptFull, 'utf8');
+  assert.equal(MAX_DOSSIER_REFRESH_PROMPT_BYTES, 96 * 1024);
+  assert.ok(promptBytes <= 96 * 1024, `Prompt exceeded 96KB cap: ${promptBytes}`);
+  assert.equal(promptFull.includes('\uFFFD'), false, 'Prompt must contain zero U+FFFD replacement chars');
+
+  // Output markers MUST live inside the first 2 KB of prompt
+  const top2Kb = truncateUtf8ToBytes(promptFull, 2048);
+  assert.ok(top2Kb.includes(DOSSIER_BEGIN_MARKER), 'BEGIN marker contract must be within top 2 KB');
+  assert.ok(top2Kb.includes(DOSSIER_END_MARKER), 'END marker contract must be within top 2 KB');
+
+  // Triggered skeletonization instead of dumping raw 175KB timeline
+  assert.ok(promptFull.includes('大档案自适应骨架化'));
+  assert.ok(promptFull.includes('thr-250'), 'Newest thread thr-250 must appear prominently');
+  assert.ok(
+    promptFull.indexOf('thr-250') < promptFull.indexOf('thr-240'),
+    'Newest threads must be sorted strictly newest-first',
+  );
+  assert.ok(promptFull.includes('其余') && promptFull.includes('已省略'), 'Truncated history count summary must appear');
+
+  // 3. Incremental watermark (lastSuccessfulRefreshAt) prioritizes delta threads and compacts historical items
+  const watermarkTs = '2026-12-20T00:00:00.000Z';
+  const promptDelta = buildDossierRefreshPrompt({
+    task: {
+      taskKey: 'pt-demo-tsk-097',
+      localId: 'tsk-097',
+      title: '超大任务档案与多关联线程汇总测试',
+      status: 'active',
+    },
+    dossierContent: hugeDossier,
+    briefPath: '.agents/tasks/tsk-097.md',
+    linkedThreads: unsortedThreads,
+    locale: 'zh-CN',
+    lastSuccessfulRefreshAt: watermarkTs,
+  });
+  assert.ok(Buffer.byteLength(promptDelta, 'utf8') <= 96 * 1024);
+  assert.ok(promptDelta.includes(watermarkTs));
+  assert.ok(promptDelta.includes('完成第 250 项任务改造'));
+  assert.equal(promptDelta.includes('完成第 10 项任务改造'), false, 'Historical pre-watermark thread summary must be compacted/omitted');
+});
+
+test('Issue #97 fallback parsing forces pending_review + failed/canceled never advance lastSuccessfulRefreshAt + 4 timing avoidance guards', async (t) => {
+  assert.equal(DOSSIER_AUTO_REFRESH_DEFAULTS.mode, 'complete_only');
+
+  const { tempRoot, appDataDir } = createTempEnv(t, 'pt-i97-guards-');
+  const repoDir = join(tempRoot, 'repo-i97');
+  initGitRepo(repoDir);
+
+  const ls = await startMockLs(t);
+  const sentLogPath = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'test-i97-csrf';
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, sentLogPath);
+
+  const coordConv = 'conv-coord-i97-01';
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordConv, title: '主控 #97' });
+  const scopeKey = normalizeKey(repoDir);
+  const db = openStoreDb();
+
+  // Disable requireReview so fallback parsing forcing pending_review is tested unequivocally
+  saveSettings({
+    scope: 'global',
+    dossierAutoRefresh: { mode: 'milestone', requireReview: false, cooldownMs: 60_000 },
+  });
+
+  const created = await manageTasks({
+    action: 'create',
+    workspacePath: repoDir,
+    coordinatorId: coordConv,
+    title: '#97 验证任务',
+  });
+  const taskId = created.task.localId;
+  const taskKey = created.task.taskKey;
+  await executeTaskDossierAction({
+    action: 'init',
+    workspacePath: repoDir,
+    coordinatorId: coordConv,
+    taskId,
+  });
+  const dossierPath = join(repoDir, '.agents', 'tasks', `${taskId}.md`);
+
+  // A. Direct extractDossierBlockFromText fallback checks
+  const validFiveSectionNoMarker = [
+    `# [${taskId}] #97 验证任务`,
+    '',
+    '- **任务 ID**: `tsk-001`',
+    '',
+    '## 背景与目标',
+    '降级解析正文',
+    '',
+    '## 解决方案',
+    '方案内容',
+    '',
+    '## 处理经过（时间线）',
+    '- [2026-12-10] 降级验证',
+    '',
+    '## 当前待办与路线图',
+    '- [ ] 验证降级解析进入 pending_review',
+    '',
+    '## 关联文档与链接',
+    '- _暂无_',
+    '',
+  ].join('\n');
+
+  const extFallback = extractDossierBlockFromText(validFiveSectionNoMarker, {
+    expectedTaskLocalId: taskId,
+  });
+  assert.equal(extFallback.ok, true);
+  assert.equal(extFallback.fallbackParsed, true);
+  assert.equal(extFallback.hasBeginMarker, false);
+  assert.equal(extFallback.hasEndMarker, false);
+
+  // Wrong taskId or unclosed fence MUST still fail dossier_markers_missing
+  assert.equal(
+    extractDossierBlockFromText(validFiveSectionNoMarker, { expectedTaskLocalId: 'tsk-999' }).errorCode,
+    'dossier_markers_missing',
+  );
+  assert.equal(
+    extractDossierBlockFromText(`${validFiveSectionNoMarker}\n\`\`\`js\nunclosed fence`, {
+      expectedTaskLocalId: taskId,
+    }).errorCode,
+    'dossier_markers_missing',
+  );
+
+  // B. Seed a prior successful refresh, then verify markerless fallback -> pending_review & canceled preserves lastSuccessfulRefreshAt
+  const prevSuccessIso = '2026-12-01T10:00:00.000Z';
+  updateTaskLastDossierRefreshInDb(db, taskKey, {
+    status: 'applied',
+    appliedAt: prevSuccessIso,
+    finishedAt: prevSuccessIso,
+    lastSuccessfulRefreshAt: prevSuccessIso,
+  });
+
+  const started1 = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    coordinatorId: coordConv,
+    taskId,
+  });
+  assert.equal(started1.backgroundRefresh.status, 'running');
+  assert.ok(started1.backgroundRefresh.promptBytes > 0);
+  assert.equal(started1.backgroundRefresh.refreshProtocol, 'full_v1');
+  assert.equal(started1.backgroundRefresh.lastSuccessfulRefreshAt, prevSuccessIso);
+
+  const sideCid1 = started1.backgroundRefresh.conversationId;
+  const sideTid1 = started1.backgroundRefresh.threadId;
+  const tx1 = writeTranscriptLogs(appDataDir, sideCid1, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-10T01:00:00Z', content: 'refresh' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-10T01:00:05Z', content: validFiveSectionNoMarker, tool_calls: [] },
+  ]);
+  ls.conversations[sideCid1].state.runState = 'RUN_STATE_IDLE';
+
+  // While running, manageTaskTodos MUST NOT be blocked by dossier_refresh_running!
+  const whileRunningTodo = await manageTaskTodos({
+    action: 'insert',
+    workspacePath: repoDir,
+    coordinatorId: coordConv,
+    taskId,
+    text: 'Concurrent coordinator todo during running refresh',
+  });
+  assert.equal(whileRunningTodo.ok, true);
+  const diskWithConcurrentTodo = readFileSync(dossierPath, 'utf8');
+
+  const fin1 = await finalizeTaskDossierRefreshThread({
+    threadId: sideTid1,
+    transcriptPath: tx1,
+  });
+  assert.equal(fin1.backgroundRefresh.status, 'pending_review', 'Markerless fallback output must NEVER auto-apply over disk');
+  assert.equal(fin1.backgroundRefresh.fallbackParsed, true);
+  assert.equal(fin1.backgroundRefresh.hasBeginMarker, false);
+  assert.equal(fin1.backgroundRefresh.hasEndMarker, false);
+  assert.equal(fin1.backgroundRefresh.refreshProtocol, 'full_v1');
+  assert.ok(fin1.backgroundRefresh.promptBytes > 0);
+  assert.ok(fin1.backgroundRefresh.rawOutputBytes > 0);
+  assert.equal(fin1.backgroundRefresh.lastSuccessfulRefreshAt, prevSuccessIso, 'pending_review must NOT advance lastSuccessfulRefreshAt');
+  assert.equal(readFileSync(dossierPath, 'utf8'), diskWithConcurrentTodo, 'Fallback output must leave disk file untouched');
+
+  await executeTaskDossierAction({
+    action: 'dismiss_background_refresh',
+    workspacePath: repoDir,
+    coordinatorId: coordConv,
+    taskId,
+  });
+  const started2 = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    coordinatorId: coordConv,
+    taskId,
+  });
+  const finCanceled = await finalizeTaskDossierRefreshThread({
+    threadId: started2.backgroundRefresh.threadId,
+    canceled: true,
+  });
+  assert.equal(finCanceled.backgroundRefresh.status, 'canceled');
+  assert.equal(finCanceled.backgroundRefresh.lastSuccessfulRefreshAt, prevSuccessIso, 'canceled refresh must NOT advance lastSuccessfulRefreshAt');
+
+  // C. Timing Avoidance Guards A, B, C via createTaskService
+  const w1 = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordConv,
+    title: 'Substantive Feature Work',
+    taskPrompt: 'Implement module',
+    createWorktree: true,
+    taskId,
+  });
+  const finishTimeMs = Date.now() - 300_000;
+  const finishIso = new Date(finishTimeMs).toISOString();
+  updateThreadFieldsOptimistic(
+    db,
+    w1.threadId,
+    {
+      archived: true,
+      lastCompletedAt: finishIso,
+      archivedAt: finishIso,
+      updatedAt: finishIso,
+      toolStepCount: 3,
+      lastSummary: 'Completed module',
+    },
+    { nowIso: finishIso },
+  );
+
+  // Place manual write & cooldown timestamps well outside 120s quiet window and cooldown window,
+  // with failed refresh AFTER w1 to prove failed finishedAt does not mask w1 delta
+  db.prepare(
+    `UPDATE tasks SET extra_json = json_set(extra_json, '$.lastDossierAutoTriggerAt', ?, '$.lastManualOrCoordWriteAt', ?, '$.lastCoordinatorSyncedAt', ?) WHERE task_key = ?`,
+  ).run(
+    new Date(finishTimeMs - 360_000).toISOString(),
+    new Date(finishTimeMs - 360_000).toISOString(),
+    new Date(finishTimeMs - 360_000).toISOString(),
+    taskKey,
+  );
+  updateTaskLastDossierRefreshInDb(db, taskKey, {
+    status: 'failed',
+    startedAt: new Date(finishTimeMs - 360_000).toISOString(),
+    finishedAt: new Date(finishTimeMs + 60_000).toISOString(),
+    lastSuccessfulRefreshAt: prevSuccessIso,
+  });
+
+  let coordRunningFlag = true;
+  let dispatchAttempts = 0;
+  const svcWithGuards = createTaskService({
+    loadRegistry: () => loadRegistry({ bypassCache: true }),
+    mutateRegistry: () => {},
+    resolveProjectScope: async () => ({ scopeKey, baseDir: repoDir, projectId: '' }),
+    resolveScopedThreadTarget: async () => null,
+    assertNotRetiredCoordinator: () => {},
+    decorateThreadRecord: (r) => r,
+    toCompactThreadRecord: (r) => r,
+    getThreadDisplayId: (r) => r?.localId || r?.threadId || '',
+    hasPendingCleanupWorktree: () => false,
+    parseAndValidateRawScopeInputs: (p) => ({
+      rawWsPath: p.workspacePath || '',
+      rawWsKey: '',
+      rawCoordId: p.coordinatorId || '',
+      rawConvId: '',
+      rawProjId: '',
+    }),
+    finalizeAuthorizedCoordinatorScope: async () => ({ registeredCoordId: coordConv }),
+    assertValidConversationIdFormat: () => {},
+    lookupCoordinatorForScope: () => ({
+      key: scopeKey,
+      conversationId: coordConv,
+      repoRoot: repoDir,
+      workspacePath: repoDir,
+    }),
+    inferScopeKeyFromRegistry: () => scopeKey,
+    archiveThread: async () => ({}),
+    inspectThreadRunningState: async () => ({}),
+    dispatchThread: async () => {
+      dispatchAttempts += 1;
+      return {
+        threadId: `pt-mock-side-${dispatchAttempts}`,
+        conversationId: `conv-mock-side-${dispatchAttempts}`,
+        localId: 'thr-mock',
+      };
+    },
+    probeCoordinatorLiveState: async () => {
+      if (coordRunningFlag === 'throw') throw new Error('LS offline');
+      return { isRunning: coordRunningFlag };
+    },
+    getEffectiveDossierAutoRefreshSettings: () => ({
+      mode: 'milestone',
+      cooldownMs: 60_000,
+      requireReview: false,
+    }),
+    resolveAppLocale: () => 'zh-CN',
+    useSqliteDirect: true,
+  });
+
+  // Guard A: coordinator_running -> skips cleanly!
+  const resGuardA = await svcWithGuards.maybeScheduleAutoDossierRefresh({
+    scopeKey,
+    taskKey,
+    reason: 'thread_completed',
+    thread: queryThreadById(db, w1.threadId),
+    nowMs: Date.now(),
+  });
+  assert.equal(resGuardA.scheduled, false);
+  assert.equal(resGuardA.reason, 'coordinator_running');
+  assert.equal(dispatchAttempts, 0);
+
+  // Guard B: 120s recent_manual_write quiet window after coordinator write!
+  coordRunningFlag = false;
+  db.prepare(
+    `UPDATE tasks SET extra_json = json_set(extra_json, '$.lastManualOrCoordWriteAt', ?) WHERE task_key = ?`,
+  ).run(new Date(Date.now() - 10_000).toISOString(), taskKey);
+  const resGuardB = await svcWithGuards.maybeScheduleAutoDossierRefresh({
+    scopeKey,
+    taskKey,
+    reason: 'thread_archived',
+    worktreeRemoved: true,
+    thread: queryThreadById(db, w1.threadId),
+    nowMs: Date.now(),
+  });
+  assert.equal(resGuardB.scheduled, false);
+  assert.equal(resGuardB.reason, 'recent_manual_write');
+  assert.ok(resGuardB.retryAfterMs > 0);
+  assert.equal(dispatchAttempts, 0);
+
+  // Guard C: after 120s quiet window expires, if lastCoordinatorSyncedAt >= w1 finishedAt -> no_substantive_delta!
+  const afterQuietNowMs = Date.now() + 180_000;
+  db.prepare(
+    `UPDATE tasks SET extra_json = json_set(extra_json, '$.lastManualOrCoordWriteAt', ?, '$.lastCoordinatorSyncedAt', ?) WHERE task_key = ?`,
+  ).run(
+    new Date(finishTimeMs - 360_000).toISOString(),
+    new Date(finishTimeMs + 30_000).toISOString(),
+    taskKey,
+  );
+  const resGuardC = await svcWithGuards.maybeScheduleAutoDossierRefresh({
+    scopeKey,
+    taskKey,
+    reason: 'thread_completed',
+    thread: queryThreadById(db, w1.threadId),
+    nowMs: afterQuietNowMs,
+  });
+  assert.equal(resGuardC.scheduled, false);
+  assert.equal(resGuardC.reason, 'no_substantive_delta');
+  assert.equal(dispatchAttempts, 0);
+
+  // Probe Fail-Open & Failed Non-Advancement: probe throwing + failed refresh after w1 still lets w1 schedule cleanly!
+  coordRunningFlag = 'throw';
+  db.prepare(
+    `UPDATE tasks SET extra_json = json_set(extra_json, '$.lastCoordinatorSyncedAt', ?) WHERE task_key = ?`,
+  ).run(new Date(finishTimeMs - 360_000).toISOString(), taskKey);
+  const resFailOpen = await svcWithGuards.maybeScheduleAutoDossierRefresh({
+    scopeKey,
+    taskKey,
+    reason: 'thread_completed',
+    thread: queryThreadById(db, w1.threadId),
+    nowMs: afterQuietNowMs + 60_000,
+  });
+  assert.equal(
+    resFailOpen.scheduled,
+    true,
+    'Failed refresh must not advance watermark & probe error must fail-open',
+  );
+  assert.equal(dispatchAttempts, 1);
 
   assert.equal(existsSync(sentLogPath), false);
 });

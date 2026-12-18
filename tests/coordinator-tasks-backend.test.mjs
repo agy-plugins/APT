@@ -822,7 +822,7 @@ test('Issue #39 Stage 1: MCP manage_tasks (all 7 actions), fail-closed isolation
 
   // tools/list assertions
   const tools = byId.get(2).tools;
-  assert.equal(tools.length, 9, 'MCP server must expose 9 tools including manage_tasks');
+  assert.equal(tools.length, 10, 'MCP server must expose 10 tools including manage_tasks and manage_task_todos');
   const manageTasksTool = tools.find((x) => x.name === 'manage_tasks');
   assert.ok(manageTasksTool, 'manage_tasks must be registered in tools/list');
   assert.deepEqual(manageTasksTool.inputSchema.properties.action.enum, [
@@ -907,7 +907,7 @@ test('Issue #39 Stage 1: MCP manage_tasks (all 7 actions), fail-closed isolation
     if (rel === 'plugin.json') continue;
     writeFileSync(join(fakePluginRoot, rel), '// stub\n', 'utf8');
   }
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 56);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/remote/file-stream.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-external-sessions.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror-pullback.mjs'));
@@ -1197,7 +1197,7 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
   const injectedAll = (hookJson.injectSteps || []).map((s) => s.systemMessage?.systemMessage || '').join('\n');
   assert.match(injectedAll, /manage_tasks/);
   assert.match(injectedAll, /\[tsk-001\]/);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].directiveVersion, 25);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].directiveVersion, 26);
 
   // 9. Direct store exports: buildStateTasksPayload, listTasksForScope, executeTaskAction contracts
   const statePayload = buildStateTasksPayload(loadRegistry({ bypassCache: true }), keyA);

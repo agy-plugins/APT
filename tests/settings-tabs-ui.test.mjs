@@ -494,7 +494,7 @@ function createSettingsTabsDomHarness({
         defaultEffort: '',
       },
       dossierAutoRefresh: {
-        mode: 'milestone',
+        mode: 'complete_only',
         cooldownMin: 5,
         requireReview: false,
       },
@@ -566,11 +566,11 @@ function createSettingsTabsDomHarness({
         project: {},
       },
       dossierAutoRefresh: {
-        mode: 'milestone',
+        mode: 'complete_only',
         cooldownMin: 5,
         requireReview: false,
         hasProjectOverride: false,
-        global: { mode: 'milestone', cooldownMin: 5, requireReview: false },
+        global: { mode: 'complete_only', cooldownMin: 5, requireReview: false },
         project: {},
       },
     },

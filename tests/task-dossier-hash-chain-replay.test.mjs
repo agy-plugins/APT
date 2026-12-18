@@ -440,7 +440,7 @@ test('Static invariants (#79): schema v2, API rev 38, directive v25, strict LF, 
   const hookSrc = readFileSync(HOOK_HANDLER_PATH, 'utf8');
   assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*45\s*;/);
   assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*45\s*;/);
-  assert.match(hookSrc, /const\s+DIRECTIVE_VERSION\s*=\s*25\s*;/);
+  assert.match(hookSrc, /const\s+DIRECTIVE_VERSION\s*=\s*26\s*;/);
 
   for (const rel of [
     'lib/tasks.mjs',

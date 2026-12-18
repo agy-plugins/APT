@@ -2058,8 +2058,8 @@
       dossierAutoBadgeReload: 'Reload required',
       dossierAutoModeLabel: 'Background AI Mode',
       dossierAutoModeOptions: {
-        milestone: 'Milestone (Recommended)',
-        complete_only: 'Complete Only',
+        milestone: 'Milestone',
+        complete_only: 'Complete Only (Recommended)',
         off: 'Off',
       },
       dossierAutoModeShort: {
@@ -4756,8 +4756,8 @@
       dossierAutoBadgeReload: '需重载',
       dossierAutoModeLabel: '后台 AI 自动整理模式',
       dossierAutoModeOptions: {
-        milestone: '里程碑自动整理（推荐）',
-        complete_only: '仅完结时整理',
+        milestone: '里程碑自动整理',
+        complete_only: '仅完结时整理（推荐）',
         off: '关闭',
       },
       dossierAutoModeShort: {
@@ -7426,8 +7426,8 @@
       dossierAutoBadgeReload: '需重新載入',
       dossierAutoModeLabel: '背景 AI 自動整理模式',
       dossierAutoModeOptions: {
-        milestone: '里程碑自動整理（推薦）',
-        complete_only: '僅完結時整理',
+        milestone: '里程碑自動整理',
+        complete_only: '僅完結時整理（推薦）',
         off: '關閉',
       },
       dossierAutoModeShort: {
@@ -79566,7 +79566,7 @@
 
   // ---------- Task Dossier Auto-Update Settings Card (#58) ----------
   const DOSSIER_AUTO_DEFAULT_VALS = Object.freeze({
-    mode: 'milestone',
+    mode: 'complete_only',
     cooldownMin: 5,
     cooldownMs: 300_000,
     requireReview: false,

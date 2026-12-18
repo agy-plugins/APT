@@ -850,7 +850,7 @@ test('Issue #80 Anti-OID-cache-poisoning and live follow-up revocation via dispa
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] Revoke Test',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -1014,7 +1014,7 @@ test('Issue #80 Sidecar HTTP E2E: /api/settings, /api/settings_save, /api/claude
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] HTTP 80',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -1496,7 +1496,7 @@ test('Phase 2 P3-7 & P3-8: failure telemetry completeness, lightweight thread me
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] P3 Meta',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 

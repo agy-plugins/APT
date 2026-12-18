@@ -283,7 +283,7 @@ test('1. Static hygiene: rev 45, 55 capabilities (remote_access_client_diagnosti
   assert.equal(capItems.length, 55);
   assert.equal(capItems[capItems.length - 1], "'remote_access_client_diagnostics'");
 
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 56);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/remote/client-diagnostics.mjs'), true);
   assert.equal(isSensitiveSegment('apt-remote'), true);
   assert.equal(SENSITIVE_META_KEYS.size, 29);

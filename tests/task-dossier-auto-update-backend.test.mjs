@@ -706,7 +706,7 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   // 1. Default global settings
   const initSettings = loadSettings();
   assert.deepEqual(initSettings.dossierAutoRefresh, {
-    mode: 'milestone',
+    mode: 'complete_only',
     cooldownMs: 300_000,
     requireReview: false,
   });
@@ -811,7 +811,7 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
 
   saveSettings({ scope: 'global', section: 'dossier_auto_refresh', reset: true });
   assert.deepEqual(loadSettings().dossierAutoRefresh, {
-    mode: 'milestone',
+    mode: 'complete_only',
     cooldownMs: 300_000,
     requireReview: false,
   });
@@ -867,10 +867,10 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   assert.equal(effDirect.dossierAutoRefresh.mode, 'milestone');
   assert.equal(effDirect.dossierAutoRefresh.cooldownMs, 180_000);
 
-  // Global section='all' reset restores default milestone/300_000
+  // Global section='all' reset restores default complete_only/300_000
   await saveSettingsWithFastResponse({ scope: 'global', section: 'all', reset: true });
   assert.deepEqual(loadSettings().dossierAutoRefresh, {
-    mode: 'milestone',
+    mode: 'complete_only',
     cooldownMs: 300_000,
     requireReview: false,
   });
@@ -917,6 +917,7 @@ test('Layer 2 scheduler: milestone vs complete_only vs off, trivial readonly ski
   assert.equal(existsSync(join(repoDir, '.agents', 'tasks', `${tUninitialized.task.localId}.md`)), false);
 
   // Task 2: initialize dossier + test 'milestone' mode
+  saveSettings({ scope: 'global', dossierAutoRefresh: { mode: 'milestone' } });
   const tMain = await manageTasks({
     action: 'create',
     workspacePath: repoDir,
@@ -1182,6 +1183,7 @@ test('Layer 2 project concurrency cap = 1, #57 conflict protection (no overwrite
 
   const coordId = 'conv-coord-conc-01';
   await initCoordinator({ workspacePath: repoDir, conversationId: coordId, title: '主控并发测试' });
+  saveSettings({ scope: 'global', dossierAutoRefresh: { mode: 'milestone' } });
   const scopeKey = normalizeKey(repoDir);
   const db = openStoreDb();
 
@@ -1357,6 +1359,7 @@ test('Layer 2 slow-probe TTL lock-loss aborts stale caller before duplicate auto
 
   const coordId = 'conv-coord-lock-loss-01';
   await initCoordinator({ workspacePath: repoDir, conversationId: coordId, title: '主控锁续租测试' });
+  saveSettings({ scope: 'global', dossierAutoRefresh: { mode: 'milestone' } });
   const scopeKey = normalizeKey(repoDir);
   const db = openStoreDb();
 
@@ -1471,6 +1474,7 @@ test('Atomic single-TX lock claim aborts when second SQLite connection claims si
 
   const coordId = 'conv-coord-xproc-01';
   await initCoordinator({ workspacePath: repoDir, conversationId: coordId, title: '跨连接原子锁测试' });
+  saveSettings({ scope: 'global', dossierAutoRefresh: { mode: 'milestone' } });
   const scopeKey = normalizeKey(repoDir);
   const db = openStoreDb();
 

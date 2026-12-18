@@ -650,7 +650,7 @@ test('Static UI hygiene: rev 40, 50 caps, 41 drift files, symmetric I18N keys (2
   assert.ok(capItems.includes("'task_todos_workbench'"));
   assert.equal(capItems[capItems.length - 1], "'remote_access_client_diagnostics'");
 
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 56);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/fallback.mjs'));
 
   // Trilingual I18N symmetry & 22 new fallback keys

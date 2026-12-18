@@ -1447,10 +1447,10 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
     const badgeEl = doc.getElementById('dossier-auto-status-badge');
 
     // 1. Legacy payload missing dossierAutoRefresh + missing task_dossier_background_refresh capability:
-    // graceful defaults ('milestone', 5) + unsupported hint visible + buttons disabled
+    // graceful defaults ('complete_only', 5) + unsupported hint visible + buttons disabled
     api.openSettingsScreen();
     await flushMicrotasks(6);
-    assert.equal(modeEl.value, 'milestone');
+    assert.equal(modeEl.value, 'complete_only');
     assert.equal(cooldownEl.value, '5');
     assert.equal(unsupEl.hidden, false);
     assert.equal(saveBtn.disabled, true);
@@ -1541,20 +1541,20 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
     });
     assert.equal(cooldownEl.value, '1');
 
-    // Global reset restores defaults ('milestone', 5 min) without touching sibling global/project settings
+    // Global reset restores defaults ('complete_only', 5 min) without touching sibling global/project settings
     resetBtn.click();
     await flushMicrotasks(6);
     assert.equal(toastEl.textContent, api.I18N.en.dossierAutoResetToast);
-    assert.equal(modeEl.value, 'milestone');
+    assert.equal(modeEl.value, 'complete_only');
     assert.equal(cooldownEl.value, '5');
     assert.deepEqual(loadSettings().dossierAutoRefresh, {
-      mode: 'milestone',
+      mode: 'complete_only',
       cooldownMs: 300_000,
       requireReview: false,
     });
 
-    // Save global 'complete_only' 12 min before testing Project scope inherit
-    modeEl.value = 'complete_only';
+    // Save global 'milestone' 12 min before testing Project scope inherit
+    modeEl.value = 'milestone';
     modeEl.dispatchEvent({ type: 'change', bubbles: true });
     cooldownEl.value = '12';
     cooldownEl.dispatchEvent({ type: 'input', bubbles: true });

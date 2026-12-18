@@ -1782,7 +1782,7 @@ test('tsk-083 Phase 1A: DEFAULT_DRIFT_WATCH_FILES includes all lib/remote/*.mjs 
     'lib/remote/file-stream.mjs',
     'lib/remote/client-diagnostics.mjs',
   ];
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 56);
   for (const rel of remoteModules) {
     assert.equal(
       DEFAULT_DRIFT_WATCH_FILES.includes(rel),

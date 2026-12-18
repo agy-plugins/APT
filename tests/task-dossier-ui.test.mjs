@@ -12,6 +12,7 @@ const CSS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'theme.css');
 const HTML_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'index.html');
 const MAIN_MJS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'main.mjs');
 const TASKS_MJS_PATH = join(WORKTREE_ROOT, 'lib', 'tasks.mjs');
+const TASK_TODOS_MJS_PATH = join(WORKTREE_ROOT, 'lib', 'task-todos.mjs');
 
 function readLf(filePath) {
   return readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
@@ -2125,10 +2126,14 @@ test('Group 3 (#49): Docs inline attach/detach contracts, error focus preservati
 
 test('Group 4 (#54 View D): pinned todos render, bottom deduplication, roadmap-next backtick fix, inline code/strike guard, and alias parity', async () => {
   const app = readLf(APP_JS_PATH);
-  const tasksSrc = readLf(TASKS_MJS_PATH);
+  const taskTodosSrc = readLf(TASK_TODOS_MJS_PATH);
 
   // 1. Static parity check between backend DOSSIER_SECTION_DEFS.todos.aliases and frontend DOSSIER_TODOS_HEADING_ALIASES
-  const backendDefsBlock = sliceBetween(tasksSrc, 'const DOSSIER_SECTION_DEFS = {', '\nconst DOSSIER_SECTION_ORDER');
+  const backendDefsBlock = sliceBetween(
+    taskTodosSrc,
+    'export const DOSSIER_SECTION_DEFS = {',
+    '\nconst CONTROL_CHAR_RE',
+  ).replace(/^export\s+/, '');
   const frontendAliasBlock = sliceBetween(app, 'const DOSSIER_TODOS_HEADING_ALIASES = new Set([', ']);');
   const backendCtx = {};
   const frontendCtx = { Set };

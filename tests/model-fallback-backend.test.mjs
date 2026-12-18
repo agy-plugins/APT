@@ -387,7 +387,7 @@ function makeFakeClaudeDeps({
 
 test('Static invariants: version-drift watches lib/fallback.mjs & lib/remote/*.mjs (46 files), zero U+00B7, zero schema bump', () => {
   assert.equal(CURRENT_SCHEMA_VERSION, 2);
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 55);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 56);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/fallback.mjs'));
   const fbSrc = readFileSync(join(REPO_ROOT, 'lib', 'fallback.mjs'), 'utf8');
   assert.equal(fbSrc.includes('\u00b7'), false);
@@ -680,7 +680,7 @@ test('Phase 1 fallback: precheck before createGitWorktree, single worktree reuse
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] P1Test',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -936,7 +936,7 @@ test('Phase 2 async first-turn fast-fail fallback, in-place reuse, unique comple
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] P2Test',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -1262,7 +1262,7 @@ test('Phase 2 Antigravity transcript error via syncThreads & Sidecar HTTP GET 40
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] AgyP2',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -1411,7 +1411,7 @@ test('R1 regressions: stale engine cleanup & bucket (P0-1), 3-hop same-engine (P
     defaultBranch: 'dev',
     title: '[Coordinator] R1A',
     model: 'MODEL_PRO',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -1687,7 +1687,7 @@ test('R1 regressions: stale_after_dispatch orphan cleanup (P1-1), AGY exhaust pr
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] R1B',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -2056,7 +2056,7 @@ test('R2 P1 regressions: exhaust CAS strictness (P1-1), dead-PID & heartbeat & S
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] R2P1',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -2496,7 +2496,7 @@ test('R2 P1/P2 regressions: security tier strictness (P1-4), Claude->Codex->Clau
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] R2P2',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
@@ -3275,7 +3275,7 @@ test('Stop hook no_plan race guard: imports queryThreadById without ReferenceErr
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] Stop NoPlan Guard',
-    directiveVersion: 25,
+    directiveVersion: 26,
   };
   saveRegistry(reg);
 
