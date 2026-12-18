@@ -35,6 +35,7 @@ import {
   saveSettings,
 } from '../lib/store.mjs';
 import {
+  buildDossierReviewSummary,
   applyDossierDeltaToMarkdown,
   buildDossierRefreshPrompt,
   computeDossierContentSha256,
@@ -48,11 +49,14 @@ import {
   healTaskLastDossierRefreshFromArchivedThread,
   isTaskDossierEmptyOrTemplate,
   MAX_DOSSIER_REFRESH_PROMPT_BYTES,
+  normalizeDossierWriteLedger,
   normalizeKey,
+  normalizeOptionalDossierRefreshMode,
   resolveTaskDossierDraftPath,
   scanTaskDossierTodos,
   truncateUtf8ToBytes,
 } from '../lib/tasks.mjs';
+import { createRemoteGateway } from '../lib/remote/gateway.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -1180,4 +1184,679 @@ test('Phase 2.4: true conflicts, ABA #occurrence drift interception, external_ma
   const finalDiskMd = readFileSync(dossierPath, 'utf8');
   assert.ok(finalDiskMd.includes('- [x] Parent 2'));
   assert.ok(finalDiskMd.includes('- [x] Standalone Todo A'));
+});
+
+test('Phase 2 R1 fixes [P0-1][P0-2]: single update(+moveTo) ABA subtree ledger + 256 cap & todosTouchedOverflow fail-closed barrier', async (t) => {
+  const env = createTempEnv(t, 'pt-delta-r1-p0-');
+  const repoDir = join(env.tempRoot, 'repo-r1-p0');
+  initGitRepo(repoDir);
+
+  const ls = await startMockLs(t);
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-r1-p0';
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(
+    env.tempRoot,
+    join(env.tempRoot, 'agentapi.log'),
+  );
+
+  const coordId = 'conv-coord-r1-p0';
+  ls.conversations[coordId] = { id: coordId, state: { runState: 'RUN_STATE_IDLE' } };
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordId, title: '主控 R1 P0' });
+  saveSettings({ scope: 'global', dossierAutoRefresh: { mode: 'off', requireReview: false } });
+
+  const db = openStoreDb();
+  const created = await manageTasks({
+    action: 'create',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'R1 P0 单条 update moveTo ABA 与 256 上限验证',
+  });
+  const taskId = created.task.localId;
+  const taskKey = created.task.taskKey;
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId });
+  const dossierPath = join(repoDir, '.agents', 'tasks', `${taskId}.md`);
+
+  // Seed Container + Parent A (with Shared nested) + Parent B (with Shared nested) -> #0 and #1 share 16-char hashX
+  const insTop = await manageTaskTodos({
+    action: 'insert',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+    items: [{ text: 'Target Container' }, { text: 'Parent A' }, { text: 'Parent B' }],
+  });
+  const containerId = insTop.inserted[0].todoId;
+  const parentAId = insTop.inserted[1].todoId;
+  const parentBId = insTop.inserted[2].todoId;
+
+  const insChildA = await manageTaskTodos({
+    action: 'insert',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+    parentTodoId: parentAId,
+    text: 'Shared nested task',
+  });
+  const insChildB = await manageTaskTodos({
+    action: 'insert',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+    parentTodoId: parentBId,
+    text: 'Shared nested task',
+  });
+  const childAId = insChildA.inserted[0].todoId;
+  const childBId = insChildB.inserted[0].todoId;
+  assert.ok(childAId.endsWith('#0'));
+  assert.ok(childBId.endsWith('#1'));
+  assert.equal(childAId.split('#')[0], childBId.split('#')[0]);
+
+  // 1. [P0-1] Start bg refresh, then single `manage_task_todos(action="update")` with checked + text + moveTo(parentTodoId: container)
+  // Parent A's child gets re-indented from 2 to 4 spaces (changing its lineHash), causing Parent B's child to shift from hashX#1 to hashX#0!
+  const bgMove = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+  });
+  await manageTaskTodos({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+    todoId: parentAId,
+    checked: true,
+    text: 'Parent A Moved',
+    moveTo: { parentTodoId: containerId },
+  });
+
+  const mdAfterMove = readFileSync(dossierPath, 'utf8');
+  const postMoveTodos = scanTaskDossierTodos(mdAfterMove).todos;
+  const movedChild = postMoveTodos.find((td) => td.parentTodoId && td.indentWidth === 4);
+  const shiftedBChild = postMoveTodos.find((td) => td.indentWidth === 2 && td.text === 'Shared nested task');
+  assert.ok(movedChild, 'Parent A child must be re-indented under Target Container');
+  assert.equal(shiftedBChild.todoId, childAId, 'Parent B child occurrence shifted from #1 to #0');
+
+  const taskAfterMove = queryTasksByKeys(db, [taskKey])[taskKey];
+  const moveLedger = taskAfterMove.dossierWriteLedger.at(-1);
+  assert.ok(moveLedger.touchedTodoIds.includes(parentAId), 'preTodoIds must include Parent A');
+  assert.ok(moveLedger.touchedTodoIds.includes(childAId), 'preTodoIds must include nested childA hashX#0');
+  assert.ok(moveLedger.touchedTodoIds.includes(movedChild.todoId), 'postTodoIds must include re-indented child');
+
+  // Background Delta targets old childB (hashX#1) OR shifted hashX#0 -> MUST conflict (`todo_overlap`)
+  writeTranscriptLogs(env.appDataDir, bgMove.backgroundRefresh.conversationId, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-18T04:00:00Z', content: 'p' },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-18T04:00:10Z',
+      content: wrapDeltaJson({
+        version: 1,
+        summary: 'Background targets old #0/moved child after moveTo',
+        todoOps: [{ op: 'update', todoId: childAId, checked: true }],
+      }),
+      tool_calls: [],
+    },
+  ]);
+  ls.conversations[bgMove.backgroundRefresh.conversationId].state.runState = 'RUN_STATE_IDLE';
+  const finMove = await finalizeTaskDossierRefreshThread({
+    threadId: bgMove.backgroundRefresh.threadId,
+  });
+  assert.equal(finMove.status, 'conflict');
+  assert.equal(finMove.backgroundRefresh.conflictDetail?.kind, 'todo_overlap');
+  assert.equal(readFileSync(dossierPath, 'utf8'), mdAfterMove, 'Parent B child MUST stay unchecked');
+  await executeTaskDossierAction({
+    action: 'dismiss_background_refresh',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+  });
+
+  // 2. [P0-2] 30-op batch (60 pre+post todoIds > old 50 cap) preserves all 60 IDs; >256 triggers todosTouchedOverflow: true
+  const extraTodos = await manageTaskTodos({
+    action: 'insert',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+    items: Array.from({ length: 32 }, (_, idx) => ({ text: `Batch Item ${idx + 1}` })),
+  });
+  const bgBatch = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+  });
+  await manageTaskTodos({
+    action: 'batch',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+    ops: extraTodos.inserted.slice(0, 30).map((td) => ({
+      op: 'update',
+      todoId: td.todoId,
+      checked: true,
+    })),
+  });
+  const taskAfterBatch = queryTasksByKeys(db, [taskKey])[taskKey];
+  const batchLedger = taskAfterBatch.dossierWriteLedger.at(-1);
+  assert.equal(batchLedger.touchedTodoIds.length, 60, 'All 60 pre+post todoIds from 30-op batch must survive (256 cap)');
+  assert.equal(batchLedger.todosTouchedOverflow, undefined);
+
+  // Item #32 (untouched in 30-op batch) merges with 0 conflict, while item #30 (IDs 59/60 > old 50 cap!) triggers conflict
+  const deltaAttempt32 = applyDossierDeltaToMarkdown({
+    currentContent: readFileSync(dossierPath, 'utf8'),
+    delta: {
+      version: 1,
+      summary: 'Update untouched #32',
+      timelinePrepend: [],
+      todoOps: [{ op: 'update', todoId: extraTodos.inserted[31].todoId, checked: true }],
+      sectionUpdates: {},
+      docsAdd: [],
+    },
+    chainEval: { kind: 'blocked', conflictSource: 'todo_edit', chainEntries: [batchLedger] },
+  });
+  assert.equal(deltaAttempt32.ok, true);
+  assert.equal(deltaAttempt32.conflict, false);
+
+  const deltaAttempt30 = applyDossierDeltaToMarkdown({
+    currentContent: readFileSync(dossierPath, 'utf8'),
+    delta: {
+      version: 1,
+      summary: 'Update touched #30 (ID #59/#60)',
+      timelinePrepend: [],
+      todoOps: [{ op: 'update', todoId: extraTodos.inserted[29].todoId, checked: true }],
+      sectionUpdates: {},
+      docsAdd: [],
+    },
+    chainEval: { kind: 'blocked', conflictSource: 'todo_edit', chainEntries: [batchLedger] },
+  });
+  assert.equal(deltaAttempt30.ok, false);
+  assert.equal(deltaAttempt30.conflictDetail?.kind, 'todo_overlap');
+
+  // Verify >256 IDs sets todosTouchedOverflow: true and Fail-Closed blocks unrelated todo #32
+  const bigIds = Array.from({ length: 260 }, (_, idx) => `${String(idx).padStart(16, 'a')}#0`);
+  const normOverflowLedger = normalizeDossierWriteLedger([
+    {
+      seq: 1,
+      beforeHash: '0'.repeat(64),
+      afterHash: '1'.repeat(64),
+      kind: 'todo_crud',
+      ts: '2026-12-18T04:10:00Z',
+      touchedSections: ['todos'],
+      touchedTodoIds: bigIds,
+    },
+  ]);
+  assert.equal(normOverflowLedger[0].touchedTodoIds.length, 256);
+  assert.equal(normOverflowLedger[0].todosTouchedOverflow, true);
+
+  const overflowBlocked = applyDossierDeltaToMarkdown({
+    currentContent: readFileSync(dossierPath, 'utf8'),
+    delta: {
+      version: 1,
+      summary: 'Blocked by overflow fence',
+      timelinePrepend: [],
+      todoOps: [{ op: 'update', todoId: extraTodos.inserted[31].todoId, checked: true }],
+      sectionUpdates: {},
+      docsAdd: [],
+    },
+    chainEval: { kind: 'blocked', conflictSource: 'todo_edit', chainEntries: normOverflowLedger },
+  });
+  assert.equal(overflowBlocked.ok, false);
+  assert.equal(overflowBlocked.conflictDetail?.kind, 'todo_overlap');
+
+  await finalizeTaskDossierRefreshThread({
+    threadId: bgBatch.backgroundRefresh.threadId,
+    canceled: true,
+  });
+});
+
+test('Phase 2 R1/R2 fixes [P1-1..P1-3][P2-1..P2-4]: 250KB/500-todo/300-timeline stress, linear summary, strict #occ, implicit detach & dedup boundaries', async () => {
+  // 1. [P1-1] 250KB / 500 todos / 300 timeline lines in delta mode + skeleton top-15 timeline check
+  const tlNewestFirst = Array.from(
+    { length: 300 },
+    (_, i) => `- [2026-12-${i < 15 ? '18' : '01'}] Timeline line #${i + 1} ${i === 0 ? 'TOP_LATEST_ENTRY' : i === 299 ? 'BOTTOM_OLDEST_ENTRY' : 'details '.repeat(95)}`,
+  ).join('\n');
+  const fiveHundredTodos = Array.from(
+    { length: 500 },
+    (_, i) => `${'  '.repeat(i % 3)}- [${i % 4 === 0 ? 'x' : ' '}] 预算压测待办第 ${i + 1} 项详细说明文本`,
+  ).join('\n');
+  const doc250Kb = [
+    '# [tsk-093] 250KB 500待办 300时间线压测',
+    '',
+    '## 背景与目标',
+    '核心背景说明 KEEP_BACKGROUND_EXCERPT ' + '背景细节 '.repeat(80),
+    '',
+    '## 解决方案',
+    '核心方案说明 KEEP_SOLUTION_EXCERPT ' + '架构细节 '.repeat(80),
+    '',
+    '## 处理经过（时间线）',
+    tlNewestFirst,
+    '',
+    '## 当前待办与路线图',
+    fiveHundredTodos,
+    '',
+    '## 关联文档与链接',
+    '- **Spec**: `docs/SPEC.md`',
+    '',
+  ].join('\n');
+  assert.ok(Buffer.byteLength(doc250Kb, 'utf8') > 200 * 1024);
+  const scanned500 = scanTaskDossierTodos(doc250Kb).todos;
+  assert.equal(scanned500.length, 500);
+
+  const delta500Prompt = buildDossierRefreshPrompt({
+    task: { taskKey: 't_500', localId: 'tsk-093', title: '250KB压测' },
+    dossierContent: doc250Kb,
+    briefPath: '.agents/tasks/tsk-093.md',
+    linkedThreads: [],
+    locale: 'zh-CN',
+    refreshMode: 'delta',
+  });
+  assert.ok(Buffer.byteLength(delta500Prompt, 'utf8') <= MAX_DOSSIER_REFRESH_PROMPT_BYTES);
+  assert.equal(delta500Prompt.includes('\uFFFD'), false);
+  assert.equal(hasBalancedMarkdownFences(delta500Prompt), true);
+  let survivingTodoIds = 0;
+  for (const td of scanned500) {
+    if (delta500Prompt.includes(td.todoId)) survivingTodoIds += 1;
+  }
+  assert.equal(survivingTodoIds, 500, '500/500 todoIds must survive in Delta prompt');
+  assert.ok(delta500Prompt.includes('KEEP_BACKGROUND_EXCERPT'), 'Background excerpt must NOT be starved');
+  assert.ok(delta500Prompt.includes('KEEP_SOLUTION_EXCERPT'), 'Solution excerpt must NOT be starved');
+  assert.ok(delta500Prompt.includes('TOP_LATEST_ENTRY'), 'Timeline must keep top latest lines');
+  assert.ok(delta500Prompt.includes('Timeline line #15'), 'Timeline must keep top 15 latest lines');
+  assert.equal(delta500Prompt.includes('BOTTOM_OLDEST_ENTRY'), false, 'Timeline must NOT keep oldest tail');
+
+  // Extreme 1200 todos prioritizes unchecked while keeping narrative non-empty
+  const twelveHundredTodos = Array.from(
+    { length: 1200 },
+    (_, i) => `- [${i < 600 ? 'x' : ' '}] Extreme todo item #${i + 1}`,
+  ).join('\n');
+  const extremePrompt = buildDossierRefreshPrompt({
+    task: { taskKey: 't_1200', localId: 'tsk-093', title: 'Extreme 1200 todos' },
+    dossierContent: `# [tsk-093] Extreme\n\n## 背景与目标\nKEEP_EXTREME_BG\n\n## 解决方案\nKEEP_EXTREME_SOL\n\n## 处理经过（时间线）\n- [2026-12-18] TOP_LINE\n\n## 当前待办与路线图\n${twelveHundredTodos}\n\n## 关联文档与链接\n- _暂无_\n`,
+    locale: 'en',
+    refreshMode: 'delta',
+  });
+  assert.ok(Buffer.byteLength(extremePrompt, 'utf8') <= MAX_DOSSIER_REFRESH_PROMPT_BYTES);
+  assert.ok(extremePrompt.includes('KEEP_EXTREME_BG'));
+  assert.ok(extremePrompt.includes('KEEP_EXTREME_SOL'));
+  assert.ok(extremePrompt.includes('Extreme todo item #601'), 'Unchecked items must be prioritized over checked');
+
+  // Full skeleton mode must also pick top 15 latest timeline lines
+  const full500Prompt = buildDossierRefreshPrompt({
+    task: { taskKey: 't_full', localId: 'tsk-093', title: 'Full skeleton timeline check' },
+    dossierContent: doc250Kb,
+    locale: 'en',
+    refreshMode: 'full',
+  });
+  assert.ok(full500Prompt.includes('TOP_LATEST_ENTRY'));
+  assert.equal(full500Prompt.includes('BOTTOM_OLDEST_ENTRY'), false);
+
+  // 2. [P1-2] Linear summary scan on 5000 unclosed BEGIN markers (< 50ms)
+  const unclosedRaw = `${DOSSIER_BEGIN_MARKER.repeat(5000)}${'x'.repeat(20_000)}\nSummary ok line`;
+  const tStart = performance.now();
+  const revSum = buildDossierReviewSummary(unclosedRaw, '', 'fallback');
+  const elapsedMs = performance.now() - tStart;
+  assert.ok(elapsedMs < 150, `Linear marker scan took ${elapsedMs}ms`);
+  assert.equal(typeof revSum, 'string');
+
+  // 3. [P2-1] validateDeltaStrictTodoId requires #<occurrence>
+  const bareHashOut = extractDossierRefreshOutput(
+    wrapDeltaJson({
+      version: 1,
+      todoOps: [{ op: 'update', todoId: '0123456789abcdef', checked: true }],
+    }),
+    { expectedMode: 'delta' },
+  );
+  assert.equal(bareHashOut.ok, false);
+  assert.equal(bareHashOut.errorCode, 'invalid_dossier_delta');
+
+  // 4. [P1-3][P2-2][P2-3] Multi-timeline prepend order + multi-docsAdd + implicit task doc_detached + dedup boundaries
+  const baseMdForP2 = [
+    '# [tsk-093] Boundary Check',
+    '',
+    '## 背景与目标',
+    'Example snippet:\n- [ ] Background checkbox example',
+    '',
+    '## 解决方案',
+    'Keep solution intact.',
+    '',
+    '## 处理经过（时间线）',
+    '- [2026-12-17] Old entry',
+    '',
+    '## 当前待办与路线图',
+    '- [ ] Parent 1',
+    '  - [ ] Shared sub',
+    '- [ ] Parent 2',
+    '- [ ] Replaceable step',
+    '',
+    '## 关联文档与链接',
+    '- **Active**: `docs/ACTIVE.md`',
+    '',
+  ].join('\n');
+  const baseTodos = scanTaskDossierTodos(baseMdForP2).todos;
+  const p2Id = baseTodos.find((td) => td.text === 'Parent 2').todoId;
+  const p1Id = baseTodos.find((td) => td.text === 'Parent 1').todoId;
+  const replId = baseTodos.find((td) => td.text === 'Replaceable step').todoId;
+
+  const taskWithDetachLedger = {
+    taskKey: 't_p2',
+    localId: 'tsk-093',
+    title: 'Boundary Check',
+    docs: [{ kind: 'doc', label: 'Active', target: 'docs/ACTIVE.md' }],
+    dossierWriteLedger: [
+      {
+        seq: 1,
+        beforeHash: 'a'.repeat(64),
+        afterHash: 'a'.repeat(64),
+        kind: 'doc_detached',
+        docTarget: 'docs/DETACHED.md',
+        ts: '2026-12-18T00:00:00Z',
+      },
+      {
+        seq: 2,
+        beforeHash: 'a'.repeat(64),
+        afterHash: 'b'.repeat(64),
+        kind: 'doc_detached',
+        docTarget: 'docs/ACTIVE.md',
+        ts: '2026-12-18T00:01:00Z',
+      },
+    ],
+  };
+
+  const mergedBoundary = applyDossierDeltaToMarkdown({
+    currentContent: baseMdForP2,
+    task: taskWithDetachLedger,
+    nowIso: '2026-12-18T05:00:00Z',
+    delta: {
+      version: 1,
+      summary: 'Test timeline batch, doc detach, and dedup boundaries',
+      timelinePrepend: ['- [2026-12-18] Newest timeline #1', '- [2026-12-18] Newest timeline #2'],
+      todoOps: [
+        { op: 'insert', text: 'Background checkbox example' },
+        { op: 'delete', todoId: replId },
+        { op: 'insert', text: 'Replaceable step', checked: true },
+        { op: 'insert', parentTodoId: p1Id, text: 'Shared sub' },
+        { op: 'insert', parentTodoId: p2Id, text: 'Shared sub' },
+      ],
+      sectionUpdates: {},
+      docsAdd: [
+        { kind: 'doc', label: 'Detached', target: 'docs/DETACHED.md' },
+        { kind: 'doc', label: 'New One', target: 'docs/NEW_1.md' },
+        { kind: 'doc', label: 'New Two', target: 'docs/NEW_2.md' },
+      ],
+    },
+  });
+  assert.equal(mergedBoundary.ok, true);
+  const outMd = mergedBoundary.content;
+  const tlIdx1 = outMd.indexOf('Newest timeline #1');
+  const tlIdx2 = outMd.indexOf('Newest timeline #2');
+  const tlOld = outMd.indexOf('Old entry');
+  assert.ok(tlIdx1 > 0 && tlIdx1 < tlIdx2 && tlIdx2 < tlOld, 'Batched timelinePrepend order must match #1 -> #2 -> Old');
+  assert.equal(outMd.includes('- [ ] Background checkbox example'), true);
+  assert.ok(outMd.slice(outMd.indexOf('## 当前待办与路线图')).includes('- [ ] Background checkbox example'), 'Background checkbox must not block todo insert');
+  assert.ok(outMd.includes('- [x] Replaceable step'), 'Same-batch delete + insert of same text must not be deduped away');
+  assert.equal(outMd.match(/Shared sub/g)?.length, 2, 'Parent 1 dup skipped, Parent 2 child inserted');
+  assert.equal(outMd.includes('docs/DETACHED.md'), false, 'Implicit full-window ledger must skip docs/DETACHED.md');
+  assert.ok(outMd.includes('docs/NEW_1.md') && outMd.includes('docs/NEW_2.md'));
+});
+
+test('Phase 2 R1 fixes [P1-4][P1-5]: cross-day no-draft rebuild & strict typeof string refreshMode (Local + Remote)', async (t) => {
+  assert.throws(() => normalizeOptionalDossierRefreshMode([]), (e) => e?.statusCode === 400 && e?.code === 'invalid_request');
+  assert.throws(() => normalizeOptionalDossierRefreshMode({}), (e) => e?.statusCode === 400 && e?.code === 'invalid_request');
+  assert.throws(() => normalizeOptionalDossierRefreshMode(123), (e) => e?.statusCode === 400 && e?.code === 'invalid_request');
+  assert.throws(() => normalizeOptionalDossierRefreshMode('bogus'), (e) => e?.statusCode === 400 && e?.code === 'invalid_request');
+  assert.equal(normalizeOptionalDossierRefreshMode(undefined), '');
+  assert.equal(normalizeOptionalDossierRefreshMode('  DELTA '), 'delta');
+
+  const env = createTempEnv(t, 'pt-delta-r1-p145-');
+  const repoDir = join(env.tempRoot, 'repo-r1-p145');
+  initGitRepo(repoDir);
+
+  const ls = await startMockLs(t);
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-r1-p145';
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(
+    env.tempRoot,
+    join(env.tempRoot, 'agentapi.log'),
+  );
+
+  const coordId = 'conv-coord-r1-p145';
+  ls.conversations[coordId] = { id: coordId, state: { runState: 'RUN_STATE_IDLE' } };
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordId, title: '主控 P1-4/5' });
+  saveSettings({ scope: 'global', dossierAutoRefresh: { mode: 'off', requireReview: false } });
+
+  const db = openStoreDb();
+  const scopeKey = normalizeKey(repoDir);
+  const created = await manageTasks({
+    action: 'create',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: '跨日无草稿重建与严格 refreshMode 校验',
+  });
+  const taskId = created.task.localId;
+  const taskKey = created.task.taskKey;
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId });
+  await manageTaskTodos({ action: 'insert', workspacePath: repoDir, coordinatorId: coordId, taskId, text: 'Initial step' });
+  const dossierPath = join(repoDir, '.agents', 'tasks', `${taskId}.md`);
+
+  // [P1-5] Non-string refreshMode rejected even on non-refresh actions & Remote gateway returns 400
+  await assert.rejects(
+    () =>
+      executeTaskDossierAction({
+        action: 'init',
+        workspacePath: repoDir,
+        coordinatorId: coordId,
+        taskId,
+        refreshMode: [],
+      }),
+    (err) => err?.code === 'invalid_request' && err?.statusCode === 400,
+  );
+
+  const gateway = createRemoteGateway({
+    stateDir: env.stateDir,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackHttp: true,
+    allowRewrittenLocalHost: true,
+    apiV1Deps: { probeLsOnline: async () => true },
+  });
+  const addr = await gateway.start();
+  t.after(() => gateway.stop());
+  const pair = gateway.authStore.createPairingSession({
+    hostName: 'Test-Host',
+    origin: addr.origin,
+    apiRev: 45,
+    role: 'control',
+  });
+  const authRes = gateway.authStore.redeemPairing({ pairToken: pair.pairToken, deviceName: 'iOS' });
+
+  const callRemoteDossierAction = (bodyObj) =>
+    new Promise((resolvePromise, rejectPromise) => {
+      const payload = Buffer.from(JSON.stringify(bodyObj), 'utf8');
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port: addr.port,
+          method: 'POST',
+          path: '/_r/api/v1/tasks/dossier/action',
+          headers: {
+            Authorization: `Bearer ${authRes.token}`,
+            'Content-Type': 'application/json',
+            'Content-Length': String(payload.length),
+          },
+          agent: false,
+        },
+        (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            resolvePromise({
+              status: res.statusCode,
+              json: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+            });
+          });
+        },
+      );
+      req.on('error', rejectPromise);
+      req.write(payload);
+      req.end();
+    });
+
+  const remoteArrayMode = await callRemoteDossierAction({
+    action: 'init',
+    workspaceKey: scopeKey,
+    taskId,
+    refreshMode: [],
+  });
+  assert.equal(remoteArrayMode.status, 400);
+  assert.equal(remoteArrayMode.json.code, 'invalid_request');
+
+  // [P1-4] Cross-day conflict & no-draft rebuild (`finishedAt` = 2025-01-02 vs current wall clock today)
+  const bgCross = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+  });
+  // Cause conflict on disk so finalize stages a conflict candidate with undated timeline entry stamped as 2025-01-02
+  await manageTasks({
+    action: 'update_dossier',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+    section: 'solution',
+    mode: 'replace',
+    content: 'Concurrent solution update.',
+  });
+  writeTranscriptLogs(env.appDataDir, bgCross.backgroundRefresh.conversationId, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2025-01-02T23:54:00Z', content: 'p' },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2025-01-02T23:55:00Z',
+      content: wrapDeltaJson({
+        version: 1,
+        summary: 'Cross-day undated timeline',
+        timelinePrepend: ['- Completed cross-day consolidation'],
+        sectionUpdates: { solution: { mode: 'replace', content: 'Cross-day solution override.' } },
+      }),
+      tool_calls: [],
+    },
+  ]);
+  ls.conversations[bgCross.backgroundRefresh.conversationId].state.runState = 'RUN_STATE_IDLE';
+
+  const pastFinishedIso = '2025-01-02T23:55:00.000Z';
+  const finCross = await finalizeTaskDossierRefreshThread({
+    threadId: bgCross.backgroundRefresh.threadId,
+  });
+  assert.equal(finCross.status, 'conflict');
+  const todayCandSha = finCross.backgroundRefresh.candidateSha256;
+  const currentDiskMd = readFileSync(dossierPath, 'utf8');
+  const currentDiskSha = computeDossierContentSha256(currentDiskMd);
+
+  // Remove today's staged draft and compute the authentic 2025-01-02 historical candidate checksum
+  const todayDraftFile = resolveTaskDossierDraftPath({
+    stateDir: env.stateDir,
+    scopeKey,
+    task: queryTasksByKeys(db, [taskKey])[taskKey],
+    candidateSha256: todayCandSha,
+  }).absPath;
+  rmSync(todayDraftFile, { force: true });
+
+  const pastExt = extractDossierRefreshOutput(
+    wrapDeltaJson({
+      version: 1,
+      summary: 'Cross-day undated timeline',
+      timelinePrepend: ['- Completed cross-day consolidation'],
+      sectionUpdates: { solution: { mode: 'replace', content: 'Cross-day solution override.' } },
+    }),
+    { expectedTaskLocalId: taskId, expectedMode: 'delta', nowIso: pastFinishedIso },
+  );
+  assert.equal(pastExt.ok, true);
+  const taskBeforePast = queryTasksByKeys(db, [taskKey])[taskKey];
+  const pastSideThread = queryThreadById(db, bgCross.backgroundRefresh.threadId);
+  const pastMerge = applyDossierDeltaToMarkdown({
+    currentContent: currentDiskMd,
+    delta: pastExt.delta,
+    chainEval: {
+      kind: 'blocked',
+      conflictSource: 'coordinator_update',
+      chainEntries: taskBeforePast.dossierWriteLedger.slice(-1),
+    },
+    task: taskBeforePast,
+    nowIso: pastFinishedIso,
+  });
+  const expectedCandSha = pastMerge.candidateSha256;
+  assert.notEqual(expectedCandSha, todayCandSha, '2025-01-02 candidate SHA must differ from today SHA');
+
+  // Persist authentic 2025-01-02 finishedAt + candidateSha256 (with NO draft file on disk!)
+  updateThreadFieldsOptimistic(db, pastSideThread.threadId, {
+    dossierRefreshFinishedAt: pastFinishedIso,
+    dossierCandidateSha256: expectedCandSha,
+  });
+  db.prepare(
+    `UPDATE tasks SET extra_json = json_set(extra_json, '$.lastDossierRefresh.finishedAt', ?, '$.lastDossierRefresh.updatedAt', ?, '$.lastDossierRefresh.candidateSha256', ?) WHERE task_key = ?`,
+  ).run(pastFinishedIso, pastFinishedIso, expectedCandSha, taskKey);
+
+  const draftFile = resolveTaskDossierDraftPath({
+    stateDir: env.stateDir,
+    scopeKey,
+    task: queryTasksByKeys(db, [taskKey])[taskKey],
+    candidateSha256: expectedCandSha,
+  }).absPath;
+  assert.equal(existsSync(draftFile), false);
+
+  // 1) buildBackgroundRefreshPayload rebuilds matching candidateContent with [2025-01-02] date
+  const viewCross = await getTaskDossierForScope({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+  });
+  assert.ok(viewCross.backgroundRefresh.candidateContent?.includes('[2025-01-02] Completed cross-day consolidation'));
+  assert.equal(computeDossierContentSha256(viewCross.backgroundRefresh.candidateContent), expectedCandSha);
+
+  // 2) healTaskLastDossierRefreshFromArchivedThread restores draft with identical checksum (mark archived + pending_review to exercise heal branch)
+  updateThreadFieldsOptimistic(db, bgCross.backgroundRefresh.threadId, {
+    archived: true,
+    archivedAt: pastFinishedIso,
+    dossierRefreshStatus: 'pending_review',
+  });
+  db.prepare(
+    `UPDATE tasks SET extra_json = json_set(extra_json, '$.lastDossierRefresh.status', 'running') WHERE task_key = ?`,
+  ).run(taskKey);
+  const healedCross = healTaskLastDossierRefreshFromArchivedThread({
+    db,
+    scopeKey,
+    task: queryTasksByKeys(db, [taskKey])[taskKey],
+    archivedSideThread: queryThreadById(db, bgCross.backgroundRefresh.threadId),
+    baseDir: repoDir,
+    effCfg: { mode: 'off', requireReview: true },
+    extractSideThreadRawOutput: (th) => {
+      const logP = join(env.appDataDir, 'brain', th.conversationId, '.system_generated', 'logs', 'transcript_full.jsonl');
+      const lines = readFileSync(logP, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      return { rawText: lines.at(-1).content };
+    },
+  });
+  assert.equal(healedCross, true);
+  assert.equal(existsSync(draftFile), true, 'Heal must rebuild missing draft using finishedAt date 2025-01-02');
+
+  // Restore conflict state & remove draft again before testing apply_background_refresh fallback rebuild
+  updateThreadFieldsOptimistic(db, bgCross.backgroundRefresh.threadId, {
+    dossierRefreshStatus: 'conflict',
+  });
+  db.prepare(
+    `UPDATE tasks SET extra_json = json_set(extra_json, '$.lastDossierRefresh.status', 'conflict') WHERE task_key = ?`,
+  ).run(taskKey);
+  rmSync(draftFile, { force: true });
+
+  const appliedCross = await executeTaskDossierAction({
+    action: 'apply_background_refresh',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId,
+    threadId: bgCross.backgroundRefresh.threadId,
+    expectedCurrentSha256: currentDiskSha,
+    expectedCandidateSha256: expectedCandSha,
+  });
+  assert.equal(appliedCross.ok, true);
+  assert.ok(readFileSync(dossierPath, 'utf8').includes('[2025-01-02] Completed cross-day consolidation'));
 });
