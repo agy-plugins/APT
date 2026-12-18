@@ -65,6 +65,7 @@ import {
   DOSSIER_BEGIN_MARKER,
   DOSSIER_END_MARKER,
   extractDossierBlockFromText,
+  hasBalancedMarkdownFences,
   isTaskDossierRefreshThread,
   MAX_DOSSIER_REFRESH_PROMPT_BYTES,
   normalizeKey,
@@ -1994,4 +1995,76 @@ test('R1 P2-11: >32KB skeleton auto-closes truncated fenced code blocks & sorts 
   const idxNewer = prompt.indexOf('Offset Newer');
   const idxEarlier = prompt.indexOf('UTC Earlier');
   assert.ok(idxNewer > 0 && idxEarlier > 0 && idxNewer < idxEarlier, 'Mixed-timezone threads must sort numerically newest-first');
+});
+
+test('R2 P2-2: <= 32KB dossier with inner fences uses dynamic backtick outer fence & stays fence-balanced under budget clipping', () => {
+  const dossierWithFences = [
+    '# [tsk-011] Dynamic Backtick Wrapper',
+    '',
+    '## 背景与目标',
+    '',
+    'Context before nested backticks.',
+    '',
+    '## 解决方案',
+    '',
+    '````markdown',
+    '```js',
+    'const sample = "nested 3-backtick inside 4-backtick";',
+    '```',
+    '````',
+    '',
+    '```python',
+    'print("dangling fence would break static triple fence if unbalanced")',
+    '',
+    '## 当前待办与路线图',
+    '',
+    '- [ ] Verify dynamic 5-backtick outer wrapper',
+    '',
+    '## 关联文档与链接',
+    '',
+    '- _暂无_',
+    '',
+  ].join('\n');
+  assert.ok(Buffer.byteLength(dossierWithFences, 'utf8') <= 32 * 1024);
+
+  const promptSimple = buildDossierRefreshPrompt({
+    task: { taskKey: 'task_f1', localId: 'tsk-011', title: 'Dynamic Backtick Wrapper' },
+    dossierContent: dossierWithFences,
+    briefPath: '.agents/tasks/tsk-011.md',
+    locale: 'zh-CN',
+  });
+  assert.ok(promptSimple.includes('`````markdown\n# [tsk-011] Dynamic Backtick Wrapper'), 'Must wrap 4-backtick dossier with 5-backtick outer fence');
+  assert.ok(hasBalancedMarkdownFences(promptSimple), 'Prompt must remain fence-balanced with nested/unclosed inner backticks');
+
+  // Force budget-clip path: ~30KB <= 32KB dossier + saturated 36KB threads + 4KB docs + 4KB header -> > 96KB? Add large 30KB dossier + max buckets to exercise clip path too
+  const near32KbBody = [
+    '# [tsk-012] Near 32KB Clip Balance',
+    '',
+    '## 背景与目标',
+    '',
+    '````markdown',
+    ...Array.from({ length: 140 }, (_, i) => `- item ${i} ${'a'.repeat(180)}`),
+    '````',
+    '',
+    '## 当前待办与路线图',
+    '',
+    '- [ ] Final task line',
+  ].join('\n');
+  assert.ok(Buffer.byteLength(near32KbBody, 'utf8') <= 32 * 1024);
+  const promptClipped = buildDossierRefreshPrompt({
+    task: { taskKey: 'task_f2', localId: 'tsk-012', title: 'Near 32KB Clip Balance', issueRef: '#97' },
+    dossierContent: near32KbBody,
+    briefPath: '.agents/tasks/tsk-012.md',
+    linkedThreads: Array.from({ length: 120 }, (_, i) => ({
+      threadId: `thr-${i}`,
+      localId: `thr-${String(i + 1).padStart(3, '0')}`,
+      projectSeq: i + 1,
+      title: `Thread ${i + 1} ${'z'.repeat(80)}`,
+      completionSummary: '```sh\n' + 'x'.repeat(220),
+      updatedAt: `2026-06-01T00:00:${String(i % 60).padStart(2, '0')}.000Z`,
+    })),
+    locale: 'zh-CN',
+  });
+  assert.ok(Buffer.byteLength(promptClipped, 'utf8') <= MAX_DOSSIER_REFRESH_PROMPT_BYTES);
+  assert.ok(hasBalancedMarkdownFences(promptClipped), 'Clipped prompt must remain strictly fence-balanced');
 });

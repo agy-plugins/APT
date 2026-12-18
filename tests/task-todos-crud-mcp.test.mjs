@@ -34,7 +34,11 @@ import {
   applyTodoOpsToMarkdown,
   computeDossierContentSha256,
   queryTodosFromScanned,
+  resolveDossierSectionKeyFromHeading,
   scanMarkdownTodos,
+  stripTrailingHeadingHashes,
+  trimEdgeNewlines,
+  trimTrailingNewlines,
 } from '../lib/task-todos.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -971,4 +975,138 @@ test('R1 P1-4/P1-5/P2-7/P2-10: 260+ todo pagination & counts accuracy, SHA norma
     expectedBaseSha256: '  ',
   });
   assert.equal(dosEmptySha.section, 'background');
+});
+
+test('R2 P1-1/P1-2/P2-1: batch delete preserves deleted[].todoId & touchedTodoIds/ledger, cascade records entire subtree todoIds, and linear tail trimming beats 40KB ReDoS (<20ms)', async (t) => {
+  // 1. P1-2: 40KB heading / colon / hash / newline tail trimming runs linearly (<20ms)
+  const paddedHeadingNoHash = `## 当前待办与路线图${' '.repeat(40_000)}`;
+  const paddedHashes = `Heading Title${' '.repeat(20_000)}${'#'.repeat(20_000)}`;
+  const paddedNonMatchHashes = `${'#'.repeat(40_000)}NonTrailing`;
+  const paddedNewlines = `${'\n'.repeat(10_000)}body${'\n'.repeat(40_000)}`;
+  const paddedNewlineTrap = `prefix${'\n'.repeat(40_000)}suffix`;
+
+  const t0 = performance.now();
+  assert.equal(resolveDossierSectionKeyFromHeading(paddedHeadingNoHash.slice(3)), 'todos');
+  assert.equal(resolveDossierSectionKeyFromHeading(`${' '.repeat(40_000)}nonmatching`), '');
+  assert.equal(stripTrailingHeadingHashes(paddedHashes), 'Heading Title');
+  assert.equal(stripTrailingHeadingHashes(paddedNonMatchHashes), `${'#'.repeat(40_000)}NonTrailing`);
+  assert.equal(trimTrailingNewlines(paddedNewlineTrap), paddedNewlineTrap);
+  assert.equal(trimEdgeNewlines(paddedNewlines), 'body');
+  const hugeHeadingDoc = [
+    '# [tsk-001] 40KB Title' + ' '.repeat(20_000) + '#'.repeat(20_000),
+    '',
+    `## 当前待办与路线图 : ${'#'.repeat(40_000)}`,
+    '',
+    `- [ ] Fast todo${' '.repeat(40_000)}`,
+    '',
+  ].join('\n');
+  const scannedFast = scanMarkdownTodos(hugeHeadingDoc);
+  const dtMs = performance.now() - t0;
+  assert.ok(dtMs < 20, `40KB linear heading/newline trimming & scan must finish in <20ms, took ${dtMs.toFixed(2)}ms`);
+  assert.equal(scannedFast.todos.length, 1);
+  assert.equal(scannedFast.todos[0].text, 'Fast todo');
+
+  // 2. P1-1 & P2-1: Single cascade delete & batch delete preserve deleted[].todoId + full subtree in touchedTodoIds & dossierWriteLedger
+  const env = createTempEnv(t, 'pt-todos-r2-trace-');
+  const repoDir = join(env.tempRoot, 'repo-r2');
+  initGitRepo(repoDir);
+  await initCoordinator({ workspacePath: repoDir, conversationId: 'conv-r2', title: 'R2' });
+  const created = await manageTasks({
+    action: 'create',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-r2',
+    title: 'R2 Delete Traceability',
+  });
+  const taskId = created.task.localId;
+  const taskKey = created.task.taskKey;
+
+  const initialMd = [
+    `# [${taskId}] R2 Delete Traceability`,
+    '',
+    '## 背景与目标',
+    '',
+    'Trace deleted todoIds.',
+    '',
+    '## 当前待办与路线图',
+    '',
+    '- [ ] Standalone to batch-delete',
+    '- [ ] Parent batch cascade',
+    '  - [ ] Child B1',
+    '    - [ ] Grandchild B2',
+    '- [ ] Parent single cascade',
+    '  - [ ] Child S1',
+    '- [ ] Survivor item',
+    '',
+    '## 关联文档与链接',
+    '',
+    '- _暂无_',
+    '',
+  ].join('\n');
+  mkdirSync(join(repoDir, '.agents', 'tasks'), { recursive: true });
+  writeFileSync(join(repoDir, '.agents', 'tasks', `${taskId}.md`), initialMd, 'utf8');
+
+  const listed = await manageTaskTodos({
+    action: 'list',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-r2',
+    taskId,
+  });
+  const byText = new Map(listed.todos.map((td) => [td.text, td.todoId]));
+  const soloId = byText.get('Standalone to batch-delete');
+  const batchParentId = byText.get('Parent batch cascade');
+  const batchChildId = byText.get('Child B1');
+  const batchGrandId = byText.get('Grandchild B2');
+  const singleParentId = byText.get('Parent single cascade');
+  const singleChildId = byText.get('Child S1');
+
+  const batchDelRes = await manageTaskTodos({
+    action: 'batch',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-r2',
+    taskId,
+    ops: [
+      { op: 'delete', todoId: soloId },
+      { op: 'delete', todoId: batchParentId, cascade: true },
+    ],
+  });
+  assert.equal(batchDelRes.opResults.length, 2);
+  assert.equal(batchDelRes.opResults[0].deleted.length, 1);
+  assert.equal(batchDelRes.opResults[0].deleted[0].todoId, soloId);
+  assert.equal(batchDelRes.opResults[1].deleted.length, 1);
+  assert.equal(batchDelRes.opResults[1].deleted[0].todoId, batchParentId);
+  assert.deepEqual(
+    Object.keys(batchDelRes.opResults[1].deleted[0]).sort(),
+    ['checked', 'childCount', 'lineIndex', 'text', 'todoId', 'todoIndex'],
+    'deleted[i] summary must preserve exact legacy key schema',
+  );
+  for (const expId of [soloId, batchParentId, batchChildId, batchGrandId]) {
+    assert.ok(batchDelRes.touchedTodoIds.includes(expId), `batch touchedTodoIds missing ${expId}`);
+  }
+
+  const db = openStoreDb(env.stateDir);
+  const afterBatchTask = queryTasksByKeys(db, [taskKey])[taskKey];
+  const batchLedgerLast = afterBatchTask.dossierWriteLedger[afterBatchTask.dossierWriteLedger.length - 1];
+  for (const expId of [soloId, batchParentId, batchChildId, batchGrandId]) {
+    assert.ok(batchLedgerLast.touchedTodoIds.includes(expId), `ledger after batch missing ${expId}`);
+  }
+
+  const singleDelRes = await manageTaskTodos({
+    action: 'delete',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-r2',
+    taskId,
+    todoId: singleParentId,
+    cascade: true,
+  });
+  assert.equal(singleDelRes.deleted.length, 1);
+  assert.equal(singleDelRes.deleted[0].todoId, singleParentId);
+  assert.deepEqual(
+    Object.keys(singleDelRes.deleted[0]).sort(),
+    ['checked', 'childCount', 'lineIndex', 'text', 'todoId', 'todoIndex'],
+  );
+  assert.deepEqual(new Set(singleDelRes.touchedTodoIds), new Set([singleParentId, singleChildId]));
+
+  const afterSingleTask = queryTasksByKeys(db, [taskKey])[taskKey];
+  const singleLedgerLast = afterSingleTask.dossierWriteLedger[afterSingleTask.dossierWriteLedger.length - 1];
+  assert.deepEqual(new Set(singleLedgerLast.touchedTodoIds), new Set([singleParentId, singleChildId]));
 });
