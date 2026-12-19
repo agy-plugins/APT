@@ -24711,6 +24711,7 @@ button.pt-gantt-src-tag.is-clickable:hover {
   min-width: 340px;
   display: flex;
   align-items: center;
+  z-index: 1;
 }
 .pt-gantt-grid-cols {
   position: absolute;

@@ -1033,6 +1033,7 @@ function createFullTodoWorkbenchHarness({
       setDrawerOpen,
       resetScopeOnWorkspaceChange,
       resetScopeOnConversationChange,
+      resetTodoWorkbenchState,
       renderTaskDossierOverviewPane,
       bindTaskDossierEvents,
       openMountChecklistDocModal,
@@ -1053,6 +1054,7 @@ function createFullTodoWorkbenchHarness({
       get todoGanttAutoScrollPending() { return todoGanttAutoScrollPending; },
       set todoGanttAutoScrollPending(v) { todoGanttAutoScrollPending = Boolean(v); },
       get todoGanttLeftWidth() { return todoGanttLeftWidth; },
+      get todoGanttLeftWidthExplicit() { return todoGanttLeftWidthExplicit; },
       get todoSourceFilter() { return todoSourceFilter; },
       set todoSourceFilter(v) { todoSourceFilter = String(v || 'all'); },
       get todoSearchQuery() { return todoSearchQuery; },
@@ -1236,6 +1238,7 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   assert.match(cssSrc, /\.pt-gantt-surface\s*\{[\s\S]*?container-type:\s*inline-size;[\s\S]*?--pt-gantt-left-w-default:\s*240px;[\s\S]*?--pt-gantt-left-w:\s*clamp\(/);
   assert.match(cssSrc, /\.pt-gantt-col-resizer\s*\{/);
   assert.match(cssSrc, /\.pt-gantt-surface\.is-col-resizing\b/);
+  assert.match(cssSrc, /\.pt-gantt-track-cell\s*\{[\s\S]*?position:\s*relative;[\s\S]*?z-index:\s*1;[\s\S]*?\}/);
   assert.match(mq520Slice, /\.pt-gantt-surface\s*\{\s*--pt-gantt-left-w-default:\s*168px;\s*\}/);
   assert.equal(/\.pt-gantt-left-cell\s*\{\s*width:\s*168px/.test(mq520Slice), false);
   const mq360Slice = cssSrc.slice(cssSrc.indexOf('@media (max-width: 360px)'));
@@ -3484,7 +3487,7 @@ test('tsk-095: source filter stability under polling, deferred sync/self-healing
   selectEl.focus();
   selectEl.dispatchEvent({ type: 'pointerdown', button: 0, bubbles: true });
   assert.equal(harness.api.todoSourceSelectPointerActive, true);
-  harness.api.applyServerLocaleHint('en');
+  harness.api.applyServerLocaleHint({ locale: 'en' });
   await harness.api.loadTaskTodos({ force: true, silent: true });
   assert.equal(pane.querySelector('#pt-todos-source-filter'), selectEl, 'Persistent toolbar keeps exact <select> node');
   assert.equal(pane.querySelector('#pt-todos-search'), searchEl);
@@ -3550,7 +3553,7 @@ test('tsk-095: source filter stability under polling, deferred sync/self-healing
   searchEl.value = 'cesh';
   searchEl.dispatchEvent({ type: 'input', bubbles: true });
   assert.equal(harness.api.todoImeComposing, true);
-  harness.api.applyServerLocaleHint('en');
+  harness.api.applyServerLocaleHint({ locale: 'en' });
   await harness.api.loadTaskTodos({ force: true, silent: true });
   harness.api.renderTodosWorkbenchPane({ bodyOnly: false });
   assert.equal(pane.querySelector('#pt-todos-search'), searchEl);
@@ -3755,18 +3758,23 @@ test('tsk-095: Gantt left column pointer drag, clamping, single persist on point
   getHdrHandle().dispatchEvent({ type: 'dblclick', bubbles: true });
   await harness.api.flushUiPrefsQueue();
   assert.equal(harness.api.todoGanttLeftWidth, 240);
+  harness.docObj.__ganttLayoutSpec = { scrollWidth: 960, clientWidth: 650, leftCellWidth: 240 };
 
   // 4. Keyboard ArrowRight (+16), Shift+ArrowRight (+40), ArrowLeft (-16), Home (240)
   const kbHandle = getHdrHandle();
   kbHandle.focus();
   kbHandle.dispatchEvent({ type: 'keydown', key: 'ArrowRight', bubbles: true });
   assert.equal(harness.api.todoGanttLeftWidth, 256);
+  harness.docObj.__ganttLayoutSpec.leftCellWidth = 256;
   kbHandle.dispatchEvent({ type: 'keydown', key: 'ArrowRight', shiftKey: true, bubbles: true });
   assert.equal(harness.api.todoGanttLeftWidth, 296);
+  harness.docObj.__ganttLayoutSpec.leftCellWidth = 296;
   kbHandle.dispatchEvent({ type: 'keydown', key: 'ArrowLeft', bubbles: true });
   assert.equal(harness.api.todoGanttLeftWidth, 280);
+  harness.docObj.__ganttLayoutSpec.leftCellWidth = 280;
   kbHandle.dispatchEvent({ type: 'keydown', key: 'Home', bubbles: true });
   assert.equal(harness.api.todoGanttLeftWidth, 240);
+  harness.docObj.__ganttLayoutSpec.leftCellWidth = 240;
   await harness.api.flushUiPrefsQueue();
 
   // 5. lostpointercapture & tab-switch safely cancel mid-drag and restore committed width
@@ -3790,4 +3798,265 @@ test('tsk-095: Gantt left column pointer drag, clamping, single persist on point
   assert.equal(lostHandle.hasPointerCapture(23), false);
   assert.equal(lostSurface.classList.contains('is-col-resizing'), false);
   assert.equal(lostSurface.style.getPropertyValue('--pt-gantt-left-w-user'), '');
+});
+
+test('tsk-095 R1 regressions: sticky pointer guard, window.blur/hasFocus unlock, focused search sync, scope reset & narrow 240px persistence', async () => {
+  const fullCaps = ['coordinator_tasks', 'task_dossier', 'task_todos_workbench', 'ui_prefs_persistence'];
+  let extraBetaSource = false;
+  let sourcesVersion = 1;
+  const makeSources = () => {
+    const out = [
+      {
+        kind: 'task',
+        sourceId: 'task:tsk-010',
+        taskKey: 'tsk-010',
+        localId: 'tsk-010',
+        title: 'Alpha base task',
+        status: 'in_progress',
+        doneCount: 0,
+        totalCount: 1,
+        todos: [
+          {
+            todoIndex: 0,
+            lineIndex: 1,
+            lineHash: 'a0#0',
+            selector: 'a0#0',
+            checked: false,
+            text: 'Alpha step',
+            laneHint: 'running',
+            sectionHeading: 'Todos',
+            noteLines: [],
+          },
+        ],
+      },
+      {
+        kind: 'task',
+        sourceId: 'task:tsk-011',
+        taskKey: 'tsk-011',
+        localId: 'tsk-011',
+        title: 'Beta initial task',
+        status: 'open',
+        doneCount: 0,
+        totalCount: 1,
+        todos: [
+          {
+            todoIndex: 0,
+            lineIndex: 1,
+            lineHash: 'b0#0',
+            selector: 'b0#0',
+            checked: false,
+            text: 'Beta initial step',
+            laneHint: 'backlog',
+            sectionHeading: 'Todos',
+            noteLines: [],
+          },
+        ],
+      },
+    ];
+    if (extraBetaSource) {
+      out.push({
+        kind: 'task',
+        sourceId: 'task:tsk-777',
+        taskKey: 'tsk-777',
+        localId: 'tsk-777',
+        title: 'Beta added background task with long heading for narrow auto-fit',
+        status: 'open',
+        doneCount: 0,
+        totalCount: 1,
+        todos: [
+          {
+            todoIndex: 0,
+            lineIndex: 1,
+            lineHash: 'b7#0',
+            selector: 'b7#0',
+            checked: false,
+            text: 'Beta background backlog verification',
+            laneHint: 'backlog',
+            sectionHeading: 'Todos',
+            noteLines: [],
+          },
+        ],
+      });
+    }
+    return out;
+  };
+
+  let curUiPrefs = { todoViewMode: 'list', todoGanttMode: 'phase', todoGanttLeftWidth: 240 };
+  const harness = createFullTodoWorkbenchHarness({
+    onFetch: async (url, init) => {
+      if (url.startsWith('/api/state')) {
+        return {
+          ok: true,
+          locale: 'en',
+          scopeKey: 'ws:/repo-r1',
+          revision: 1,
+          coordinator: { conversationId: 'conv-coord', status: 'idle' },
+          tasks: [],
+          tasksDigest: `d-${sourcesVersion}`,
+          threads: [],
+          decisions: [],
+          uiPrefs: curUiPrefs,
+          serverInfo: { apiRevision: 45, capabilities: fullCaps },
+        };
+      }
+      if (url.startsWith('/api/task_todos?')) {
+        const srcs = makeSources();
+        return {
+          ok: true,
+          scopeKey: 'ws:/repo-r1',
+          tasksDigest: `d-${sourcesVersion}`,
+          counts: { total: srcs.length, open: srcs.length, done: 0 },
+          sources: srcs,
+          mountedDocs: [],
+          serverInfo: { apiRevision: 45, capabilities: fullCaps },
+        };
+      }
+      if (url.startsWith('/api/settings_save')) {
+        const body = JSON.parse(init?.body || '{}');
+        curUiPrefs = { ...curUiPrefs, ...(body.uiPrefs || {}) };
+        return {
+          ok: true,
+          uiPrefs: curUiPrefs,
+          uiPrefsPersisted: true,
+          serverInfo: { apiRevision: 45, capabilities: fullCaps },
+        };
+      }
+      return { ok: true, locale: 'en', serverInfo: { apiRevision: 45, capabilities: fullCaps } };
+    },
+  });
+
+  harness.api.serverCapabilities = new Set(fullCaps);
+  harness.api.inspectServerInfo({ serverInfo: { apiRevision: 45, capabilities: fullCaps } });
+  harness.api.workspace = '/repo-r1';
+  await harness.api.refreshBoard(true);
+  harness.api.switchBoardTab('todos');
+  await harness.api.loadTaskTodos({ force: true });
+
+  const pane = harness.getEl('todos-pane');
+  const selectEl = pane.querySelector('#pt-todos-source-filter');
+  const searchEl = pane.querySelector('#pt-todos-search');
+
+  // [P1-1a] pointerdown without focus + pointercancel resets pointer flag immediately
+  harness.docObj.activeElement = null;
+  selectEl.dispatchEvent({ type: 'pointerdown', button: 0, bubbles: true });
+  assert.equal(harness.api.todoSourceSelectPointerActive, true);
+  harness.ctx.window.dispatchEvent({ type: 'pointercancel' });
+  assert.equal(harness.api.todoSourceSelectPointerActive, false);
+
+  // [P1-1b] pointerdown without focus + pointerup off-element resets via microtask
+  selectEl.dispatchEvent({ type: 'pointerdown', button: 0, bubbles: true });
+  assert.equal(harness.api.todoSourceSelectPointerActive, true);
+  harness.ctx.window.dispatchEvent({ type: 'pointerup' });
+  await Promise.resolve();
+  assert.equal(harness.api.todoSourceSelectPointerActive, false);
+
+  // [P1-1c] window.blur & document.hasFocus()===false unlock focused <select> so silent refresh never freezes
+  selectEl.focus();
+  selectEl.dispatchEvent({ type: 'pointerdown', button: 0, bubbles: true });
+  extraBetaSource = true;
+  sourcesVersion = 2;
+  await harness.api.loadTaskTodos({ force: true, silent: true });
+  assert.equal(harness.api.taskTodosDeferredSilentRender, true);
+  assert.equal(selectEl.querySelector('option[value="task:tsk-777"]'), null);
+
+  // Simulate user switching focus away to main editor (webview window blurred while selectEl stayed activeElement)
+  harness.ctx.window.dispatchEvent({ type: 'blur' });
+  assert.equal(harness.api.todoSourceSelectPointerActive, false);
+  assert.ok(selectEl.querySelector('option[value="task:tsk-777"]'), 'window.blur settles deferred options');
+
+  extraBetaSource = false;
+  sourcesVersion = 3;
+  await harness.api.loadTaskTodos({ force: true, silent: true });
+  assert.equal(harness.api.taskTodosDeferredSilentRender, false, 'Blurred webview no longer freezes silent updates');
+  assert.equal(selectEl.querySelector('option[value="task:tsk-777"]'), null);
+  harness.ctx.window.dispatchEvent({ type: 'focus' });
+
+  // Verify document.hasFocus() === false independently prevents silent freeze even without window.blur
+  selectEl.focus();
+  harness.docObj.hasFocus = () => false;
+  extraBetaSource = true;
+  sourcesVersion = 4;
+  await harness.api.loadTaskTodos({ force: true, silent: true });
+  assert.equal(harness.api.taskTodosDeferredSilentRender, false);
+  assert.ok(selectEl.querySelector('option[value="task:tsk-777"]'));
+  delete harness.docObj.hasFocus;
+
+  // [P2-1] Focused #pt-todos-search during silent refresh syncs #pt-todos-source-filter + lane counts without stealing focus or clearing input
+  extraBetaSource = false;
+  sourcesVersion = 5;
+  await harness.api.loadTaskTodos({ force: true });
+  searchEl.focus();
+  searchEl.value = 'Beta';
+  searchEl.dispatchEvent({ type: 'input', bubbles: true });
+  assert.equal(pane.querySelector('.pt-todos-lane-pill[data-lane="next"] .tabular').textContent, '1');
+
+  extraBetaSource = true;
+  sourcesVersion = 6;
+  await harness.api.loadTaskTodos({ force: true, silent: true });
+  assert.equal(harness.docObj.activeElement, searchEl, 'Search focus preserved');
+  assert.equal(searchEl.value, 'Beta', 'Search value preserved');
+  assert.ok(selectEl.querySelector('option[value="task:tsk-777"]'), 'Source dropdown synced during search focus');
+  assert.equal(pane.querySelector('.pt-todos-lane-pill[data-lane="next"] .tabular').textContent, '2', 'Lane pill count updated');
+  assert.equal(pane.querySelectorAll('.pt-todo-row').length, 2);
+
+  // [P2-2] resetTodoWorkbenchState clears #pt-todos-search DOM value even while focused
+  assert.equal(harness.docObj.activeElement, searchEl);
+  harness.api.resetTodoWorkbenchState();
+  assert.equal(harness.api.todoSearchQuery, '');
+  assert.equal(harness.api.todoImeComposing, false);
+  assert.equal(searchEl.value, '');
+
+  // [P2-5] Narrow viewport (<=520px, offsetWidth=168): explicit 240px persists without snapback; ArrowRight steps from 168->184; Home & dblclick toggle cleanly
+  harness.ctx.window.innerWidth = 480;
+  harness.docObj.__ganttLayoutSpec = { scrollWidth: 800, clientWidth: 460, leftCellWidth: 168 };
+  await harness.api.loadTaskTodos({ force: true });
+  harness.api.setTodoViewMode('gantt', { persist: false });
+  const getSurface = () => pane.querySelector('.pt-gantt-surface');
+  const getHandle = () => pane.querySelector('.pt-gantt-col-resizer.is-hdr-handle');
+
+  assert.equal(harness.api.todoGanttLeftWidthExplicit, false);
+  assert.equal(getSurface().style.getPropertyValue('--pt-gantt-left-w-user'), '');
+
+  // Keyboard ArrowRight steps from rendered 168px -> 184px (not 256px)
+  getHandle().focus();
+  getHandle().dispatchEvent({ type: 'keydown', key: 'ArrowRight', bubbles: true });
+  assert.equal(harness.api.todoGanttLeftWidth, 184);
+  assert.equal(harness.api.todoGanttLeftWidthExplicit, true);
+  assert.equal(getSurface().style.getPropertyValue('--pt-gantt-left-w-user'), '184px');
+
+  // Home restores responsive default and clears --pt-gantt-left-w-user
+  getHandle().dispatchEvent({ type: 'keydown', key: 'Home', bubbles: true });
+  assert.equal(harness.api.todoGanttLeftWidth, 240);
+  assert.equal(harness.api.todoGanttLeftWidthExplicit, false);
+  assert.equal(getSurface().style.getPropertyValue('--pt-gantt-left-w-user'), '');
+
+  // Dragging from 168px to exactly 240px retains inline --pt-gantt-left-w-user: 240px (no narrow snapback!)
+  getHandle().dispatchEvent({ type: 'pointerdown', button: 0, clientX: 168, pointerId: 31, bubbles: true });
+  harness.ctx.window.dispatchEvent({ type: 'pointermove', clientX: 240, pointerId: 31 });
+  harness.ctx.window.dispatchEvent({ type: 'pointerup', clientX: 240, pointerId: 31 });
+  await harness.api.flushUiPrefsQueue();
+  assert.equal(harness.api.todoGanttLeftWidth, 240);
+  assert.equal(harness.api.todoGanttLeftWidthExplicit, true);
+  assert.equal(getSurface().style.getPropertyValue('--pt-gantt-left-w-user'), '240px');
+  pane.querySelector('[data-action="todos-set-gantt-mode"][data-gantt-mode="time"]').click();
+  assert.equal(getSurface().style.getPropertyValue('--pt-gantt-left-w-user'), '240px');
+
+  // dblclick away from 168 resets to responsive default; dblclick at 168 expands; second dblclick resets
+  harness.docObj.__ganttLayoutSpec = { scrollWidth: 800, clientWidth: 460, leftCellWidth: 240 };
+  getHandle().dispatchEvent({ type: 'dblclick', bubbles: true });
+  assert.equal(harness.api.todoGanttLeftWidthExplicit, false);
+  assert.equal(getSurface().style.getPropertyValue('--pt-gantt-left-w-user'), '');
+
+  harness.docObj.__ganttLayoutSpec = { scrollWidth: 800, clientWidth: 460, leftCellWidth: 168 };
+  getHandle().dispatchEvent({ type: 'dblclick', bubbles: true });
+  assert.equal(harness.api.todoGanttLeftWidthExplicit, true);
+  assert.equal(harness.api.todoGanttLeftWidth > 168, true);
+  harness.docObj.__ganttLayoutSpec = {
+    scrollWidth: 800,
+    clientWidth: 460,
+    leftCellWidth: harness.api.todoGanttLeftWidth,
+  };
+  getHandle().dispatchEvent({ type: 'dblclick', bubbles: true });
+  assert.equal(harness.api.todoGanttLeftWidthExplicit, false);
+  assert.equal(getSurface().style.getPropertyValue('--pt-gantt-left-w-user'), '');
 });
