@@ -23830,6 +23830,9 @@ button.pt-ctask-detail-arch-clear[hidden] {
   background: var(--pt-surface-1);
   gap: 2px;
 }
+.pt-todos-subseg[hidden] {
+  display: none;
+}
 .pt-todos-seg-btn,
 .pt-todos-subseg-btn {
   display: inline-flex;
@@ -24413,12 +24416,29 @@ button.pt-todo-src-pill.is-clickable:hover {
 
 /* Variant D: Phase / Real-Time Gantt Surface & Step Inspector */
 .pt-gantt-surface {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  --pt-gantt-left-w-default: 240px;
+  --pt-gantt-left-w: clamp(
+    138px,
+    var(--pt-gantt-left-w-user, var(--pt-gantt-left-w-default, 240px)),
+    max(160px, calc(100cqi - 140px))
+  );
   border: 1px solid var(--pt-line);
   border-radius: var(--pt-r-lg);
   background: var(--pt-surface-1);
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+.pt-gantt-surface.is-col-resizing {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: col-resize;
+}
+.pt-gantt-surface.is-col-resizing * {
+  cursor: col-resize !important;
 }
 .pt-gantt-legend {
   display: flex;
@@ -24484,7 +24504,7 @@ button.pt-todo-src-pill.is-clickable:hover {
 .pt-gantt-row {
   display: flex;
   align-items: stretch;
-  min-width: 560px;
+  min-width: calc(var(--pt-gantt-left-w) + 340px);
   border-bottom: 1px solid color-mix(in srgb, var(--pt-line) 72%, transparent);
 }
 .pt-gantt-header {
@@ -24510,9 +24530,12 @@ button.pt-todo-src-pill.is-clickable:hover {
   position: sticky;
   left: 0;
   z-index: 3;
-  width: 215px;
-  min-width: 215px;
-  padding: 7px 10px;
+  flex: 0 0 var(--pt-gantt-left-w);
+  width: var(--pt-gantt-left-w);
+  min-width: var(--pt-gantt-left-w);
+  max-width: var(--pt-gantt-left-w);
+  box-sizing: border-box;
+  padding: 7px 14px 7px 10px;
   border-right: 1px solid var(--pt-line);
   background: var(--pt-surface-1);
   display: flex;
@@ -24527,19 +24550,73 @@ button.pt-todo-src-pill.is-clickable:hover {
   color: var(--pt-sub);
   background: var(--pt-surface-2);
 }
-.pt-gantt-left-cell.is-subsec {
+.pt-gantt-hdr-lbl,
+.pt-gantt-subsec-lbl {
   display: block;
-  min-height: 26px;
-  padding: 4px 10px 4px 20px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--pt-sub);
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pt-gantt-left-cell.is-subsec {
+  min-height: 26px;
+  padding: 4px 14px 4px 20px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pt-sub);
+}
 .pt-gantt-left-cell.is-step {
   padding-left: 22px;
+}
+.pt-gantt-col-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 5;
+  outline: none;
+}
+.pt-gantt-col-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color 0.14s var(--pt-ease), opacity 0.14s var(--pt-ease);
+}
+.pt-gantt-col-resizer.is-hdr-handle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  width: 2px;
+  height: 14px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pt-fg) 20%, transparent);
+  pointer-events: none;
+  transition: background-color 0.14s var(--pt-ease), opacity 0.14s var(--pt-ease);
+}
+.pt-gantt-col-resizer:hover::after,
+.pt-gantt-col-resizer:focus-visible::after,
+.pt-gantt-surface.is-col-resizing .pt-gantt-col-resizer::after {
+  background: color-mix(in srgb, var(--pt-accent) 78%, transparent);
+}
+.pt-gantt-col-resizer.is-hdr-handle:hover::before,
+.pt-gantt-col-resizer.is-hdr-handle:focus-visible::before,
+.pt-gantt-surface.is-col-resizing .pt-gantt-col-resizer.is-hdr-handle::before {
+  opacity: 0;
+}
+.pt-gantt-col-resizer.is-hdr-handle:focus-visible {
+  background: color-mix(in srgb, var(--pt-accent) 12%, transparent);
 }
 .pt-gantt-collapse-btn {
   display: inline-flex;
@@ -24923,6 +25000,14 @@ button.pt-gantt-src-tag.is-clickable:hover {
   border-color: color-mix(in srgb, #2563eb 34%, transparent);
   background: color-mix(in srgb, #3b82f6 12%, #ffffff);
 }
+:root[data-theme="light"] .pt-gantt-col-resizer.is-hdr-handle::before {
+  background: color-mix(in srgb, #0f172a 18%, transparent);
+}
+:root[data-theme="light"] .pt-gantt-col-resizer:hover::after,
+:root[data-theme="light"] .pt-gantt-col-resizer:focus-visible::after,
+:root[data-theme="light"] .pt-gantt-surface.is-col-resizing .pt-gantt-col-resizer::after {
+  background: color-mix(in srgb, var(--pt-accent) 82%, transparent);
+}
 
 /* StatusTint OFF (Dark + Light specificity overrides) */
 :root[data-status-tint="off"] .pt-dossier-next-card {
@@ -24969,6 +25054,16 @@ button.pt-gantt-src-tag.is-clickable:hover {
   border-color: var(--pt-line-strong);
   background: var(--pt-surface-2);
   color: var(--pt-fg-2);
+}
+:root[data-status-tint="off"] .pt-gantt-col-resizer:hover::after,
+:root[data-status-tint="off"] .pt-gantt-col-resizer:focus-visible::after,
+:root[data-status-tint="off"] .pt-gantt-surface.is-col-resizing .pt-gantt-col-resizer::after {
+  background: color-mix(in srgb, var(--pt-accent) 72%, var(--pt-line-strong));
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-gantt-col-resizer:hover::after,
+:root[data-theme="light"][data-status-tint="off"] .pt-gantt-col-resizer:focus-visible::after,
+:root[data-theme="light"][data-status-tint="off"] .pt-gantt-surface.is-col-resizing .pt-gantt-col-resizer::after {
+  background: color-mix(in srgb, var(--pt-accent) 76%, var(--pt-line-strong));
 }
 :root[data-theme="light"][data-status-tint="off"] .pt-dossier-next-card {
   border: 0;
@@ -25048,9 +25143,8 @@ button.pt-gantt-src-tag.is-clickable:hover {
   .pt-todos-batch-input {
     flex: 1 1 140px;
   }
-  .pt-gantt-left-cell {
-    width: 156px;
-    min-width: 156px;
+  .pt-gantt-surface {
+    --pt-gantt-left-w-default: 168px;
   }
   .pt-dossier-todo-reorder {
     width: 0;
@@ -25212,10 +25306,11 @@ button.pt-gantt-src-tag.is-clickable:hover {
     padding: 0 7px;
     font-size: 11px;
   }
+  .pt-gantt-surface {
+    --pt-gantt-left-w-default: 138px;
+  }
   .pt-gantt-left-cell {
-    width: 138px;
-    min-width: 138px;
-    padding: 6px 7px;
+    padding: 6px 12px 6px 7px;
   }
   .pt-gantt-left-cell.is-step {
     padding-left: 14px;

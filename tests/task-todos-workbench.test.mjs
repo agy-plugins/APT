@@ -483,7 +483,17 @@ function createFullTodoWorkbenchHarness({
           },
         },
       );
-      this.style = { setProperty() {}, removeProperty() {} };
+      this._styleMap = new Map();
+      this._capturedPointers = new Set();
+      this.style = {
+        setProperty: (k, v) => {
+          this._styleMap.set(String(k), String(v));
+        },
+        removeProperty: (k) => {
+          this._styleMap.delete(String(k));
+        },
+        getPropertyValue: (k) => this._styleMap.get(String(k)) || '',
+      };
       for (const [k, v] of parseAttrString(attrStr)) {
         const lk = k.toLowerCase();
         this._attrs.set(lk, v);
@@ -491,7 +501,27 @@ function createFullTodoWorkbenchHarness({
         if (lk === 'disabled') this.disabled = true;
         if (lk === 'value') this.value = v;
         if (lk === 'checked') this.checked = true;
+        if (lk === 'style') this._parseStyleAttr(v);
       }
+    }
+    _parseStyleAttr(raw) {
+      for (const decl of String(raw || '').split(';')) {
+        const idx = decl.indexOf(':');
+        if (idx > 0) {
+          const prop = decl.slice(0, idx).trim();
+          const val = decl.slice(idx + 1).trim();
+          if (prop) this._styleMap.set(prop, val);
+        }
+      }
+    }
+    setPointerCapture(pointerId) {
+      this._capturedPointers.add(pointerId);
+    }
+    releasePointerCapture(pointerId) {
+      this._capturedPointers.delete(pointerId);
+    }
+    hasPointerCapture(pointerId) {
+      return this._capturedPointers.has(pointerId);
     }
     get id() {
       return this._attrs.get('id') || '';
@@ -555,6 +585,10 @@ function createFullTodoWorkbenchHarness({
       if (lk === 'disabled') this.disabled = true;
       if (lk === 'value') this.value = String(v);
       if (lk === 'checked') this.checked = true;
+      if (lk === 'style') {
+        this._styleMap.clear();
+        this._parseStyleAttr(v);
+      }
     }
     getAttribute(k) {
       const lk = String(k).toLowerCase();
@@ -930,12 +964,28 @@ function createFullTodoWorkbenchHarness({
       };
     },
   };
+  const winListeners = new Map();
   ctx.window = {
     location: ctx.location,
     localStorage: localStorageObj,
     hasFocus: () => true,
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: (type, fn) => {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    removeEventListener: (type, fn) => {
+      const list = winListeners.get(type);
+      if (!list) return;
+      winListeners.set(
+        type,
+        list.filter((item) => item !== fn),
+      );
+    },
+    dispatchEvent: (ev = {}) => {
+      const evt = { type: ev.type || '', target: ctx.window, preventDefault() {}, stopPropagation() {}, ...ev };
+      const list = winListeners.get(evt.type) || [];
+      for (const fn of [...list]) fn(evt);
+    },
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
@@ -1002,6 +1052,18 @@ function createFullTodoWorkbenchHarness({
       syncGanttHorizontalScrollFocus,
       get todoGanttAutoScrollPending() { return todoGanttAutoScrollPending; },
       set todoGanttAutoScrollPending(v) { todoGanttAutoScrollPending = Boolean(v); },
+      get todoGanttLeftWidth() { return todoGanttLeftWidth; },
+      get todoSourceFilter() { return todoSourceFilter; },
+      set todoSourceFilter(v) { todoSourceFilter = String(v || 'all'); },
+      get todoSearchQuery() { return todoSearchQuery; },
+      set todoSearchQuery(v) { todoSearchQuery = String(v || ''); },
+      get todoImeComposing() { return todoImeComposing; },
+      get todoSourceSelectPendingSync() { return todoSourceSelectPendingSync; },
+      get todoSourceSelectPointerActive() { return todoSourceSelectPointerActive; },
+      get todoGanttColResizeState() { return todoGanttColResizeState; },
+      setTodoGanttLeftWidth,
+      applyServerLocaleHint,
+      flushUiPrefsQueue: () => uiPrefsFlushPromise || Promise.resolve(null),
       get taskTodosLoaded() { return taskTodosLoaded; },
       set taskTodosLoaded(v) { taskTodosLoaded = v; },
       get activeModalCtx() { return activeModalCtx; },
@@ -1165,7 +1227,20 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
     assert.ok(i18nCtx.I18N[loc].todoAdvanceModalHint);
     assert.ok(i18nCtx.I18N[loc].todoAdvanceModalSlashGroup);
     assert.ok(i18nCtx.I18N[loc].todoSlashBuiltinDescs?.goal);
+    assert.ok(String(i18nCtx.I18N[loc].todoGanttResizeColAria || '').trim().length > 0);
+    assert.ok(String(i18nCtx.I18N[loc].todoGanttResizeColTip || '').trim().length > 0);
   }
+
+  // tsk-095 Gantt left-col CSS vars, resizer, persistent toolbar CSS guards
+  assert.match(cssSrc, /\.pt-todos-subseg\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(cssSrc, /\.pt-gantt-surface\s*\{[\s\S]*?container-type:\s*inline-size;[\s\S]*?--pt-gantt-left-w-default:\s*240px;[\s\S]*?--pt-gantt-left-w:\s*clamp\(/);
+  assert.match(cssSrc, /\.pt-gantt-col-resizer\s*\{/);
+  assert.match(cssSrc, /\.pt-gantt-surface\.is-col-resizing\b/);
+  assert.match(mq520Slice, /\.pt-gantt-surface\s*\{\s*--pt-gantt-left-w-default:\s*168px;\s*\}/);
+  assert.equal(/\.pt-gantt-left-cell\s*\{\s*width:\s*168px/.test(mq520Slice), false);
+  const mq360Slice = cssSrc.slice(cssSrc.indexOf('@media (max-width: 360px)'));
+  assert.match(mq360Slice, /\.pt-gantt-surface\s*\{\s*--pt-gantt-left-w-default:\s*138px;\s*\}/);
+  assert.equal(/\.pt-gantt-left-cell\s*\{\s*width:\s*138px/.test(mq360Slice), false);
 });
 
 test('Multi-section parser (prep_todo_checklist blueprint) & byte-preserving toggle/add writeback (#94)', async (t) => {
@@ -2090,7 +2165,7 @@ test('Frontend VM E2E: 4-tab isolation, List/Gantt dual views, View D Focus/Hide
   await harness.api.loadTaskTodos({ force: true });
   const pane = harness.getEl('todos-pane');
   assert.equal(pane.querySelector('img'), null, 'XSS payload must not create <img> DOM element');
-  assert.equal(String(pane._rawInnerHtml || '').includes('&lt;img src=x'), true);
+  assert.equal(String(harness.getEl('pt-todos-body')._rawInnerHtml || '').includes('&lt;img src=x'), true);
   assert.equal(pane.querySelectorAll('.pt-todo-row').length, 3, 'Done items hidden by default in List view');
   // Decision pill renders once per source (tsk-078 has 2 open rows but only 1 decision pill)
   const decPillsInList = pane.querySelectorAll('.pt-todo-row [data-action="todos-jump-decision"]');
@@ -3240,4 +3315,479 @@ test('Frontend unified advance confirmation modal & slash autocomplete across Li
   harness.api.closePtModal(true);
   externalBtn.focus();
   assert.equal(harness.docObj.activeElement, externalBtn);
+});
+
+test('tsk-095: source filter stability under polling, deferred sync/self-healing, locale switch & IME search protection', async () => {
+  const fullCaps = ['coordinator_tasks', 'task_dossier', 'task_todos_workbench', 'ui_prefs_persistence'];
+  const baseTasks = [
+    { taskKey: 'tsk-010', localId: 'tsk-010', title: 'Alpha rollout verification with very long summary title for tooltip', status: 'in_progress', todosDone: 0, todosTotal: 1, updatedAt: '2026-04-06T08:00:00Z' },
+    { taskKey: 'tsk-011', localId: 'tsk-011', title: 'Beta cleanup task', status: 'open', todosDone: 0, todosTotal: 1, updatedAt: '2026-04-06T08:01:00Z' },
+  ];
+  const makeSources = ({ includeExtra = false, includeTsk011 = true } = {}) => {
+    const out = [
+      {
+        kind: 'task',
+        sourceId: 'task:tsk-010',
+        taskKey: 'tsk-010',
+        localId: 'tsk-010',
+        title: 'Alpha rollout verification with very long summary title for tooltip',
+        status: 'in_progress',
+        doneCount: 0,
+        totalCount: 1,
+        contentSha256: 'sha-10',
+        todos: [
+          {
+            todoIndex: 0,
+            lineIndex: 1,
+            lineHash: 'h10#0',
+            selector: 'h10#0',
+            checked: false,
+            text: 'Check Alpha pipeline status',
+            laneHint: 'running',
+            sectionHeading: 'Todos',
+            noteLines: [],
+          },
+        ],
+      },
+    ];
+    if (includeTsk011) {
+      out.push({
+        kind: 'task',
+        sourceId: 'task:tsk-011',
+        taskKey: 'tsk-011',
+        localId: 'tsk-011',
+        title: 'Beta cleanup task',
+        status: 'open',
+        doneCount: 0,
+        totalCount: 1,
+        contentSha256: 'sha-11',
+        todos: [
+          {
+            todoIndex: 0,
+            lineIndex: 1,
+            lineHash: 'h11#0',
+            selector: 'h11#0',
+            checked: false,
+            text: 'Remove Beta temporary files',
+            laneHint: 'next',
+            sectionHeading: 'Todos',
+            noteLines: [],
+          },
+        ],
+      });
+    }
+    if (includeExtra) {
+      out.push({
+        kind: 'task',
+        sourceId: 'task:tsk-099',
+        taskKey: 'tsk-099',
+        localId: 'tsk-099',
+        title: 'Gamma newly added task',
+        status: 'open',
+        doneCount: 0,
+        totalCount: 1,
+        contentSha256: 'sha-99',
+        todos: [
+          {
+            todoIndex: 0,
+            lineIndex: 1,
+            lineHash: 'h99#0',
+            selector: 'h99#0',
+            checked: false,
+            text: 'Run Gamma validation',
+            laneHint: 'next',
+            sectionHeading: 'Todos',
+            noteLines: [],
+          },
+        ],
+      });
+    }
+    out.push({
+      kind: 'checklist_doc',
+      sourceId: 'doc-1',
+      docId: 'doc-1',
+      mountKind: 'mounted',
+      title: 'Release Checklist',
+      filePath: 'docs/release-checklist.md',
+      doneCount: 0,
+      totalCount: 1,
+      contentSha256: 'sha-doc1',
+      todos: [
+        {
+          todoIndex: 0,
+          lineIndex: 2,
+          lineHash: 'hd1#0',
+          selector: 'hd1#0',
+          checked: false,
+          text: 'Power calibration check',
+          sectionHeading: 'Power',
+          noteLines: [],
+        },
+      ],
+    });
+    return out;
+  };
+
+  let todoScenario = { includeExtra: false, includeTsk011: true, todoDigest: 'dig-1' };
+  const harness = createFullTodoWorkbenchHarness({
+    onFetch: async (url) => {
+      if (url.startsWith('/api/state')) {
+        return {
+          ok: true,
+          locale: 'en',
+          scopeKey: 'ws:/repo-src-lock',
+          revision: 1,
+          coordinator: { conversationId: 'conv-coord', status: 'idle' },
+          tasks: baseTasks,
+          tasksDigest: todoScenario.todoDigest,
+          threads: [],
+          decisions: [],
+          uiPrefs: { todoViewMode: 'list', todoGanttMode: 'phase', todoGanttLeftWidth: 240 },
+          serverInfo: { apiRevision: 45, capabilities: fullCaps },
+        };
+      }
+      if (url.startsWith('/api/task_todos?')) {
+        const srcs = makeSources(todoScenario);
+        return {
+          ok: true,
+          scopeKey: 'ws:/repo-src-lock',
+          tasksDigest: todoScenario.todoDigest,
+          counts: { total: srcs.length, open: srcs.length, done: 0 },
+          sources: srcs,
+          mountedDocs: [],
+          serverInfo: { apiRevision: 45, capabilities: fullCaps },
+        };
+      }
+      return { ok: true, locale: 'en', serverInfo: { apiRevision: 45, capabilities: fullCaps } };
+    },
+  });
+  harness.api.serverCapabilities = new Set(fullCaps);
+  harness.api.inspectServerInfo({ serverInfo: { apiRevision: 45, capabilities: fullCaps } });
+  harness.api.workspace = '/repo-src-lock';
+  harness.api.switchBoardTab('todos');
+  await harness.api.loadTaskTodos({ force: true });
+
+  const pane = harness.getEl('todos-pane');
+  const selectEl = pane.querySelector('#pt-todos-source-filter');
+  const searchEl = pane.querySelector('#pt-todos-search');
+  assert.ok(selectEl);
+  assert.ok(searchEl);
+
+  // Select task:tsk-011 via change
+  selectEl.value = 'task:tsk-011';
+  selectEl.dispatchEvent({ type: 'change', bubbles: true });
+  assert.equal(harness.api.todoSourceFilter, 'task:tsk-011');
+  assert.equal(pane.querySelectorAll('.pt-todo-row').length, 1);
+
+  // 1. Same-locale poll & silent refresh while focused/open must NOT destroy <select> or steal focus
+  const optTsk011Ref = selectEl.querySelector('option[value="task:tsk-011"]');
+  selectEl.focus();
+  selectEl.dispatchEvent({ type: 'pointerdown', button: 0, bubbles: true });
+  assert.equal(harness.api.todoSourceSelectPointerActive, true);
+  harness.api.applyServerLocaleHint('en');
+  await harness.api.loadTaskTodos({ force: true, silent: true });
+  assert.equal(pane.querySelector('#pt-todos-source-filter'), selectEl, 'Persistent toolbar keeps exact <select> node');
+  assert.equal(pane.querySelector('#pt-todos-search'), searchEl);
+  assert.equal(selectEl.querySelector('option[value="task:tsk-011"]'), optTsk011Ref, 'Unchanged signature keeps exact <option> node');
+  assert.equal(harness.docObj.activeElement, selectEl, 'Focus preserved on <select>');
+  assert.equal(selectEl.value, 'task:tsk-011');
+  assert.equal(harness.api.taskTodosDeferredSilentRender, true);
+
+  // 2. While focused/open, backend adds tsk-099; options defer until Escape/blur settles
+  todoScenario = { includeExtra: true, includeTsk011: true, todoDigest: 'dig-2' };
+  await harness.api.loadTaskTodos({ force: true, silent: true });
+  assert.equal(selectEl.querySelector('option[value="task:tsk-099"]'), null, 'Open dropdown is NOT rewritten mid-interaction');
+
+  harness.docObj.activeElement = null;
+  selectEl.dispatchEvent({ type: 'keydown', key: 'Escape', bubbles: true });
+  assert.equal(harness.api.todoSourceSelectPointerActive, false);
+  assert.ok(selectEl.querySelector('option[value="task:tsk-099"]'), 'Escape flushes deferred sync cleanly');
+  assert.equal(selectEl.value, 'task:tsk-011');
+
+  // 3. When selected source is removed in backend while dropdown is open, defer then self-heal to 'all' on blur
+  selectEl.focus();
+  selectEl.dispatchEvent({ type: 'pointerdown', button: 0, bubbles: true });
+  todoScenario = { includeExtra: true, includeTsk011: false, todoDigest: 'dig-3' };
+  await harness.api.loadTaskTodos({ force: true, silent: true });
+  harness.api.renderTodosWorkbenchPane({ bodyOnly: false });
+  assert.equal(harness.api.todoSourceSelectPendingSync, true);
+  assert.equal(harness.api.todoSourceFilter, 'task:tsk-011', 'Selected filter waits until interaction settles');
+
+  harness.docObj.activeElement = null;
+  selectEl.dispatchEvent({ type: 'blur', bubbles: false });
+  assert.equal(harness.api.todoSourceSelectPendingSync, false);
+  assert.equal(harness.api.todoSourceSelectPointerActive, false);
+  assert.equal(harness.api.todoSourceFilter, 'all', 'Removed source auto-heals back to all');
+  assert.equal(selectEl.value, 'all');
+  assert.equal(pane.querySelectorAll('.pt-todo-row').length, 3, 'Body immediately shows all remaining sources');
+
+  // 4. Real locale switch updates toolbar labels in-place AND preserves todoSourceFilter & todoSearchQuery
+  selectEl.value = 'doc-1';
+  selectEl.dispatchEvent({ type: 'change', bubbles: true });
+  searchEl.value = 'Power';
+  searchEl.dispatchEvent({ type: 'input', bubbles: true });
+  harness.api.applyLocale('zh-CN');
+  assert.equal(pane.querySelector('#pt-todos-source-filter'), selectEl, 'Locale change keeps persistent <select> node');
+  assert.equal(harness.api.todoSourceFilter, 'doc-1');
+  assert.equal(selectEl.value, 'doc-1');
+  assert.equal(harness.api.todoSearchQuery, 'Power');
+  assert.equal(searchEl.value, 'Power');
+  assert.equal(selectEl.querySelector('option[value="all"]').textContent, '全部来源');
+  assert.equal(searchEl.getAttribute('placeholder'), harness.api.L().todoSearchPh);
+  harness.api.applyLocale('en');
+  assert.equal(harness.api.todoSourceFilter, 'doc-1');
+  assert.equal(searchEl.value, 'Power');
+
+  // Clear source & search for IME test
+  selectEl.value = 'all';
+  selectEl.dispatchEvent({ type: 'change', bubbles: true });
+  searchEl.value = '';
+  searchEl.dispatchEvent({ type: 'input', bubbles: true });
+
+  // 5. #pt-todos-search focus + Chinese IME compositionstart is never overwritten by same-locale poll
+  searchEl.focus();
+  searchEl.dispatchEvent({ type: 'compositionstart', bubbles: true });
+  searchEl.value = 'cesh';
+  searchEl.dispatchEvent({ type: 'input', bubbles: true });
+  assert.equal(harness.api.todoImeComposing, true);
+  harness.api.applyServerLocaleHint('en');
+  await harness.api.loadTaskTodos({ force: true, silent: true });
+  harness.api.renderTodosWorkbenchPane({ bodyOnly: false });
+  assert.equal(pane.querySelector('#pt-todos-search'), searchEl);
+  assert.equal(harness.docObj.activeElement, searchEl);
+  assert.equal(searchEl.value, 'cesh', 'IME composition text preserved across poll and render');
+  searchEl.value = 'Power';
+  searchEl.dispatchEvent({ type: 'compositionend', bubbles: true });
+  assert.equal(harness.api.todoImeComposing, false);
+  assert.equal(harness.api.todoSearchQuery, 'Power');
+  assert.equal(pane.querySelectorAll('.pt-todo-row').length, 1);
+});
+
+test('tsk-095: Gantt left column pointer drag, clamping, single persist on pointerup, mode sync, dblclick auto-fit & keyboard', async () => {
+  const fullCaps = ['coordinator_tasks', 'task_dossier', 'task_todos_workbench', 'ui_prefs_persistence'];
+  let serverTodoTitle = 'Very long architecture milestone title requiring horizontal space in gantt column';
+  const uiPrefsSaveLog = [];
+  const samplePayload = {
+    ok: true,
+    scopeKey: 'ws:/repo-gantt-col',
+    tasksDigest: 'gd-1',
+    counts: { total: 2, open: 2, done: 0 },
+    sources: [
+      {
+        kind: 'task',
+        sourceId: 'task:tsk-095',
+        taskKey: 'tsk-095',
+        localId: 'tsk-095',
+        title: serverTodoTitle,
+        status: 'in_progress',
+        doneCount: 0,
+        totalCount: 2,
+        createdAt: '2026-04-06T08:00:00Z',
+        updatedAt: '2026-04-06T09:00:00Z',
+        todos: [
+          {
+            todoIndex: 0,
+            lineIndex: 1,
+            lineHash: 'g1#0',
+            selector: 'g1#0',
+            checked: false,
+            text: 'Verify left column drag handler and full tooltip title across long texts',
+            laneHint: 'running',
+            sectionHeading: 'Todos',
+            noteLines: [],
+          },
+        ],
+      },
+      {
+        kind: 'checklist_doc',
+        sourceId: 'gdoc-1',
+        docId: 'gdoc-1',
+        mountKind: 'mounted',
+        title: 'Stage Checklist',
+        filePath: 'docs/stage.md',
+        doneCount: 0,
+        totalCount: 1,
+        todos: [
+          {
+            todoIndex: 0,
+            lineIndex: 1,
+            lineHash: 'gd#0',
+            selector: 'gd#0',
+            checked: false,
+            text: 'Confirm subsection resizer edge handle',
+            sectionHeading: 'Sub-phase Setup',
+            noteLines: [],
+          },
+        ],
+      },
+    ],
+    mountedDocs: [],
+  };
+
+  let curUiPrefs = { todoViewMode: 'gantt', todoGanttMode: 'phase', todoGanttLeftWidth: 240 };
+  const harness = createFullTodoWorkbenchHarness({
+    onFetch: async (url, init) => {
+      if (url.startsWith('/api/state')) {
+        return {
+          ok: true,
+          locale: 'en',
+          scopeKey: 'ws:/repo-gantt-col',
+          revision: 1,
+          coordinator: { conversationId: 'conv-coord', status: 'idle' },
+          tasks: [],
+          threads: [],
+          decisions: [],
+          uiPrefs: curUiPrefs,
+          serverInfo: { apiRevision: 45, capabilities: fullCaps },
+        };
+      }
+      if (url.startsWith('/api/task_todos?')) {
+        samplePayload.sources[0].title = serverTodoTitle;
+        return { ...samplePayload, serverInfo: { apiRevision: 45, capabilities: fullCaps } };
+      }
+      if (url.startsWith('/api/settings_save')) {
+        const body = JSON.parse(init?.body || '{}');
+        uiPrefsSaveLog.push(body);
+        curUiPrefs = { ...curUiPrefs, ...(body.uiPrefs || {}) };
+        return {
+          ok: true,
+          uiPrefs: curUiPrefs,
+          uiPrefsPersisted: true,
+          serverInfo: { apiRevision: 45, capabilities: fullCaps },
+        };
+      }
+      return { ok: true, serverInfo: { apiRevision: 45, capabilities: fullCaps } };
+    },
+  });
+  harness.api.serverCapabilities = new Set(fullCaps);
+  harness.api.inspectServerInfo({ serverInfo: { apiRevision: 45, capabilities: fullCaps } });
+  harness.api.workspace = '/repo-gantt-col';
+  await harness.api.refreshBoard(true);
+  harness.api.switchBoardTab('todos');
+  await harness.api.loadTaskTodos({ force: true });
+  harness.api.setTodoViewMode('gantt', { persist: false });
+
+  const pane = harness.getEl('todos-pane');
+  const getSurface = () => pane.querySelector('.pt-gantt-surface');
+  const getHdrHandle = () => pane.querySelector('.pt-gantt-col-resizer.is-hdr-handle');
+
+  assert.equal(harness.api.todoGanttLeftWidth, 240);
+  assert.ok(getHdrHandle());
+  assert.equal(getHdrHandle().getAttribute('role'), 'separator');
+  assert.equal(getHdrHandle().getAttribute('aria-orientation'), 'vertical');
+  assert.equal(getHdrHandle().getAttribute('tabindex'), '0');
+  assert.equal(getHdrHandle().getAttribute('aria-valuemin'), '156');
+  assert.equal(getHdrHandle().getAttribute('aria-valuemax'), '560');
+  assert.equal(getHdrHandle().getAttribute('aria-valuenow'), '240');
+
+  const rowEdges = pane.querySelectorAll('.pt-gantt-col-resizer.is-row-edge');
+  assert.equal(rowEdges.length >= 4, true, 'Row edges present across source, subsec & step rows');
+  for (const edge of rowEdges) {
+    assert.equal(edge.getAttribute('aria-hidden'), 'true');
+  }
+  const srcTitleEl = pane.querySelector('.pt-gantt-src-title');
+  assert.ok(srcTitleEl.getAttribute('title').includes('tsk-095'));
+  assert.ok(srcTitleEl.getAttribute('title').includes('Very long architecture milestone'));
+
+  // 1. Drag from a row-edge splitter with clamping [156, maxW], zero POST during move, 1 POST on pointerup
+  harness.docObj.__ganttLayoutSpec = { scrollWidth: 960, clientWidth: 600, leftCellWidth: 240 }; // maxW = 408
+  const surfaceBeforeDrag = getSurface();
+  const dragHandle = rowEdges[0];
+  dragHandle.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 240, pointerId: 11, bubbles: true });
+  assert.equal(surfaceBeforeDrag.classList.contains('is-col-resizing'), true);
+  assert.equal(dragHandle.hasPointerCapture(11), true);
+
+  harness.ctx.window.dispatchEvent({ type: 'pointermove', clientX: 340, pointerId: 11 });
+  assert.equal(surfaceBeforeDrag.style.getPropertyValue('--pt-gantt-left-w-user'), '340px');
+  assert.equal(getHdrHandle().getAttribute('aria-valuenow'), '340');
+  assert.equal(uiPrefsSaveLog.length, 0, 'Zero settings_save POST during active drag');
+
+  // Exceed maxW (408) and drop below minW (156)
+  harness.ctx.window.dispatchEvent({ type: 'pointermove', clientX: 850, pointerId: 11 });
+  assert.equal(surfaceBeforeDrag.style.getPropertyValue('--pt-gantt-left-w-user'), '408px');
+  harness.ctx.window.dispatchEvent({ type: 'pointermove', clientX: -50, pointerId: 11 });
+  assert.equal(surfaceBeforeDrag.style.getPropertyValue('--pt-gantt-left-w-user'), '156px');
+
+  // Move to 320px; silent poll arrives mid-drag and MUST defer without rebuilding DOM
+  harness.ctx.window.dispatchEvent({ type: 'pointermove', clientX: 320, pointerId: 11 });
+  serverTodoTitle = 'Updated long milestone title after deferred refresh';
+  await harness.api.loadTaskTodos({ force: true, silent: true });
+  assert.equal(harness.api.taskTodosDeferredSilentRender, true);
+  assert.equal(getSurface(), surfaceBeforeDrag, 'DOM must not rebuild during active drag');
+
+  // Pointerup commits once and flushes deferred silent render
+  harness.ctx.window.dispatchEvent({ type: 'pointerup', clientX: 320, pointerId: 11 });
+  assert.equal(harness.api.todoGanttColResizeState, null);
+  assert.equal(dragHandle.hasPointerCapture(11), false);
+  await harness.api.flushUiPrefsQueue();
+  assert.equal(uiPrefsSaveLog.length, 1);
+  assert.deepEqual(uiPrefsSaveLog[0].uiPrefs, { todoGanttLeftWidth: 320 });
+  assert.equal(harness.storageMap.get('apt.todoGanttLeftWidth'), '320');
+  assert.equal(harness.api.todoGanttLeftWidth, 320);
+  assert.equal(harness.api.taskTodosDeferredSilentRender, false, 'Pointerup flushes deferred silent render');
+  assert.ok(pane.querySelector('.pt-gantt-src-title').getAttribute('title').includes('Updated long milestone title'));
+  assert.equal(getSurface().style.getPropertyValue('--pt-gantt-left-w-user'), '320px');
+
+  // 2. Switching phase <-> time gantt modes preserves custom left width
+  pane.querySelector('[data-action="todos-set-gantt-mode"][data-gantt-mode="time"]').click();
+  assert.equal(getSurface().getAttribute('data-gantt-mode'), 'time');
+  assert.equal(getSurface().style.getPropertyValue('--pt-gantt-left-w-user'), '320px');
+  pane.querySelector('[data-action="todos-set-gantt-mode"][data-gantt-mode="phase"]').click();
+  assert.equal(getSurface().style.getPropertyValue('--pt-gantt-left-w-user'), '320px');
+
+  // 3. dblclick resets non-default 320px -> 240px; dblclick at default 240px auto-expands up to maxW
+  harness.docObj.__ganttLayoutSpec = { scrollWidth: 960, clientWidth: 650, leftCellWidth: 320 };
+  getHdrHandle().dispatchEvent({ type: 'dblclick', bubbles: true });
+  await harness.api.flushUiPrefsQueue();
+  assert.equal(harness.api.todoGanttLeftWidth, 240);
+  assert.equal(getSurface().style.getPropertyValue('--pt-gantt-left-w-user'), '');
+  assert.equal(getHdrHandle().getAttribute('aria-valuenow'), '240');
+
+  harness.docObj.__ganttLayoutSpec = { scrollWidth: 960, clientWidth: 650, leftCellWidth: 240 }; // maxW = 442
+  getHdrHandle().dispatchEvent({ type: 'dblclick', bubbles: true });
+  await harness.api.flushUiPrefsQueue();
+  assert.equal(harness.api.todoGanttLeftWidth > 240 && harness.api.todoGanttLeftWidth <= 442, true);
+  const autoExpandedW = harness.api.todoGanttLeftWidth;
+  assert.equal(getSurface().style.getPropertyValue('--pt-gantt-left-w-user'), `${autoExpandedW}px`);
+
+  // Second dblclick returns to default 240px
+  harness.docObj.__ganttLayoutSpec = { scrollWidth: 960, clientWidth: 650, leftCellWidth: autoExpandedW };
+  getHdrHandle().dispatchEvent({ type: 'dblclick', bubbles: true });
+  await harness.api.flushUiPrefsQueue();
+  assert.equal(harness.api.todoGanttLeftWidth, 240);
+
+  // 4. Keyboard ArrowRight (+16), Shift+ArrowRight (+40), ArrowLeft (-16), Home (240)
+  const kbHandle = getHdrHandle();
+  kbHandle.focus();
+  kbHandle.dispatchEvent({ type: 'keydown', key: 'ArrowRight', bubbles: true });
+  assert.equal(harness.api.todoGanttLeftWidth, 256);
+  kbHandle.dispatchEvent({ type: 'keydown', key: 'ArrowRight', shiftKey: true, bubbles: true });
+  assert.equal(harness.api.todoGanttLeftWidth, 296);
+  kbHandle.dispatchEvent({ type: 'keydown', key: 'ArrowLeft', bubbles: true });
+  assert.equal(harness.api.todoGanttLeftWidth, 280);
+  kbHandle.dispatchEvent({ type: 'keydown', key: 'Home', bubbles: true });
+  assert.equal(harness.api.todoGanttLeftWidth, 240);
+  await harness.api.flushUiPrefsQueue();
+
+  // 5. lostpointercapture & tab-switch safely cancel mid-drag and restore committed width
+  harness.docObj.__ganttLayoutSpec = { scrollWidth: 960, clientWidth: 650, leftCellWidth: 240 };
+  const lostSurface = getSurface();
+  const lostHandle = getHdrHandle();
+  lostHandle.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 240, pointerId: 19, bubbles: true });
+  harness.ctx.window.dispatchEvent({ type: 'pointermove', clientX: 330, pointerId: 19 });
+  assert.equal(lostSurface.style.getPropertyValue('--pt-gantt-left-w-user'), '330px');
+  lostHandle.dispatchEvent({ type: 'lostpointercapture', pointerId: 19, bubbles: false });
+  assert.equal(harness.api.todoGanttColResizeState, null);
+  assert.equal(lostSurface.classList.contains('is-col-resizing'), false);
+  assert.equal(lostSurface.style.getPropertyValue('--pt-gantt-left-w-user'), '', 'Restored committed 240px');
+  assert.equal(harness.api.todoGanttLeftWidth, 240);
+
+  lostHandle.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 240, pointerId: 23, bubbles: true });
+  harness.ctx.window.dispatchEvent({ type: 'pointermove', clientX: 350, pointerId: 23 });
+  assert.equal(lostHandle.hasPointerCapture(23), true);
+  harness.api.switchBoardTab('threads');
+  assert.equal(harness.api.todoGanttColResizeState, null);
+  assert.equal(lostHandle.hasPointerCapture(23), false);
+  assert.equal(lostSurface.classList.contains('is-col-resizing'), false);
+  assert.equal(lostSurface.style.getPropertyValue('--pt-gantt-left-w-user'), '');
 });

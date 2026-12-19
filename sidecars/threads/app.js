@@ -2686,6 +2686,9 @@
       todoGanttLegendDecision: 'Pending Decision',
       todoGanttLegendHint: 'Click any bar to inspect details and launch actions',
       todoGanttColSource: 'Task / Checklist',
+      todoGanttResizeColAria: 'Resize Gantt left column width',
+      todoGanttResizeColTip:
+        'Drag to resize column; double-click to auto-fit or reset; Left/Right arrow keys to adjust',
       todoGanttInspectorEmpty: 'Click any bar on the Gantt track to inspect context and launch actions.',
       todoGanttDurationLabel: (text) => `Elapsed ${text}`,
       todoGanttTrackEmpty: 'No timeline steps match current filters.',
@@ -5373,6 +5376,9 @@
       todoGanttLegendDecision: '待决策节点',
       todoGanttLegendHint: '点击任意步骤条查看上下文并一键推进',
       todoGanttColSource: '任务 / 清单',
+      todoGanttResizeColAria: '调整甘特图左列宽度',
+      todoGanttResizeColTip:
+        '拖拽调整列宽，双击自适应展开或恢复默认，聚焦后可用左右方向键微调',
       todoGanttInspectorEmpty: '点击甘特图任意步骤条，在此查看上下文并一键推进或派发。',
       todoGanttDurationLabel: (text) => `耗时 ${text}`,
       todoGanttTrackEmpty: '当前筛选条件下暂无时间轴步骤。',
@@ -8052,6 +8058,9 @@
       todoGanttLegendDecision: '待決策節點',
       todoGanttLegendHint: '點擊任意步驟條檢視上下文並一鍵推進',
       todoGanttColSource: '任務 / 清單',
+      todoGanttResizeColAria: '調整甘特圖左欄寬度',
+      todoGanttResizeColTip:
+        '拖曳調整欄寬，雙擊自適應展開或還原預設，聚焦後可用左右方向鍵微調',
       todoGanttInspectorEmpty: '點擊甘特圖任意步驟條，在此檢視上下文並一鍵推進或派發。',
       todoGanttDurationLabel: (text) => `耗時 ${text}`,
       todoGanttTrackEmpty: '目前篩選條件下暫無時間軸步驟。',
@@ -8228,6 +8237,7 @@
   };
 
   let curLocale = 'en';
+  let localeAppliedOnce = false;
   const L = () => I18N[curLocale] || I18N.en;
 
   // ---------- Crisp Monochrome & Swarm Status SVG Icons ----------
@@ -8474,6 +8484,44 @@
   }
   let todoGanttMode = readTodoGanttModePref(); // 'phase' | 'time'
   let todoGanttAutoScrollPending = true;
+  const TODO_GANTT_LEFT_WIDTH_STORAGE_KEY = 'apt.todoGanttLeftWidth';
+  const TODO_GANTT_LEFT_WIDTH_DEFAULT = 240;
+  const TODO_GANTT_LEFT_WIDTH_MIN = 156;
+  const TODO_GANTT_LEFT_WIDTH_MAX = 560;
+  function normalizeTodoGanttLeftWidth(raw) {
+    if (typeof raw !== 'number' && typeof raw !== 'string') return null;
+    if (typeof raw === 'string' && !raw.trim()) return null;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || !Number.isInteger(n)) return null;
+    if (n < TODO_GANTT_LEFT_WIDTH_MIN || n > TODO_GANTT_LEFT_WIDTH_MAX) return null;
+    return n;
+  }
+  function readTodoGanttLeftWidthPref() {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return TODO_GANTT_LEFT_WIDTH_DEFAULT;
+      const raw = String(storage.getItem(TODO_GANTT_LEFT_WIDTH_STORAGE_KEY) || '').trim();
+      const norm = normalizeTodoGanttLeftWidth(raw);
+      return norm !== null ? norm : TODO_GANTT_LEFT_WIDTH_DEFAULT;
+    } catch {
+      return TODO_GANTT_LEFT_WIDTH_DEFAULT;
+    }
+  }
+  function writeTodoGanttLeftWidthPref(width) {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      const norm = normalizeTodoGanttLeftWidth(width);
+      storage.setItem(
+        TODO_GANTT_LEFT_WIDTH_STORAGE_KEY,
+        String(norm !== null ? norm : TODO_GANTT_LEFT_WIDTH_DEFAULT),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  let todoGanttLeftWidth = readTodoGanttLeftWidthPref();
   const collapsedTaskIds = new Set();
   const expandedArchivedTaskThreadIds = new Set();
   const expandedTaskLabelKeys = new Set();
@@ -8939,8 +8987,14 @@
 
     let changed = false;
     if (rawLocale && I18N[rawLocale]) {
-      changed = Boolean(typeof applyLocale === 'function' ? applyLocale(rawLocale) : false);
-    } else if (rawPref && I18N[nextConfirmedLocale] && nextConfirmedLocale !== curLocale) {
+      if (rawLocale !== curLocale || !localeAppliedOnce) {
+        changed = Boolean(typeof applyLocale === 'function' ? applyLocale(rawLocale) : false);
+      }
+    } else if (
+      rawPref &&
+      I18N[nextConfirmedLocale] &&
+      (nextConfirmedLocale !== curLocale || !localeAppliedOnce)
+    ) {
       const confirmedLocale = nextConfirmedLocale;
       changed = Boolean(typeof applyLocale === 'function' ? applyLocale(confirmedLocale) : false);
     }
@@ -9810,6 +9864,7 @@
     settingsActiveTab: 'models',
     todoViewMode: 'list',
     todoGanttMode: 'phase',
+    todoGanttLeftWidth: 240,
     detailArchivedSortOrder: 'desc',
     archivedSortOrder: 'desc',
   });
@@ -9828,6 +9883,7 @@
   let uiPrefsFlushPromise = null;
   let uiPrefsBootHydrated = false;
   let uiPrefsServerPersisted = null;
+  let serverSupportsTodoGanttLeftWidthPref = false;
   let pendingLegacyUiPrefsMigrationPatch = null;
   let uiPrefsLegacyMigrationTriggered = false;
   const bootLocalUiPrefsBaseline = {};
@@ -9902,6 +9958,14 @@
       const clean = raw.trim().toLowerCase();
       return clean === 'phase' || clean === 'time' ? { ok: true, value: clean } : { ok: false };
     }
+    if (key === 'todoGanttLeftWidth') {
+      if (typeof raw !== 'number' || !Number.isFinite(raw) || !Number.isInteger(raw)) {
+        return { ok: false };
+      }
+      const minW = typeof TODO_GANTT_LEFT_WIDTH_MIN === 'number' ? TODO_GANTT_LEFT_WIDTH_MIN : 156;
+      const maxW = typeof TODO_GANTT_LEFT_WIDTH_MAX === 'number' ? TODO_GANTT_LEFT_WIDTH_MAX : 560;
+      return raw >= minW && raw <= maxW ? { ok: true, value: raw } : { ok: false };
+    }
     if (key === 'detailArchivedSortOrder' || key === 'archivedSortOrder') {
       if (typeof raw !== 'string') return { ok: false };
       const clean = raw.trim().toLowerCase();
@@ -9928,6 +9992,7 @@
             'settingsActiveTab',
             'todoViewMode',
             'todoGanttMode',
+            'todoGanttLeftWidth',
             'detailArchivedSortOrder',
             'archivedSortOrder',
           ];
@@ -9974,6 +10039,9 @@
     }
     if (key === 'todoGanttMode') {
       return typeof todoGanttMode !== 'undefined' ? todoGanttMode : 'phase';
+    }
+    if (key === 'todoGanttLeftWidth') {
+      return typeof todoGanttLeftWidth === 'number' ? todoGanttLeftWidth : 240;
     }
     if (key === 'detailArchivedSortOrder') {
       return typeof detailArchivedSortOrder !== 'undefined' ? detailArchivedSortOrder : 'desc';
@@ -10027,6 +10095,11 @@
     }
     if (key === 'todoGanttMode') {
       return typeof writeTodoGanttModePref === 'function' ? writeTodoGanttModePref(value) : false;
+    }
+    if (key === 'todoGanttLeftWidth') {
+      return typeof writeTodoGanttLeftWidthPref === 'function'
+        ? writeTodoGanttLeftWidthPref(value)
+        : false;
     }
     if (key === 'detailArchivedSortOrder') {
       return typeof writeArchivedSortOrderPref === 'function'
@@ -10238,6 +10311,20 @@
       }
       return true;
     }
+    if (key === 'todoGanttLeftWidth') {
+      if (fromBoot) {
+        if (typeof todoGanttLeftWidth !== 'undefined') todoGanttLeftWidth = value;
+      } else if (typeof setTodoGanttLeftWidth === 'function') {
+        setTodoGanttLeftWidth(value, {
+          persist: false,
+          fromServerSync: true,
+          skipRender: skipBoardRender,
+        });
+      } else if (typeof todoGanttLeftWidth !== 'undefined') {
+        todoGanttLeftWidth = value;
+      }
+      return true;
+    }
     if (key === 'detailArchivedSortOrder') {
       if (fromBoot) {
         if (typeof detailArchivedSortOrder !== 'undefined') detailArchivedSortOrder = value;
@@ -10285,7 +10372,13 @@
       const persisted = Object.prototype.hasOwnProperty.call(parsed, 'uiPrefsPersisted')
         ? Boolean(parsed.uiPrefsPersisted)
         : true;
-      return { patch, persisted };
+      const hasTodoGanttLeftWidth = Boolean(
+        parsed.uiPrefs &&
+          typeof parsed.uiPrefs === 'object' &&
+          !Array.isArray(parsed.uiPrefs) &&
+          Object.prototype.hasOwnProperty.call(parsed.uiPrefs, 'todoGanttLeftWidth'),
+      );
+      return { patch, persisted, hasTodoGanttLeftWidth };
     } catch {
       return null;
     }
@@ -10294,6 +10387,7 @@
   function collectLocalNonDefaultUiPrefsPatch() {
     const out = {};
     for (const k of UI_PREFS_KEYS) {
+      if (k === 'todoGanttLeftWidth' && !serverSupportsTodoGanttLeftWidthPref) continue;
       if ((uiPrefsSaveSeqByKey.get(k) || 0) > 0) continue;
       if (Object.prototype.hasOwnProperty.call(pendingUiPrefsPatch, k)) continue;
       if (inFlightUiPrefsKeys.has(k)) continue;
@@ -10318,6 +10412,7 @@
     const clean = {};
     if (rawPatch) {
       for (const k of UI_PREFS_KEYS) {
+        if (k === 'todoGanttLeftWidth' && !serverSupportsTodoGanttLeftWidthPref) continue;
         if (!Object.prototype.hasOwnProperty.call(rawPatch, k)) continue;
         if ((uiPrefsSaveSeqByKey.get(k) || 0) > 0) continue;
         if (Object.prototype.hasOwnProperty.call(pendingUiPrefsPatch, k)) continue;
@@ -10340,6 +10435,7 @@
     if (!bootMeta || !bootMeta.patch) return false;
     uiPrefsBootHydrated = true;
     uiPrefsServerPersisted = bootMeta.persisted;
+    serverSupportsTodoGanttLeftWidthPref = Boolean(bootMeta.hasTodoGanttLeftWidth);
     if (!bootMeta.persisted) {
       for (const k of UI_PREFS_KEYS) {
         if (k === 'motionPreference' || k === 'statusTintMode' || k === 'layoutWidthMode') {
@@ -10400,6 +10496,12 @@
   function applyServerUiPrefsHint(data, token = null, opts = {}) {
     if (!data || typeof data !== 'object') return false;
     const rawUiPrefs = data.uiPrefs !== undefined ? data.uiPrefs : data.settings?.uiPrefs;
+    if (rawUiPrefs && typeof rawUiPrefs === 'object' && !Array.isArray(rawUiPrefs)) {
+      serverSupportsTodoGanttLeftWidthPref = Object.prototype.hasOwnProperty.call(
+        rawUiPrefs,
+        'todoGanttLeftWidth',
+      );
+    }
     const patch = normalizeUiPrefsPatch(rawUiPrefs);
     if (!patch) return false;
     const hasPersistedFlag = Object.prototype.hasOwnProperty.call(data, 'uiPrefsPersisted');
@@ -10450,6 +10552,15 @@
     const cleanPatch = normalizeUiPrefsPatch(patch);
     if (!cleanPatch) {
       return Promise.resolve({ ok: false, skipped: 'empty_patch' });
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(cleanPatch, 'todoGanttLeftWidth') &&
+      !serverSupportsTodoGanttLeftWidthPref
+    ) {
+      delete cleanPatch.todoGanttLeftWidth;
+      if (Object.keys(cleanPatch).length === 0) {
+        return Promise.resolve({ ok: false, skipped: 'unsupported_pref_key' });
+      }
     }
     for (const [k, v] of Object.entries(cleanPatch)) {
       uiPrefsSaveSeq += 1;
@@ -12059,6 +12170,7 @@
   function applyLocale(nextLocale) {
     const target = I18N[nextLocale] ? nextLocale : 'en';
     const changed = target !== curLocale;
+    localeAppliedOnce = true;
     curLocale = target;
     document.documentElement.lang = curLocale;
     if (typeof writeCachedUiLocalePref === 'function') {
@@ -12522,15 +12634,15 @@
     ) {
       renderTodoSlashMenu({ scrollIntoView: false });
     }
-    if (
-      typeof currentTab !== 'undefined' &&
-      currentTab === 'todos' &&
-      typeof renderTodosWorkbenchPane === 'function'
-    ) {
-      renderTodosWorkbenchPane();
-    }
 
     if (changed) {
+      if (
+        typeof currentTab !== 'undefined' &&
+        currentTab === 'todos' &&
+        typeof renderTodosWorkbenchPane === 'function'
+      ) {
+        renderTodosWorkbenchPane({ forceSourceSync: true });
+      }
       if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
       if (typeof lastDecisionsRenderKey !== 'undefined') lastDecisionsRenderKey = '';
       if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
@@ -69703,6 +69815,10 @@
   let todoImeComposing = false;
   let todoBatchAdvanceNote = '';
   let todoSelectedGanttItemKey = '';
+  let lastTodoSourceSelectSig = '';
+  let todoSourceSelectPendingSync = false;
+  let todoSourceSelectPointerActive = false;
+  let todoGanttColResizeState = null;
   const todoSelectedMap = new Map(); // itemKey -> item descriptor
   const todoExpandedNotesSet = new Set(); // itemKey -> expanded
   const todoCollapsedGanttSources = new Set(); // sourceId -> collapsed
@@ -69714,6 +69830,7 @@
     if (!act || act.nodeType !== 1) return '';
     if (act.id === 'pt-todos-search') return 'search';
     if (act.id === 'pt-todos-batch-note') return 'batch';
+    if (act.id === 'pt-todos-source-filter') return 'source';
     if (act.dataset?.docAddInput || act.classList?.contains?.('pt-todos-doc-add-input')) {
       return 'docAdd';
     }
@@ -69782,6 +69899,12 @@
     todoBatchAdvanceNote = '';
     todoSelectedGanttItemKey = '';
     todoGanttAutoScrollPending = true;
+    lastTodoSourceSelectSig = '';
+    todoSourceSelectPendingSync = false;
+    todoSourceSelectPointerActive = false;
+    if (typeof cleanupTodoGanttColResize === 'function') {
+      cleanupTodoGanttColResize({ flush: false });
+    }
     todoSelectedMap.clear();
     todoExpandedNotesSet.clear();
     todoCollapsedGanttSources.clear();
@@ -69859,6 +69982,218 @@
       renderTodosWorkbenchPane({ bodyOnly: false });
     }
     return true;
+  }
+
+  function getGanttLeftColMaxWidth(scrollEl = null) {
+    const minW = typeof TODO_GANTT_LEFT_WIDTH_MIN === 'number' ? TODO_GANTT_LEFT_WIDTH_MIN : 156;
+    const maxW = typeof TODO_GANTT_LEFT_WIDTH_MAX === 'number' ? TODO_GANTT_LEFT_WIDTH_MAX : 560;
+    const cw = Number(scrollEl?.clientWidth) || 0;
+    if (cw <= 0) return maxW;
+    return Math.max(minW, Math.min(maxW, Math.max(220, Math.round(cw * 0.68))));
+  }
+
+  function clampTodoGanttLeftWidth(rawWidth, maxW = TODO_GANTT_LEFT_WIDTH_MAX) {
+    const minW = typeof TODO_GANTT_LEFT_WIDTH_MIN === 'number' ? TODO_GANTT_LEFT_WIDTH_MIN : 156;
+    const absMax = typeof TODO_GANTT_LEFT_WIDTH_MAX === 'number' ? TODO_GANTT_LEFT_WIDTH_MAX : 560;
+    const defW =
+      typeof TODO_GANTT_LEFT_WIDTH_DEFAULT === 'number' ? TODO_GANTT_LEFT_WIDTH_DEFAULT : 240;
+    const upper = Math.max(minW, Math.min(absMax, Number(maxW) || absMax));
+    const n = Math.round(Number(rawWidth));
+    if (!Number.isFinite(n)) return Math.max(minW, Math.min(upper, defW));
+    return Math.max(minW, Math.min(upper, n));
+  }
+
+  function applyTodoGanttSurfaceWidthDom(width, { forceInline = false } = {}) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const pane = document.getElementById('todos-pane');
+    const surfaceEl = pane?.querySelector?.('.pt-gantt-surface');
+    if (!surfaceEl) return;
+    const defW =
+      typeof TODO_GANTT_LEFT_WIDTH_DEFAULT === 'number' ? TODO_GANTT_LEFT_WIDTH_DEFAULT : 240;
+    const clamped = clampTodoGanttLeftWidth(width);
+    if (forceInline || clamped !== defW) {
+      surfaceEl.style?.setProperty?.('--pt-gantt-left-w-user', `${clamped}px`);
+    } else {
+      surfaceEl.style?.removeProperty?.('--pt-gantt-left-w-user');
+    }
+    const hdrHandle = surfaceEl.querySelector?.('.pt-gantt-col-resizer.is-hdr-handle');
+    hdrHandle?.setAttribute?.('aria-valuenow', String(clamped));
+  }
+
+  function setTodoGanttLeftWidth(nextWidth, opts = {}) {
+    const persist = !opts || opts.persist !== false;
+    const fromServerSync = Boolean(opts && opts.fromServerSync);
+    const clamped = clampTodoGanttLeftWidth(nextWidth);
+    const changed =
+      typeof todoGanttLeftWidth !== 'number' || todoGanttLeftWidth !== clamped;
+    if (typeof todoGanttLeftWidth !== 'undefined') todoGanttLeftWidth = clamped;
+    if (!fromServerSync && persist) {
+      if (typeof clearUiPrefTransientOverride === 'function') {
+        clearUiPrefTransientOverride('todoGanttLeftWidth');
+      }
+      if (typeof writeTodoGanttLeftWidthPref === 'function') {
+        writeTodoGanttLeftWidthPref(clamped);
+      }
+      if (
+        typeof serverSupportsTodoGanttLeftWidthPref !== 'undefined' &&
+        serverSupportsTodoGanttLeftWidthPref &&
+        typeof queueUiPrefsPersist === 'function'
+      ) {
+        queueUiPrefsPersist({ todoGanttLeftWidth: clamped });
+      }
+    } else if (!fromServerSync && !persist) {
+      if (typeof markUiPrefTransientOverride === 'function') {
+        markUiPrefTransientOverride('todoGanttLeftWidth');
+      }
+    }
+    if (
+      !(typeof todoGanttColResizeState !== 'undefined' && todoGanttColResizeState?.active)
+    ) {
+      applyTodoGanttSurfaceWidthDom(clamped);
+    }
+    return changed;
+  }
+
+  function flushDeferredTodosSilentRender() {
+    if (
+      typeof taskTodosDeferredSilentRender !== 'undefined' &&
+      taskTodosDeferredSilentRender &&
+      !(typeof todoImeComposing !== 'undefined' && todoImeComposing) &&
+      !(typeof todoGanttColResizeState !== 'undefined' && todoGanttColResizeState?.active) &&
+      !(typeof taskTodosActionBusy !== 'undefined' && taskTodosActionBusy) &&
+      typeof currentTab !== 'undefined' &&
+      currentTab === 'todos' &&
+      !getFocusedTodoWorkbenchInputKind() &&
+      !(typeof todoSourceSelectPointerActive !== 'undefined' && todoSourceSelectPointerActive)
+    ) {
+      taskTodosDeferredSilentRender = false;
+      if (typeof renderTodosWorkbenchPane === 'function') {
+        renderTodosWorkbenchPane({ bodyOnly: false });
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function cleanupTodoGanttColResize({ flush = false, restoreCommitted = false } = {}) {
+    const state =
+      typeof todoGanttColResizeState !== 'undefined' ? todoGanttColResizeState : null;
+    if (!state) {
+      if (flush) flushDeferredTodosSilentRender();
+      return false;
+    }
+    todoGanttColResizeState = null;
+    try {
+      state.cleanupListeners?.();
+    } catch {
+      // Ignore listener cleanup errors
+    }
+    if (
+      state.pointerId != null &&
+      state.handleEl &&
+      typeof state.handleEl.releasePointerCapture === 'function'
+    ) {
+      try {
+        if (
+          typeof state.handleEl.hasPointerCapture !== 'function' ||
+          state.handleEl.hasPointerCapture(state.pointerId)
+        ) {
+          state.handleEl.releasePointerCapture(state.pointerId);
+        }
+      } catch {
+        // Ignore releasePointerCapture errors
+      }
+    }
+    state.surfaceEl?.classList?.remove?.('is-col-resizing');
+    if (restoreCommitted) {
+      const committed =
+        typeof todoGanttLeftWidth === 'number'
+          ? todoGanttLeftWidth
+          : typeof TODO_GANTT_LEFT_WIDTH_DEFAULT === 'number'
+            ? TODO_GANTT_LEFT_WIDTH_DEFAULT
+            : 240;
+      applyTodoGanttSurfaceWidthDom(committed);
+    }
+    if (flush) {
+      flushDeferredTodosSilentRender();
+    }
+    return true;
+  }
+
+  function estimateTodoGanttTextPx(text) {
+    const s = String(text || '');
+    let px = 0;
+    for (let i = 0; i < s.length; i += 1) {
+      px += s.charCodeAt(i) > 0xff ? 12.5 : 7.2;
+    }
+    return px;
+  }
+
+  function measureGanttLeftColAutoFitWidth(surfaceEl, maxW = TODO_GANTT_LEFT_WIDTH_MAX) {
+    const defW =
+      typeof TODO_GANTT_LEFT_WIDTH_DEFAULT === 'number' ? TODO_GANTT_LEFT_WIDTH_DEFAULT : 240;
+    if (!surfaceEl) return clampTodoGanttLeftWidth(defW, maxW);
+    let needed = defW;
+    const cells = surfaceEl.querySelectorAll?.('.pt-gantt-left-cell') || [];
+    for (const cell of cells) {
+      if (!cell) continue;
+      const cls = cell.classList;
+      if (cls?.contains?.('is-hdr')) {
+        const hdrLbl = cell.querySelector?.('.pt-gantt-hdr-lbl');
+        const lblW =
+          Number(hdrLbl?.scrollWidth) > 0
+            ? Number(hdrLbl.scrollWidth)
+            : estimateTodoGanttTextPx(hdrLbl?.textContent || cell.textContent || '');
+        needed = Math.max(needed, Math.ceil(lblW + 32));
+      } else if (cls?.contains?.('is-subsec')) {
+        const subLbl = cell.querySelector?.('.pt-gantt-subsec-lbl') || cell;
+        const lblW =
+          Number(subLbl?.scrollWidth) > 0
+            ? Number(subLbl.scrollWidth)
+            : estimateTodoGanttTextPx(subLbl?.textContent || '');
+        needed = Math.max(needed, Math.ceil(lblW + 38));
+      } else if (cls?.contains?.('is-step')) {
+        const stepLbl = cell.querySelector?.('.pt-gantt-step-lbl');
+        const lblW =
+          Number(stepLbl?.scrollWidth) > 0
+            ? Number(stepLbl.scrollWidth)
+            : estimateTodoGanttTextPx(stepLbl?.textContent || '');
+        needed = Math.max(needed, Math.ceil(lblW + 60));
+      } else {
+        const tagEl = cell.querySelector?.('.pt-gantt-src-tag');
+        const titleEl = cell.querySelector?.('.pt-gantt-src-title');
+        const cntEl = cell.querySelector?.('.pt-gantt-src-cnt');
+        const tagW = tagEl
+          ? Number(tagEl.offsetWidth) > 0
+            ? Number(tagEl.offsetWidth)
+            : Number(tagEl.scrollWidth) > 0
+              ? Number(tagEl.scrollWidth)
+              : Math.ceil(estimateTodoGanttTextPx(tagEl.textContent || '') + 12)
+          : 0;
+        const cntW = cntEl
+          ? Number(cntEl.offsetWidth) > 0
+            ? Number(cntEl.offsetWidth)
+            : Number(cntEl.scrollWidth) > 0
+              ? Number(cntEl.scrollWidth)
+              : Math.ceil(estimateTodoGanttTextPx(cntEl.textContent || ''))
+          : 0;
+        const titleW = titleEl
+          ? Number(titleEl.scrollWidth) > 0
+            ? Number(titleEl.scrollWidth)
+            : estimateTodoGanttTextPx(titleEl.textContent || '')
+          : 0;
+        const rowW =
+          10 +
+          18 +
+          6 +
+          (tagW > 0 ? tagW + 6 : 0) +
+          titleW +
+          (cntW > 0 ? 6 + cntW : 0) +
+          16;
+        needed = Math.max(needed, Math.ceil(rowW));
+      }
+    }
+    return clampTodoGanttLeftWidth(Math.max(defW, needed), maxW);
   }
 
   function computeTodoNavBadgeCount(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
@@ -70048,7 +70383,19 @@
         syncTodoWorkbenchTabUi();
         if (typeof currentTab !== 'undefined' && currentTab === 'todos') {
           const focusKind = silent ? getFocusedTodoWorkbenchInputKind() : '';
-          if (silent && (todoImeComposing || focusKind === 'docAdd' || focusKind === 'batch')) {
+          const isGanttColResizing = Boolean(
+            typeof todoGanttColResizeState !== 'undefined' && todoGanttColResizeState?.active,
+          );
+          if (
+            silent &&
+            (todoImeComposing ||
+              isGanttColResizing ||
+              focusKind === 'docAdd' ||
+              focusKind === 'batch' ||
+              focusKind === 'source' ||
+              (typeof todoSourceSelectPointerActive !== 'undefined' &&
+                todoSourceSelectPointerActive))
+          ) {
             taskTodosDeferredSilentRender = true;
           } else if (silent && focusKind === 'search') {
             taskTodosDeferredSilentRender = false;
@@ -72527,13 +72874,21 @@
               ? `<button type="button" class="pt-gantt-src-tag is-doc is-clickable" data-action="todos-open-doc" data-file-path="${esc(src.filePath)}" title="${esc(src.filePath)}">${esc(srcBadge)}</button>`
               : `<span class="pt-gantt-src-tag${src.kind === 'checklist_doc' ? ' is-doc' : ''}">${esc(srcBadge)}</span>`;
 
+        const srcFullTitle =
+          src.kind === 'task'
+            ? `${srcBadge} ${src.title || ''}`.trim()
+            : src.filePath && src.title && src.filePath !== src.title
+              ? `${src.title} (${src.filePath})`
+              : src.title || src.filePath || src.localId || '';
+
         const srcRowHtml = `
           <div class="pt-gantt-row is-source${isCollapsed ? ' is-collapsed' : ''}" data-source-id="${esc(src.sourceId)}">
             <div class="pt-gantt-left-cell">
               <button type="button" class="pt-gantt-collapse-btn" data-action="todos-gantt-collapse" data-source-id="${esc(src.sourceId)}" aria-expanded="${isCollapsed ? 'false' : 'true'}">${chevSvg}</button>
               ${srcTagHtml}
-              <span class="pt-gantt-src-title" title="${esc(src.title)}">${esc(src.title)}</span>
+              <span class="pt-gantt-src-title" title="${esc(srcFullTitle)}">${esc(src.title)}</span>
               <span class="pt-gantt-src-cnt tabular">${doneCnt}/${Number(src.totalCount) || items.length}</span>
+              <span class="pt-gantt-col-resizer is-row-edge" data-action="todos-gantt-col-resize" aria-hidden="true"></span>
             </div>
             <div class="pt-gantt-track-cell">
               <div class="pt-gantt-grid-cols" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
@@ -72576,7 +72931,7 @@
               prevSubSecLabel = subSecLabel;
               subSecRowHtml = `
                 <div class="pt-gantt-row is-subsec">
-                  <div class="pt-gantt-left-cell is-subsec" title="${esc(subSecLabel)}">${esc(subSecLabel)}</div>
+                  <div class="pt-gantt-left-cell is-subsec" title="${esc(subSecLabel)}"><span class="pt-gantt-subsec-lbl">${esc(subSecLabel)}</span><span class="pt-gantt-col-resizer is-row-edge" data-action="todos-gantt-col-resize" aria-hidden="true"></span></div>
                   <div class="pt-gantt-track-cell is-subsec">
                     <div class="pt-gantt-grid-cols" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
                     <div class="pt-gantt-now-line" style="left:${nowLinePct}%" aria-hidden="true"></div>
@@ -72590,6 +72945,7 @@
                 <div class="pt-gantt-left-cell is-step">
                   <input type="checkbox" class="pt-todo-chk" data-action="todos-toggle" data-source-id="${esc(src.sourceId)}" data-item-key="${esc(item.itemKey)}"${item.td.checked ? ' checked' : ''}${busyAttr} aria-label="${esc(cleanTxt)}" />
                   <button type="button" class="pt-gantt-step-lbl" data-action="todos-gantt-select" data-item-key="${esc(item.itemKey)}" title="${esc(cleanTxt)}">${esc(cleanTxt)}</button>
+                  <span class="pt-gantt-col-resizer is-row-edge" data-action="todos-gantt-col-resize" aria-hidden="true"></span>
                 </div>
                 <div class="pt-gantt-track-cell">
                   <div class="pt-gantt-grid-cols" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
@@ -72679,12 +73035,30 @@
       </div>
     `;
 
+    const defLeftW =
+      typeof TODO_GANTT_LEFT_WIDTH_DEFAULT === 'number' ? TODO_GANTT_LEFT_WIDTH_DEFAULT : 240;
+    const minLeftW =
+      typeof TODO_GANTT_LEFT_WIDTH_MIN === 'number' ? TODO_GANTT_LEFT_WIDTH_MIN : 156;
+    const maxLeftW =
+      typeof TODO_GANTT_LEFT_WIDTH_MAX === 'number' ? TODO_GANTT_LEFT_WIDTH_MAX : 560;
+    const committedLeftW =
+      typeof clampTodoGanttLeftWidth === 'function'
+        ? clampTodoGanttLeftWidth(
+            typeof todoGanttLeftWidth === 'number' ? todoGanttLeftWidth : defLeftW,
+          )
+        : defLeftW;
+    const surfaceStyleAttr =
+      committedLeftW !== defLeftW ? ` style="--pt-gantt-left-w-user:${committedLeftW}px"` : '';
+    const resizeAria = t.todoGanttResizeColAria || 'Resize source column width';
+    const resizeTip =
+      t.todoGanttResizeColTip || 'Drag to resize column; double-click to auto-fit or reset';
+
     return `
-      <div class="pt-gantt-surface" data-gantt-mode="${esc(gMode)}">
+      <div class="pt-gantt-surface" data-gantt-mode="${esc(gMode)}"${surfaceStyleAttr}>
         ${legendHtml}
         <div class="pt-gantt-scroll">
           <div class="pt-gantt-header">
-            <div class="pt-gantt-left-cell is-hdr">${esc(t.todoGanttColSource)}</div>
+            <div class="pt-gantt-left-cell is-hdr"><span class="pt-gantt-hdr-lbl">${esc(t.todoGanttColSource)}</span><div class="pt-gantt-col-resizer is-hdr-handle" role="separator" aria-orientation="vertical" tabindex="0" aria-label="${esc(resizeAria)}" aria-valuemin="${minLeftW}" aria-valuemax="${maxLeftW}" aria-valuenow="${committedLeftW}" data-action="todos-gantt-col-resize" title="${esc(resizeTip)}"></div></div>
             <div class="pt-gantt-track-cell is-hdr">
               <div class="pt-gantt-grid-cols">${colHeaders.map((c) => `<span>${esc(c)}</span>`).join('')}</div>
               <div class="pt-gantt-now-badge" style="left:${nowLinePct}%">${esc(nowBadgeLabel)}</div>
@@ -72789,7 +73163,248 @@
     }
   }
 
-  function renderTodosWorkbenchPane({ bodyOnly = false } = {}) {
+  function buildTodoSourceFilterSignature(data, localeKey) {
+    const sources = Array.isArray(data?.sources) ? data.sources : [];
+    const parts = sources
+      .filter((s) => s && s.sourceId)
+      .map((s) =>
+        [
+          String(s.sourceId || ''),
+          String(s.kind || ''),
+          String(s.localId || s.taskKey || ''),
+          String(s.title || ''),
+          String(s.filePath || ''),
+          String(s.docId || ''),
+        ].join('\u0001'),
+      );
+    return `${String(localeKey || '')}\u0002${parts.join('\u0003')}`;
+  }
+
+  function buildTodoSourceFilterOptionsHtml(data, t, selectedValue = 'all') {
+    const sources = Array.isArray(data?.sources) ? data.sources : [];
+    const sel = String(selectedValue || 'all');
+    const taskOpts = sources
+      .filter((s) => s && s.kind === 'task')
+      .map(
+        (s) =>
+          `<option value="${esc(s.sourceId)}"${sel === s.sourceId ? ' selected' : ''}>${esc(`[${s.localId || s.taskKey}] ${s.title || ''}`)}</option>`,
+      )
+      .join('');
+    const docOpts = sources
+      .filter((s) => s && s.kind === 'checklist_doc')
+      .map(
+        (s) =>
+          `<option value="${esc(s.sourceId)}"${sel === s.sourceId ? ' selected' : ''}>${esc(s.title || s.filePath || s.docId)}</option>`,
+      )
+      .join('');
+    return `
+      <option value="all"${sel === 'all' ? ' selected' : ''}>${esc(t.todoSourceFilterAll)}</option>
+      ${taskOpts ? `<optgroup label="${esc(t.todoSourceTasksGroup)}">${taskOpts}</optgroup>` : ''}
+      ${docOpts ? `<optgroup label="${esc(t.todoSourceDocsGroup)}">${docOpts}</optgroup>` : ''}
+    `;
+  }
+
+  function reconcileInvalidTodoSourceFilter(data) {
+    if (
+      typeof taskTodosLoaded !== 'undefined' &&
+      taskTodosLoaded &&
+      typeof todoSourceFilter !== 'undefined' &&
+      todoSourceFilter !== 'all'
+    ) {
+      const sources = Array.isArray(data?.sources) ? data.sources : [];
+      const hasCurrent = sources.some((s) => s && s.sourceId === todoSourceFilter);
+      if (!hasCurrent) {
+        todoSourceFilter = 'all';
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function onTodoSourceSelectInteractionSettled(selectEl) {
+    if (typeof todoSourceSelectPointerActive !== 'undefined') {
+      todoSourceSelectPointerActive = false;
+    }
+    if (!selectEl) return false;
+    const hadPendingSync =
+      typeof todoSourceSelectPendingSync !== 'undefined' && todoSourceSelectPendingSync;
+    const hadDeferredRender =
+      typeof taskTodosDeferredSilentRender !== 'undefined' && taskTodosDeferredSilentRender;
+    if (!hadPendingSync && !hadDeferredRender) return false;
+    const t = typeof L === 'function' ? L() : {};
+    const syncRes =
+      typeof syncTodoSourceFilterSelect === 'function'
+        ? syncTodoSourceFilterSelect(selectEl, taskTodosData, t, { force: true })
+        : { rebuilt: false, resetFilter: false };
+    const shouldRefreshBody = Boolean(syncRes.resetFilter || hadDeferredRender);
+    if (
+      shouldRefreshBody &&
+      !(typeof todoImeComposing !== 'undefined' && todoImeComposing) &&
+      !(typeof todoGanttColResizeState !== 'undefined' && todoGanttColResizeState?.active) &&
+      !(typeof taskTodosActionBusy !== 'undefined' && taskTodosActionBusy) &&
+      typeof currentTab !== 'undefined' &&
+      currentTab === 'todos' &&
+      typeof renderTodosWorkbenchPane === 'function'
+    ) {
+      renderTodosWorkbenchPane({ bodyOnly: false, forceSourceSync: true });
+    }
+    return true;
+  }
+
+  function attachTodoSourceSelectBlurListener(selectEl) {
+    if (!selectEl) return;
+    if (selectEl.dataset?.sourceBlurBound === '1') return;
+    if (selectEl.dataset) selectEl.dataset.sourceBlurBound = '1';
+    if (typeof selectEl.addEventListener === 'function') {
+      selectEl.addEventListener('blur', () => {
+        onTodoSourceSelectInteractionSettled(selectEl);
+      });
+    }
+  }
+
+  function syncTodoSourceFilterSelect(selectEl, data, t, { force = false } = {}) {
+    if (!selectEl) {
+      return { rebuilt: false, resetFilter: false, deferred: false };
+    }
+    attachTodoSourceSelectBlurListener(selectEl);
+    const locKey = typeof curLocale !== 'undefined' ? curLocale : 'en';
+    const sig = buildTodoSourceFilterSignature(data, locKey);
+    const isFocused = typeof document !== 'undefined' && document.activeElement === selectEl;
+    const interactive =
+      !force &&
+      (isFocused ||
+        (typeof todoSourceSelectPointerActive !== 'undefined' && todoSourceSelectPointerActive));
+    const sources = Array.isArray(data?.sources) ? data.sources : [];
+    const hasInvalidSource = Boolean(
+      typeof taskTodosLoaded !== 'undefined' &&
+        taskTodosLoaded &&
+        typeof todoSourceFilter !== 'undefined' &&
+        todoSourceFilter !== 'all' &&
+        !sources.some((s) => s && s.sourceId === todoSourceFilter),
+    );
+    const sigChanged = sig !== lastTodoSourceSelectSig;
+    if (interactive) {
+      if (sigChanged || hasInvalidSource) {
+        todoSourceSelectPendingSync = true;
+        return { rebuilt: false, resetFilter: false, deferred: true };
+      }
+      return { rebuilt: false, resetFilter: false, deferred: false };
+    }
+    todoSourceSelectPendingSync = false;
+    const resetFilter = reconcileInvalidTodoSourceFilter(data);
+    const ariaLbl = String(t?.todoSourceFilterAll || '');
+    if (selectEl.getAttribute?.('aria-label') !== ariaLbl) {
+      selectEl.setAttribute?.('aria-label', ariaLbl);
+    }
+    let rebuilt = false;
+    if (sigChanged || resetFilter || !selectEl.innerHTML) {
+      selectEl.innerHTML = buildTodoSourceFilterOptionsHtml(data, t, todoSourceFilter);
+      lastTodoSourceSelectSig = sig;
+      rebuilt = true;
+    }
+    const desiredVal = typeof todoSourceFilter === 'string' ? todoSourceFilter : 'all';
+    if (selectEl.value !== desiredVal) {
+      selectEl.value = desiredVal;
+    }
+    return { rebuilt, resetFilter, deferred: false };
+  }
+
+  function syncTodosWorkbenchToolbar(
+    pane,
+    data,
+    filtered,
+    t,
+    {
+      vMode = 'list',
+      gMode = 'phase',
+      bodyOnly = false,
+      forceSourceSync = false,
+      skipSelectSync = false,
+    } = {},
+  ) {
+    if (!pane) return;
+    const segEl = pane.querySelector?.('.pt-todos-seg');
+    if (segEl && t.todoWorkbenchTitle) {
+      segEl.setAttribute?.('aria-label', String(t.todoWorkbenchTitle));
+    }
+    const viewButtons = pane.querySelectorAll?.('[data-action="todos-set-view"]') || [];
+    for (const btn of viewButtons) {
+      const btnView = String(btn.dataset?.view || '');
+      const isAct = btnView === vMode;
+      btn.classList?.toggle?.('active', isAct);
+      btn.setAttribute?.('aria-selected', isAct ? 'true' : 'false');
+      const lblSpan = btn.querySelector?.('span');
+      if (lblSpan) {
+        lblSpan.textContent = btnView === 'gantt' ? t.todoViewGanttLabel : t.todoViewListLabel;
+      }
+    }
+    const subsegEl = pane.querySelector?.('.pt-todos-subseg');
+    if (subsegEl) {
+      subsegEl.hidden = vMode !== 'gantt';
+      const subBtns = subsegEl.querySelectorAll?.('[data-action="todos-set-gantt-mode"]') || [];
+      for (const btn of subBtns) {
+        const gm = String(btn.dataset?.ganttMode || '');
+        btn.classList?.toggle?.('active', gm === gMode);
+        btn.textContent = gm === 'time' ? t.todoGanttTimeLabel : t.todoGanttPhaseLabel;
+      }
+    }
+    const doneBtn = pane.querySelector?.('[data-action="todos-toggle-done"]');
+    if (doneBtn) {
+      doneBtn.classList?.toggle?.('is-active', Boolean(todoShowDone));
+      doneBtn.setAttribute?.('aria-pressed', todoShowDone ? 'true' : 'false');
+      doneBtn.textContent = todoShowDone ? t.todoToggleDoneHide : t.todoToggleDoneShow;
+    }
+    const mountBtn = pane.querySelector?.('[data-action="todos-mount-doc"]');
+    if (mountBtn) {
+      const mountSpan = mountBtn.querySelector?.('span');
+      if (mountSpan) mountSpan.textContent = t.todoMountDocBtn;
+    }
+    const laneMetaMap = {
+      all: { label: t.todoLaneAllOpen, count: filtered.laneCounts.open },
+      next: { label: t.todoLaneNext, count: filtered.laneCounts.next },
+      running: { label: t.todoLaneRunning, count: filtered.laneCounts.running },
+      backlog: { label: t.todoLaneBacklog, count: filtered.laneCounts.backlog },
+    };
+    const lanePills = pane.querySelectorAll?.('.pt-todos-lane-pill[data-lane]') || [];
+    for (const pill of lanePills) {
+      const lk = String(pill.dataset?.lane || '');
+      const meta = laneMetaMap[lk];
+      if (!meta) continue;
+      pill.classList?.toggle?.('active', todoLaneFilter === lk);
+      const spans = pill.querySelectorAll?.('span') || [];
+      let lblEl = null;
+      let cntEl = null;
+      for (const sp of spans) {
+        if (sp.classList?.contains?.('tabular')) cntEl = sp;
+        else if (!lblEl) lblEl = sp;
+      }
+      if (lblEl) lblEl.textContent = String(meta.label || '');
+      if (cntEl) cntEl.textContent = String(meta.count);
+    }
+    if (!skipSelectSync && (!bodyOnly || forceSourceSync)) {
+      const selectEl = pane.querySelector?.('#pt-todos-source-filter');
+      if (selectEl) {
+        syncTodoSourceFilterSelect(selectEl, data, t, { force: forceSourceSync });
+      }
+    }
+    const searchEl = pane.querySelector?.('#pt-todos-search');
+    if (searchEl) {
+      const ph = String(t.todoSearchPh || '');
+      if (searchEl.getAttribute?.('placeholder') !== ph) {
+        searchEl.setAttribute?.('placeholder', ph);
+      }
+      if (searchEl.getAttribute?.('aria-label') !== ph) {
+        searchEl.setAttribute?.('aria-label', ph);
+      }
+      const searchFocused =
+        typeof document !== 'undefined' && document.activeElement === searchEl;
+      if (!todoImeComposing && !searchFocused && searchEl.value !== todoSearchQuery) {
+        searchEl.value = todoSearchQuery;
+      }
+    }
+  }
+
+  function renderTodosWorkbenchPane({ bodyOnly = false, forceSourceSync = false } = {}) {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     const pane = document.getElementById('todos-pane');
     if (!pane) return;
@@ -72800,11 +73415,30 @@
     const supported =
       typeof supportsTaskTodosWorkbench === 'function' && supportsTaskTodosWorkbench();
     if (!supported) {
+      taskTodosDeferredSilentRender = false;
+      lastTodoSourceSelectSig = '';
+      todoSourceSelectPendingSync = false;
+      todoSourceSelectPointerActive = false;
       pane.innerHTML = `<div class="pt-todos-empty"><div class="pt-todos-empty-desc">${esc(t.todoUnsupportedBanner)}</div></div>`;
       return;
     }
 
     const data = taskTodosData;
+    const existingToolbar = pane.querySelector?.('.pt-todos-toolbar');
+    const existingBody = pane.querySelector?.('#pt-todos-body');
+    const existingBatch = pane.querySelector?.('#pt-todos-batch-float-wrap');
+    const hasSkeleton = Boolean(existingToolbar && existingBody && existingBatch);
+    if (hasSkeleton) {
+      if (!bodyOnly || forceSourceSync) {
+        const existingSelect = pane.querySelector?.('#pt-todos-source-filter');
+        if (existingSelect) {
+          syncTodoSourceFilterSelect(existingSelect, data, t, { force: forceSourceSync });
+        }
+      }
+    } else {
+      reconcileInvalidTodoSourceFilter(data);
+    }
+
     const filtered = collectFilteredTodoItems(data);
     const busyAttr = taskTodosActionBusy ? ' disabled' : '';
     const vMode = typeof todoViewMode !== 'undefined' && todoViewMode === 'gantt' ? 'gantt' : 'list';
@@ -72834,116 +73468,87 @@
     }
 
     const batchHtml = renderTodosBatchFloatHtml(t, busyAttr);
-    const existingBody = pane.querySelector?.('#pt-todos-body');
-    const existingBatch = pane.querySelector?.('#pt-todos-batch-float-wrap');
-    if (bodyOnly && existingBody && existingBatch) {
+    if (!bodyOnly) {
+      taskTodosDeferredSilentRender = false;
+      if (taskTodosFocusoutTimer) {
+        clearTimeout(taskTodosFocusoutTimer);
+        taskTodosFocusoutTimer = null;
+      }
+    }
+
+    if (hasSkeleton) {
       existingBody.innerHTML = bodyHtml;
       existingBatch.innerHTML = batchHtml;
-      const laneCountsMap = {
-        all: filtered.laneCounts.open,
-        next: filtered.laneCounts.next,
-        running: filtered.laneCounts.running,
-        backlog: filtered.laneCounts.backlog,
-      };
-      pane.querySelectorAll?.('.pt-todos-lane-pill[data-lane]')?.forEach?.((pill) => {
-        const lk = String(pill.dataset?.lane || '');
-        const cntEl = pill.querySelector?.('.tabular');
-        if (cntEl && Object.prototype.hasOwnProperty.call(laneCountsMap, lk)) {
-          cntEl.textContent = String(laneCountsMap[lk]);
-        }
+      syncTodosWorkbenchToolbar(pane, data, filtered, t, {
+        vMode,
+        gMode,
+        bodyOnly,
+        forceSourceSync,
+        skipSelectSync: true,
       });
-      if (
-        typeof todoSlashMenuOpen !== 'undefined' &&
-        todoSlashMenuOpen &&
-        typeof todoSlashAnchorInput !== 'undefined' &&
-        todoSlashAnchorInput?.id === 'pt-todos-batch-note' &&
-        document.getElementById('pt-todos-batch-note') !== todoSlashAnchorInput &&
-        typeof closeTodoSlashMenu === 'function'
-      ) {
-        closeTodoSlashMenu({ keepFocus: false });
+    } else {
+      const sourceOptsHtml = buildTodoSourceFilterOptionsHtml(data, t, todoSourceFilter);
+      const lanePills = [
+        { key: 'all', label: t.todoLaneAllOpen, count: filtered.laneCounts.open },
+        { key: 'next', label: t.todoLaneNext, count: filtered.laneCounts.next },
+        { key: 'running', label: t.todoLaneRunning, count: filtered.laneCounts.running },
+        { key: 'backlog', label: t.todoLaneBacklog, count: filtered.laneCounts.backlog },
+      ];
+
+      const toolbarHtml = `
+        <div class="pt-todos-toolbar">
+          <div class="pt-todos-toolbar-top">
+            <div class="pt-todos-seg-wrap">
+              <div class="pt-todos-seg" role="tablist" aria-label="${esc(t.todoWorkbenchTitle)}">
+                <button type="button" role="tab" class="pt-todos-seg-btn${vMode === 'list' ? ' active' : ''}" aria-selected="${vMode === 'list' ? 'true' : 'false'}" data-action="todos-set-view" data-view="list">${ICONS.list}<span>${esc(t.todoViewListLabel)}</span></button>
+                <button type="button" role="tab" class="pt-todos-seg-btn${vMode === 'gantt' ? ' active' : ''}" aria-selected="${vMode === 'gantt' ? 'true' : 'false'}" data-action="todos-set-view" data-view="gantt">${ICONS.gantt}<span>${esc(t.todoViewGanttLabel)}</span></button>
+              </div>
+              <div class="pt-todos-subseg" role="group"${vMode !== 'gantt' ? ' hidden' : ''}>
+                <button type="button" class="pt-todos-subseg-btn${gMode === 'phase' ? ' active' : ''}" data-action="todos-set-gantt-mode" data-gantt-mode="phase">${esc(t.todoGanttPhaseLabel)}</button>
+                <button type="button" class="pt-todos-subseg-btn${gMode === 'time' ? ' active' : ''}" data-action="todos-set-gantt-mode" data-gantt-mode="time">${esc(t.todoGanttTimeLabel)}</button>
+              </div>
+            </div>
+            <div class="pt-todos-toolbar-right">
+              <button type="button" class="row-act pt-todos-done-btn${todoShowDone ? ' is-active' : ''}" data-action="todos-toggle-done" aria-pressed="${todoShowDone ? 'true' : 'false'}">${esc(todoShowDone ? t.todoToggleDoneHide : t.todoToggleDoneShow)}</button>
+              <button type="button" class="row-act act-primary pt-todos-mount-btn" data-action="todos-mount-doc">${ICONS.linkDoc}<span>${esc(t.todoMountDocBtn)}</span></button>
+            </div>
+          </div>
+          <div class="pt-todos-toolbar-filters">
+            <div class="pt-todos-lane-pills">
+              ${lanePills
+                .map(
+                  (p) =>
+                    `<button type="button" class="pt-todos-lane-pill${todoLaneFilter === p.key ? ' active' : ''}" data-action="todos-set-lane" data-lane="${esc(p.key)}"><span>${esc(p.label)}</span><span class="tabular">${p.count}</span></button>`,
+                )
+                .join('')}
+            </div>
+            <div class="pt-todos-filter-inputs">
+              <select id="pt-todos-source-filter" class="pt-todos-source-select" aria-label="${esc(t.todoSourceFilterAll)}">${sourceOptsHtml}</select>
+              <div class="pt-todos-search-wrap">
+                <input id="pt-todos-search" type="search" class="pt-todos-search-input" value="${esc(todoSearchQuery)}" maxlength="200" autocomplete="off" placeholder="${esc(t.todoSearchPh)}" aria-label="${esc(t.todoSearchPh)}" />
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      pane.innerHTML = `
+        ${toolbarHtml}
+        <div id="pt-todos-body">${bodyHtml}</div>
+        <div id="pt-todos-batch-float-wrap">${batchHtml}</div>
+      `;
+      const locKey = typeof curLocale !== 'undefined' ? curLocale : 'en';
+      lastTodoSourceSelectSig = buildTodoSourceFilterSignature(data, locKey);
+      todoSourceSelectPendingSync = false;
+      const mountedSelect = pane.querySelector?.('#pt-todos-source-filter');
+      if (mountedSelect) {
+        attachTodoSourceSelectBlurListener(mountedSelect);
+        if (mountedSelect.value !== todoSourceFilter) {
+          mountedSelect.value = todoSourceFilter;
+        }
       }
-      reconcileGanttScrollAfterRender(pane, vMode, prevGanttScroll);
-      return;
     }
 
-    const sources = Array.isArray(data?.sources) ? data.sources : [];
-    const taskOpts = sources
-      .filter((s) => s && s.kind === 'task')
-      .map(
-        (s) =>
-          `<option value="${esc(s.sourceId)}"${todoSourceFilter === s.sourceId ? ' selected' : ''}>${esc(`[${s.localId || s.taskKey}] ${s.title || ''}`)}</option>`,
-      )
-      .join('');
-    const docOpts = sources
-      .filter((s) => s && s.kind === 'checklist_doc')
-      .map(
-        (s) =>
-          `<option value="${esc(s.sourceId)}"${todoSourceFilter === s.sourceId ? ' selected' : ''}>${esc(s.title || s.filePath || s.docId)}</option>`,
-      )
-      .join('');
-
-    const lanePills = [
-      { key: 'all', label: t.todoLaneAllOpen, count: filtered.laneCounts.open },
-      { key: 'next', label: t.todoLaneNext, count: filtered.laneCounts.next },
-      { key: 'running', label: t.todoLaneRunning, count: filtered.laneCounts.running },
-      { key: 'backlog', label: t.todoLaneBacklog, count: filtered.laneCounts.backlog },
-    ];
-
-    const toolbarHtml = `
-      <div class="pt-todos-toolbar">
-        <div class="pt-todos-toolbar-top">
-          <div class="pt-todos-seg-wrap">
-            <div class="pt-todos-seg" role="tablist" aria-label="${esc(t.todoWorkbenchTitle)}">
-              <button type="button" role="tab" class="pt-todos-seg-btn${vMode === 'list' ? ' active' : ''}" aria-selected="${vMode === 'list' ? 'true' : 'false'}" data-action="todos-set-view" data-view="list">${ICONS.list}<span>${esc(t.todoViewListLabel)}</span></button>
-              <button type="button" role="tab" class="pt-todos-seg-btn${vMode === 'gantt' ? ' active' : ''}" aria-selected="${vMode === 'gantt' ? 'true' : 'false'}" data-action="todos-set-view" data-view="gantt">${ICONS.gantt}<span>${esc(t.todoViewGanttLabel)}</span></button>
-            </div>
-            ${
-              vMode === 'gantt'
-                ? `<div class="pt-todos-subseg" role="group">
-                    <button type="button" class="pt-todos-subseg-btn${gMode === 'phase' ? ' active' : ''}" data-action="todos-set-gantt-mode" data-gantt-mode="phase">${esc(t.todoGanttPhaseLabel)}</button>
-                    <button type="button" class="pt-todos-subseg-btn${gMode === 'time' ? ' active' : ''}" data-action="todos-set-gantt-mode" data-gantt-mode="time">${esc(t.todoGanttTimeLabel)}</button>
-                  </div>`
-                : ''
-            }
-          </div>
-          <div class="pt-todos-toolbar-right">
-            <button type="button" class="row-act pt-todos-done-btn${todoShowDone ? ' is-active' : ''}" data-action="todos-toggle-done" aria-pressed="${todoShowDone ? 'true' : 'false'}">${esc(todoShowDone ? t.todoToggleDoneHide : t.todoToggleDoneShow)}</button>
-            <button type="button" class="row-act act-primary pt-todos-mount-btn" data-action="todos-mount-doc">${ICONS.linkDoc}<span>${esc(t.todoMountDocBtn)}</span></button>
-          </div>
-        </div>
-        <div class="pt-todos-toolbar-filters">
-          <div class="pt-todos-lane-pills">
-            ${lanePills
-              .map(
-                (p) =>
-                  `<button type="button" class="pt-todos-lane-pill${todoLaneFilter === p.key ? ' active' : ''}" data-action="todos-set-lane" data-lane="${esc(p.key)}"><span>${esc(p.label)}</span><span class="tabular">${p.count}</span></button>`,
-              )
-              .join('')}
-          </div>
-          <div class="pt-todos-filter-inputs">
-            <select id="pt-todos-source-filter" class="pt-todos-source-select" aria-label="${esc(t.todoSourceFilterAll)}">
-              <option value="all"${todoSourceFilter === 'all' ? ' selected' : ''}>${esc(t.todoSourceFilterAll)}</option>
-              ${taskOpts ? `<optgroup label="${esc(t.todoSourceTasksGroup)}">${taskOpts}</optgroup>` : ''}
-              ${docOpts ? `<optgroup label="${esc(t.todoSourceDocsGroup)}">${docOpts}</optgroup>` : ''}
-            </select>
-            <div class="pt-todos-search-wrap">
-              <input id="pt-todos-search" type="search" class="pt-todos-search-input" value="${esc(todoSearchQuery)}" maxlength="200" autocomplete="off" placeholder="${esc(t.todoSearchPh)}" aria-label="${esc(t.todoSearchPh)}" />
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-
-    taskTodosDeferredSilentRender = false;
-    if (taskTodosFocusoutTimer) {
-      clearTimeout(taskTodosFocusoutTimer);
-      taskTodosFocusoutTimer = null;
-    }
-    pane.innerHTML = `
-      ${toolbarHtml}
-      <div id="pt-todos-body">${bodyHtml}</div>
-      <div id="pt-todos-batch-float-wrap">${batchHtml}</div>
-    `;
     if (
       typeof todoSlashMenuOpen !== 'undefined' &&
       todoSlashMenuOpen &&
@@ -72957,6 +73562,128 @@
     reconcileGanttScrollAfterRender(pane, vMode, prevGanttScroll);
   }
 
+  function startTodoGanttColResize(resizerEl, e, pane) {
+    if (!resizerEl || !e) return false;
+    e.preventDefault?.();
+    cleanupTodoGanttColResize({ flush: false, restoreCommitted: false });
+    const surfaceEl = resizerEl.closest?.('.pt-gantt-surface') || pane?.querySelector?.('.pt-gantt-surface');
+    if (!surfaceEl) return false;
+    const scrollEl = surfaceEl.querySelector?.('.pt-gantt-scroll') || resizerEl.closest?.('.pt-gantt-scroll');
+    const hdrCell = surfaceEl.querySelector?.('.pt-gantt-left-cell.is-hdr') || resizerEl.closest?.('.pt-gantt-left-cell');
+    const hdrHandle = surfaceEl.querySelector?.('.pt-gantt-col-resizer.is-hdr-handle') || resizerEl;
+    const defW =
+      typeof TODO_GANTT_LEFT_WIDTH_DEFAULT === 'number' ? TODO_GANTT_LEFT_WIDTH_DEFAULT : 240;
+    const committedW = typeof todoGanttLeftWidth === 'number' ? todoGanttLeftWidth : defW;
+    const startW = Number(hdrCell?.offsetWidth) > 0 ? Number(hdrCell.offsetWidth) : committedW;
+    const maxW = getGanttLeftColMaxWidth(scrollEl);
+    const clampedStartW = clampTodoGanttLeftWidth(startW, maxW);
+    const pointerId = e.pointerId != null ? e.pointerId : null;
+
+    if (pointerId != null && typeof resizerEl.setPointerCapture === 'function') {
+      try {
+        resizerEl.setPointerCapture(pointerId);
+      } catch {
+        // Ignore setPointerCapture errors in test stubs
+      }
+    }
+
+    surfaceEl.classList?.add?.('is-col-resizing');
+    surfaceEl.style?.setProperty?.('--pt-gantt-left-w-user', `${clampedStartW}px`);
+    hdrHandle?.setAttribute?.('aria-valuenow', String(clampedStartW));
+
+    const state = {
+      active: true,
+      pointerId,
+      startX: Number(e.clientX) || 0,
+      startW: clampedStartW,
+      maxW,
+      currentWidth: clampedStartW,
+      moved: false,
+      handleEl: resizerEl,
+      hdrHandle,
+      surfaceEl,
+      cleanupListeners: null,
+    };
+
+    const onMove = (moveEv) => {
+      if (todoGanttColResizeState !== state) return;
+      if (moveEv?.pointerId != null && state.pointerId != null && moveEv.pointerId !== state.pointerId) {
+        return;
+      }
+      const dx = (Number(moveEv?.clientX) || 0) - state.startX;
+      const nextW = clampTodoGanttLeftWidth(state.startW + dx, state.maxW);
+      if (Math.abs(dx) > 0 || nextW !== state.startW) {
+        state.moved = true;
+      }
+      state.currentWidth = nextW;
+      state.surfaceEl?.style?.setProperty?.('--pt-gantt-left-w-user', `${nextW}px`);
+      state.hdrHandle?.setAttribute?.('aria-valuenow', String(nextW));
+    };
+
+    const onUp = (upEv) => {
+      if (todoGanttColResizeState !== state) return;
+      if (upEv?.pointerId != null && state.pointerId != null && upEv.pointerId !== state.pointerId) {
+        return;
+      }
+      const finalW = clampTodoGanttLeftWidth(state.currentWidth, state.maxW);
+      const shouldCommit = state.moved || finalW !== committedW;
+      cleanupTodoGanttColResize({ flush: false, restoreCommitted: false });
+      if (shouldCommit) {
+        setTodoGanttLeftWidth(finalW, { persist: true });
+      } else {
+        applyTodoGanttSurfaceWidthDom(committedW);
+      }
+      flushDeferredTodosSilentRender();
+    };
+
+    const onCancel = (cancelEv) => {
+      if (todoGanttColResizeState !== state) return;
+      if (cancelEv?.pointerId != null && state.pointerId != null && cancelEv.pointerId !== state.pointerId) {
+        return;
+      }
+      cleanupTodoGanttColResize({ flush: true, restoreCommitted: true });
+    };
+
+    const onLostCapture = (lostEv) => {
+      if (todoGanttColResizeState !== state) return;
+      if (lostEv?.pointerId != null && state.pointerId != null && lostEv.pointerId !== state.pointerId) {
+        return;
+      }
+      cleanupTodoGanttColResize({ flush: true, restoreCommitted: true });
+    };
+
+    const winTarget =
+      typeof window !== 'undefined' && typeof window.addEventListener === 'function' ? window : null;
+    const docTarget =
+      typeof document !== 'undefined' &&
+      typeof document.addEventListener === 'function' &&
+      document !== winTarget
+        ? document
+        : null;
+    winTarget?.addEventListener('pointermove', onMove);
+    winTarget?.addEventListener('pointerup', onUp);
+    winTarget?.addEventListener('pointercancel', onCancel);
+    docTarget?.addEventListener('pointermove', onMove);
+    docTarget?.addEventListener('pointerup', onUp);
+    docTarget?.addEventListener('pointercancel', onCancel);
+    if (typeof resizerEl.addEventListener === 'function') {
+      resizerEl.addEventListener('lostpointercapture', onLostCapture);
+    }
+
+    state.cleanupListeners = () => {
+      winTarget?.removeEventListener?.('pointermove', onMove);
+      winTarget?.removeEventListener?.('pointerup', onUp);
+      winTarget?.removeEventListener?.('pointercancel', onCancel);
+      docTarget?.removeEventListener?.('pointermove', onMove);
+      docTarget?.removeEventListener?.('pointerup', onUp);
+      docTarget?.removeEventListener?.('pointercancel', onCancel);
+      resizerEl?.removeEventListener?.('lostpointercapture', onLostCapture);
+    };
+
+    todoGanttColResizeState = state;
+    return true;
+  }
+
   function bindTodosWorkbenchEvents(pane) {
     if (!pane || pane.dataset?.todosEventsBound === '1') return;
     if (pane.dataset) pane.dataset.todosEventsBound = '1';
@@ -72964,8 +73691,24 @@
       bindStreamInteractiveElements(pane);
     }
 
+    pane.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      if (e.target?.id === 'pt-todos-source-filter' || e.target?.closest?.('#pt-todos-source-filter')) {
+        todoSourceSelectPointerActive = true;
+        return;
+      }
+      const resizerEl =
+        e.target?.closest?.('.pt-gantt-col-resizer[data-action="todos-gantt-col-resize"]') ||
+        (e.target?.dataset?.action === 'todos-gantt-col-resize' ? e.target : null);
+      if (resizerEl) {
+        startTodoGanttColResize(resizerEl, e, pane);
+      }
+    });
     pane.addEventListener('mousedown', (e) => {
       if (e.button !== undefined && e.button !== 0) return;
+      if (e.target?.id === 'pt-todos-source-filter' || e.target?.closest?.('#pt-todos-source-filter')) {
+        todoSourceSelectPointerActive = true;
+      }
       if (e.target?.closest?.('.pt-todo-slash-chip')) {
         e.preventDefault?.();
       }
@@ -72992,7 +73735,20 @@
         taskTodosFocusoutTimer = null;
       }
     });
-    pane.addEventListener('focusout', () => {
+    pane.addEventListener(
+      'blur',
+      (e) => {
+        if (e.target?.id === 'pt-todos-source-filter') {
+          onTodoSourceSelectInteractionSettled(e.target);
+        }
+      },
+      true,
+    );
+    pane.addEventListener('focusout', (e) => {
+      if (e.target?.id === 'pt-todos-source-filter') {
+        onTodoSourceSelectInteractionSettled(e.target);
+        return;
+      }
       if (taskTodosFocusoutTimer) {
         clearTimeout(taskTodosFocusoutTimer);
         taskTodosFocusoutTimer = null;
@@ -73044,8 +73800,12 @@
       const target = e.target;
       if (!target) return;
       if (target.id === 'pt-todos-source-filter') {
+        todoSourceSelectPointerActive = false;
         todoSourceFilter = String(target.value || 'all');
-        renderTodosWorkbenchPane({ bodyOnly: true });
+        if (todoSourceSelectPendingSync) {
+          syncTodoSourceFilterSelect(target, taskTodosData, L(), { force: true });
+        }
+        renderTodosWorkbenchPane({ bodyOnly: !taskTodosDeferredSilentRender });
         return;
       }
       if (target.dataset?.action === 'todos-toggle') {
@@ -73057,10 +73817,72 @@
       }
     });
 
+    pane.addEventListener('dblclick', (e) => {
+      const resizerEl =
+        e.target?.closest?.('.pt-gantt-col-resizer[data-action="todos-gantt-col-resize"]') ||
+        (e.target?.dataset?.action === 'todos-gantt-col-resize' ? e.target : null);
+      if (!resizerEl) return;
+      e.preventDefault?.();
+      cleanupTodoGanttColResize({ flush: false, restoreCommitted: false });
+      const surfaceEl =
+        resizerEl.closest?.('.pt-gantt-surface') || pane.querySelector?.('.pt-gantt-surface');
+      const scrollEl = surfaceEl?.querySelector?.('.pt-gantt-scroll');
+      const hdrCell = surfaceEl?.querySelector?.('.pt-gantt-left-cell.is-hdr');
+      const defW =
+        typeof TODO_GANTT_LEFT_WIDTH_DEFAULT === 'number' ? TODO_GANTT_LEFT_WIDTH_DEFAULT : 240;
+      const maxW = getGanttLeftColMaxWidth(scrollEl);
+      const curW =
+        Number(hdrCell?.offsetWidth) > 0
+          ? Number(hdrCell.offsetWidth)
+          : typeof todoGanttLeftWidth === 'number'
+            ? todoGanttLeftWidth
+            : defW;
+      const hasUserVar = Boolean(surfaceEl?.style?.getPropertyValue?.('--pt-gantt-left-w-user'));
+      const committedNearDef =
+        typeof todoGanttLeftWidth !== 'number' || Math.abs(todoGanttLeftWidth - defW) <= 6;
+      const nearDefault = Math.abs(curW - defW) <= 6 || (!hasUserVar && committedNearDef);
+      if (nearDefault) {
+        const autoW = clampTodoGanttLeftWidth(
+          Math.max(defW, measureGanttLeftColAutoFitWidth(surfaceEl, maxW)),
+          maxW,
+        );
+        setTodoGanttLeftWidth(autoW, { persist: true });
+      } else {
+        setTodoGanttLeftWidth(defW, { persist: true });
+      }
+    });
+
     pane.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode === 229) return;
       const target = e.target;
       if (!target) return;
+      if (target.id === 'pt-todos-source-filter' && e.key === 'Escape') {
+        onTodoSourceSelectInteractionSettled(target);
+        return;
+      }
+      const resizerKeyEl =
+        target.closest?.('.pt-gantt-col-resizer[data-action="todos-gantt-col-resize"]') ||
+        (target.dataset?.action === 'todos-gantt-col-resize' ? target : null);
+      if (
+        resizerKeyEl &&
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home')
+      ) {
+        e.preventDefault?.();
+        const surfaceEl =
+          resizerKeyEl.closest?.('.pt-gantt-surface') || pane.querySelector?.('.pt-gantt-surface');
+        const scrollEl = surfaceEl?.querySelector?.('.pt-gantt-scroll');
+        const defW =
+          typeof TODO_GANTT_LEFT_WIDTH_DEFAULT === 'number' ? TODO_GANTT_LEFT_WIDTH_DEFAULT : 240;
+        const maxW = getGanttLeftColMaxWidth(scrollEl);
+        const curW = typeof todoGanttLeftWidth === 'number' ? todoGanttLeftWidth : defW;
+        const step = e.shiftKey ? 40 : 16;
+        let nextW = curW;
+        if (e.key === 'Home') nextW = defW;
+        else if (e.key === 'ArrowLeft') nextW = clampTodoGanttLeftWidth(curW - step, maxW);
+        else if (e.key === 'ArrowRight') nextW = clampTodoGanttLeftWidth(curW + step, maxW);
+        setTodoGanttLeftWidth(nextW, { persist: true });
+        return;
+      }
       if (
         target.id === 'pt-todos-batch-note' &&
         typeof handleTodoSlashInputKeydown === 'function' &&
@@ -73319,6 +74141,14 @@
         : nextTab === 'todos' && todoSupported
           ? 'todos'
           : 'threads';
+    if (targetTab !== 'todos') {
+      if (typeof cleanupTodoGanttColResize === 'function') {
+        cleanupTodoGanttColResize({ flush: false, restoreCommitted: true });
+      }
+      if (typeof todoSourceSelectPointerActive !== 'undefined') {
+        todoSourceSelectPointerActive = false;
+      }
+    }
     document.querySelectorAll('.nav-tab[data-tab]').forEach((b) => {
       const isAct = b.dataset?.tab === targetTab;
       b.classList.toggle('active', isAct);
@@ -76107,6 +76937,9 @@
     if (panelHidden && typeof cancelDossierTodoDrag === 'function') {
       cancelDossierTodoDrag({ flush: true });
     }
+    if (panelHidden && typeof cleanupTodoGanttColResize === 'function') {
+      cleanupTodoGanttColResize({ flush: true, restoreCommitted: true });
+    }
     if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     if (!panelHidden) {
@@ -76140,6 +76973,9 @@
       isWindowBlurred = true;
       if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
       if (typeof cancelDossierTodoDrag === 'function') cancelDossierTodoDrag({ flush: true });
+      if (typeof cleanupTodoGanttColResize === 'function') {
+        cleanupTodoGanttColResize({ flush: true, restoreCommitted: true });
+      }
       if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
       if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     });

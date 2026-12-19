@@ -993,6 +993,10 @@ function createFullHtmlAppHarness({
       get tasksCardCollapsed() { return tasksCardCollapsed; },
       get archivedThreadsCollapsed() { return archivedThreadsCollapsed; },
       get activeSettingsTab() { return activeSettingsTab; },
+      get todoViewMode() { return todoViewMode; },
+      get todoGanttMode() { return todoGanttMode; },
+      get todoGanttLeftWidth() { return todoGanttLeftWidth; },
+      get serverSupportsTodoGanttLeftWidthPref() { return serverSupportsTodoGanttLeftWidthPref; },
       get detailArchivedSortOrder() { return detailArchivedSortOrder; },
       get archivedSortOrder() { return archivedSortOrder; },
       get settingsDirtyByUser() { return settingsDirtyByUser; },
@@ -1024,6 +1028,7 @@ function createFullHtmlAppHarness({
       setActiveSettingsTab,
       setDetailArchivedSortOrder,
       setArchivedSortOrder,
+      setTodoGanttLeftWidth,
       resetGoalCompanionAppearanceDefaults,
       queueUiPrefsPersist,
       flushUiPrefsQueue: () => uiPrefsFlushPromise || Promise.resolve(null),
@@ -1162,6 +1167,7 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
     settingsActiveTab: 'models',
     todoViewMode: 'list',
     todoGanttMode: 'phase',
+    todoGanttLeftWidth: 240,
     detailArchivedSortOrder: 'desc',
     archivedSortOrder: 'desc',
   });
@@ -1206,6 +1212,7 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
     settingsActiveTab: 'general',
     todoViewMode: 'gantt',
     todoGanttMode: 'time',
+    todoGanttLeftWidth: 320,
     detailArchivedSortOrder: 'asc',
     archivedSortOrder: 'asc',
   };
@@ -1233,6 +1240,14 @@ test('tsk-076 backend store: 9-key validation, default omission on disk, mtime c
     { settingsActiveTab: 'debug' },
     { todoViewMode: 'kanban' },
     { todoGanttMode: 'quarter' },
+    { todoGanttLeftWidth: '240' },
+    { todoGanttLeftWidth: true },
+    { todoGanttLeftWidth: null },
+    { todoGanttLeftWidth: Number.NaN },
+    { todoGanttLeftWidth: Number.POSITIVE_INFINITY },
+    { todoGanttLeftWidth: 240.5 },
+    { todoGanttLeftWidth: 155 },
+    { todoGanttLeftWidth: 561 },
     { detailArchivedSortOrder: 'chronological' },
     { archivedSortOrder: 'newest' },
   ];
@@ -1405,6 +1420,7 @@ test('tsk-076 Sidecar HTTP E2E: GET 405 guard, fast-path POST skipping LS/probes
     settingsActiveTab: 'automation',
     todoViewMode: 'gantt',
     todoGanttMode: 'time',
+    todoGanttLeftWidth: 336,
     detailArchivedSortOrder: 'asc',
     archivedSortOrder: 'asc',
   };
@@ -1451,10 +1467,12 @@ test('tsk-076 Sidecar HTTP E2E: GET 405 guard, fast-path POST skipping LS/probes
   assert.equal(restartedApp.api.tasksCardCollapsed, false);
   assert.equal(restartedApp.api.archivedThreadsCollapsed, true);
   assert.equal(restartedApp.api.activeSettingsTab, 'automation');
+  assert.equal(restartedApp.api.todoGanttLeftWidth, 336);
   assert.equal(restartedApp.api.detailArchivedSortOrder, 'asc');
   assert.equal(restartedApp.api.archivedSortOrder, 'asc');
   assert.equal(restartedApp.storageMap.get('apt.companionSkin'), 'bot');
   assert.equal(restartedApp.storageMap.get('apt.settingsActiveTab'), 'automation');
+  assert.equal(restartedApp.storageMap.get('apt.todoGanttLeftWidth'), '336');
   assert.equal(restartedApp.storageMap.get('apt.detailArchivedSortOrder'), 'asc');
   assert.equal(restartedApp.storageMap.get('apt.archivedSortOrder'), 'asc');
 
@@ -1994,4 +2012,107 @@ test('tsk-076 P2-3 & P2-4 regressions: jump-threads non-persistence, timeout unl
   assert.equal(badProjReset.json.errorCode, 'invalid_request');
   const checkProj = await sidecar.request(`/api/settings?workspace=${encodeURIComponent(REPO_ROOT)}`);
   assert.equal(checkProj.json.effective.worktreeModel, 'MODEL_PLACEHOLDER_M26');
+});
+
+test('tsk-095 todoGanttLeftWidth: boundary validation, disk default omission & key-level self-probing downgrade guard', async (t) => {
+  // 1. Backend boundary acceptance [156, 560] and default 240 omission on disk
+  const env = createTempEnv(t, 'apt-uiprefs-gantt-w-');
+  const { mod, restore } = await importFreshStoreWithEnv(env);
+  t.after(restore);
+  const settingsPath = join(env.stateDir, 'settings.json');
+
+  const minRes = mod.saveUiPrefsFast({ scope: 'global', uiPrefs: { todoGanttLeftWidth: 156 } });
+  assert.equal(minRes.ok, true);
+  assert.equal(minRes.uiPrefs.todoGanttLeftWidth, 156);
+
+  const maxRes = mod.saveUiPrefsFast({ scope: 'global', uiPrefs: { todoGanttLeftWidth: 560 } });
+  assert.equal(maxRes.ok, true);
+  assert.equal(maxRes.uiPrefs.todoGanttLeftWidth, 560);
+
+  const defRes = mod.saveUiPrefsFast({ scope: 'global', uiPrefs: { todoGanttLeftWidth: 240 } });
+  assert.equal(defRes.ok, true);
+  assert.equal(defRes.uiPrefs.todoGanttLeftWidth, 240);
+  const diskObj = JSON.parse(readFileSync(settingsPath, 'utf8'));
+  assert.equal('todoGanttLeftWidth' in (diskObj.uiPrefs || {}), false, 'Default 240 must omit key on disk');
+
+  // 2. Legacy 13-key backend (lacks todoGanttLeftWidth key in uiPrefs) must NEVER receive settings_save for todoGanttLeftWidth
+  const baseHtml = readLf(HTML_PATH);
+  const caps = ['coordinator_tasks', 'ui_prefs_persistence'];
+  const legacyUiPrefs13 = {
+    companionSkin: 'orb',
+    motionPreference: 'normal',
+    layoutWidthMode: 'wide',
+    statusTintMode: 'off',
+    boardGroupMode: 'grouped',
+    threadsSectionCollapsed: false,
+    tasksCollapsed: true,
+    archivedThreadsCollapsed: false,
+    settingsActiveTab: 'models',
+    todoViewMode: 'gantt',
+    todoGanttMode: 'phase',
+    detailArchivedSortOrder: 'desc',
+    archivedSortOrder: 'desc',
+  };
+  const legacyHtml = baseHtml.replace(
+    '</head>',
+    `  <meta name="pt-client-boot" content="${JSON.stringify({
+      startedVersion: '3.1.0-rc.2',
+      apiRevision: 45,
+      uiPrefsPersisted: false,
+      uiPrefs: legacyUiPrefs13,
+      capabilities: caps,
+    }).replace(/"/g, '&quot;')}">\n</head>`,
+  );
+  const postedPatches = [];
+  let backendUpgraded = false;
+  const legacyApp = createFullHtmlAppHarness({
+    htmlOverride: legacyHtml,
+    initialStorage: { 'apt.todoGanttLeftWidth': '310' },
+    runInlineBootScript: true,
+    onFetch: (url, init) => {
+      if (url.startsWith('/api/settings_save')) {
+        const body = JSON.parse(init?.body || '{}');
+        postedPatches.push(body);
+        if (!backendUpgraded && body.uiPrefs && 'todoGanttLeftWidth' in body.uiPrefs) {
+          return { status: 400, json: { ok: false, errorCode: 'invalid_request' } };
+        }
+        return {
+          ok: true,
+          uiPrefs: {
+            ...legacyUiPrefs13,
+            ...(backendUpgraded ? { todoGanttLeftWidth: 240 } : {}),
+            ...(body.uiPrefs || {}),
+          },
+          uiPrefsPersisted: true,
+          serverInfo: { startedVersion: '3.1.0-rc.2', apiRevision: 45, capabilities: caps },
+        };
+      }
+      return { ok: true };
+    },
+  });
+  assert.equal(legacyApp.api.serverSupportsTodoGanttLeftWidthPref, false);
+  assert.equal(legacyApp.api.todoGanttLeftWidth, 310);
+
+  legacyApp.api.triggerLegacyUiPrefsMigrationIfReady();
+  await legacyApp.api.flushUiPrefsQueue();
+  legacyApp.api.setTodoGanttLeftWidth(332);
+  await legacyApp.api.flushUiPrefsQueue();
+  assert.equal(postedPatches.length, 0, 'Must skip backend POST when todoGanttLeftWidth is unsupported');
+  assert.equal(legacyApp.storageMap.get('apt.todoGanttLeftWidth'), '332');
+  assert.equal(legacyApp.api.todoGanttLeftWidth, 332);
+
+  // 3. Once backend response includes todoGanttLeftWidth key, self-probing unlocks backend persistence
+  backendUpgraded = true;
+  legacyApp.api.applyServerUiPrefsHint({
+    uiPrefs: {
+      ...legacyUiPrefs13,
+      todoGanttLeftWidth: 240,
+    },
+  });
+  assert.equal(legacyApp.api.serverSupportsTodoGanttLeftWidthPref, true);
+  legacyApp.api.setTodoGanttLeftWidth(368);
+  await legacyApp.api.flushUiPrefsQueue();
+  assert.equal(postedPatches.length, 1);
+  assert.deepEqual(postedPatches[0].uiPrefs, { todoGanttLeftWidth: 368 });
+  assert.equal(legacyApp.storageMap.get('apt.todoGanttLeftWidth'), '368');
 });

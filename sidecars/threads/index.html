@@ -99,6 +99,15 @@
         if (prefs.todoGanttMode === 'phase' || prefs.todoGanttMode === 'time') {
           writeLs('apt.todoGanttMode', prefs.todoGanttMode);
         }
+        if (
+          typeof prefs.todoGanttLeftWidth === 'number' &&
+          isFinite(prefs.todoGanttLeftWidth) &&
+          Math.floor(prefs.todoGanttLeftWidth) === prefs.todoGanttLeftWidth &&
+          prefs.todoGanttLeftWidth >= 156 &&
+          prefs.todoGanttLeftWidth <= 560
+        ) {
+          writeLs('apt.todoGanttLeftWidth', String(prefs.todoGanttLeftWidth));
+        }
         if (prefs.detailArchivedSortOrder === 'desc' || prefs.detailArchivedSortOrder === 'asc') {
           writeLs('apt.detailArchivedSortOrder', prefs.detailArchivedSortOrder);
         }
