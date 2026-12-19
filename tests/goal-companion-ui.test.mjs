@@ -966,10 +966,18 @@ async function bootGoalCompanionSandbox({
       `    getEffectiveChatPollMs,\n` +
       `    syncPanelMotionState,\n` +
       `    shouldRunLiveDurationTimer,\n` +
+      `    getArchivableWorktreeThreads,\n` +
+      `    setBoardGroupMode,\n` +
+      `    setThreadsWideLayout: (v) => { if (typeof threadsWideLayout !== 'undefined') threadsWideLayout = Boolean(v); },\n` +
       `    setThreadsSectionCollapsed: (v) => { threadsSectionCollapsed = Boolean(v); },\n` +
       `    setDecisionsPanelCollapsed: (v) => { decisionsPanelCollapsed = Boolean(v); },\n` +
       `    collapseTaskId: (k) => { collapsedTaskIds.add(k); },\n` +
       `    setUngroupedTasksCollapsed: (v) => { ungroupedTasksCollapsed = Boolean(v); },\n` +
+      `    setDecisionCustomDraft: (did, txt) => {\n` +
+      `      expandedCustomDecisionIds.add(did);\n` +
+      `      decisionCustomDrafts.set(did, String(txt ?? ''));\n` +
+      `    },\n` +
+      `    getDecisionCustomDrafts: () => Object.fromEntries(decisionCustomDrafts.entries()),\n` +
       `    getState: () => ({\n` +
       `      curLocale,\n` +
       `      goalCompanionSkin,\n` +
@@ -979,6 +987,8 @@ async function bootGoalCompanionSandbox({
       `      lastGoalCompanionKey,\n` +
       `      goalCompanionSelectedTrackKey: typeof goalCompanionSelectedTrackKey !== 'undefined' ? goalCompanionSelectedTrackKey : null,\n` +
       `      goalCompanionTracksExpanded: typeof goalCompanionTracksExpanded !== 'undefined' ? goalCompanionTracksExpanded : false,\n` +
+      `      selectedMasterTaskKey: typeof selectedMasterTaskKey !== 'undefined' ? selectedMasterTaskKey : '',\n` +
+      `      threadsWideLayout: typeof threadsWideLayout !== 'undefined' ? threadsWideLayout : false,\n` +
       `      goalCompanionPokeCount,\n` +
       `      goalCompanionPokeComboCount,\n` +
       `      goalCompanionPokeIsCombo,\n` +
@@ -5610,21 +5620,24 @@ test('tsk-036 D5: review thr-520 fixes — multi-track default global signals, l
     assert.equal(gcEl.querySelector('.gc-pill.is-decisions').textContent.trim(), '1 decision');
     assert.equal(gcEl.querySelector('.gc-pill.is-running').textContent.trim(), '1 running');
 
-    // Click .gc-pill.is-alert -> jumps to external error/stalled thread t-c-err
+    // Click .gc-pill.is-decisions first while locked -> opens decisions panel
+    const decPanel = doc.getElementById('decisions-panel');
+    decPanel.classList.add('collapsed');
+    gcEl.querySelector('.gc-pill.is-decisions').click();
+    assert.equal(decPanel.classList.contains('collapsed'), false);
+
+    // Click .gc-pill.is-alert -> cross-track jump auto-clears filter, reveals & highlights t-c-err
     gcEl.querySelector('.gc-pill.is-alert').click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
     const errCard = [...doc.querySelectorAll('.o2-th[data-th-card]')].find(
       (n) => n.dataset.thCard === 't-c-err',
     );
     assert.ok(errCard);
     assert.equal(errCard.classList.contains('dec-highlight'), true);
 
-    // Click .gc-pill.is-decisions -> opens decisions panel
-    const decPanel = doc.getElementById('decisions-panel');
-    decPanel.classList.add('collapsed');
-    gcEl.querySelector('.gc-pill.is-decisions').click();
-    assert.equal(decPanel.classList.contains('collapsed'), false);
-
-    // 3. Click locked task:tsk-a again -> returns to global overview (alert mood) cleanly
+    // 3. Re-lock task:tsk-a and click locked task:tsk-a again -> returns to global overview (alert mood) cleanly
+    gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-a"]').click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, 'task:tsk-a');
     gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-a"]').click();
     assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
     assert.equal(gcEl.getAttribute('data-mood'), 'alert');
@@ -5649,10 +5662,13 @@ test('tsk-036 D5: review thr-520 fixes — multi-track default global signals, l
     assert.equal(progBtnC.title, hooks.I18N.en.gcProgressTaskTip);
     assert.equal(progBtnC.getAttribute('aria-label'), hooks.I18N.en.gcProgressTaskTip);
 
-    errCard.classList.remove('dec-highlight');
+    const errCardBefore = doc.querySelector('.o2-th[data-th-card="t-c-err"]');
+    if (errCardBefore) errCardBefore.classList.remove('dec-highlight');
     focusBtnC.click();
     assert.equal(hooks.getState().openDossierTaskKey, '');
-    assert.equal(errCard.classList.contains('dec-highlight'), true);
+    const errCardAfterUnlock = doc.querySelector('.o2-th[data-th-card="t-c-err"]');
+    assert.ok(errCardAfterUnlock);
+    assert.equal(errCardAfterUnlock.classList.contains('dec-highlight'), true);
 
     progBtnC.click();
     await new Promise((r) => setTimeout(r, 15));
@@ -6136,5 +6152,285 @@ test('thr-840: task-level progress bar unifies View D dossier jump, keeps non-ta
     assert.deepEqual(toggleCalls, ['conv-view-d']);
   } finally {
     envLegacy.cleanup();
+  }
+});
+
+test('tsk-094: Companion track selection filters Pending Decisions, Live Overview (0/0 empty), Threads section & getArchivableWorktreeThreads + wide master sync', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-tsk094',
+    projectName: 'SyncDemo',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-094', title: '[Coordinator] SyncDemo' },
+    tasks: [
+      {
+        taskKey: 'tsk-31',
+        localId: 'tsk-031',
+        title: 'Zero Active Threads Task',
+        status: 'active',
+        counts: { active: 0, archived: 2, total: 2 },
+        threadIds: ['thr-31-old'],
+        roadmapSummary: { done: 2, total: 3 },
+      },
+      {
+        taskKey: 'tsk-32',
+        localId: 'tsk-032',
+        title: 'Active Task With Decision',
+        status: 'active',
+        counts: { active: 2, archived: 0, total: 2 },
+        threadIds: ['thr-32-run', 'thr-32-wt'],
+      },
+      {
+        taskKey: 'tsk-33',
+        localId: 'tsk-033',
+        title: 'Idle Mergeable Task',
+        status: 'active',
+        counts: { active: 1, archived: 0, total: 1 },
+        threadIds: ['thr-33-wt'],
+      },
+    ],
+    threads: [
+      {
+        threadId: 'thr-32-run',
+        localId: 'thr-201',
+        projectSeq: 201,
+        title: 'Worker 32 Running',
+        bucket: 'working',
+        runState: 'RUN_STATE_RUNNING',
+        archived: false,
+        taskId: 'tsk-32',
+        taskLocalId: 'tsk-032',
+      },
+      {
+        threadId: 'thr-32-wt',
+        localId: 'thr-202',
+        projectSeq: 202,
+        title: 'Worker 32 Ready Worktree',
+        bucket: 'idle',
+        runState: 'RUN_STATE_IDLE',
+        archived: false,
+        taskId: 'tsk-32',
+        taskLocalId: 'tsk-032',
+        worktreePath: '/wt/202',
+        branch: 'thread/thr-202',
+        git: { exists: true, aheadCount: 0, dirtyCount: 0, merged: true },
+      },
+      {
+        threadId: 'thr-33-wt',
+        localId: 'thr-301',
+        projectSeq: 301,
+        title: 'Worker 33 Ready Worktree',
+        bucket: 'idle',
+        runState: 'RUN_STATE_IDLE',
+        archived: false,
+        taskId: 'tsk-33',
+        taskLocalId: 'tsk-033',
+        worktreePath: '/wt/301',
+        branch: 'thread/thr-301',
+        git: { exists: true, aheadCount: 0, dirtyCount: 0, merged: true },
+      },
+      {
+        threadId: 'thr-u-wait',
+        localId: 'thr-401',
+        projectSeq: 401,
+        title: 'Ungrouped Waiting Thread',
+        bucket: 'waiting',
+        runState: 'RUN_STATE_WAITING',
+        archived: false,
+        taskId: '',
+      },
+    ],
+    decisions: [
+      {
+        id: 'dec-31',
+        source: 'explicit',
+        threadId: 'thr-31-old',
+        taskKey: 'tsk-31',
+        taskId: 'tsk-31',
+        taskLocalId: 'tsk-031',
+        title: 'Review archived thr-31-old?',
+        options: [],
+      },
+      {
+        id: 'dec-32',
+        source: 'explicit',
+        threadId: 'thr-32-run',
+        title: 'Confirm tsk-032 step?',
+        options: [],
+      },
+      {
+        id: 'dec-global',
+        source: 'explicit',
+        threadId: '',
+        title: 'Global plan for tsk-031 and tsk-032',
+        options: [],
+      },
+    ],
+  };
+
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap });
+  try {
+    const { doc, hooks, resetDomMutatedCount, getDomMutatedCount } = env;
+    const gcEl = doc.getElementById('goal-companion');
+    const decPanel = doc.getElementById('decisions-panel');
+    const cardsEl = doc.getElementById('threads-cards');
+
+    // Expand >3 tracks and verify unfiltered baseline
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
+    assert.equal(decPanel.querySelector('.decisions-count').textContent.trim(), '3');
+    assert.equal(doc.getElementById('o2-threads-list').querySelectorAll('.pt-ctask-card').length, 3);
+    assert.deepEqual(
+      hooks.getArchivableWorktreeThreads().map((th) => th.threadId),
+      ['thr-32-wt', 'thr-33-wt'],
+    );
+    assert.equal(cardsEl.querySelectorAll('.pt-track-filter-chip').length, 0);
+
+    // Unfiltered steady poll: 0 redundant DOM writes
+    resetDomMutatedCount();
+    hooks.renderBoard(curSnap);
+    assert.equal(getDomMutatedCount(), 0);
+
+    // Save custom draft on dec-global before filtering, plus collapse tsk-32
+    hooks.setDecisionCustomDraft('dec-global', 'keep-this-draft');
+    hooks.collapseTaskId('tsk-32');
+
+    // 1. Click task:tsk-32 track -> syncs Decisions, Overview, Threads, archivable, auto-expands tsk-32
+    gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-32"]').click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, 'task:tsk-32');
+    assert.equal(decPanel.querySelector('.decisions-count').textContent.trim(), '1 / 3');
+    assert.ok(decPanel.querySelector('.pt-track-filter-chip[data-action="clear-track-filter"]'));
+    assert.equal(decPanel.querySelectorAll('.decision-card').length, 1);
+    assert.ok(decPanel.querySelector('.decision-card[data-decision-id="dec-32"]'));
+    assert.ok(decPanel.querySelector('.pt-track-filter-hint.is-decisions'));
+
+    const topEl = doc.getElementById('o2-overview-top');
+    assert.ok(topEl.querySelector('.pt-track-filter-chip[data-action="clear-track-filter"]'));
+    assert.equal(topEl.querySelectorAll('.qrow').length, 2);
+
+    const taskCardsFiltered = [
+      ...doc.getElementById('o2-threads-list').querySelectorAll('.pt-ctask-card'),
+    ];
+    assert.equal(taskCardsFiltered.length, 1);
+    assert.equal(taskCardsFiltered[0].dataset.taskKey, 'tsk-32');
+    assert.equal(taskCardsFiltered[0].classList.contains('collapsed'), false, 'Locked task must auto-expand');
+    assert.equal(cardsEl.querySelector('#coord-tasks-ungrouped'), null);
+    assert.deepEqual(
+      hooks.getArchivableWorktreeThreads().map((th) => th.threadId),
+      ['thr-32-wt'],
+      'getArchivableWorktreeThreads must scope to active filter',
+    );
+    assert.equal(hooks.getDecisionCustomDrafts()['dec-global'], 'keep-this-draft');
+
+    // Filtered steady poll: 0 DOM mutations
+    resetDomMutatedCount();
+    hooks.renderBoard(curSnap);
+    assert.equal(getDomMutatedCount(), 0);
+
+    // 2. Click task:tsk-31 (0 active threads, 2 archived, 1 archived-thread decision) -> NEVER hides #o2-overview-top!
+    gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-31"]').click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, 'task:tsk-31');
+    assert.equal(decPanel.querySelector('.decisions-count').textContent.trim(), '1 / 3');
+    assert.ok(decPanel.querySelector('.decision-card[data-decision-id="dec-31"]'));
+    const topEl31 = doc.getElementById('o2-overview-top');
+    assert.ok(topEl31.querySelector('.overview-live-card.is-filter-empty'));
+    assert.ok(topEl31.querySelector('.pt-track-filter-empty.is-overview'));
+    assert.match(topEl31.querySelector('.tasks-hdr-title').textContent, /0\s*(?:\/|of)\s*0/);
+    assert.deepEqual(hooks.getArchivableWorktreeThreads(), []);
+
+    // 3. Click tsk-33 (0 decisions out of 3) -> NEVER hides #decisions-panel!
+    const moreBtn = gcEl.querySelector('.gc-tracks-more');
+    if (moreBtn) moreBtn.click();
+    gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-33"]').click();
+    assert.equal(decPanel.hidden, false);
+    assert.equal(decPanel.querySelector('.decisions-count').textContent.trim(), '0 / 3');
+    assert.ok(decPanel.querySelector('.pt-track-filter-empty.is-decisions'));
+    assert.deepEqual(
+      hooks.getArchivableWorktreeThreads().map((th) => th.threadId),
+      ['thr-33-wt'],
+    );
+
+    // 4. Click [Show all] inside #decisions-panel -> clears filter & restores all 3 panels + both archivables
+    decPanel.querySelector('.pt-track-filter-show-all[data-action="clear-track-filter"]').click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
+    assert.equal(decPanel.querySelector('.decisions-count').textContent.trim(), '3');
+    assert.equal(doc.getElementById('o2-threads-list').querySelectorAll('.pt-ctask-card').length, 3);
+    assert.deepEqual(
+      hooks.getArchivableWorktreeThreads().map((th) => th.threadId),
+      ['thr-32-wt', 'thr-33-wt'],
+    );
+    assert.equal(hooks.getDecisionCustomDrafts()['dec-global'], 'keep-this-draft');
+
+    // 5. Single-thread ungrouped track + wide master-detail bidirectional sync
+    gcEl.querySelector('.gc-track-row[data-track-key="thread:thr-u-wait"]').click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, 'thread:thr-u-wait');
+    assert.equal(doc.getElementById('o2-threads-list').querySelectorAll('.o2-th').length, 1);
+    assert.ok(
+      doc.getElementById('o2-threads-list').querySelector('.o2-th[data-th-card="thr-u-wait"]'),
+    );
+
+    // Clear via overview chip
+    doc
+      .getElementById('o2-overview-top')
+      .querySelector('.pt-track-filter-chip[data-action="clear-track-filter"]')
+      .click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
+
+    // Wide layout: lock companion track syncs master selection; clicking master rail task updates companion filter
+    hooks.setThreadsWideLayout(true);
+    hooks.renderBoard(curSnap);
+    gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-32"]').click();
+    assert.equal(hooks.getState().selectedMasterTaskKey, 'tsk-32');
+    assert.equal(
+      doc.getElementById('coord-tasks-master').querySelectorAll('.pt-ctask-master-item').length,
+      4,
+      'Wide left rail keeps sibling tasks visible',
+    );
+    doc
+      .getElementById('coord-tasks-master')
+      .querySelector('.pt-ctask-master-item[data-task-key="tsk-31"]')
+      .click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, 'task:tsk-31');
+    doc
+      .getElementById('coord-tasks-master')
+      .querySelector('.pt-ctask-master-item[data-task-key="__ungrouped__"]')
+      .click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
+
+    // Flat mode empty card when task has 0 active threads
+    hooks.setThreadsWideLayout(false);
+    hooks.setBoardGroupMode('flat');
+    gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-31"]').click();
+    assert.ok(
+      doc.getElementById('o2-threads-list').querySelector('.pt-track-filter-empty.is-threads'),
+    );
+
+    // 6. Trilingual I18N parity & CSS Style 1 checks for tsk-094 selectors
+    for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+      for (const k of [
+        'trackFilterClearTip',
+        'trackFilterShowAllBtn',
+        'trackFilterDecisionsHiddenHint',
+        'trackFilterDecisionsEmpty',
+        'trackFilterOverviewEmpty',
+        'trackFilterThreadsEmpty',
+      ]) {
+        assert.ok(hooks.I18N[loc][k], `Missing I18N.${loc}.${k}`);
+      }
+      assert.equal(hooks.I18N[loc].trackFilterClearTip('tsk-031').includes('\u00B7'), false);
+      assert.equal(hooks.I18N[loc].trackFilterOverviewEmpty('tsk-031', 4, 2).includes('\u00B7'), false);
+    }
+    const cssSrc = readLf(CSS_PATH).replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const sel of [
+      '.pt-track-filter-chip',
+      '.pt-track-filter-hint',
+      '.pt-track-filter-empty',
+      '.pt-track-filter-show-all',
+      ':root[data-status-tint="off"] .pt-track-filter-chip',
+      ':root[data-theme="light"][data-status-tint="off"] .pt-track-filter-chip',
+    ]) {
+      assert.ok(cssSrc.includes(sel), `Missing Style 1 CSS rule for ${sel}`);
+    }
+  } finally {
+    env.cleanup();
   }
 });

@@ -793,6 +793,15 @@
       decisionCustomUnsupportedErr: 'Custom instruction requires reloading the Sidecar service',
       decisionCustomTooLongToast: (max) => `Custom instruction cannot exceed ${max} characters`,
       decisionAlreadyResolvedToast: 'This decision has already been handled',
+      trackFilterClearTip: (label) => `Clear ${label} filter (show all)`,
+      trackFilterShowAllBtn: 'Show all',
+      trackFilterDecisionsHiddenHint: (label, hiddenCount) =>
+        `Filtered by ${label} (${hiddenCount} other or global pending)`,
+      trackFilterDecisionsEmpty: (label, hiddenCount) =>
+        `No pending decisions for ${label} (${hiddenCount} other or global pending)`,
+      trackFilterOverviewEmpty: (label, otherActiveCount, archivedCount = 0) =>
+        `${label} has no active threads (${archivedCount > 0 ? `${archivedCount} archived, ` : ''}${otherActiveCount} active elsewhere)`,
+      trackFilterThreadsEmpty: (label) => `${label} currently has no active threads`,
       memThinIndexTitle: 'Thin Index (Always Loaded)',
       memTopicsTitle: 'On-Demand Topic Knowledge',
       memNewTopicBtn: '+ New Topic',
@@ -3518,6 +3527,15 @@
       decisionCustomUnsupportedErr: '当前侧边栏后台版本过旧，请重载后再发送自定义指令',
       decisionCustomTooLongToast: (max) => `自定义指令长度不能超过 ${max} 个字符`,
       decisionAlreadyResolvedToast: '该待决策项已被处理',
+      trackFilterClearTip: (label) => `清除 ${label} 筛选（显示全部）`,
+      trackFilterShowAllBtn: '显示全部',
+      trackFilterDecisionsHiddenHint: (label, hiddenCount) =>
+        `已按 ${label} 筛选（另有 ${hiddenCount} 条其他或全局待决策）`,
+      trackFilterDecisionsEmpty: (label, hiddenCount) =>
+        `${label} 暂无待决策（另有 ${hiddenCount} 条其他或全局待决策）`,
+      trackFilterOverviewEmpty: (label, otherActiveCount, archivedCount = 0) =>
+        `${label} 当前无活跃线程（${archivedCount > 0 ? `已归档 ${archivedCount} 条，` : ''}项目共 ${otherActiveCount} 条其他活跃线程）`,
+      trackFilterThreadsEmpty: (label) => `${label} 当前无活跃线程`,
       memThinIndexTitle: '常驻薄索引 (Thin Index)',
       memTopicsTitle: '按需专题知识库',
       memNewTopicBtn: '+ 新建专题',
@@ -6188,6 +6206,15 @@
       decisionCustomUnsupportedErr: '目前側邊欄後台版本過舊，請重新載入後再傳送自訂指令',
       decisionCustomTooLongToast: (max) => `自訂指令長度不能超過 ${max} 個字元`,
       decisionAlreadyResolvedToast: '該待決策項已被處理',
+      trackFilterClearTip: (label) => `清除 ${label} 篩選（顯示全部）`,
+      trackFilterShowAllBtn: '顯示全部',
+      trackFilterDecisionsHiddenHint: (label, hiddenCount) =>
+        `已按 ${label} 篩選（另有 ${hiddenCount} 條其他或全域待決策）`,
+      trackFilterDecisionsEmpty: (label, hiddenCount) =>
+        `${label} 暫無待決策（另有 ${hiddenCount} 條其他或全域待決策）`,
+      trackFilterOverviewEmpty: (label, otherActiveCount, archivedCount = 0) =>
+        `${label} 目前無活躍執行緒（${archivedCount > 0 ? `已封存 ${archivedCount} 條，` : ''}專案共 ${otherActiveCount} 條其他活躍執行緒）`,
+      trackFilterThreadsEmpty: (label) => `${label} 目前無活躍執行緒`,
       memThinIndexTitle: '常駐薄索引 (Thin Index)',
       memTopicsTitle: '按需專題知識庫',
       memNewTopicBtn: '+ 新增專題',
@@ -14306,6 +14333,8 @@
     const list = Array.isArray(threads)
       ? threads
       : effectiveSnap?.threads || cachedThreads || [];
+    const trackFilter =
+      typeof resolveActiveTrackFilter === 'function' ? resolveActiveTrackFilter(effectiveSnap) : null;
     const decisions = Array.isArray(effectiveSnap?.decisions) ? effectiveSnap.decisions : [];
     const blockedExplicitIds = new Set(
       decisions
@@ -14316,6 +14345,13 @@
       .filter((th) => {
         if (!isArchivableWorktreeThread(th)) return false;
         if (blockedExplicitIds.has(String(th.threadId || '').trim())) return false;
+        if (
+          trackFilter &&
+          typeof matchesActiveTrackFilterForThread === 'function' &&
+          !matchesActiveTrackFilterForThread(th, trackFilter, effectiveSnap)
+        ) {
+          return false;
+        }
         return true;
       })
       .sort((a, b) => {
@@ -18174,8 +18210,15 @@
     orderedActiveThreads = [],
     activeTasks = [],
     decisionThreadIds = null,
+    opts = {},
   ) {
     const t = L();
+    const trackFilter =
+      opts?.trackFilter !== undefined
+        ? opts.trackFilter
+        : typeof resolveActiveTrackFilter === 'function'
+          ? resolveActiveTrackFilter(opts?.snap || null)
+          : null;
     const activeTaskKeySet = new Set(activeTasks.map((tk) => tk.taskKey).filter(Boolean));
     const threadsByTask = new Map();
     for (const tk of activeTasks) {
@@ -18196,15 +18239,60 @@
       threadsWideLayout &&
       typeof renderCoordTasksMasterDetailHtml === 'function'
     ) {
-      return renderCoordTasksMasterDetailHtml(activeTasks, threadsByTask, ungrouped, decisionThreadIds);
+      let masterThreadsByTask = threadsByTask;
+      let masterUngrouped = ungrouped;
+      const masterAllActive = Array.isArray(opts?.allActive)
+        ? opts.allActive
+        : Array.isArray(opts?.snap?.threads)
+          ? opts.snap.threads.filter((x) => x && !x.archived && x.purpose !== 'task_dossier_refresh')
+          : null;
+      if (trackFilter && Array.isArray(masterAllActive)) {
+        masterThreadsByTask = new Map();
+        for (const tk of activeTasks) {
+          masterThreadsByTask.set(tk.taskKey, []);
+        }
+        masterUngrouped = [];
+        for (const th of masterAllActive) {
+          const tidKey = String(th?.taskId || '').trim();
+          if (tidKey && activeTaskKeySet.has(tidKey)) {
+            masterThreadsByTask.get(tidKey).push(th);
+          } else {
+            masterUngrouped.push(th);
+          }
+        }
+      }
+      return renderCoordTasksMasterDetailHtml(activeTasks, threadsByTask, ungrouped, decisionThreadIds, {
+        masterThreadsByTask,
+        masterUngrouped,
+        masterDecisionThreadIds: opts?.allDecisionThreadIds || decisionThreadIds,
+      });
     }
+    if (trackFilter && trackFilter.kind === 'thread') {
+      if (!orderedActiveThreads.length) {
+        const filterLabel = String(trackFilter.label || trackFilter.badge || '').trim();
+        const emptyText =
+          typeof t.trackFilterThreadsEmpty === 'function'
+            ? t.trackFilterThreadsEmpty(filterLabel)
+            : `${filterLabel} currently has no active threads`;
+        return `<div class="pt-track-filter-empty is-threads"><span class="pt-track-filter-empty-text">${esc(emptyText)}</span><button type="button" class="pt-track-filter-show-all" data-action="clear-track-filter">${esc(t.trackFilterShowAllBtn)}</button></div>`;
+      }
+      return `<div id="coord-tasks-single-thread" class="pt-ctask-ungrouped-list">${orderedActiveThreads.map((th) => renderO2ThreadCard(th, decisionThreadIds)).join('')}</div>`;
+    }
+    const visibleTasks =
+      trackFilter && trackFilter.kind === 'task'
+        ? activeTasks.filter((tk) => String(tk?.taskKey || tk?.id || '').trim() === trackFilter.taskKey)
+        : activeTasks;
     const renderTaskCard = (tk) =>
       renderCoordTaskCardHtml(tk, threadsByTask.get(tk.taskKey) || [], decisionThreadIds);
+    if (trackFilter && trackFilter.kind === 'task') {
+      const cardsHtml = visibleTasks.map(renderTaskCard).join('');
+      return `<div id="coord-tasks-groups" class="pt-ctask-groups is-filtered">${cardsHtml}</div>`;
+    }
     // tsk-066 Scheme C: flat status lane segments keep every .pt-ctask-card a direct child of #coord-tasks-groups.
     const lanes =
       typeof groupCoordTasksIntoLanes === 'function' &&
       typeof renderCoordTaskLaneHeaderHtml === 'function'
-        ? groupCoordTasksIntoLanes(activeTasks)
+        ? groupCoordTasksIntoLanes(visibleTasks)
         : null;
     const cardsHtml = lanes
       ? lanes
@@ -18213,7 +18301,7 @@
               `${renderCoordTaskLaneHeaderHtml(laneInfo.lane, laneInfo.tasks.length, t)}${laneInfo.tasks.map(renderTaskCard).join('')}`,
           )
           .join('')
-      : activeTasks.map(renderTaskCard).join('');
+      : visibleTasks.map(renderTaskCard).join('');
 
     let ungroupedHtml = '';
     if (ungrouped.length > 0) {
@@ -18895,11 +18983,23 @@
     threadsByTask = null,
     ungrouped = [],
     decisionThreadIds = null,
+    opts = {},
   ) {
     const t = L();
     const tasks = Array.isArray(activeTasks) ? activeTasks : [];
     const ungroupedList = Array.isArray(ungrouped) ? ungrouped : [];
-    const selKey = resolveSelectedMasterKey(tasks, ungroupedList.length > 0, threadsByTask, decisionThreadIds);
+    const masterThreadsByTask =
+      opts?.masterThreadsByTask && typeof opts.masterThreadsByTask.get === 'function'
+        ? opts.masterThreadsByTask
+        : threadsByTask;
+    const masterUngrouped = Array.isArray(opts?.masterUngrouped) ? opts.masterUngrouped : ungroupedList;
+    const masterDecisionThreadIds = opts?.masterDecisionThreadIds || decisionThreadIds;
+    const selKey = resolveSelectedMasterKey(
+      tasks,
+      masterUngrouped.length > 0 || ungroupedList.length > 0,
+      masterThreadsByTask,
+      masterDecisionThreadIds,
+    );
     if (typeof selectedMasterTaskKey !== 'undefined' && selKey !== selectedMasterTaskKey) {
       selectThreadsMasterTask(selKey);
     }
@@ -18911,7 +19011,7 @@
         : selTask && threadsByTask && typeof threadsByTask.get === 'function'
           ? threadsByTask.get(selKey) || []
           : [];
-    return `<div id="coord-tasks-master-detail" class="pt-threads-master-detail" data-threads-layout="wide">${renderCoordTasksMasterListHtml(tasks, threadsByTask, ungroupedList, selKey, decisionThreadIds, t)}${renderCoordTaskDetailPaneHtml(selKey, selTask, selThreads, decisionThreadIds, t)}</div>`;
+    return `<div id="coord-tasks-master-detail" class="pt-threads-master-detail" data-threads-layout="wide">${renderCoordTasksMasterListHtml(tasks, masterThreadsByTask, masterUngrouped, selKey, masterDecisionThreadIds, t)}${renderCoordTaskDetailPaneHtml(selKey, selTask, selThreads, decisionThreadIds, t)}</div>`;
   }
 
   function rerenderThreadsWorkspace() {
@@ -19105,6 +19205,9 @@
       ).trim();
       if (!key) return true;
       if (selectThreadsMasterTask(key)) {
+        if (typeof syncGoalCompanionFilterForMasterTask === 'function') {
+          syncGoalCompanionFilterForMasterTask(key);
+        }
         if (
           key !== '__ungrouped__' &&
           typeof selectedDetailTab !== 'undefined' &&
@@ -35182,6 +35285,7 @@
     totalCount = 0,
     canFold = false,
     isCollapsed = false,
+    trackFilter = null,
   } = {}) {
     const t = L();
     const ringSvg = renderTasksProgressRingSvg(doneCount, waitCount, runCount, totalCount);
@@ -35189,7 +35293,20 @@
       waitCount > 0
         ? `<span class="tasks-chip warn"><i></i><span>${esc(t.waitingChip(waitCount))}</span></span>`
         : '';
+    const filterChipHtml =
+      trackFilter && trackFilter.key && typeof renderTrackFilterChipHtml === 'function'
+        ? renderTrackFilterChipHtml(trackFilter, { area: 'overview' })
+        : '';
     if (!canFold) {
+      if (filterChipHtml) {
+        return `
+        <div class="overview-live-hdr tasks-hdr is-static has-track-filter">
+          ${ringSvg}
+          <span class="tasks-hdr-title">${t.tasksHdrHtml(doneCount, totalCount)}</span>
+          <span class="tasks-hdr-right overview-live-hdr-actions">${waitChipHtml}${filterChipHtml}</span>
+        </div>
+      `;
+      }
       return `
         <div class="overview-live-hdr tasks-hdr is-static">
           ${ringSvg}
@@ -35200,6 +35317,24 @@
     }
     const tasksChevHtml =
       typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
+    if (filterChipHtml) {
+      const toggleTip = String(t.secTasks || 'Toggle details');
+      return `
+      <div class="overview-live-hdr tasks-hdr has-track-filter">
+        <button type="button" class="overview-live-hdr-toggle" data-action="toggle-tasks" aria-expanded="${isCollapsed ? 'false' : 'true'}">
+          ${ringSvg}
+          <span class="tasks-hdr-title">${t.tasksHdrHtml(doneCount, totalCount)}</span>
+        </button>
+        <div class="tasks-hdr-right overview-live-hdr-actions">
+          ${waitChipHtml}
+          ${filterChipHtml}
+          <button type="button" class="overview-live-hdr-tail" data-action="toggle-tasks" aria-expanded="${isCollapsed ? 'false' : 'true'}" aria-label="${esc(toggleTip)}" title="${esc(toggleTip)}">
+            <span class="tasks-chev" aria-hidden="true">${tasksChevHtml}</span>
+          </button>
+        </div>
+      </div>
+    `;
+    }
     return `
       <button type="button" class="overview-live-hdr tasks-hdr" data-action="toggle-tasks" aria-expanded="${isCollapsed ? 'false' : 'true'}">
         ${ringSvg}
@@ -35343,13 +35478,56 @@
     idle = [],
     totalCount = 0,
     decisionThreadIds = null,
+    opts = {},
   ) {
     const workingArr = Array.isArray(working) ? working : [];
     const waitingArr = Array.isArray(waiting) ? waiting : [];
     const idleArr = Array.isArray(idle) ? idle : [];
     const nonRunningCount = waitingArr.length + idleArr.length;
     const total = Number(totalCount) || workingArr.length + nonRunningCount;
-    if (total === 0 || (workingArr.length === 0 && nonRunningCount === 0)) return '';
+    const trackFilter =
+      opts?.trackFilter !== undefined
+        ? opts.trackFilter && opts.trackFilter.key
+          ? opts.trackFilter
+          : null
+        : typeof resolveActiveTrackFilter === 'function'
+          ? resolveActiveTrackFilter()
+          : null;
+    const allActiveCount = Math.max(0, Math.floor(Number(opts?.allActiveCount) || 0));
+    const archivedCount = Math.max(0, Math.floor(Number(opts?.archivedCount) || 0));
+
+    if (total === 0 || (workingArr.length === 0 && nonRunningCount === 0)) {
+      if (trackFilter && allActiveCount > 0) {
+        const t = L();
+        const headerHtml =
+          typeof renderOverviewLiveHeader === 'function'
+            ? renderOverviewLiveHeader({
+                doneCount: 0,
+                waitCount: 0,
+                runCount: 0,
+                totalCount: 0,
+                canFold: false,
+                isCollapsed: false,
+                trackFilter,
+              })
+            : '';
+        const filterLabel = String(trackFilter.label || trackFilter.badge || '').trim();
+        const emptyText =
+          typeof t.trackFilterOverviewEmpty === 'function'
+            ? t.trackFilterOverviewEmpty(filterLabel, allActiveCount, archivedCount)
+            : `${filterLabel} has no active threads (${allActiveCount} active elsewhere)`;
+        return `
+      <div class="pt-card overview-live-card is-filter-empty is-tasks-expanded" data-overview-status="idle">
+        ${headerHtml}
+        <div class="pt-track-filter-empty is-overview">
+          <span class="pt-track-filter-empty-text">${esc(emptyText)}</span>
+          <button type="button" class="pt-track-filter-show-all" data-action="clear-track-filter">${esc(t.trackFilterShowAllBtn)}</button>
+        </div>
+      </div>
+    `;
+      }
+      return '';
+    }
 
     const canFold = nonRunningCount > 0;
     const isCollapsed =
@@ -35363,6 +35541,7 @@
             totalCount: total,
             canFold,
             isCollapsed,
+            trackFilter,
           })
         : '';
     const runningHtml =
@@ -35737,11 +35916,399 @@
     };
   }
 
+  function resolveDecisionTaskBinding(dec, activeTasks = null, snap = null) {
+    if (!dec || typeof dec !== 'object') return null;
+    const effectiveSnap =
+      snap && typeof snap === 'object'
+        ? snap
+        : typeof lastSnap !== 'undefined' && lastSnap && typeof lastSnap === 'object'
+          ? lastSnap
+          : null;
+    const tasksList = Array.isArray(activeTasks)
+      ? activeTasks
+      : typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(effectiveSnap)
+        : Array.isArray(effectiveSnap?.tasks)
+          ? effectiveSnap.tasks.filter((tk) => tk && typeof tk === 'object' && tk.status !== 'archived')
+          : [];
+    if (!tasksList.length) return null;
+
+    const tasksByKey = new Map();
+    const tasksByLocalId = new Map();
+    const threadToTasks = new Map();
+    for (const tk of tasksList) {
+      if (!tk || typeof tk !== 'object') continue;
+      const tkKey = String(tk.taskKey || tk.id || '').trim();
+      if (!tkKey) continue;
+      const tkLid =
+        typeof getTaskLocalDisplayId === 'function'
+          ? getTaskLocalDisplayId(tk)
+          : String(tk.localId || tk.id || tkKey).trim();
+      const info = { taskKey: tkKey, taskLocalId: tkLid || tkKey, task: tk };
+      tasksByKey.set(tkKey, info);
+      const rawLid = String(tk.localId || tk.id || '').trim();
+      if (rawLid) tasksByLocalId.set(rawLid.toLowerCase(), info);
+      if (tkLid) tasksByLocalId.set(tkLid.toLowerCase(), info);
+      if (Array.isArray(tk.threadIds)) {
+        for (const tidRaw of tk.threadIds) {
+          const tid = String(tidRaw || '').trim();
+          if (!tid) continue;
+          if (!threadToTasks.has(tid)) threadToTasks.set(tid, []);
+          threadToTasks.get(tid).push(info);
+        }
+      }
+    }
+
+    const matchByKeyOrLocal = (rawKey, rawLocal = '') => {
+      const k = String(rawKey || '').trim();
+      if (k && tasksByKey.has(k)) return tasksByKey.get(k);
+      if (k && tasksByLocalId.has(k.toLowerCase())) return tasksByLocalId.get(k.toLowerCase());
+      const l = String(rawLocal || '').trim().toLowerCase();
+      if (l && tasksByLocalId.has(l)) return tasksByLocalId.get(l);
+      if (l && tasksByKey.has(l)) return tasksByKey.get(l);
+      return null;
+    };
+
+    // Priority 1: explicit taskKey / taskId / taskLocalId on decision payload
+    const p1 = matchByKeyOrLocal(dec.taskKey || dec.taskId || '', dec.taskLocalId || '');
+    if (p1) return p1;
+
+    // Priority 2: dec.threadId matched against task.threadIds or known active/archived threads
+    const dTid = String(dec.threadId || '').trim();
+    if (dTid) {
+      const mappedTasks = threadToTasks.get(dTid);
+      if (mappedTasks && mappedTasks.length > 0) return mappedTasks[0];
+
+      const knownPools = [
+        Array.isArray(effectiveSnap?.threads) ? effectiveSnap.threads : [],
+        typeof cachedThreads !== 'undefined' && Array.isArray(cachedThreads) ? cachedThreads : [],
+        typeof cachedArchivedThreads !== 'undefined' && Array.isArray(cachedArchivedThreads)
+          ? cachedArchivedThreads
+          : [],
+      ];
+      for (const pool of knownPools) {
+        for (const th of pool) {
+          if (!th || typeof th !== 'object') continue;
+          if (String(th.threadId || '').trim() !== dTid) continue;
+          const hit = matchByKeyOrLocal(th.taskKey || th.taskId || '', th.taskLocalId || '');
+          if (hit) return hit;
+        }
+      }
+      if (typeof cachedTaskDetailByKey !== 'undefined' && cachedTaskDetailByKey instanceof Map) {
+        for (const [k, entry] of cachedTaskDetailByKey.entries()) {
+          const info = tasksByKey.get(String(k || '').trim());
+          if (!info) continue;
+          const detailThreads = [
+            ...(Array.isArray(entry?.threads) ? entry.threads : []),
+            ...(Array.isArray(entry?.archivedThreads) ? entry.archivedThreads : []),
+            ...(Array.isArray(entry?.detail?.threads) ? entry.detail.threads : []),
+            ...(Array.isArray(entry?.detail?.archivedThreads) ? entry.detail.archivedThreads : []),
+          ];
+          if (detailThreads.some((th) => String(th?.threadId || '').trim() === dTid)) {
+            return info;
+          }
+        }
+      }
+    }
+
+    // Priority 3: coordinator daily planning decision without explicit taskKey or threadId
+    if (
+      !dTid &&
+      !String(dec.taskKey || dec.taskId || '').trim() &&
+      !String(dec.taskLocalId || '').trim()
+    ) {
+      const text = `${String(dec.title || '')}\n${String(dec.summary || '')}`;
+      const matchedMap = new Map();
+      const matches = text.match(/\b(tsk-\d+)\b/gi) || [];
+      for (const m of matches) {
+        const hit = tasksByLocalId.get(String(m).trim().toLowerCase());
+        if (hit && !matchedMap.has(hit.taskKey)) {
+          matchedMap.set(hit.taskKey, hit);
+        }
+      }
+      if (matchedMap.size === 1) {
+        return [...matchedMap.values()][0];
+      }
+    }
+    return null;
+  }
+
+  function resolveActiveTrackFilter(snap = null) {
+    if (typeof goalCompanionSelectedTrackKey === 'undefined') return null;
+    const selKey = String(goalCompanionSelectedTrackKey || '').trim();
+    if (!selKey) return null;
+    const effectiveSnap =
+      snap && typeof snap === 'object'
+        ? snap
+        : typeof lastSnap !== 'undefined' && lastSnap && typeof lastSnap === 'object'
+          ? lastSnap
+          : null;
+    const hasCoord = Boolean(effectiveSnap?.coordinator?.conversationId);
+    const activeTasks =
+      typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(effectiveSnap)
+        : Array.isArray(effectiveSnap?.tasks)
+          ? effectiveSnap.tasks.filter((tk) => tk && typeof tk === 'object' && tk.status !== 'archived')
+          : [];
+
+    if (effectiveSnap && typeof buildGoalCompanionParallelTracks === 'function') {
+      const tracks = hasCoord ? buildGoalCompanionParallelTracks(effectiveSnap) : [];
+      const hit = tracks.length >= 2 ? tracks.find((tr) => tr && tr.trackKey === selKey) || null : null;
+      if (!hit) {
+        goalCompanionSelectedTrackKey = null;
+        return null;
+      }
+      if (hit.kind === 'task') {
+        const taskKey = String(hit.taskKey || '').trim();
+        const taskObj =
+          activeTasks.find((tk) => String(tk?.taskKey || tk?.id || '').trim() === taskKey) || null;
+        const badge = String(
+          hit.badge ||
+            (taskObj && typeof getTaskLocalDisplayId === 'function'
+              ? getTaskLocalDisplayId(taskObj)
+              : taskObj?.localId) ||
+            taskKey,
+        ).trim();
+        return {
+          key: hit.trackKey,
+          kind: 'task',
+          taskKey,
+          taskLocalId: badge,
+          threadId: '',
+          label: badge || String(hit.title || taskKey).trim(),
+          title: String(hit.title || taskObj?.title || '').trim(),
+          badge,
+          task: taskObj,
+          claimedTaskIds: Array.isArray(hit.claimedTaskIds)
+            ? hit.claimedTaskIds
+            : [taskKey, badge].filter(Boolean),
+          claimedThreadIds: Array.isArray(hit.claimedThreadIds) ? hit.claimedThreadIds : [],
+        };
+      }
+      const tid = String(hit.threadId || '').trim();
+      return {
+        key: hit.trackKey,
+        kind: 'thread',
+        taskKey: '',
+        taskLocalId: '',
+        threadId: tid,
+        label: String(hit.badge || tid).trim(),
+        title: String(hit.title || '').trim(),
+        badge: String(hit.badge || tid).trim(),
+        task: null,
+        claimedTaskIds: [],
+        claimedThreadIds: tid ? [tid] : [],
+      };
+    }
+
+    // Fallback when buildGoalCompanionParallelTracks is absent in narrow VM unit-test slices
+    if (selKey.startsWith('task:')) {
+      const taskKey = selKey.slice(5).trim();
+      if (!taskKey) return null;
+      const taskObj =
+        activeTasks.find(
+          (tk) =>
+            String(tk?.taskKey || tk?.id || '').trim() === taskKey ||
+            String(tk?.localId || '').trim().toLowerCase() === taskKey.toLowerCase(),
+        ) || null;
+      if (effectiveSnap && activeTasks.length > 0 && !taskObj) {
+        goalCompanionSelectedTrackKey = null;
+        return null;
+      }
+      const resolvedTaskKey = String(taskObj?.taskKey || taskKey).trim();
+      const badge = String(
+        (taskObj && typeof getTaskLocalDisplayId === 'function'
+          ? getTaskLocalDisplayId(taskObj)
+          : taskObj?.localId) || resolvedTaskKey,
+      ).trim();
+      return {
+        key: selKey,
+        kind: 'task',
+        taskKey: resolvedTaskKey,
+        taskLocalId: badge,
+        threadId: '',
+        label: badge,
+        title: String(taskObj?.title || '').trim(),
+        badge,
+        task: taskObj,
+        claimedTaskIds: [resolvedTaskKey, badge].filter(Boolean),
+        claimedThreadIds: Array.isArray(taskObj?.threadIds)
+          ? taskObj.threadIds.map((id) => String(id || '').trim()).filter(Boolean)
+          : [],
+      };
+    }
+    if (selKey.startsWith('thread:')) {
+      const tid = selKey.slice(7).trim();
+      if (!tid) return null;
+      const threads = Array.isArray(effectiveSnap?.threads) ? effectiveSnap.threads : [];
+      const thObj = threads.find((th) => String(th?.threadId || '').trim() === tid) || null;
+      if (effectiveSnap && threads.length > 0 && !thObj) {
+        goalCompanionSelectedTrackKey = null;
+        return null;
+      }
+      const badge = String(
+        (thObj && typeof resolveThreadDisplayId === 'function'
+          ? resolveThreadDisplayId(thObj)
+          : thObj?.localId) || tid,
+      ).trim();
+      return {
+        key: selKey,
+        kind: 'thread',
+        taskKey: '',
+        taskLocalId: '',
+        threadId: tid,
+        label: badge,
+        title: String(thObj?.title || '').trim(),
+        badge,
+        task: null,
+        claimedTaskIds: [],
+        claimedThreadIds: [tid],
+      };
+    }
+    return null;
+  }
+
+  function matchesActiveTrackFilterForThread(th, filter, snap = null) {
+    if (!filter || !filter.key) return true;
+    if (!th || typeof th !== 'object') return false;
+    const tid = String(th.threadId || '').trim();
+    if (filter.kind === 'thread') {
+      return Boolean(tid && filter.threadId && tid === filter.threadId);
+    }
+    const thTaskKey = String(th.taskId || th.taskKey || '').trim();
+    if (thTaskKey && filter.taskKey && thTaskKey === filter.taskKey) return true;
+    const thTaskLocal = String(th.taskLocalId || thTaskKey || '').trim().toLowerCase();
+    if (
+      thTaskLocal &&
+      filter.taskLocalId &&
+      thTaskLocal === String(filter.taskLocalId).trim().toLowerCase()
+    ) {
+      return true;
+    }
+    if (
+      thTaskKey &&
+      Array.isArray(filter.claimedTaskIds) &&
+      filter.claimedTaskIds.some((id) => id === thTaskKey || id.toLowerCase() === thTaskLocal)
+    ) {
+      return true;
+    }
+    if (tid && Array.isArray(filter.task?.threadIds) && filter.task.threadIds.includes(tid)) {
+      return true;
+    }
+    if (tid && Array.isArray(filter.claimedThreadIds) && filter.claimedThreadIds.includes(tid)) {
+      return true;
+    }
+    return false;
+  }
+
+  function matchesActiveTrackFilterForDecision(dec, filter, activeTasks = null, snap = null) {
+    if (!filter || !filter.key) return true;
+    if (!dec || typeof dec !== 'object') return false;
+    const dTid = String(dec.threadId || '').trim();
+    if (filter.kind === 'thread') {
+      return Boolean(dTid && filter.threadId && dTid === filter.threadId);
+    }
+    if (typeof resolveDecisionTaskBinding === 'function') {
+      const binding = resolveDecisionTaskBinding(dec, activeTasks, snap);
+      return Boolean(binding && filter.taskKey && binding.taskKey === filter.taskKey);
+    }
+    const dTaskKey = String(dec.taskKey || dec.taskId || '').trim();
+    const dTaskLocal = String(dec.taskLocalId || '').trim().toLowerCase();
+    if (dTaskKey && filter.taskKey && dTaskKey === filter.taskKey) return true;
+    if (
+      dTaskLocal &&
+      filter.taskLocalId &&
+      dTaskLocal === String(filter.taskLocalId).trim().toLowerCase()
+    ) {
+      return true;
+    }
+    if (
+      dTid &&
+      ((Array.isArray(filter.task?.threadIds) && filter.task.threadIds.includes(dTid)) ||
+        (Array.isArray(filter.claimedThreadIds) && filter.claimedThreadIds.includes(dTid)))
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function clearGoalCompanionTrackFilter(opts = {}) {
+    if (typeof goalCompanionSelectedTrackKey !== 'undefined') {
+      goalCompanionSelectedTrackKey = null;
+    }
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
+    if (typeof lastDecisionsRenderKey !== 'undefined') lastDecisionsRenderKey = '';
+    if (opts && opts.skipRender) return true;
+    const snap =
+      opts?.snap && typeof opts.snap === 'object'
+        ? opts.snap
+        : typeof lastSnap !== 'undefined'
+          ? lastSnap
+          : null;
+    if (snap && typeof renderBoard === 'function') {
+      renderBoard(snap);
+      return true;
+    }
+    if (typeof renderGoalCompanion === 'function') {
+      renderGoalCompanion(snap);
+      return true;
+    }
+    return false;
+  }
+
+  function syncGoalCompanionFilterForMasterTask(taskKey) {
+    if (typeof goalCompanionSelectedTrackKey === 'undefined') return false;
+    const curSel = String(goalCompanionSelectedTrackKey || '').trim();
+    if (!curSel) return false;
+    const cleanKey = String(taskKey || '').trim();
+    if (!cleanKey || cleanKey === '__ungrouped__') {
+      goalCompanionSelectedTrackKey = null;
+      return true;
+    }
+    const candidateKey = `task:${cleanKey}`;
+    const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+    if (snap && typeof buildGoalCompanionParallelTracks === 'function') {
+      const tracks = buildGoalCompanionParallelTracks(snap);
+      const hasTrack = tracks.length >= 2 && tracks.some((tr) => tr && tr.trackKey === candidateKey);
+      goalCompanionSelectedTrackKey = hasTrack ? candidateKey : null;
+    } else {
+      goalCompanionSelectedTrackKey = candidateKey;
+    }
+    return true;
+  }
+
+  function renderTrackFilterChipHtml(trackFilter, opts = {}) {
+    if (!trackFilter || !trackFilter.key) return '';
+    const t = L();
+    const label = String(trackFilter.label || trackFilter.badge || trackFilter.taskLocalId || '').trim();
+    if (!label) return '';
+    const tip =
+      typeof t.trackFilterClearTip === 'function'
+        ? t.trackFilterClearTip(label)
+        : `Clear ${label} filter (show all)`;
+    const areaCls = opts?.area ? ` is-${String(opts.area).trim()}` : '';
+    return `<button type="button" class="pt-track-filter-chip${areaCls}" data-action="clear-track-filter" data-track-filter-key="${esc(trackFilter.key)}" title="${esc(tip)}" aria-label="${esc(tip)}"><span class="pt-track-filter-chip-lbl">${esc(label)}</span><span class="pt-track-filter-chip-x" aria-hidden="true">×</span></button>`;
+  }
+
   function renderDecisionsPanelHtml(
     decisions,
-    { collapsed = false, busyIds = null, expandedIds = null, drafts = null, customReplyEnabled = null } = {},
+    {
+      collapsed = false,
+      busyIds = null,
+      expandedIds = null,
+      drafts = null,
+      customReplyEnabled = null,
+      trackFilter = null,
+      totalCount = null,
+    } = {},
   ) {
-    if (!Array.isArray(decisions) || decisions.length === 0) return '';
+    const list = Array.isArray(decisions) ? decisions : [];
+    const activeFilter = trackFilter && trackFilter.key ? trackFilter : null;
+    const allTotal = Math.max(list.length, Math.floor(Number(totalCount) || 0));
+    const isFiltered = Boolean(activeFilter);
+    const hiddenCount = isFiltered ? Math.max(0, allTotal - list.length) : 0;
+    if (!list.length && !(isFiltered && allTotal > 0)) return '';
     const t = L();
     const maxCustomLen =
       typeof MAX_DECISION_CUSTOM_MESSAGE_LEN === 'number' ? MAX_DECISION_CUSTOM_MESSAGE_LEN : 2000;
@@ -35766,7 +36333,7 @@
           ? decisionCustomDrafts
           : null;
 
-    const cardsHtml = decisions
+    const cardsHtml = list
       .map((dec) => {
         const rawDecId = String(dec?.id || '').trim();
         const isAuto = Boolean(dec?.source === 'auto' || dec?.isAuto || /^auto:/i.test(rawDecId));
@@ -35884,15 +36451,59 @@
 
     const decChevHtml =
       typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
-    return `
+    const filterLabel = activeFilter
+      ? String(activeFilter.label || activeFilter.badge || activeFilter.taskLocalId || '').trim()
+      : '';
+    const chipHtml =
+      isFiltered && typeof renderTrackFilterChipHtml === 'function'
+        ? renderTrackFilterChipHtml(activeFilter, { area: 'decisions' })
+        : '';
+    const countText = isFiltered ? `${list.length} / ${allTotal}` : `${list.length}`;
+    let listContentHtml = cardsHtml;
+    if (isFiltered && !list.length && hiddenCount > 0) {
+      const emptyMsg =
+        typeof t.trackFilterDecisionsEmpty === 'function'
+          ? t.trackFilterDecisionsEmpty(filterLabel, hiddenCount)
+          : `No pending decisions for ${filterLabel} (${hiddenCount} other or global pending)`;
+      listContentHtml = `
+        <div class="pt-track-filter-empty is-decisions">
+          <span class="pt-track-filter-empty-text">${esc(emptyMsg)}</span>
+          <button type="button" class="pt-track-filter-show-all" data-action="clear-track-filter">${esc(t.trackFilterShowAllBtn)}</button>
+        </div>
+      `;
+    } else if (isFiltered && list.length > 0 && hiddenCount > 0) {
+      const hintMsg =
+        typeof t.trackFilterDecisionsHiddenHint === 'function'
+          ? t.trackFilterDecisionsHiddenHint(filterLabel, hiddenCount)
+          : `Filtered by ${filterLabel} (${hiddenCount} other or global pending)`;
+      listContentHtml = `${cardsHtml}
+        <div class="pt-track-filter-hint is-decisions">
+          <span class="pt-track-filter-hint-text">${esc(hintMsg)}</span>
+          <button type="button" class="pt-track-filter-show-all" data-action="clear-track-filter">${esc(t.trackFilterShowAllBtn)}</button>
+        </div>
+      `;
+    }
+    const hdrHtml = isFiltered
+      ? `
+      <div class="decisions-hdr has-track-filter">
+        <button type="button" class="decisions-hdr-toggle" data-action="toggle-decisions" aria-expanded="${collapsed ? 'false' : 'true'}" title="${esc(t.decisionToggleTip)}">
+          <span class="decisions-chev" aria-hidden="true">${decChevHtml}</span>
+          <span class="dec-dot" aria-hidden="true"></span>
+          <span class="decisions-title">${esc(t.decisionsTitle)}</span>
+          <span class="decisions-count tabular">${esc(countText)}</span>
+        </button>
+        ${chipHtml}
+      </div>`
+      : `
       <button type="button" class="decisions-hdr" data-action="toggle-decisions" aria-expanded="${collapsed ? 'false' : 'true'}" title="${esc(t.decisionToggleTip)}">
         <span class="decisions-chev" aria-hidden="true">${decChevHtml}</span>
         <span class="dec-dot" aria-hidden="true"></span>
         <span class="decisions-title">${esc(t.decisionsTitle)}</span>
-        <span class="decisions-count tabular">${decisions.length}</span>
-      </button>
+        <span class="decisions-count tabular">${esc(countText)}</span>
+      </button>`;
+    return `${hdrHtml}
       <div class="decisions-list">
-        ${cardsHtml}
+        ${listContentHtml}
       </div>
     `;
   }
@@ -36152,6 +36763,22 @@
         if (typeof markUiPrefTransientOverride === 'function') {
           markUiPrefTransientOverride('threadsSectionCollapsed');
         }
+        stateChanged = true;
+      }
+      const curTrackFilter =
+        typeof resolveActiveTrackFilter === 'function' ? resolveActiveTrackFilter(snap) : null;
+      if (
+        curTrackFilter &&
+        activeThread &&
+        typeof matchesActiveTrackFilterForThread === 'function' &&
+        !matchesActiveTrackFilterForThread(activeThread, curTrackFilter, snap)
+      ) {
+        if (typeof goalCompanionSelectedTrackKey !== 'undefined') {
+          goalCompanionSelectedTrackKey = null;
+        }
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
+        if (typeof lastDecisionsRenderKey !== 'undefined') lastDecisionsRenderKey = '';
         stateChanged = true;
       }
 
@@ -36468,10 +37095,8 @@
     }
   }
 
-  function renderDecisionsPanel(
-    decisions,
-    { force = false, focusDecisionId = '', focusToggleDecisionId = '' } = {},
-  ) {
+  function renderDecisionsPanel(decisions, opts = {}) {
+    const { force = false, focusDecisionId = '', focusToggleDecisionId = '' } = opts || {};
     if (!elDecisionsPanel) return;
     const list = Array.isArray(decisions) ? decisions : [];
 
@@ -36542,14 +37167,39 @@
       if (!validIds.has(id)) decisionImeComposingIds.delete(id);
     }
 
+    const effectiveSnap =
+      opts?.snap && typeof opts.snap === 'object'
+        ? opts.snap
+        : typeof lastSnap !== 'undefined' && lastSnap && typeof lastSnap === 'object'
+          ? lastSnap
+          : null;
+    const activeTasks =
+      typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(effectiveSnap)
+        : Array.isArray(effectiveSnap?.tasks)
+          ? effectiveSnap.tasks.filter((tk) => tk && typeof tk === 'object' && tk.status !== 'archived')
+          : [];
+    const trackFilter =
+      opts?.trackFilter !== undefined
+        ? opts.trackFilter
+        : typeof resolveActiveTrackFilter === 'function'
+          ? resolveActiveTrackFilter(effectiveSnap)
+          : null;
+    const filteredList =
+      trackFilter && typeof matchesActiveTrackFilterForDecision === 'function'
+        ? list.filter((d) => matchesActiveTrackFilterForDecision(d, trackFilter, activeTasks, effectiveSnap))
+        : list;
     const allowCustomReply = supportsDecisionCustomReply();
     const decisionsKey = JSON.stringify({
       locale: curLocale,
       collapsed: decisionsPanelCollapsed,
       allowCustomReply,
+      activeFilterKey: trackFilter ? trackFilter.key : '',
+      filterLabel: trackFilter ? String(trackFilter.label || trackFilter.badge || '') : '',
+      totalCount: list.length,
       busy: [...pendingDecisionIds].sort(),
       expanded: [...expandedCustomDecisionIds].sort(),
-      list,
+      list: filteredList,
     });
     if (
       !force &&
@@ -36568,17 +37218,28 @@
     try {
       elDecisionsPanel.hidden = false;
       elDecisionsPanel.classList.toggle('collapsed', decisionsPanelCollapsed);
-      elDecisionsPanel.innerHTML = renderDecisionsPanelHtml(list, {
+      elDecisionsPanel.innerHTML = renderDecisionsPanelHtml(filteredList, {
         collapsed: decisionsPanelCollapsed,
         busyIds: pendingDecisionIds,
         expandedIds: expandedCustomDecisionIds,
         drafts: decisionCustomDrafts,
         customReplyEnabled: allowCustomReply,
+        trackFilter,
+        totalCount: list.length,
       });
       if (typeof bindThreadRefLinksEvents === 'function') {
         bindThreadRefLinksEvents(elDecisionsPanel);
       }
       if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
+
+      elDecisionsPanel.querySelectorAll('button[data-action="clear-track-filter"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (typeof clearGoalCompanionTrackFilter === 'function') {
+            clearGoalCompanionTrackFilter();
+          }
+        });
+      });
 
       const toggleBtn = elDecisionsPanel.querySelector('button[data-action="toggle-decisions"]');
       if (toggleBtn) {
@@ -37106,33 +37767,52 @@
         ? getActiveSnapTasks(effectiveSnap)
         : [];
     const hasActiveTasks = activeTasks.length > 0;
+    const trackFilter =
+      opts?.trackFilter !== undefined
+        ? opts.trackFilter
+        : typeof resolveActiveTrackFilter === 'function'
+          ? resolveActiveTrackFilter(effectiveSnap)
+          : null;
+    const effectiveActive =
+      trackFilter && typeof matchesActiveTrackFilterForThread === 'function'
+        ? activeList.filter((th) => matchesActiveTrackFilterForThread(th, trackFilter, effectiveSnap))
+        : activeList;
     const requestedGroupMode =
       typeof opts?.activeGroupMode === 'string'
         ? opts.activeGroupMode
         : coordTasksCap && hasActiveTasks && typeof resolveBoardGroupMode === 'function'
           ? resolveBoardGroupMode(effectiveSnap)
           : 'flat';
-    const activeGroupMode =
+    const baseGroupMode =
       coordTasksCap && hasActiveTasks && requestedGroupMode === 'grouped' ? 'grouped' : 'flat';
+    const activeGroupMode =
+      trackFilter && trackFilter.kind === 'thread' && !(typeof threadsWideLayout !== 'undefined' && threadsWideLayout)
+        ? 'flat'
+        : baseGroupMode;
+    const scopedActiveTasks =
+      trackFilter && trackFilter.kind === 'task' && !(typeof threadsWideLayout !== 'undefined' && threadsWideLayout)
+        ? activeTasks.filter((tk) => String(tk?.taskKey || tk?.id || '').trim() === trackFilter.taskKey)
+        : activeTasks;
     // tsk-066 Scheme D: wide grouped workspace folds ONLY the right-pane active .o2-th cards.
     const wideFoldCtx =
       activeGroupMode === 'grouped' && typeof getThreadsWideDetailFoldTargets === 'function'
-        ? getThreadsWideDetailFoldTargets(activeList, activeTasks)
+        ? getThreadsWideDetailFoldTargets(effectiveActive, activeTasks)
         : null;
     const wideTargets = wideFoldCtx && Array.isArray(wideFoldCtx.threads) ? wideFoldCtx.threads : null;
 
-    const activeTaskKeySet = new Set(activeTasks.map((tk) => tk?.taskKey).filter(Boolean));
+    const activeTaskKeySet = new Set(scopedActiveTasks.map((tk) => tk?.taskKey).filter(Boolean));
     const hasUngrouped =
       activeGroupMode === 'grouped' &&
-      activeList.some((th) => {
+      !(trackFilter && trackFilter.kind === 'task' && !(typeof threadsWideLayout !== 'undefined' && threadsWideLayout)) &&
+      effectiveActive.some((th) => {
         const tidKey = String(th?.taskId || '').trim();
         return !(tidKey && activeTaskKeySet.has(tidKey));
       });
     const hasTargets = wideTargets
       ? wideTargets.length > 0
       : activeGroupMode === 'grouped'
-        ? activeTasks.length > 0 || activeList.length > 0
-        : activeList.length > 0;
+        ? scopedActiveTasks.length > 0 || effectiveActive.length > 0
+        : effectiveActive.length > 0;
 
     let anyVisibleExpanded = false;
     if (wideTargets) {
@@ -37144,7 +37824,7 @@
             : th?.bucket === 'working' || th?.bucket === 'waiting',
       );
     } else if (activeGroupMode === 'grouped') {
-      const anyTaskOpen = activeTasks.some(
+      const anyTaskOpen = scopedActiveTasks.some(
         (tk) =>
           tk?.taskKey &&
           (typeof collapsedTaskIds === 'undefined' || !collapsedTaskIds.has(tk.taskKey)),
@@ -37153,7 +37833,7 @@
         typeof ungroupedTasksCollapsed !== 'undefined' && Boolean(ungroupedTasksCollapsed);
       anyVisibleExpanded = anyTaskOpen || (hasUngrouped && !isUngroupedCollapsed);
     } else {
-      anyVisibleExpanded = activeList.some((th) =>
+      anyVisibleExpanded = effectiveActive.some((th) =>
         typeof isThreadCardOpen === 'function'
           ? Boolean(isThreadCardOpen(th))
           : typeof threadOpenState !== 'undefined' && threadOpenState.has(th?.threadId)
@@ -37184,7 +37864,7 @@
       hidden,
       hasTargets,
       activeGroupMode,
-      activeTasks,
+      activeTasks: scopedActiveTasks,
       hasUngrouped,
       anyVisibleExpanded,
       label,
@@ -37270,7 +37950,13 @@
     const active = allThreads.filter(
       (x) => x && !x.archived && x.purpose !== 'task_dossier_refresh',
     );
-    const state = computeThreadsBulkFoldState(active, snap);
+    const trackFilter =
+      typeof resolveActiveTrackFilter === 'function' ? resolveActiveTrackFilter(snap) : null;
+    const scopedActive =
+      trackFilter && typeof matchesActiveTrackFilterForThread === 'function'
+        ? active.filter((th) => matchesActiveTrackFilterForThread(th, trackFilter, snap))
+        : active;
+    const state = computeThreadsBulkFoldState(scopedActive, snap, { trackFilter });
     if (!state.hasTargets) return false;
 
     if (Array.isArray(state.wideTargets)) {
@@ -37297,7 +37983,7 @@
         }
       }
       if (typeof threadOpenState !== 'undefined') {
-        for (const th of active) {
+        for (const th of scopedActive) {
           if (th?.threadId) threadOpenState.set(th.threadId, false);
         }
       }
@@ -37309,12 +37995,12 @@
             collapsedTaskIds.delete(tk.taskKey);
           }
         }
-        if (typeof ungroupedTasksCollapsed !== 'undefined') {
+        if (state.hasUngrouped && typeof ungroupedTasksCollapsed !== 'undefined') {
           ungroupedTasksCollapsed = false;
         }
       }
       if (typeof threadOpenState !== 'undefined') {
-        for (const th of active) {
+        for (const th of scopedActive) {
           if (th?.threadId) threadOpenState.set(th.threadId, true);
         }
       }
@@ -37392,8 +38078,17 @@
       coordTasksCap && hasActiveTasks && typeof resolveBoardGroupMode === 'function'
         ? resolveBoardGroupMode(effectiveSnap)
         : 'flat';
+    const trackFilter =
+      opts?.trackFilter !== undefined
+        ? opts.trackFilter
+        : typeof resolveActiveTrackFilter === 'function'
+          ? resolveActiveTrackFilter(effectiveSnap)
+          : null;
+    const allActiveCount = Math.max(active.length, Math.floor(Number(opts?.allActiveCount) || 0));
 
-    if (!active.length && !hasActiveTasks) return opts?.metaOnly ? null : '';
+    if (!active.length && !hasActiveTasks && !(trackFilter && allActiveCount > 0)) {
+      return opts?.metaOnly ? null : '';
+    }
     const t = L();
 
     const buildOrderedCardsHtml = () => {
@@ -37409,7 +38104,20 @@
         activeGroupMode === 'grouped' &&
         typeof renderCoordTasksGroupedHtml === 'function'
       ) {
-        return renderCoordTasksGroupedHtml(ordered, activeTasks, decisionThreadIds);
+        return renderCoordTasksGroupedHtml(ordered, activeTasks, decisionThreadIds, {
+          snap: effectiveSnap,
+          trackFilter,
+          allActive: opts?.allActive,
+          allDecisionThreadIds: opts?.allDecisionThreadIds,
+        });
+      }
+      if (!ordered.length && trackFilter) {
+        const filterLabel = String(trackFilter.label || trackFilter.badge || '').trim();
+        const emptyText =
+          typeof t.trackFilterThreadsEmpty === 'function'
+            ? t.trackFilterThreadsEmpty(filterLabel)
+            : `${filterLabel} currently has no active threads`;
+        return `<div class="pt-track-filter-empty is-threads"><span class="pt-track-filter-empty-text">${esc(emptyText)}</span><button type="button" class="pt-track-filter-show-all" data-action="clear-track-filter">${esc(t.trackFilterShowAllBtn)}</button></div>`;
       }
       if (!ordered.length && coordTasksCap && hasActiveTasks) {
         return `<div class="pt-ctask-empty-threads">${esc(t.coordTasksNoActiveForFlat)}</div>`;
@@ -37483,6 +38191,7 @@
             coordTasksCap,
             activeTasks,
             activeGroupMode,
+            trackFilter,
           })
         : {
             mode: 'collapse',
@@ -37548,7 +38257,7 @@
     `;
   }
 
-  function syncO2ThreadsHeaderInPlace(cardsEl, active, decisionThreadIds, snap) {
+  function syncO2ThreadsHeaderInPlace(cardsEl, active, decisionThreadIds, snap, opts = {}) {
     if (!cardsEl || typeof cardsEl.querySelector !== 'function') return;
     const coordTasksCap =
       typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
@@ -37556,10 +38265,18 @@
       coordTasksCap &&
       typeof getActiveSnapTasks === 'function' &&
       getActiveSnapTasks(snap).length > 0;
-    if (!active?.length && !hasActiveTasks) return;
+    const trackFilter =
+      opts?.trackFilter !== undefined
+        ? opts.trackFilter
+        : typeof resolveActiveTrackFilter === 'function'
+          ? resolveActiveTrackFilter(snap)
+          : null;
+    if (!active?.length && !hasActiveTasks && !trackFilter) return;
     const meta = renderO2ThreadsSection([], [], [], active || [], decisionThreadIds, {
       snap,
       metaOnly: true,
+      trackFilter,
+      allActiveCount: opts?.allActiveCount,
     });
     if (!meta) return;
     const secEl =
@@ -39683,6 +40400,13 @@
           });
           return;
         }
+        if (action === 'clear-track-filter') {
+          e.stopPropagation?.();
+          if (typeof clearGoalCompanionTrackFilter === 'function') {
+            clearGoalCompanionTrackFilter();
+          }
+          return;
+        }
         if (action === 'batch-archive-worktrees' || actionEl.id === 'btn-batch-archive-worktrees') {
           e.stopPropagation?.();
           openBatchArchiveWorktreesModal({ triggerBtn: actionEl });
@@ -39824,6 +40548,9 @@
             card.hidden = tasksCardCollapsed;
           }
           actionEl.setAttribute?.('aria-expanded', tasksCardCollapsed ? 'false' : 'true');
+          (liveCard || container)
+            .querySelectorAll?.('[data-action="toggle-tasks"]')
+            ?.forEach((btn) => btn.setAttribute?.('aria-expanded', tasksCardCollapsed ? 'false' : 'true'));
           if (liveCard && card && !isInlineHdr) {
             const runningEl = liveCard.querySelector?.('.running-card');
             const existingDivider = liveCard.querySelector?.('.overview-live-divider');
@@ -41124,7 +41851,11 @@
 
   function doesGoalCompanionDecisionBelongToTrack(dec, tr) {
     if (!dec || !tr) return false;
-    const dTaskId = String(dec.taskId || '').trim();
+    const decId = String(dec.id || '').trim();
+    if (decId && Array.isArray(tr.claimedDecisionIds)) {
+      return tr.claimedDecisionIds.includes(decId);
+    }
+    const dTaskId = String(dec.taskId || dec.taskKey || '').trim();
     const dTid = String(dec.threadId || '').trim();
     if (tr.kind === 'task') {
       if (dTaskId && Array.isArray(tr.claimedTaskIds) && tr.claimedTaskIds.includes(dTaskId)) {
@@ -41336,7 +42067,11 @@
       }
 
       const taskDecisions = pendingDecisions.filter((d) => {
-        const dTaskId = String(d?.taskId || '').trim();
+        if (typeof resolveDecisionTaskBinding === 'function') {
+          const binding = resolveDecisionTaskBinding(d, activeTasks, snap);
+          return Boolean(binding && binding.taskKey === tkKey);
+        }
+        const dTaskId = String(d?.taskId || d?.taskKey || '').trim();
         if (dTaskId && (dTaskId === tkKey || (rawLid && dTaskId === rawLid))) return true;
         const dTid = String(d?.threadId || '').trim();
         return Boolean(dTid && taskThreadIdSet.has(dTid));
@@ -41660,6 +42395,7 @@
         branch: taskBranch,
         claimedTaskIds,
         claimedThreadIds: trackClaimedThreadIds,
+        claimedDecisionIds: taskDecisions.map((d) => String(d?.id || '').trim()).filter(Boolean),
       });
     }
 
@@ -41798,6 +42534,7 @@
         branch: threadBranch,
         claimedTaskIds: [],
         claimedThreadIds: [tid],
+        claimedDecisionIds: thDecisions.map((d) => String(d?.id || '').trim()).filter(Boolean),
       });
     }
 
@@ -44996,6 +45733,21 @@
     if (typeof focusOrPreviewDecisionThread === 'function') {
       return Boolean(focusOrPreviewDecisionThread(targetTid));
     }
+    const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+    const curFilter =
+      typeof resolveActiveTrackFilter === 'function' ? resolveActiveTrackFilter(snap) : null;
+    if (curFilter && typeof clearGoalCompanionTrackFilter === 'function') {
+      const threads = Array.isArray(snap?.threads) ? snap.threads : [];
+      const targetTh = threads.find((th) => String(th?.threadId || '').trim() === targetTid) || {
+        threadId: targetTid,
+      };
+      if (
+        typeof matchesActiveTrackFilterForThread !== 'function' ||
+        !matchesActiveTrackFilterForThread(targetTh, curFilter, snap)
+      ) {
+        clearGoalCompanionTrackFilter({ snap });
+      }
+    }
     expandWorkingThreadsSectionForJump();
     const fallbackSec = document.getElementById('o2-threads-section');
     if (fallbackSec) {
@@ -45035,11 +45787,63 @@
         actionEl?.dataset?.trackKey || actionEl?.getAttribute?.('data-track-key') || '',
       ).trim();
       if (!nextTrackKey) return false;
+      let targetKey = null;
       if (typeof goalCompanionSelectedTrackKey !== 'undefined') {
         const curSelKey = String(goalCompanionSelectedTrackKey || '').trim();
-        goalCompanionSelectedTrackKey = curSelKey === nextTrackKey ? null : nextTrackKey;
+        targetKey = curSelKey === nextTrackKey ? null : nextTrackKey;
+        goalCompanionSelectedTrackKey = targetKey;
       }
-      renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
+      const curSnap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+      if (targetKey) {
+        if (targetKey.startsWith('task:')) {
+          const taskKey = targetKey.slice(5).trim();
+          if (taskKey && typeof collapsedTaskIds !== 'undefined' && collapsedTaskIds.has(taskKey)) {
+            collapsedTaskIds.delete(taskKey);
+          }
+          if (
+            taskKey &&
+            typeof isThreadsWideLayoutActive === 'function' &&
+            isThreadsWideLayoutActive() &&
+            typeof syncWideMasterSelectionForTask === 'function'
+          ) {
+            syncWideMasterSelectionForTask(taskKey);
+          }
+        } else if (targetKey.startsWith('thread:')) {
+          const tid = targetKey.slice(7).trim();
+          if (
+            tid &&
+            typeof isThreadsWideLayoutActive === 'function' &&
+            isThreadsWideLayoutActive() &&
+            typeof syncWideMasterSelectionForTask === 'function'
+          ) {
+            const threadsPool = Array.isArray(curSnap?.threads)
+              ? curSnap.threads
+              : typeof cachedThreads !== 'undefined' && Array.isArray(cachedThreads)
+                ? cachedThreads
+                : [];
+            const thObj =
+              threadsPool.find((th) => String(th?.threadId || '').trim() === tid) || null;
+            const activeTasks =
+              typeof getActiveSnapTasks === 'function' ? getActiveSnapTasks(curSnap) : [];
+            const thTaskKey = String(thObj?.taskId || '').trim();
+            const isActiveTask =
+              thTaskKey && activeTasks.some((tk) => String(tk?.taskKey || '').trim() === thTaskKey);
+            if (
+              !isActiveTask &&
+              typeof ungroupedTasksCollapsed !== 'undefined' &&
+              ungroupedTasksCollapsed
+            ) {
+              ungroupedTasksCollapsed = false;
+            }
+            syncWideMasterSelectionForTask(isActiveTask ? thTaskKey : '__ungrouped__');
+          }
+        }
+      }
+      if (typeof renderBoard === 'function' && curSnap) {
+        renderBoard(curSnap);
+      } else {
+        renderGoalCompanion(curSnap);
+      }
       return true;
     }
     if (action === 'toggle-tracks-expand') {
@@ -47380,6 +48184,7 @@
         'data-wt-card',
         'data-rel-ts',
         'data-action',
+        'data-track-filter-key',
         'data-thread-status',
         'data-running-status',
         'data-tasks-status',
@@ -48324,7 +49129,9 @@
             ? 'running'
             : el?.classList?.contains?.('overview-live-divider')
               ? 'divider'
-              : `idx:${idx}`;
+              : el?.classList?.contains?.('pt-track-filter-empty')
+                ? 'filter-empty'
+                : `idx:${idx}`;
     const patchLiveSection = (existingSec, nextSec) => {
       if (existingSec.classList?.contains?.('running-card')) {
         patchRunningSectionInPlace(existingSec, nextSec);
@@ -48621,7 +49428,38 @@
       const decisionThreadIds = new Set(
         decisions.map((d) => String(d?.threadId || '').trim()).filter(Boolean),
       );
-      renderDecisionsPanel(decisions);
+      const trackFilter =
+        typeof resolveActiveTrackFilter === 'function' ? resolveActiveTrackFilter(snap) : null;
+      const activeTasksForFilter =
+        typeof getActiveSnapTasks === 'function' ? getActiveSnapTasks(snap) : [];
+      const matchesThreadFilter = (th) =>
+        !trackFilter ||
+        typeof matchesActiveTrackFilterForThread !== 'function' ||
+        matchesActiveTrackFilterForThread(th, trackFilter, snap);
+      const fActive = trackFilter ? active.filter(matchesThreadFilter) : active;
+      const fWaiting = trackFilter ? waiting.filter(matchesThreadFilter) : waiting;
+      const fWorking = trackFilter ? working.filter(matchesThreadFilter) : working;
+      const fIdle = trackFilter ? idle.filter(matchesThreadFilter) : idle;
+      const fDecisionThreadIds = trackFilter
+        ? new Set(
+            decisions
+              .filter(
+                (d) =>
+                  typeof matchesActiveTrackFilterForDecision !== 'function' ||
+                  matchesActiveTrackFilterForDecision(d, trackFilter, activeTasksForFilter, snap),
+              )
+              .map((d) => String(d?.threadId || '').trim())
+              .filter(Boolean),
+          )
+        : decisionThreadIds;
+      const filterArchivedCount =
+        trackFilter && trackFilter.kind === 'task'
+          ? Math.max(
+              Math.max(0, Math.floor(Number(trackFilter.task?.counts?.archived) || 0)),
+              Array.isArray(archived) ? archived.filter(matchesThreadFilter).length : 0,
+            )
+          : 0;
+      renderDecisionsPanel(decisions, { snap, trackFilter });
       if (typeof renderGoalCompanion === 'function') {
         renderGoalCompanion(snap, {
           hasCoord,
@@ -48658,6 +49496,15 @@
       }
       if (activeGroupMode === 'grouped' && typeof syncThreadsMasterSelection === 'function') {
         syncThreadsMasterSelection(activeTasksList, active, decisionThreadIds);
+        if (
+          trackFilter &&
+          trackFilter.kind === 'task' &&
+          typeof isThreadsWideLayoutActive === 'function' &&
+          isThreadsWideLayoutActive() &&
+          typeof syncWideMasterSelectionForTask === 'function'
+        ) {
+          syncWideMasterSelectionForTask(trackFilter.taskKey);
+        }
       }
       const nextCardsKey = JSON.stringify({
         locale: curLocale,
@@ -48669,6 +49516,9 @@
         coordTasksCap,
         dossierCap,
         boardGroupMode: activeGroupMode,
+        activeFilterKey: trackFilter ? trackFilter.key : '',
+        activeFilterLabel: trackFilter ? String(trackFilter.label || trackFilter.badge || '') : '',
+        allActiveCount: active.length,
         threadsLayout:
           typeof buildThreadsLayoutRenderSig === 'function'
             ? buildThreadsLayoutRenderSig(activeGroupMode)
@@ -48722,12 +49572,12 @@
         wdCap: typeof serverCapabilities !== 'undefined' && serverCapabilities.has('watchdog_patrol'),
         wdSnoozeMin: Number(snap?.watchdog?.defaultSnoozeMin) || 30,
         decIds: [...decisionThreadIds].sort(),
-        openStates: active.map((x) =>
+        openStates: fActive.map((x) =>
           typeof threadOpenState !== 'undefined' && threadOpenState.has(x.threadId)
             ? threadOpenState.get(x.threadId)
             : x.bucket === 'working' || x.bucket === 'waiting',
         ),
-        active: active.map((x) => [
+        active: fActive.map((x) => [
           x.threadId,
           x.localId || '',
           x.projectSeq || 0,
@@ -48792,8 +49642,12 @@
         sortMode,
         hostConvId: hostConvIdForCards,
         manualPopoutConvId: manualPopForCards,
-        decIds: [...decisionThreadIds].sort(),
-        active: active.map((x) => [
+        activeFilterKey: trackFilter ? trackFilter.key : '',
+        activeFilterLabel: trackFilter ? String(trackFilter.label || trackFilter.badge || '') : '',
+        allActiveCount: active.length,
+        filterArchivedCount,
+        decIds: [...(trackFilter ? fDecisionThreadIds : decisionThreadIds)].sort(),
+        active: (trackFilter ? fActive : active).map((x) => [
           x.threadId,
           x.localId || '',
           x.displayId || '',
@@ -48897,15 +49751,44 @@
           ) {
             const nextTopHtml =
               typeof renderOverviewLiveCard === 'function'
-                ? renderOverviewLiveCard(working, waiting, idle, active.length, decisionThreadIds)
-                : [
-                    typeof renderRunningCard === 'function'
-                      ? renderRunningCard(working, decisionThreadIds)
-                      : '',
-                    typeof renderTasksCard === 'function'
-                      ? renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds)
-                      : '',
-                  ].join('');
+                ? trackFilter
+                  ? renderOverviewLiveCard(
+                      fWorking,
+                      fWaiting,
+                      fIdle,
+                      fActive.length,
+                      fDecisionThreadIds,
+                      {
+                        trackFilter,
+                        allActiveCount: active.length,
+                        archivedCount: filterArchivedCount,
+                      },
+                    )
+                  : renderOverviewLiveCard(working, waiting, idle, active.length, decisionThreadIds)
+                : trackFilter
+                  ? [
+                      typeof renderRunningCard === 'function'
+                        ? renderRunningCard(fWorking, fDecisionThreadIds)
+                        : '',
+                      typeof renderTasksCard === 'function'
+                        ? renderTasksCard(
+                            fWaiting,
+                            fIdle,
+                            fWorking.length,
+                            fActive.length,
+                            fWorking,
+                            fDecisionThreadIds,
+                          )
+                        : '',
+                    ].join('')
+                  : [
+                      typeof renderRunningCard === 'function'
+                        ? renderRunningCard(working, decisionThreadIds)
+                        : '',
+                      typeof renderTasksCard === 'function'
+                        ? renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds)
+                        : '',
+                    ].join('');
             if (typeof updateOverviewTopDom === 'function') {
               updateOverviewTopDom(topEl, nextTopHtml);
             } else {
@@ -48918,7 +49801,10 @@
             if (lastThreadsCardsRenderKey !== nextCardsKey) {
               if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = true;
               if (typeof syncO2ThreadsHeaderInPlace === 'function') {
-                syncO2ThreadsHeaderInPlace(cardsEl, active, decisionThreadIds, snap);
+                syncO2ThreadsHeaderInPlace(cardsEl, fActive, fDecisionThreadIds, snap, {
+                  trackFilter,
+                  allActiveCount: active.length,
+                });
               }
               if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
             } else if (
@@ -48926,7 +49812,10 @@
               threadsCardsDirty &&
               typeof syncO2ThreadsHeaderInPlace === 'function'
             ) {
-              syncO2ThreadsHeaderInPlace(cardsEl, active, decisionThreadIds, snap);
+              syncO2ThreadsHeaderInPlace(cardsEl, fActive, fDecisionThreadIds, snap, {
+                trackFilter,
+                allActiveCount: active.length,
+              });
             }
           } else {
             const wasThreadsListDirty =
@@ -48943,18 +49832,28 @@
               const preferInPlace = Boolean(hasRenderedThreadsList && !wasThreadsListDirty);
               const prevListHidden = Boolean(listEl.hidden);
               if (typeof syncO2ThreadsHeaderInPlace === 'function') {
-                syncO2ThreadsHeaderInPlace(cardsEl, active, decisionThreadIds, snap);
+                syncO2ThreadsHeaderInPlace(cardsEl, fActive, fDecisionThreadIds, snap, {
+                  trackFilter,
+                  allActiveCount: active.length,
+                });
               }
               secEl.classList?.toggle?.('collapsed', false);
               listEl.hidden = false;
               if (prevListHidden && typeof markBoardDomMutated === 'function') markBoardDomMutated();
               const nextListHtml = renderO2ThreadsSection(
-                waiting,
-                working,
-                idle,
-                active,
-                decisionThreadIds,
-                { snap, cardsOnly: true },
+                fWaiting,
+                fWorking,
+                fIdle,
+                fActive,
+                fDecisionThreadIds,
+                {
+                  snap,
+                  cardsOnly: true,
+                  trackFilter,
+                  allActiveCount: active.length,
+                  allActive: active,
+                  allDecisionThreadIds: decisionThreadIds,
+                },
               );
               if (typeof updateThreadsListDom === 'function') {
                 updateThreadsListDom(listEl, nextListHtml, { preferInPlace });
@@ -49002,21 +49901,56 @@
               const nextTopHtml =
                 active.length > 0
                   ? typeof renderOverviewLiveCard === 'function'
-                    ? renderOverviewLiveCard(working, waiting, idle, active.length, decisionThreadIds)
-                    : [
-                        typeof renderRunningCard === 'function'
-                          ? renderRunningCard(working, decisionThreadIds)
-                          : '',
-                        typeof renderTasksCard === 'function'
-                          ? renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds)
-                          : '',
-                      ].join('')
+                    ? trackFilter
+                      ? renderOverviewLiveCard(
+                          fWorking,
+                          fWaiting,
+                          fIdle,
+                          fActive.length,
+                          fDecisionThreadIds,
+                          {
+                            trackFilter,
+                            allActiveCount: active.length,
+                            archivedCount: filterArchivedCount,
+                          },
+                        )
+                      : renderOverviewLiveCard(working, waiting, idle, active.length, decisionThreadIds)
+                    : trackFilter
+                      ? [
+                          typeof renderRunningCard === 'function'
+                            ? renderRunningCard(fWorking, fDecisionThreadIds)
+                            : '',
+                          typeof renderTasksCard === 'function'
+                            ? renderTasksCard(
+                                fWaiting,
+                                fIdle,
+                                fWorking.length,
+                                fActive.length,
+                                fWorking,
+                                fDecisionThreadIds,
+                              )
+                            : '',
+                        ].join('')
+                      : [
+                          typeof renderRunningCard === 'function'
+                            ? renderRunningCard(working, decisionThreadIds)
+                            : '',
+                          typeof renderTasksCard === 'function'
+                            ? renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds)
+                            : '',
+                        ].join('')
                   : '';
               cardsEl.innerHTML = [
                 active.length > 0
                   ? `<div id="o2-overview-top" class="o2-overview-top">${nextTopHtml}</div>`
                   : '',
-                renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds, { snap }),
+                renderO2ThreadsSection(fWaiting, fWorking, fIdle, fActive, fDecisionThreadIds, {
+                  snap,
+                  trackFilter,
+                  allActiveCount: active.length,
+                  allActive: active,
+                  allDecisionThreadIds: decisionThreadIds,
+                }),
               ]
                 .filter(Boolean)
                 .join('');

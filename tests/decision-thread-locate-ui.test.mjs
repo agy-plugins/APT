@@ -898,6 +898,7 @@ async function bootDecisionLocateVm({
       `      threadsCardsRenderedExpanded,\n` +
       `      lastThreadsCardsRenderKey,\n` +
       `      openThreadId,\n` +
+      `      goalCompanionSelectedTrackKey: typeof goalCompanionSelectedTrackKey !== 'undefined' ? goalCompanionSelectedTrackKey : null,\n` +
       `    }),\n` +
       `  };\n})();\n`,
   );
@@ -1719,4 +1720,95 @@ test('Scenario 6: Rapid focus switching clears previous card highlight immediate
   assert.deepEqual([...switchedTabs], ['archived']);
   assert.deepEqual([...setSubtabs], ['threads']);
   assert.equal(sb.api.getState().archivedThreadsCollapsed, false);
+});
+
+test('Scenario 7: Track filter auto-clears on cross-task locate and stays intact for same-task thread locate', async () => {
+  const nowMs = Date.UTC(2026, 11, 3, 10, 0, 0);
+  const tasks = [
+    {
+      taskKey: 'pt-loc-tsk-014',
+      localId: 'tsk-014',
+      projectSeq: 14,
+      title: 'Target Task 014',
+      status: 'active',
+      counts: { active: 1, archived: 0, total: 1 },
+      updatedAt: new Date(nowMs - 30_000).toISOString(),
+    },
+    {
+      taskKey: 'pt-loc-tsk-015',
+      localId: 'tsk-015',
+      projectSeq: 15,
+      title: 'Sibling Task 015',
+      status: 'active',
+      counts: { active: 1, archived: 0, total: 1 },
+      updatedAt: new Date(nowMs - 40_000).toISOString(),
+    },
+  ];
+  const threads = [
+    {
+      threadId: 'pt-loc-thr-124',
+      localId: 'thr-124',
+      projectSeq: 124,
+      conversationId: 'conv-loc-124',
+      taskId: 'pt-loc-tsk-014',
+      taskLocalId: 'tsk-014',
+      title: 'Task 014 Thread',
+      status: 'IDLE',
+      bucket: 'idle',
+      runState: 'RUN_STATE_IDLE',
+      archived: false,
+      updatedAt: new Date(nowMs - 20_000).toISOString(),
+      createdAt: new Date(nowMs - 60_000).toISOString(),
+    },
+    {
+      threadId: 'pt-loc-thr-126',
+      localId: 'thr-126',
+      projectSeq: 126,
+      conversationId: 'conv-loc-126',
+      taskId: 'pt-loc-tsk-015',
+      taskLocalId: 'tsk-015',
+      title: 'Task 015 Thread',
+      status: 'IDLE',
+      bucket: 'idle',
+      runState: 'RUN_STATE_IDLE',
+      archived: false,
+      updatedAt: new Date(nowMs - 35_000).toISOString(),
+      createdAt: new Date(nowMs - 70_000).toISOString(),
+    },
+  ];
+  const decisions = [
+    {
+      id: 'dec-locate-015',
+      source: 'explicit',
+      threadId: 'pt-loc-thr-126',
+      threadLocalId: 'thr-126',
+      taskKey: 'pt-loc-tsk-015',
+      taskLocalId: 'tsk-015',
+      title: 'Locate thr-126 across tasks',
+      options: [],
+    },
+  ];
+
+  const snap = makeBoardSnap({ tasks, threads, decisions });
+  const vmInst = await bootDecisionLocateVm({ getSnap: () => snap });
+  try {
+    const { doc, hooks } = vmInst;
+    doc.querySelector('.gc-track-row[data-track-key="task:pt-loc-tsk-014"]').click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, 'task:pt-loc-tsk-014');
+    assert.equal(doc.querySelector('.o2-th[data-th-card="pt-loc-thr-126"]'), null);
+
+    // Same-task locate preserves locked filter
+    assert.equal(hooks.focusOrPreviewDecisionThread('thr-124'), true);
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, 'task:pt-loc-tsk-014');
+    assert.ok(doc.querySelector('.o2-th[data-th-card="pt-loc-thr-124"]').classList.contains('dec-highlight'));
+
+    // Cross-task locate clears track filter, re-renders full board, and highlights thr-126
+    assert.equal(hooks.focusOrPreviewDecisionThread('thr-126'), true);
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
+    const card126 = doc.querySelector('.o2-th[data-th-card="pt-loc-thr-126"]');
+    assert.ok(card126);
+    assert.equal(card126.classList.contains('dec-highlight'), true);
+  } finally {
+    vmInst.cleanup();
+  }
 });

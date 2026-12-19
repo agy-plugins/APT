@@ -16,11 +16,13 @@ import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers
 import { resolveAgentApiShimTargetFile } from '../lib/ls-client.mjs';
 import {
   addDecision,
+  archiveThread,
   buildBoardDecisions,
   dismissDecision,
   executeDecisionAction,
   listDecisions,
   loadRegistry,
+  manageTasks,
   normalizeKey,
   quoteWindowsCmdArg,
   resolveDecision,
@@ -2259,4 +2261,297 @@ test('Pending Decisions cards render escaped dec-NNN ID badge for explicit decis
   // Ensure LF line endings on this test file
   const selfRaw = readFileSync(new URL(import.meta.url));
   assert.equal(selfRaw.includes(Buffer.from('\r')), false, 'tests/decisions-board.test.mjs must use LF');
+});
+
+test('tsk-094: listDecisions & buildBoardDecisions expose taskKey/taskId/taskLocalId (including archived threads) and renderDecisionsPanel filters + preserves drafts', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-dec-tsk094-');
+  const repoPath = join(tempRoot, 'repo-dec-filter');
+  mkdirSync(repoPath, { recursive: true });
+  const wsKey = normalizeKey(repoPath);
+  const coordId = 'conv-coord-tsk094';
+
+  const initReg = loadRegistry();
+  initReg.coordinators[wsKey] = {
+    key: wsKey,
+    conversationId: coordId,
+    workspacePath: repoPath,
+    repoRoot: repoPath,
+    title: '[Coordinator] DecFilter',
+  };
+  saveRegistry(initReg);
+
+  const created31 = await manageTasks({
+    action: 'create',
+    coordinatorId: coordId,
+    workspacePath: repoPath,
+    title: 'Task Thirty One',
+  });
+  const created32 = await manageTasks({
+    action: 'create',
+    coordinatorId: coordId,
+    workspacePath: repoPath,
+    title: 'Task Thirty Two',
+  });
+  const task31 = created31.task;
+  const task32 = created32.task;
+  assert.ok(task31?.taskKey);
+  assert.ok(task32?.taskKey);
+  const lid31 = task31.localId;
+  const lid32 = task32.localId;
+
+  const regWithThreads = loadRegistry({ bypassCache: true });
+  regWithThreads.threads['pt-thr-956'] = {
+    threadId: 'pt-thr-956',
+    localId: 'thr-956',
+    projectSeq: 956,
+    conversationId: 'conv-thr-956',
+    coordinatorId: coordId,
+    workspacePath: repoPath,
+    workspaceKey: wsKey,
+    title: 'Archived Linked Thread',
+    taskId: task31.taskKey,
+    taskLocalId: lid31,
+    status: 'IDLE',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
+  regWithThreads.threads['pt-thr-957'] = {
+    threadId: 'pt-thr-957',
+    localId: 'thr-957',
+    projectSeq: 957,
+    conversationId: 'conv-thr-957',
+    coordinatorId: coordId,
+    workspacePath: repoPath,
+    workspaceKey: wsKey,
+    title: 'Ready Worktree Thread',
+    taskId: task32.taskKey,
+    taskLocalId: lid32,
+    branch: 'thread/thr-957-demo',
+    worktreePath: join(tempRoot, 'wt-957'),
+    status: 'IDLE',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: '2026-12-01T00:05:00.000Z',
+    updatedAt: '2026-12-01T00:05:00.000Z',
+  };
+  saveRegistry(regWithThreads);
+
+  await manageTasks({
+    action: 'link_thread',
+    coordinatorId: coordId,
+    workspacePath: repoPath,
+    taskId: task31.taskKey,
+    threadId: 'pt-thr-956',
+  });
+  await archiveThread('pt-thr-956', {
+    coordinatorId: coordId,
+    workspacePath: repoPath,
+    removeWorktree: false,
+    deleteBranch: false,
+  });
+
+  // Decision bound to archived thread thr-956 -> must still resolve taskKey/taskId/taskLocalId!
+  const decArchived = addDecision({
+    workspacePath: repoPath,
+    coordinatorId: coordId,
+    threadId: 'pt-thr-956',
+    title: 'Merged PR check',
+    summary: 'Confirm archived thread follow-up',
+  });
+  const decGlobal = addDecision({
+    workspacePath: repoPath,
+    coordinatorId: coordId,
+    title: `Release wave covering ${lid31} & ${lid32}`,
+    summary: 'Shared cross-task release confirmation',
+  });
+
+  const listed = listDecisions({ workspacePath: repoPath });
+  const gotArchived = listed.find((d) => d.id === decArchived.id);
+  assert.ok(gotArchived);
+  assert.equal(gotArchived.taskKey, task31.taskKey);
+  assert.equal(gotArchived.taskId, task31.taskKey);
+  assert.equal(gotArchived.taskLocalId, lid31);
+
+  const gotGlobal = listed.find((d) => d.id === decGlobal.id);
+  assert.ok(gotGlobal);
+  assert.equal(gotGlobal.taskKey, undefined);
+
+  // buildBoardDecisions propagates taskKey/taskId/taskLocalId on explicit + auto watchdog/worktree items
+  const regLatest = loadRegistry({ bypassCache: true });
+  const decoratedActive = [
+    {
+      ...regLatest.threads['pt-thr-957'],
+      taskId: task32.taskKey,
+      taskLocalId: lid32,
+      bucket: 'idle',
+      git: {
+        exists: true,
+        branch: 'thread/thr-957-demo',
+        aheadCount: 2,
+        dirtyCount: 0,
+        merged: false,
+        mergeMethod: '',
+        lastCommit: 'abc1234 feat: auto worktree check',
+      },
+    },
+  ];
+  const boardDecs = buildBoardDecisions(wsKey, decoratedActive, { reg: regLatest });
+  const autoItems = boardDecs.filter((d) => d.source === 'auto');
+  assert.ok(autoItems.length >= 1, 'Expected auto watchdog/worktree decision for thr-957');
+  for (const autoDec of autoItems) {
+    assert.equal(autoDec.taskKey, task32.taskKey);
+    assert.equal(autoDec.taskId, task32.taskKey);
+    assert.equal(autoDec.taskLocalId, lid32);
+  }
+  const boardExplicit = boardDecs.find((d) => d.id === decArchived.id);
+  assert.equal(boardExplicit?.taskKey, task31.taskKey);
+  assert.equal(boardExplicit?.taskLocalId, lid31);
+
+  // Frontend unit check: resolveDecisionTaskBinding priorities, 0/N empty banner, and draft preservation
+  const appSource = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
+  const i18nStart = appSource.indexOf('const I18N = {');
+  let depth = 0;
+  let inBrace = false;
+  let i18nEnd = -1;
+  for (let i = i18nStart; i < appSource.length; i++) {
+    if (appSource[i] === '{') {
+      depth++;
+      inBrace = true;
+    } else if (appSource[i] === '}') {
+      depth--;
+      if (inBrace && depth === 0) {
+        i18nEnd = i + 1;
+        break;
+      }
+    }
+  }
+  const i18nCode = appSource.slice(i18nStart, i18nEnd);
+  const fnNames = [
+    'getTaskLocalDisplayId',
+    'getActiveSnapTasks',
+    'getLocalizedDecisionDisplay',
+    'resolveDecisionTaskBinding',
+    'resolveActiveTrackFilter',
+    'matchesActiveTrackFilterForDecision',
+    'renderTrackFilterChipHtml',
+    'clearGoalCompanionTrackFilter',
+    'renderDecisionsPanelHtml',
+    'renderDecisionsPanel',
+  ];
+  const fnCode = fnNames.map((n) => extractFunctionSource(appSource, n)).join('\n');
+
+  const panelClasses = new Set();
+  const fakePanelEl = {
+    hidden: false,
+    _html: '',
+    childElementCount: 0,
+    classList: {
+      toggle(cls, flag) {
+        if (flag) panelClasses.add(cls);
+        else panelClasses.delete(cls);
+      },
+      add(cls) {
+        panelClasses.add(cls);
+      },
+      remove(cls) {
+        panelClasses.delete(cls);
+      },
+    },
+    set innerHTML(val) {
+      this._html = String(val || '');
+      this.childElementCount = this._html.trim() ? 1 : 0;
+    },
+    get innerHTML() {
+      return this._html;
+    },
+    querySelectorAll() {
+      return [];
+    },
+    querySelector() {
+      return null;
+    },
+  };
+
+  const snapMock = {
+    tasks: [
+      { taskKey: 'tk-31', localId: 'tsk-031', title: 'Task 31', status: 'active', threadIds: ['thr-arch-31'] },
+      { taskKey: 'tk-32', localId: 'tsk-032', title: 'Task 32', status: 'active', threadIds: [] },
+      { taskKey: 'tk-33', localId: 'tsk-033', title: 'Task 33', status: 'active', threadIds: [] },
+    ],
+    threads: [{ threadId: 'thr-33-active', taskId: 'tk-33', archived: false }],
+  };
+  const allDecs = [
+    { id: 'dec-p1', source: 'explicit', taskKey: 'tk-31', taskLocalId: 'tsk-031', title: 'Explicit key', options: [] },
+    { id: 'dec-p2', source: 'explicit', threadId: 'thr-arch-31', title: 'Via archived link', options: [] },
+    { id: 'dec-p3-single', source: 'explicit', threadId: '', title: 'Plan for tsk-032 only', options: [] },
+    { id: 'dec-p3-multi', source: 'explicit', threadId: '', title: 'Global tsk-031 & tsk-032', options: [] },
+  ];
+
+  const ctx = {};
+  vm.runInNewContext(
+    `
+    ${i18nCode};
+    let curLocale = 'zh-CN';
+    const L = () => I18N[curLocale] || I18N.en;
+    const ICONS = { chevronRight: '<svg></svg>', close: '<svg></svg>' };
+    const pendingDecisionIds = new Set();
+    const expandedCustomDecisionIds = new Set(['dec-p1', 'dec-p3-multi']);
+    const decisionCustomDrafts = new Map([['dec-p1', 'draft-for-31'], ['dec-p3-multi', 'draft-for-global']]);
+    const decisionImeComposingIds = new Set();
+    let cachedDecisions = [];
+    let deferredDecisionsList = null;
+    let lastDecisionsRenderKey = '';
+    let decisionsPanelCollapsed = false;
+    let goalCompanionSelectedTrackKey = 'task:tk-31';
+    let lastSnap = snapMock;
+    const elDecisionsPanel = fakePanelEl;
+    const document = { activeElement: null };
+    const supportsDecisionCustomReply = () => true;
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    ${fnCode}
+    this.renderDecisionsPanel = renderDecisionsPanel;
+    this.resolveDecisionTaskBinding = resolveDecisionTaskBinding;
+    this.setSelectedTrack = (k) => { goalCompanionSelectedTrackKey = k; };
+    this.getDrafts = () => ({ drafts: [...decisionCustomDrafts.entries()], expanded: [...expandedCustomDecisionIds] });
+    `,
+    Object.assign(ctx, { fakePanelEl, snapMock }),
+  );
+
+  // Verify 3 priorities of resolveDecisionTaskBinding
+  assert.equal(ctx.resolveDecisionTaskBinding(allDecs[0], snapMock.tasks, snapMock)?.taskKey, 'tk-31');
+  assert.equal(ctx.resolveDecisionTaskBinding(allDecs[1], snapMock.tasks, snapMock)?.taskKey, 'tk-31');
+  assert.equal(ctx.resolveDecisionTaskBinding(allDecs[2], snapMock.tasks, snapMock)?.taskKey, 'tk-32');
+  assert.equal(ctx.resolveDecisionTaskBinding(allDecs[3], snapMock.tasks, snapMock), null);
+
+  // Filtered to tk-31: 2 / 4 + chip + hidden hint, AND dec-p3-multi draft preserved!
+  ctx.renderDecisionsPanel(allDecs, { snap: snapMock });
+  assert.equal(fakePanelEl.hidden, false);
+  assert.match(fakePanelEl.innerHTML, /<span class="decisions-count tabular">2 \/ 4<\/span>/);
+  assert.match(fakePanelEl.innerHTML, /pt-track-filter-chip[\s\S]*?>tsk-031<\/span>/);
+  assert.match(fakePanelEl.innerHTML, /data-decision-id="dec-p1"/);
+  assert.match(fakePanelEl.innerHTML, /data-decision-id="dec-p2"/);
+  assert.equal(fakePanelEl.innerHTML.includes('data-decision-id="dec-p3-single"'), false);
+  assert.match(fakePanelEl.innerHTML, /pt-track-filter-hint is-decisions/);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.getDrafts().drafts)), [
+    ['dec-p1', 'draft-for-31'],
+    ['dec-p3-multi', 'draft-for-global'],
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.getDrafts().expanded)), [
+    'dec-p1',
+    'dec-p3-multi',
+  ]);
+
+  // Filtered to tk-33 (0 hits out of 4): NEVER hide #decisions-panel; render 0 / 4 + empty card, STILL preserve drafts!
+  ctx.setSelectedTrack('task:tk-33');
+  ctx.renderDecisionsPanel(allDecs, { snap: snapMock });
+  assert.equal(fakePanelEl.hidden, false);
+  assert.match(fakePanelEl.innerHTML, /<span class="decisions-count tabular">0 \/ 4<\/span>/);
+  assert.match(fakePanelEl.innerHTML, /pt-track-filter-empty is-decisions/);
+  assert.match(fakePanelEl.innerHTML, /data-action="clear-track-filter"/);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.getDrafts().drafts)), [
+    ['dec-p1', 'draft-for-31'],
+    ['dec-p3-multi', 'draft-for-global'],
+  ]);
 });
