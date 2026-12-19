@@ -11769,6 +11769,8 @@ a.btn-link-primary:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
+  white-space: nowrap;
   min-width: 18px;
   height: 17px;
   padding: 0 6px;
@@ -25887,6 +25889,7 @@ button.pt-gantt-src-tag.is-clickable:hover {
   min-width: 0;
   border: 0;
   border-radius: 0;
+  border-top-left-radius: calc(var(--pt-r-lg) - 1px);
   box-shadow: none;
   background: transparent;
   padding: 9px 6px 9px 14px;
@@ -25901,6 +25904,9 @@ button.pt-gantt-src-tag.is-clickable:hover {
   white-space: nowrap;
   user-select: none;
   transition: background-color 0.12s ease, color 0.12s ease;
+}
+.overview-live-card:not(.has-running).is-tasks-collapsed > .overview-live-hdr.has-track-filter .overview-live-hdr-toggle {
+  border-bottom-left-radius: calc(var(--pt-r-lg) - 1px);
 }
 .overview-live-hdr-toggle:hover:not(:disabled) {
   background: color-mix(in srgb, var(--pt-ol-accent, var(--pt-accent)) 5.5%, transparent);
@@ -25946,6 +25952,10 @@ button.pt-gantt-src-tag.is-clickable:hover {
 }
 .overview-live-hdr-tail:hover:not(:disabled) {
   background: color-mix(in srgb, var(--pt-ol-accent, var(--pt-accent)) 7%, transparent);
+  color: var(--pt-fg);
+}
+.overview-live-hdr-tail:hover:not(:disabled) .tasks-chev,
+.overview-live-hdr-tail:focus-visible .tasks-chev {
   color: var(--pt-fg);
 }
 :root[data-status-tint="off"] .overview-live-hdr-tail:hover:not(:disabled),
@@ -26052,6 +26062,7 @@ button.pt-gantt-src-tag.is-clickable:hover {
 .pt-track-filter-empty-text {
   flex: 1 1 auto;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .decisions-list > .pt-track-filter-empty.is-decisions {
   padding: 10px 14px;

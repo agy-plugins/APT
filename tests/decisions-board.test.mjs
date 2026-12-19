@@ -2409,6 +2409,132 @@ test('tsk-094: listDecisions & buildBoardDecisions expose taskKey/taskId/taskLoc
   assert.equal(boardExplicit?.taskKey, task31.taskKey);
   assert.equal(boardExplicit?.taskLocalId, lid31);
 
+  // [P1-1] Cross-project & missing task fields on active threads MUST be stripped fail-closed (no taskLocalId shortcut)
+  const repoBeta = join(tempRoot, 'repo-dec-beta');
+  mkdirSync(repoBeta, { recursive: true });
+  const betaKey = normalizeKey(repoBeta);
+  const betaCoordId = 'conv-coord-beta-094';
+  const regBetaSetup = loadRegistry({ bypassCache: true });
+  regBetaSetup.coordinators[betaKey] = {
+    key: betaKey,
+    conversationId: betaCoordId,
+    workspacePath: repoBeta,
+    repoRoot: repoBeta,
+    title: '[Coordinator] BetaFilter',
+  };
+  saveRegistry(regBetaSetup);
+  const betaTaskRes = await manageTasks({
+    action: 'create',
+    coordinatorId: betaCoordId,
+    workspacePath: repoBeta,
+    title: 'Beta Only Task',
+  });
+  const betaTask = betaTaskRes.task;
+  assert.ok(betaTask?.taskKey);
+
+  const crossProjectAutoThread = {
+    threadId: 'pt-thr-cross-958',
+    localId: 'thr-958',
+    projectSeq: 958,
+    conversationId: 'conv-thr-958',
+    coordinatorId: coordId,
+    workspacePath: repoPath,
+    workspaceKey: wsKey,
+    title: 'Forged Cross-Project Task Thread',
+    taskId: betaTask.taskKey,
+    taskKey: betaTask.taskKey,
+    taskLocalId: betaTask.localId,
+    branch: 'thread/thr-958-cross',
+    worktreePath: join(tempRoot, 'wt-958'),
+    status: 'IDLE',
+    bucket: 'idle',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    git: {
+      exists: true,
+      branch: 'thread/thr-958-cross',
+      aheadCount: 1,
+      dirtyCount: 0,
+      merged: false,
+      lastCommit: 'def5678 feat: cross leak test',
+    },
+  };
+  const missingTaskAutoThread = {
+    threadId: 'pt-thr-missing-959',
+    localId: 'thr-959',
+    projectSeq: 959,
+    conversationId: 'conv-thr-959',
+    coordinatorId: coordId,
+    workspacePath: repoPath,
+    workspaceKey: wsKey,
+    title: 'Orphaned Missing Task Thread',
+    taskId: 'pt-tsk-does-not-exist',
+    taskLocalId: 'tsk-999',
+    branch: 'thread/thr-959-missing',
+    worktreePath: join(tempRoot, 'wt-959'),
+    status: 'IDLE',
+    bucket: 'idle',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    git: {
+      exists: true,
+      branch: 'thread/thr-959-missing',
+      aheadCount: 1,
+      dirtyCount: 0,
+      merged: false,
+      lastCommit: 'ghi9012 feat: missing task test',
+    },
+  };
+  const strippedBoardDecs = buildBoardDecisions(
+    wsKey,
+    [crossProjectAutoThread, missingTaskAutoThread],
+  );
+  const autoCrossDec = strippedBoardDecs.find((d) => d.threadId === 'pt-thr-cross-958');
+  const autoMissingDec = strippedBoardDecs.find((d) => d.threadId === 'pt-thr-missing-959');
+  assert.ok(autoCrossDec, 'Expected auto decision for crossProjectAutoThread');
+  assert.equal(autoCrossDec.taskKey, undefined, 'Cross-project taskKey must be stripped fail-closed');
+  assert.equal(autoCrossDec.taskId, undefined, 'Cross-project taskId must be stripped fail-closed');
+  assert.equal(autoCrossDec.taskLocalId, undefined, 'Cross-project taskLocalId must be stripped fail-closed');
+  assert.ok(autoMissingDec, 'Expected auto decision for missingTaskAutoThread');
+  assert.equal(autoMissingDec.taskKey, undefined, 'Missing taskKey must be stripped fail-closed');
+  assert.equal(autoMissingDec.taskId, undefined, 'Missing taskId must be stripped fail-closed');
+  assert.equal(autoMissingDec.taskLocalId, undefined, 'Missing taskLocalId must be stripped fail-closed');
+
+  // Explicit decision referencing deleted/cross-project linked thread must also strip nonexistent/cross-project task binding
+  const regWithCrossThread = loadRegistry({ bypassCache: true });
+  regWithCrossThread.threads['pt-thr-cross-explicit'] = {
+    threadId: 'pt-thr-cross-explicit',
+    localId: 'thr-960',
+    projectSeq: 960,
+    conversationId: 'conv-thr-960',
+    coordinatorId: coordId,
+    workspacePath: repoPath,
+    workspaceKey: wsKey,
+    title: 'Thread Pointing To Beta Task',
+    taskId: betaTask.taskKey,
+    taskLocalId: betaTask.localId,
+    status: 'IDLE',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: '2026-12-01T00:08:00.000Z',
+    updatedAt: '2026-12-01T00:08:00.000Z',
+  };
+  saveRegistry(regWithCrossThread);
+  const decCrossExplicit = addDecision({
+    workspacePath: repoPath,
+    coordinatorId: coordId,
+    threadId: 'pt-thr-cross-explicit',
+    title: 'Check cross explicit stripping',
+  });
+  const listedWithCross = listDecisions({ workspacePath: repoPath });
+  const gotCrossExplicit = listedWithCross.find((d) => d.id === decCrossExplicit.id);
+  assert.ok(gotCrossExplicit);
+  assert.equal(gotCrossExplicit.taskKey, undefined);
+  assert.equal(gotCrossExplicit.taskId, undefined);
+  assert.equal(gotCrossExplicit.taskLocalId, undefined);
+  const gotArchivedAfterBatch = listedWithCross.find((d) => d.id === decArchived.id);
+  assert.equal(gotArchivedAfterBatch?.taskKey, task31.taskKey);
+
   // Frontend unit check: resolveDecisionTaskBinding priorities, 0/N empty banner, and draft preservation
   const appSource = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
   const i18nStart = appSource.indexOf('const I18N = {');
@@ -2432,6 +2558,7 @@ test('tsk-094: listDecisions & buildBoardDecisions expose taskKey/taskId/taskLoc
     'getTaskLocalDisplayId',
     'getActiveSnapTasks',
     'getLocalizedDecisionDisplay',
+    'buildDecisionTaskBindingLookup',
     'resolveDecisionTaskBinding',
     'resolveActiveTrackFilter',
     'matchesActiveTrackFilterForDecision',

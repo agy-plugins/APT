@@ -18516,7 +18516,7 @@
     return resolved;
   }
 
-  function syncWideMasterSelectionForTask(rawKey) {
+  function syncWideMasterSelectionForTask(rawKey, opts = {}) {
     if (!isThreadsWideLayoutActive()) return false;
     const key = String(rawKey || '').trim();
     if (!key) return false;
@@ -18525,7 +18525,8 @@
       const tasks = typeof getActiveSnapTasks === 'function' ? getActiveSnapTasks(snap) : [];
       if (!tasks.some((tk) => tk && tk.taskKey === key)) return false;
     }
-    return selectThreadsMasterTask(key, { tab: 'active' });
+    const nextTab = opts && typeof opts.tab === 'string' ? opts.tab : 'active';
+    return selectThreadsMasterTask(key, nextTab ? { tab: nextTab } : {});
   }
 
   function isCoordTaskDetailArchivedTabActive(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
@@ -19204,11 +19205,14 @@
         actionEl?.dataset?.taskKey || actionEl?.getAttribute?.('data-task-key') || '',
       ).trim();
       if (!key) return true;
-      if (selectThreadsMasterTask(key)) {
-        if (typeof syncGoalCompanionFilterForMasterTask === 'function') {
-          syncGoalCompanionFilterForMasterTask(key);
-        }
+      const masterChanged = selectThreadsMasterTask(key);
+      const filterChanged =
+        typeof syncGoalCompanionFilterForMasterTask === 'function'
+          ? syncGoalCompanionFilterForMasterTask(key)
+          : false;
+      if (masterChanged || filterChanged) {
         if (
+          masterChanged &&
           key !== '__ungrouped__' &&
           typeof selectedDetailTab !== 'undefined' &&
           selectedDetailTab === 'archived' &&
@@ -35916,8 +35920,7 @@
     };
   }
 
-  function resolveDecisionTaskBinding(dec, activeTasks = null, snap = null) {
-    if (!dec || typeof dec !== 'object') return null;
+  function buildDecisionTaskBindingLookup(activeTasks = null, snap = null) {
     const effectiveSnap =
       snap && typeof snap === 'object'
         ? snap
@@ -35931,7 +35934,6 @@
         : Array.isArray(effectiveSnap?.tasks)
           ? effectiveSnap.tasks.filter((tk) => tk && typeof tk === 'object' && tk.status !== 'archived')
           : [];
-    if (!tasksList.length) return null;
 
     const tasksByKey = new Map();
     const tasksByLocalId = new Map();
@@ -35969,46 +35971,86 @@
       return null;
     };
 
-    // Priority 1: explicit taskKey / taskId / taskLocalId on decision payload
-    const p1 = matchByKeyOrLocal(dec.taskKey || dec.taskId || '', dec.taskLocalId || '');
-    if (p1) return p1;
-
-    // Priority 2: dec.threadId matched against task.threadIds or known active/archived threads
-    const dTid = String(dec.threadId || '').trim();
-    if (dTid) {
-      const mappedTasks = threadToTasks.get(dTid);
-      if (mappedTasks && mappedTasks.length > 0) return mappedTasks[0];
-
-      const knownPools = [
-        Array.isArray(effectiveSnap?.threads) ? effectiveSnap.threads : [],
-        typeof cachedThreads !== 'undefined' && Array.isArray(cachedThreads) ? cachedThreads : [],
-        typeof cachedArchivedThreads !== 'undefined' && Array.isArray(cachedArchivedThreads)
-          ? cachedArchivedThreads
-          : [],
-      ];
-      for (const pool of knownPools) {
+    const threadToResolvedTask = new Map();
+    if (tasksByKey.size > 0) {
+      const indexPool = (pool) => {
+        if (!Array.isArray(pool)) return;
         for (const th of pool) {
           if (!th || typeof th !== 'object') continue;
-          if (String(th.threadId || '').trim() !== dTid) continue;
+          const tid = String(th.threadId || '').trim();
+          if (!tid || threadToResolvedTask.has(tid)) continue;
           const hit = matchByKeyOrLocal(th.taskKey || th.taskId || '', th.taskLocalId || '');
-          if (hit) return hit;
+          if (hit) threadToResolvedTask.set(tid, hit);
         }
-      }
+      };
+      indexPool(effectiveSnap?.threads);
+      if (typeof cachedThreads !== 'undefined') indexPool(cachedThreads);
+      if (typeof cachedArchivedThreads !== 'undefined') indexPool(cachedArchivedThreads);
       if (typeof cachedTaskDetailByKey !== 'undefined' && cachedTaskDetailByKey instanceof Map) {
         for (const [k, entry] of cachedTaskDetailByKey.entries()) {
           const info = tasksByKey.get(String(k || '').trim());
           if (!info) continue;
-          const detailThreads = [
-            ...(Array.isArray(entry?.threads) ? entry.threads : []),
-            ...(Array.isArray(entry?.archivedThreads) ? entry.archivedThreads : []),
-            ...(Array.isArray(entry?.detail?.threads) ? entry.detail.threads : []),
-            ...(Array.isArray(entry?.detail?.archivedThreads) ? entry.detail.archivedThreads : []),
-          ];
-          if (detailThreads.some((th) => String(th?.threadId || '').trim() === dTid)) {
-            return info;
+          for (const pool of [
+            entry?.threads,
+            entry?.archivedThreads,
+            entry?.detail?.threads,
+            entry?.detail?.archivedThreads,
+          ]) {
+            if (!Array.isArray(pool)) continue;
+            for (const th of pool) {
+              const tid = String(th?.threadId || '').trim();
+              if (tid && !threadToResolvedTask.has(tid)) {
+                threadToResolvedTask.set(tid, info);
+              }
+            }
           }
         }
       }
+    }
+
+    return {
+      hasTasks: tasksByKey.size > 0,
+      tasksByKey,
+      tasksByLocalId,
+      threadToTasks,
+      threadToResolvedTask,
+      matchByKeyOrLocal,
+    };
+  }
+
+  function resolveDecisionTaskBinding(dec, activeTasks = null, snap = null, lookup = null) {
+    if (!dec || typeof dec !== 'object') return null;
+    const effectiveSnap =
+      snap && typeof snap === 'object'
+        ? snap
+        : typeof lastSnap !== 'undefined' && lastSnap && typeof lastSnap === 'object'
+          ? lastSnap
+          : null;
+    const effectiveLookup =
+      lookup && lookup.tasksByKey instanceof Map
+        ? lookup
+        : typeof buildDecisionTaskBindingLookup === 'function'
+          ? buildDecisionTaskBindingLookup(activeTasks, effectiveSnap)
+          : null;
+    if (!effectiveLookup || !effectiveLookup.hasTasks) return null;
+    const {
+      tasksByLocalId,
+      threadToTasks,
+      threadToResolvedTask,
+      matchByKeyOrLocal,
+    } = effectiveLookup;
+
+    // Priority 1: explicit taskKey / taskId / taskLocalId on decision payload
+    const p1 = matchByKeyOrLocal(dec.taskKey || dec.taskId || '', dec.taskLocalId || '');
+    if (p1) return p1;
+
+    // Priority 2: dec.threadId matched against pre-indexed task.threadIds or known active/archived threads
+    const dTid = String(dec.threadId || '').trim();
+    if (dTid) {
+      const mappedTasks = threadToTasks.get(dTid);
+      if (mappedTasks && mappedTasks.length > 0) return mappedTasks[0];
+      const resolvedFromThreads = threadToResolvedTask.get(dTid);
+      if (resolvedFromThreads) return resolvedFromThreads;
     }
 
     // Priority 3: coordinator daily planning decision without explicit taskKey or threadId
@@ -36051,6 +36093,29 @@
           ? effectiveSnap.tasks.filter((tk) => tk && typeof tk === 'object' && tk.status !== 'archived')
           : [];
 
+    const buildTaskSets = (taskKey, badge, claimedTaskIdsArr, claimedThreadIdsArr, taskObj) => {
+      const claimedTaskIdSet = new Set();
+      for (const id of [taskKey, badge, ...(Array.isArray(claimedTaskIdsArr) ? claimedTaskIdsArr : [])]) {
+        const clean = String(id || '').trim();
+        if (clean) {
+          claimedTaskIdSet.add(clean);
+          claimedTaskIdSet.add(clean.toLowerCase());
+        }
+      }
+      const threadIdSet = new Set();
+      if (Array.isArray(taskObj?.threadIds)) {
+        for (const id of taskObj.threadIds) {
+          const clean = String(id || '').trim();
+          if (clean) threadIdSet.add(clean);
+        }
+      }
+      for (const id of Array.isArray(claimedThreadIdsArr) ? claimedThreadIdsArr : []) {
+        const clean = String(id || '').trim();
+        if (clean) threadIdSet.add(clean);
+      }
+      return { claimedTaskIdSet, threadIdSet };
+    };
+
     if (effectiveSnap && typeof buildGoalCompanionParallelTracks === 'function') {
       const tracks = hasCoord ? buildGoalCompanionParallelTracks(effectiveSnap) : [];
       const hit = tracks.length >= 2 ? tracks.find((tr) => tr && tr.trackKey === selKey) || null : null;
@@ -36069,6 +36134,17 @@
               : taskObj?.localId) ||
             taskKey,
         ).trim();
+        const claimedTaskIds = Array.isArray(hit.claimedTaskIds)
+          ? hit.claimedTaskIds
+          : [taskKey, badge].filter(Boolean);
+        const claimedThreadIds = Array.isArray(hit.claimedThreadIds) ? hit.claimedThreadIds : [];
+        const { claimedTaskIdSet, threadIdSet } = buildTaskSets(
+          taskKey,
+          badge,
+          claimedTaskIds,
+          claimedThreadIds,
+          taskObj,
+        );
         return {
           key: hit.trackKey,
           kind: 'task',
@@ -36079,10 +36155,10 @@
           title: String(hit.title || taskObj?.title || '').trim(),
           badge,
           task: taskObj,
-          claimedTaskIds: Array.isArray(hit.claimedTaskIds)
-            ? hit.claimedTaskIds
-            : [taskKey, badge].filter(Boolean),
-          claimedThreadIds: Array.isArray(hit.claimedThreadIds) ? hit.claimedThreadIds : [],
+          claimedTaskIds,
+          claimedThreadIds,
+          claimedTaskIdSet,
+          threadIdSet,
         };
       }
       const tid = String(hit.threadId || '').trim();
@@ -36098,6 +36174,8 @@
         task: null,
         claimedTaskIds: [],
         claimedThreadIds: tid ? [tid] : [],
+        claimedTaskIdSet: new Set(),
+        threadIdSet: new Set(tid ? [tid] : []),
       };
     }
 
@@ -36121,6 +36199,17 @@
           ? getTaskLocalDisplayId(taskObj)
           : taskObj?.localId) || resolvedTaskKey,
       ).trim();
+      const claimedTaskIds = [resolvedTaskKey, badge].filter(Boolean);
+      const claimedThreadIds = Array.isArray(taskObj?.threadIds)
+        ? taskObj.threadIds.map((id) => String(id || '').trim()).filter(Boolean)
+        : [];
+      const { claimedTaskIdSet, threadIdSet } = buildTaskSets(
+        resolvedTaskKey,
+        badge,
+        claimedTaskIds,
+        claimedThreadIds,
+        taskObj,
+      );
       return {
         key: selKey,
         kind: 'task',
@@ -36131,10 +36220,10 @@
         title: String(taskObj?.title || '').trim(),
         badge,
         task: taskObj,
-        claimedTaskIds: [resolvedTaskKey, badge].filter(Boolean),
-        claimedThreadIds: Array.isArray(taskObj?.threadIds)
-          ? taskObj.threadIds.map((id) => String(id || '').trim()).filter(Boolean)
-          : [],
+        claimedTaskIds,
+        claimedThreadIds,
+        claimedTaskIdSet,
+        threadIdSet,
       };
     }
     if (selKey.startsWith('thread:')) {
@@ -36163,6 +36252,8 @@
         task: null,
         claimedTaskIds: [],
         claimedThreadIds: [tid],
+        claimedTaskIdSet: new Set(),
+        threadIdSet: new Set([tid]),
       };
     }
     return null;
@@ -36185,23 +36276,41 @@
     ) {
       return true;
     }
-    if (
+    if (filter.claimedTaskIdSet instanceof Set) {
+      if (
+        (thTaskKey && filter.claimedTaskIdSet.has(thTaskKey)) ||
+        (thTaskLocal && filter.claimedTaskIdSet.has(thTaskLocal))
+      ) {
+        return true;
+      }
+    } else if (
       thTaskKey &&
       Array.isArray(filter.claimedTaskIds) &&
       filter.claimedTaskIds.some((id) => id === thTaskKey || id.toLowerCase() === thTaskLocal)
     ) {
       return true;
     }
-    if (tid && Array.isArray(filter.task?.threadIds) && filter.task.threadIds.includes(tid)) {
-      return true;
-    }
-    if (tid && Array.isArray(filter.claimedThreadIds) && filter.claimedThreadIds.includes(tid)) {
-      return true;
+    if (tid) {
+      if (filter.threadIdSet instanceof Set) {
+        return filter.threadIdSet.has(tid);
+      }
+      if (Array.isArray(filter.task?.threadIds) && filter.task.threadIds.includes(tid)) {
+        return true;
+      }
+      if (Array.isArray(filter.claimedThreadIds) && filter.claimedThreadIds.includes(tid)) {
+        return true;
+      }
     }
     return false;
   }
 
-  function matchesActiveTrackFilterForDecision(dec, filter, activeTasks = null, snap = null) {
+  function matchesActiveTrackFilterForDecision(
+    dec,
+    filter,
+    activeTasks = null,
+    snap = null,
+    lookup = null,
+  ) {
     if (!filter || !filter.key) return true;
     if (!dec || typeof dec !== 'object') return false;
     const dTid = String(dec.threadId || '').trim();
@@ -36209,7 +36318,7 @@
       return Boolean(dTid && filter.threadId && dTid === filter.threadId);
     }
     if (typeof resolveDecisionTaskBinding === 'function') {
-      const binding = resolveDecisionTaskBinding(dec, activeTasks, snap);
+      const binding = resolveDecisionTaskBinding(dec, activeTasks, snap, lookup);
       return Boolean(binding && filter.taskKey && binding.taskKey === filter.taskKey);
     }
     const dTaskKey = String(dec.taskKey || dec.taskId || '').trim();
@@ -36224,8 +36333,10 @@
     }
     if (
       dTid &&
-      ((Array.isArray(filter.task?.threadIds) && filter.task.threadIds.includes(dTid)) ||
-        (Array.isArray(filter.claimedThreadIds) && filter.claimedThreadIds.includes(dTid)))
+      (filter.threadIdSet instanceof Set
+        ? filter.threadIdSet.has(dTid)
+        : (Array.isArray(filter.task?.threadIds) && filter.task.threadIds.includes(dTid)) ||
+          (Array.isArray(filter.claimedThreadIds) && filter.claimedThreadIds.includes(dTid)))
     ) {
       return true;
     }
@@ -37185,9 +37296,23 @@
         : typeof resolveActiveTrackFilter === 'function'
           ? resolveActiveTrackFilter(effectiveSnap)
           : null;
+    const decisionBindingLookup =
+      opts?.bindingLookup && opts.bindingLookup.tasksByKey instanceof Map
+        ? opts.bindingLookup
+        : trackFilter && typeof buildDecisionTaskBindingLookup === 'function'
+          ? buildDecisionTaskBindingLookup(activeTasks, effectiveSnap)
+          : null;
     const filteredList =
       trackFilter && typeof matchesActiveTrackFilterForDecision === 'function'
-        ? list.filter((d) => matchesActiveTrackFilterForDecision(d, trackFilter, activeTasks, effectiveSnap))
+        ? list.filter((d) =>
+            matchesActiveTrackFilterForDecision(
+              d,
+              trackFilter,
+              activeTasks,
+              effectiveSnap,
+              decisionBindingLookup,
+            ),
+          )
         : list;
     const allowCustomReply = supportsDecisionCustomReply();
     const decisionsKey = JSON.stringify({
@@ -42027,6 +42152,22 @@
     const tracks = [];
     const enteredTaskKeySet = new Set();
     const claimedThreadIds = new Set();
+    const decisionBindingLookup =
+      typeof buildDecisionTaskBindingLookup === 'function'
+        ? buildDecisionTaskBindingLookup(activeTasks, snap)
+        : null;
+    const decisionsByTaskKey = new Map();
+    if (typeof resolveDecisionTaskBinding === 'function') {
+      for (const d of pendingDecisions) {
+        const binding = resolveDecisionTaskBinding(d, activeTasks, snap, decisionBindingLookup);
+        if (binding && binding.taskKey) {
+          if (!decisionsByTaskKey.has(binding.taskKey)) {
+            decisionsByTaskKey.set(binding.taskKey, []);
+          }
+          decisionsByTaskKey.get(binding.taskKey).push(d);
+        }
+      }
+    }
 
     for (const tk of activeTasks) {
       if (!tk || typeof tk !== 'object') continue;
@@ -42066,16 +42207,15 @@
         if (th.threadId) taskThreadIdSet.add(String(th.threadId).trim());
       }
 
-      const taskDecisions = pendingDecisions.filter((d) => {
-        if (typeof resolveDecisionTaskBinding === 'function') {
-          const binding = resolveDecisionTaskBinding(d, activeTasks, snap);
-          return Boolean(binding && binding.taskKey === tkKey);
-        }
-        const dTaskId = String(d?.taskId || d?.taskKey || '').trim();
-        if (dTaskId && (dTaskId === tkKey || (rawLid && dTaskId === rawLid))) return true;
-        const dTid = String(d?.threadId || '').trim();
-        return Boolean(dTid && taskThreadIdSet.has(dTid));
-      });
+      const taskDecisions =
+        typeof resolveDecisionTaskBinding === 'function'
+          ? decisionsByTaskKey.get(tkKey) || []
+          : pendingDecisions.filter((d) => {
+              const dTaskId = String(d?.taskId || d?.taskKey || '').trim();
+              if (dTaskId && (dTaskId === tkKey || (rawLid && dTaskId === rawLid))) return true;
+              const dTid = String(d?.threadId || '').trim();
+              return Boolean(dTid && taskThreadIdSet.has(dTid));
+            });
 
       const rmTotal = Math.max(0, Math.floor(Number(tk?.roadmapSummary?.total) || 0));
       const rmDone = Math.max(0, Math.min(rmTotal, Math.floor(Number(tk?.roadmapSummary?.done) || 0)));
@@ -49432,6 +49572,10 @@
         typeof resolveActiveTrackFilter === 'function' ? resolveActiveTrackFilter(snap) : null;
       const activeTasksForFilter =
         typeof getActiveSnapTasks === 'function' ? getActiveSnapTasks(snap) : [];
+      const decisionBindingLookup =
+        trackFilter && typeof buildDecisionTaskBindingLookup === 'function'
+          ? buildDecisionTaskBindingLookup(activeTasksForFilter, snap)
+          : null;
       const matchesThreadFilter = (th) =>
         !trackFilter ||
         typeof matchesActiveTrackFilterForThread !== 'function' ||
@@ -49446,7 +49590,13 @@
               .filter(
                 (d) =>
                   typeof matchesActiveTrackFilterForDecision !== 'function' ||
-                  matchesActiveTrackFilterForDecision(d, trackFilter, activeTasksForFilter, snap),
+                  matchesActiveTrackFilterForDecision(
+                    d,
+                    trackFilter,
+                    activeTasksForFilter,
+                    snap,
+                    decisionBindingLookup,
+                  ),
               )
               .map((d) => String(d?.threadId || '').trim())
               .filter(Boolean),
@@ -49459,7 +49609,11 @@
               Array.isArray(archived) ? archived.filter(matchesThreadFilter).length : 0,
             )
           : 0;
-      renderDecisionsPanel(decisions, { snap, trackFilter });
+      renderDecisionsPanel(decisions, {
+        snap,
+        trackFilter,
+        bindingLookup: decisionBindingLookup,
+      });
       if (typeof renderGoalCompanion === 'function') {
         renderGoalCompanion(snap, {
           hasCoord,
@@ -49503,9 +49657,15 @@
           isThreadsWideLayoutActive() &&
           typeof syncWideMasterSelectionForTask === 'function'
         ) {
-          syncWideMasterSelectionForTask(trackFilter.taskKey);
+          syncWideMasterSelectionForTask(trackFilter.taskKey, { tab: '' });
         }
       }
+      const isWideGroupedFiltered = Boolean(
+        activeGroupMode === 'grouped' &&
+          trackFilter &&
+          typeof isThreadsWideLayoutActive === 'function' &&
+          isThreadsWideLayoutActive(),
+      );
       const nextCardsKey = JSON.stringify({
         locale: curLocale,
         scopeKey: snapScopeKey,
@@ -49519,6 +49679,18 @@
         activeFilterKey: trackFilter ? trackFilter.key : '',
         activeFilterLabel: trackFilter ? String(trackFilter.label || trackFilter.badge || '') : '',
         allActiveCount: active.length,
+        masterActiveSig: isWideGroupedFiltered
+          ? active.map((x) => [
+              x.threadId,
+              x.taskId || '',
+              x.bucket || '',
+              x.waitingReason || '',
+              x.runState || '',
+              Boolean(x.codex?.abnormalExit || x.claude?.abnormalExit),
+              Boolean(x.canceledAt),
+              x.watchdog?.stalled ? 1 : 0,
+            ])
+          : null,
         threadsLayout:
           typeof buildThreadsLayoutRenderSig === 'function'
             ? buildThreadsLayoutRenderSig(activeGroupMode)

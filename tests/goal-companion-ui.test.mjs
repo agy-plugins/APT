@@ -988,6 +988,7 @@ async function bootGoalCompanionSandbox({
       `      goalCompanionSelectedTrackKey: typeof goalCompanionSelectedTrackKey !== 'undefined' ? goalCompanionSelectedTrackKey : null,\n` +
       `      goalCompanionTracksExpanded: typeof goalCompanionTracksExpanded !== 'undefined' ? goalCompanionTracksExpanded : false,\n` +
       `      selectedMasterTaskKey: typeof selectedMasterTaskKey !== 'undefined' ? selectedMasterTaskKey : '',\n` +
+      `      selectedDetailTab: typeof selectedDetailTab !== 'undefined' ? selectedDetailTab : 'active',\n` +
       `      threadsWideLayout: typeof threadsWideLayout !== 'undefined' ? threadsWideLayout : false,\n` +
       `      goalCompanionPokeCount,\n` +
       `      goalCompanionPokeComboCount,\n` +
@@ -6385,6 +6386,41 @@ test('tsk-094: Companion track selection filters Pending Decisions, Live Overvie
       4,
       'Wide left rail keeps sibling tasks visible',
     );
+
+    // [P1-2a] Switching right detail pane to Archived tab while locked must survive background polls
+    doc.getElementById('coord-task-detail-tab-archived').click();
+    assert.equal(hooks.getState().selectedDetailTab, 'archived');
+    await hooks.refreshBoard(false);
+    assert.equal(hooks.getState().selectedMasterTaskKey, 'tsk-32');
+    assert.equal(
+      hooks.getState().selectedDetailTab,
+      'archived',
+      'Polling renderBoard must not reset selectedDetailTab back to active',
+    );
+
+    // [P1-4] Sibling thread alert change while locked on tsk-32 must update wide left rail in-place (masterActiveSig)
+    curSnap = {
+      ...curSnap,
+      threads: curSnap.threads.map((th) =>
+        th.threadId === 'thr-33-wt' ? { ...th, codex: { abnormalExit: true } } : th,
+      ),
+    };
+    hooks.renderBoard(curSnap);
+    const tsk33MasterItem = doc
+      .getElementById('coord-tasks-master')
+      .querySelector('.pt-ctask-master-item[data-task-key="tsk-33"]');
+    assert.ok(tsk33MasterItem.querySelector('.pt-ctask-master-alert.is-error'), 'Wide left rail sibling must update alert indicator');
+    curSnap = {
+      ...curSnap,
+      threads: curSnap.threads.map((th) =>
+        th.threadId === 'thr-33-wt' ? { ...th, codex: undefined } : th,
+      ),
+    };
+    hooks.renderBoard(curSnap);
+
+    // Switch back to active tab and verify left rail bidirectional navigation
+    doc.getElementById('coord-task-detail-tab-active').click();
+    assert.equal(hooks.getState().selectedDetailTab, 'active');
     doc
       .getElementById('coord-tasks-master')
       .querySelector('.pt-ctask-master-item[data-task-key="tsk-31"]')
@@ -6396,6 +6432,20 @@ test('tsk-094: Companion track selection filters Pending Decisions, Live Overvie
       .click();
     assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
 
+    // [P1-2b] Locking thread:thr-u-wait sets selectedMasterTaskKey=__ungrouped__; clicking Ungrouped in left rail must clear lock
+    gcEl.querySelector('.gc-track-row[data-track-key="thread:thr-u-wait"]').click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, 'thread:thr-u-wait');
+    assert.equal(hooks.getState().selectedMasterTaskKey, '__ungrouped__');
+    doc
+      .getElementById('coord-tasks-master')
+      .querySelector('.pt-ctask-master-item[data-task-key="__ungrouped__"]')
+      .click();
+    assert.equal(
+      hooks.getState().goalCompanionSelectedTrackKey,
+      null,
+      'Clicking already-selected Ungrouped left rail item must clear thread:<tid> filter',
+    );
+
     // Flat mode empty card when task has 0 active threads
     hooks.setThreadsWideLayout(false);
     hooks.setBoardGroupMode('flat');
@@ -6404,7 +6454,7 @@ test('tsk-094: Companion track selection filters Pending Decisions, Live Overvie
       doc.getElementById('o2-threads-list').querySelector('.pt-track-filter-empty.is-threads'),
     );
 
-    // 6. Trilingual I18N parity & CSS Style 1 checks for tsk-094 selectors
+    // 6. Trilingual I18N parity & CSS Style 1 checks for tsk-094 selectors (including P2-6 & P2-7)
     for (const loc of ['en', 'zh-CN', 'zh-TW']) {
       for (const k of [
         'trackFilterClearTip',
@@ -6425,11 +6475,16 @@ test('tsk-094: Companion track selection filters Pending Decisions, Live Overvie
       '.pt-track-filter-hint',
       '.pt-track-filter-empty',
       '.pt-track-filter-show-all',
+      '.overview-live-hdr-toggle',
+      '.overview-live-hdr-tail:focus-visible .tasks-chev',
       ':root[data-status-tint="off"] .pt-track-filter-chip',
       ':root[data-theme="light"][data-status-tint="off"] .pt-track-filter-chip',
     ]) {
       assert.ok(cssSrc.includes(sel), `Missing Style 1 CSS rule for ${sel}`);
     }
+    assert.match(cssSrc, /\.decisions-count\s*\{[^}]*flex:\s*none;[^}]*white-space:\s*nowrap;/);
+    assert.match(cssSrc, /\.overview-live-hdr-toggle\s*\{[^}]*border-top-left-radius:\s*calc\(var\(--pt-r-lg\) - 1px\)/);
+    assert.match(cssSrc, /\.pt-track-filter-hint-text,\s*[\r\n]+\s*\.pt-track-filter-empty-text\s*\{[^}]*overflow-wrap:\s*anywhere;/);
   } finally {
     env.cleanup();
   }
