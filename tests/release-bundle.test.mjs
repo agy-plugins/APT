@@ -473,6 +473,32 @@ test('buildReleaseBundle rejects symlinks and enforces file count / byte caps, a
     (err) => err?.code === 'BUNDLE_SYMLINK_FORBIDDEN',
   );
 
+  // R2 P2-1: intermediate parent dir symlink/junction on recursiveDir (`sidecars` -> `sidecars/threads`) is rejected
+  const sidecarsEscapeDir = join(workDir, 'sidecars-escape');
+  mkdirSync(join(sidecarsEscapeDir, 'threads'), { recursive: true });
+  writeFileSync(join(sidecarsEscapeDir, 'threads', 'package.json'), JSON.stringify({ name: 'apt-panel', version: '3.1.0', type: 'module' }) + '\n', 'utf8');
+  writeFileSync(join(sidecarsEscapeDir, 'threads', 'sidecar.json'), JSON.stringify({ version: '3.1.0' }) + '\n', 'utf8');
+  writeFileSync(join(sidecarsEscapeDir, 'threads', 'app.js'), '// app\n', 'utf8');
+  const sidecarSymFixture = join(workDir, 'sidecars-sym-fixture');
+  writeMinimalPluginFixture(sidecarSymFixture, { version: '3.1.0' });
+  rmSync(join(sidecarSymFixture, 'sidecars'), { recursive: true, force: true });
+  symlinkSync(sidecarsEscapeDir, join(sidecarSymFixture, 'sidecars'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(
+    () => collectWhitelistFiles(sidecarSymFixture),
+    (err) => err?.code === 'BUNDLE_SYMLINK_FORBIDDEN',
+  );
+
+  // R2 P1-1: release-bundle.yml places `--clobber` before `--` in `gh release upload`
+  const workflowSrc = readFileSync(join(REPO_ROOT, '.github', 'workflows', 'release-bundle.yml'), 'utf8');
+  assert.equal(workflowSrc.includes('\r'), false, 'release-bundle.yml must use strict LF');
+  const uploadLine = workflowSrc
+    .split('\n')
+    .find((line) => line.includes('gh release upload'));
+  assert.ok(uploadLine, 'Must contain gh release upload command');
+  const clobberIdx = uploadLine.indexOf('--clobber');
+  const doubleDashIdx = uploadLine.indexOf(' -- ');
+  assert.ok(clobberIdx !== -1 && doubleDashIdx !== -1 && clobberIdx < doubleDashIdx, `Expected --clobber before -- in: ${uploadLine}`);
+
   // 5. CLI invocation outputs valid JSON and artifact files into temp outDir
   const cliOut = join(workDir, 'cli-dist');
   const stdout = execFileSync(process.execPath, [join(REPO_ROOT, 'scripts', 'build-release-bundle.mjs'), cliOut], {
