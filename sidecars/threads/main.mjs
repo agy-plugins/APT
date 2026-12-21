@@ -3871,20 +3871,12 @@ async function handleHotReload() {
 }
 app.api('/api/hot_reload', handleHotReload, 'POST');
 
-async function handleUpdateJobStatus(data = {}) {
+async function handleUpdateJobStatus() {
   try {
     const res = getPluginUpdateJobStatus({
       pluginDir: PLUGIN_ROOT,
       currentBootToken: BOOT_TOKEN,
     });
-    if (
-      res.recoveryPending &&
-      !res.lockBusy &&
-      parseBool(data?.recover, true) &&
-      process.env.APT_SIDECAR_NO_AUTOSTART !== '1'
-    ) {
-      void maybeTriggerStartupRecovery({ pluginDir: PLUGIN_ROOT }).catch(() => {});
-    }
     const terminalDone =
       res?.job?.status === 'completed' || res?.job?.status === 'rolled-back';
     return {
@@ -5033,6 +5025,11 @@ export async function bootstrapDefaultSidecar(sdkModule = null, bootOptions = {}
         startedFingerprint: factory.driftMonitor?.startedFingerprint || serverMeta.diskFingerprint || '',
         pluginRootNorm: normalizePluginRootPath(pluginRoot),
         unref: true,
+        checkHealth: () => {
+          const db = openStoreDb(stateDir);
+          db.prepare('SELECT 1').get();
+          return { dbReady: true, healthy: true };
+        },
         onStop: async () => {
           await stopRemoteGateway().catch(() => {});
           backgroundLoops.stop({ closeDb: false });

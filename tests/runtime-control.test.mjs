@@ -193,12 +193,14 @@ test('stopSidecarRuntimes & waitForSidecarHealth filter pluginRootNorm, exclude 
   const remaining = listSidecarDescriptors(runtimeDir, { pruneDead: false });
   assert.equal(remaining.some((d) => d.bootToken === 'other-boot'), true);
 
-  // waitForSidecarHealth waits for expectedVersion + fresh bootToken
+  // Clean delayed timer in t.after
   let newCtl = null;
+  let delayedTimer = null;
   t.after(async () => {
+    clearTimeout(delayedTimer);
     if (newCtl) await newCtl.close();
   });
-  const delayedTimer = setTimeout(async () => {
+  delayedTimer = setTimeout(async () => {
     newCtl = await serveSidecarControl({
       runtimeDir,
       version: '3.2.0',
@@ -230,4 +232,25 @@ test('stopSidecarRuntimes & waitForSidecarHealth filter pluginRootNorm, exclude 
   });
   assert.equal(waitTimeout.ok, false);
   assert.equal(waitTimeout.reason, 'health_timeout');
+});
+
+test('serveSidecarControl pins runtimeDir via assertPinnedPath and refuses symlink/Junction token writes', async (t) => {
+  const root = makeTempDir(t, 'apt-rctrl-sym-');
+  const realTarget = path.join(root, 'real-runtime');
+  fs.mkdirSync(realTarget, { recursive: true });
+  const linkRuntime = path.join(root, 'link-runtime');
+  fs.symlinkSync(realTarget, linkRuntime, process.platform === 'win32' ? 'junction' : 'dir');
+
+  await assert.rejects(
+    () =>
+      serveSidecarControl({
+        runtimeDir: linkRuntime,
+        version: '3.2.0',
+        apiRevision: 47,
+        bootToken: 'sym-boot',
+        pluginRoot: path.join(root, 'plugins', 'apt'),
+      }),
+    (err) => err?.code === 'ERR_SYMLINK_REJECTED' || err?.code === 'ERR_PINNED_ALIAS_MISMATCH',
+  );
+  assert.deepEqual(fs.readdirSync(realTarget), [], 'Symlink/Junction target must receive zero Token descriptors');
 });

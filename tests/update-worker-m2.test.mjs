@@ -20,6 +20,7 @@ import {
 import {
   normalizePluginRootPath,
   serveSidecarControl,
+  waitForSidecarHealth,
 } from '../lib/runtime-control.mjs';
 import {
   dispatchDetachedUpdateJob,
@@ -911,4 +912,237 @@ test('Sidecar registerThreadsRoutes exposes GET /api/update_job_status and POST-
   assert.equal(restartJson.ok, false);
   assert.equal(restartJson.action, 'sidecar_restart');
   assert.equal(restartJson.errorCode, 'unmanaged_install_path');
+});
+
+test('R1 hardening: !granted orphan never overwrites update-state, SQLite checkHealth fail triggers rollback, GET /api/update_job_status is pure read with dead-worker TOCTOU double-read, and --recover CLI works', async (t) => {
+  const env = makeTempEnv(t, 'apt-m2-r1-');
+  const installedDir = path.join(env.pluginsDir, 'apt');
+  const v1 = buildVersionedPluginAndBundle(env.root, '3.1.0');
+  fs.rmSync(installedDir, { recursive: true, force: true });
+  fs.cpSync(v1.stagingSource, installedDir, { recursive: true });
+  const v2 = buildVersionedPluginAndBundle(env.root, '3.2.0');
+
+  // 1. Losing/orphan worker waiting for grant timeout MUST NOT overwrite winner's global update-state.json
+  const lockPath = path.join(env.stateDir, 'update.lock');
+  const winLock = await acquireOperationLock(lockPath, {
+    jobId: 'winner-job',
+    lockNonce: 'winner-nonce',
+    pid: process.pid,
+  });
+  const winnerState = {
+    jobId: 'winner-job',
+    kind: 'bundle-update',
+    status: 'downloading',
+    stage: 'downloading',
+    workerPid: process.pid,
+    startedAt: new Date().toISOString(),
+  };
+  atomicWriteJsonSync(path.join(env.stateDir, 'update-state.json'), winnerState);
+
+  const loserJobDir = path.join(env.stateDir, 'update-jobs', 'loser-job');
+  atomicWriteJsonSync(path.join(loserJobDir, 'plan.json'), {
+    jobId: 'loser-job',
+    kind: 'restart-sidecar',
+    lockNonce: 'winner-nonce',
+    stateDir: env.stateDir,
+    runtimeDir: env.runtimeDir,
+    installedDir,
+    configPath: env.configPath,
+    configKey: 'apt',
+  });
+  await assert.rejects(
+    () =>
+      runUpdateWorkerPlan(path.join(loserJobDir, 'plan.json'), {
+        workerPid: 998877,
+        grantTimeoutMs: 500,
+      }),
+    (err) => err?.code === 'WORKER_GRANT_TIMEOUT',
+  );
+  const globalAfterTimeout = readRegularJsonSync(path.join(env.stateDir, 'update-state.json')).data;
+  assert.equal(globalAfterTimeout.jobId, 'winner-job');
+  assert.equal(globalAfterTimeout.status, 'downloading');
+  assert.match(fs.readFileSync(path.join(loserJobDir, 'update-worker.log'), 'utf8'), /WORKER_GRANT_TIMEOUT|Timed out waiting/);
+  winLock.release();
+
+  // 2. Real serveSidecarControl with failing checkHealth (e.g. broken SQLite schema) returns dbReady=false, healthy=false -> bundle-update automatically rolls back
+  let badCtl = await serveSidecarControl({
+    runtimeDir: env.runtimeDir,
+    version: '3.2.0',
+    apiRevision: 47,
+    bootToken: 'broken-db-boot',
+    pluginRoot: installedDir,
+    checkHealth: () => {
+      throw new Error('SQLITE_CORRUPT: malformed db');
+    },
+  });
+  t.after(async () => {
+    if (badCtl) await badCtl.close();
+  });
+  const badHealthRes = await fetch(`http://127.0.0.1:${badCtl.port}/health`, {
+    headers: { Authorization: `Bearer ${badCtl.token}` },
+  });
+  assert.equal(badHealthRes.status, 200);
+  const badHealthJson = await badHealthRes.json();
+  assert.equal(badHealthJson.dbReady, false);
+  assert.equal(badHealthJson.healthy, false);
+
+  const rbJobId = 'sqlite-rb-job';
+  const rbJobDir = path.join(env.stateDir, 'update-jobs', rbJobId);
+  const rbLock = await acquireOperationLock(lockPath, {
+    jobId: rbJobId,
+    lockNonce: 'rb-sqlite-nonce',
+    pid: process.pid,
+  });
+  await rbLock.update({ pid: process.pid, lockNonce: 'rb-sqlite-nonce' });
+  const v2Url = 'https://github.com/agy-plugins/APT/releases/download/v3.2.0/apt-v3.2.0.bundle.gz';
+  const v2ShaUrl = 'https://github.com/agy-plugins/APT/releases/download/v3.2.0/apt-v3.2.0.bundle.gz.sha256';
+  atomicWriteJsonSync(path.join(rbJobDir, 'plan.json'), {
+    jobId: rbJobId,
+    kind: 'bundle-update',
+    lockNonce: 'rb-sqlite-nonce',
+    stateDir: env.stateDir,
+    runtimeDir: env.runtimeDir,
+    geminiDir: env.geminiDir,
+    pluginsDir: env.pluginsDir,
+    configPath: env.configPath,
+    configKey: 'apt',
+    installedDir,
+    fromVersion: '3.1.0',
+    expectedVersion: '3.2.0',
+    repoSlug: 'agy-plugins/APT',
+    bundleAsset: {
+      name: v2.bundle.bundleFileName,
+      url: v2Url,
+      checksumUrl: v2ShaUrl,
+      sha256: v2.bundle.bundleSha256,
+    },
+    bootTokenBefore: 'boot-v1',
+    healthTimeoutMs: 250,
+  });
+  atomicWriteJsonSync(path.join(rbJobDir, 'worker-grant.json'), {
+    nonce: 'rb-sqlite-nonce',
+    pid: process.pid,
+    lockPath,
+  });
+  const badHealthRb = await runUpdateWorkerPlan(path.join(rbJobDir, 'plan.json'), {
+    isProcessAlive: (pid) => pid === process.pid,
+    stopSidecarRuntimesFn: async () => {
+      await badCtl.close();
+      return { attempted: 1, allExited: true, results: [] };
+    },
+    fetchImpl: async (url) => {
+      if (url === v2ShaUrl) return new Response(v2.bundle.checksumText, { status: 200 });
+      if (url === v2Url) return new Response(v2.bundle.gzBuffer, { status: 200 });
+      return new Response('missing', { status: 404 });
+    },
+    waitForSidecarHealthFn: async (rDir, opts) => {
+      const brokenCtl = await serveSidecarControl({
+        runtimeDir: rDir,
+        version: '3.2.0',
+        apiRevision: 47,
+        bootToken: 'new-broken-db-boot',
+        pluginRoot: installedDir,
+        checkHealth: () => ({ dbReady: false, healthy: false }),
+      });
+      try {
+        return await waitForSidecarHealth(rDir, {
+          ...opts,
+          timeoutMs: 180,
+          pollIntervalMs: 40,
+          isProcessAlive: (pid) => pid === process.pid,
+        });
+      } finally {
+        await brokenCtl.close();
+      }
+    },
+  });
+  assert.equal(badHealthRb.ok, false);
+  assert.equal(badHealthRb.rolledBack, true);
+  assert.equal(readRegularJsonSync(path.join(installedDir, 'plugin.json')).data.version, '3.1.0');
+
+  // 3. getPluginUpdateJobStatus dead-worker double-read prevents clobbering concurrent completed state, and GET /api/update_job_status stays pure read
+  atomicWriteJsonSync(path.join(env.stateDir, 'update-state.json'), {
+    jobId: 'race-job',
+    kind: 'bundle-update',
+    status: 'restarting',
+    workerPid: 777666,
+    startedAt: new Date(10_000).toISOString(),
+    updatedAt: new Date(10_000).toISOString(),
+  });
+  const toctouStatus = getPluginUpdateJobStatus({
+    pluginDir: installedDir,
+    stateDir: env.stateDir,
+    isProcessAlive: () => {
+      // Worker finishes and writes completed right before convergence decision!
+      atomicWriteJsonSync(path.join(env.stateDir, 'update-state.json'), {
+        jobId: 'race-job',
+        kind: 'bundle-update',
+        status: 'completed',
+        stage: 'completed',
+        workerPid: 777666,
+        bootTokenAfter: 'boot-race-ok',
+        finishedAt: new Date(19_500).toISOString(),
+      });
+      return false;
+    },
+    nowFn: () => 20_000,
+  });
+  assert.equal(toctouStatus.job.status, 'completed');
+  assert.equal(readRegularJsonSync(path.join(env.stateDir, 'update-state.json')).data.status, 'completed');
+
+  // GET /api/update_job_status never dispatches recovery or writes recovery-throttle.json
+  const sidecarRealStateDir = path.join(env.appDataDir, 'apt');
+  const recoveryPayload = {
+    kind: 'restart',
+    phase: 'restarting',
+    markerKey: 'pure-get-marker',
+    configPath: env.configPath,
+    configKey: 'apt',
+    previousConfigEntry: { enabled: true, customSetting: 'preserve-me' },
+    hadConfigEntry: true,
+  };
+  atomicWriteJsonSync(env.configPath, { plugins: { apt: { enabled: false }, unrelated: { enabled: true } } });
+  atomicWriteJsonSync(path.join(sidecarRealStateDir, 'install-recovery.json'), recoveryPayload);
+  atomicWriteJsonSync(path.join(env.stateDir, 'install-recovery.json'), recoveryPayload);
+  const throttleFile = path.join(sidecarRealStateDir, 'recovery-throttle.json');
+  assert.equal(fs.existsSync(throttleFile), false);
+  process.env.APT_SIDECAR_NO_AUTOSTART = '1';
+  const { registerThreadsRoutes } = await import('../sidecars/threads/main.mjs');
+  const pureGetRoutes = [];
+  registerThreadsRoutes(
+    {
+      page() {},
+      api(p, h, m) {
+        pureGetRoutes.push({ path: p, handler: h, method: String(m || '').toUpperCase() });
+      },
+    },
+    { pluginRoot: installedDir },
+  );
+  const pureJobRoute = pureGetRoutes.find((r) => r.path === '/api/update_job_status' && r.method === 'GET');
+  process.env.APT_SIDECAR_NO_AUTOSTART = '0';
+  const getOut = await pureJobRoute.handler({});
+  process.env.APT_SIDECAR_NO_AUTOSTART = '1';
+  assert.equal(getOut.recoveryPending, true);
+  assert.equal(fs.existsSync(throttleFile), false, 'GET /api/update_job_status must not trigger recovery writes');
+
+  // 4. scripts/update-worker.mjs dynamic import gate + --recover --state-dir CLI works end-to-end
+  const workerEntrySrc = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'update-worker.mjs'), 'utf8');
+  assert.equal(/^\s*import\s+.*update-worker\.mjs/m.test(workerEntrySrc), false, 'scripts/update-worker.mjs must dynamically import ../lib/update-worker.mjs after Node version check');
+  assert.match(workerEntrySrc, /await\s+import\(['"]\.\.\/lib\/update-worker\.mjs['"]\)/);
+
+  const cliOut = execFileSync(
+    process.execPath,
+    [path.join(REPO_ROOT, 'scripts', 'update-worker.mjs'), '--recover', '--state-dir', env.stateDir],
+    {
+      cwd: os.tmpdir(),
+      env: { ...process.env, APT_FORBID_DEFAULT_HOST_STATE_DIR: '1' },
+      encoding: 'utf8',
+      timeout: 15_000,
+    },
+  );
+  assert.equal(typeof cliOut, 'string');
+  assert.equal(fs.existsSync(path.join(env.stateDir, 'install-recovery.json')), false);
+  assert.equal(readRegularJsonSync(env.configPath).data.plugins.apt.enabled, true);
+  assert.equal(readRegularJsonSync(env.configPath).data.plugins.apt.customSetting, 'preserve-me');
+  assert.equal(fs.existsSync(lockPath), false);
 });

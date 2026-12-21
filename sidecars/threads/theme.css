@@ -11714,10 +11714,17 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 }
 .update-job-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+}
+.update-job-meta[hidden] {
+  display: none;
+}
+.update-job-meta > button {
+  flex-shrink: 0;
 }
 .update-job-detail {
   font-size: 11px;

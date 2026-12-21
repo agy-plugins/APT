@@ -688,6 +688,24 @@
         'A detached worker will briefly stop the APT Sidecar, checkpoint SQLite WAL safely, and restore the managed plugin immediately. The panel may disconnect for 1-3 seconds.',
       sidecarRestartStartedToast: 'Panel hot restart initiated, reconnecting...',
       sidecarRestartErrToast: 'Failed to hot restart panel process',
+      sidecarRestartChangedFilesCount: (count) =>
+        `${count} changed file${count === 1 ? '' : 's'}`,
+      updateErrDualInstall:
+        'Multiple APT / project-threads plugin installations detected; resolve duplicate installs before updating or restarting.',
+      updateErrUnmanagedPath:
+        'Automatic bundle updates and controlled restarts are restricted to managed installs inside ~/.gemini/config/plugins/.',
+      updateErrVersionChanged: (expectedVer, actualVer) =>
+        expectedVer && actualVer
+          ? `Target release changed from v${expectedVer} to v${actualVer}; please re-check before updating.`
+          : 'Target release version changed; please re-check before updating.',
+      updateErrInProgress:
+        'An update or restart job is already in progress; wait until it finishes.',
+      updateErrRecoveryPending:
+        'Pending automatic recovery from an interrupted update was detected; wait for recovery to finish.',
+      updateErrBundleUnavailable:
+        'Release bundle (.bundle.gz / .sha256) is unavailable for this target release; please download manually from GitHub.',
+      updateErrNotGitInstall:
+        'Local Git pull is not available for this installation; use release package updates instead.',
       updateThreadsBusyErr: (count) =>
         `${count} background thread(s) still running — wait until idle before updating or restarting.`,
       apiTimeoutErr: (sec) => `Request timed out after ${sec}s. Please try again.`,
@@ -3470,6 +3488,20 @@
         '独立控制进程将优雅停止当前侧边栏服务（安全落盘 SQLite WAL），并立即恢复托管插件拉起新进程。期间面板会短暂断开 1-3 秒；如有运行中线程或 MCP 调用将自动拦截保护。',
       sidecarRestartStartedToast: '已触发面板受控热重启，正在等待重连...',
       sidecarRestartErrToast: '面板受控热重启未能启动',
+      sidecarRestartChangedFilesCount: (count) => `${count} 个变更文件`,
+      updateErrDualInstall:
+        '检测到多个 APT / project-threads 插件安装副本，请先清理重复安装冲突后再更新或重启。',
+      updateErrUnmanagedPath:
+        '脱壳一键更新与受控热重启仅限 ~/.gemini/config/plugins/ 下的托管插件安装目录执行。',
+      updateErrVersionChanged: (expectedVer, actualVer) =>
+        expectedVer && actualVer
+          ? `目标版本已从 v${expectedVer} 变更为 v${actualVer}，请重新检查更新后再试。`
+          : '目标发行版版本已变更，请重新检查更新后再试。',
+      updateErrInProgress: '已有后台更新或重启任务正在执行，请等待当前进度完成。',
+      updateErrRecoveryPending: '检测到上次未完成更新的待恢复状态，正在自动恢复中，请稍候。',
+      updateErrBundleUnavailable:
+        '目标发行版缺少签名校验更新包（.bundle.gz / .sha256），请前往 GitHub Releases 手动下载。',
+      updateErrNotGitInstall: '当前安装目录非 Git 托管副本，无法直接执行本地 Git 拉取更新。',
       updateThreadsBusyErr: (count) =>
         `尚有 ${count} 个线程正在运行中，请等待任务空闲后再执行更新或重启。`,
       apiTimeoutErr: (sec) => `请求超时（超过 ${sec} 秒），请稍后重试。`,
@@ -6197,6 +6229,20 @@
         '獨立控制程序將優雅停止目前側邊欄服務（安全寫入 SQLite WAL），並立即恢復託管外掛啟動新程序。期間面板會短暫中斷 1-3 秒；如有執行中執行緒或 MCP 呼叫將自動攔截保護。',
       sidecarRestartStartedToast: '已觸發面板受控熱重啟，正在等待重連...',
       sidecarRestartErrToast: '面板受控熱重啟未能啟動',
+      sidecarRestartChangedFilesCount: (count) => `${count} 個變更檔案`,
+      updateErrDualInstall:
+        '偵測到多個 APT / project-threads 外掛安裝複本，請先清理重複安裝衝突後再更新或重啟。',
+      updateErrUnmanagedPath:
+        '脫殼一鍵更新與受控熱重啟僅限 ~/.gemini/config/plugins/ 下的託管外掛安裝目錄執行。',
+      updateErrVersionChanged: (expectedVer, actualVer) =>
+        expectedVer && actualVer
+          ? `目標版本已從 v${expectedVer} 變更為 v${actualVer}，請重新檢查更新後再試。`
+          : '目標發行版版本已變更，請重新檢查更新後再試。',
+      updateErrInProgress: '已有背景更新或重啟任務正在執行，請等待目前進度完成。',
+      updateErrRecoveryPending: '偵測到上次未完成更新的待恢復狀態，正在自動恢復中，請稍候。',
+      updateErrBundleUnavailable:
+        '目標發行版缺少簽章校驗更新包（.bundle.gz / .sha256），請前往 GitHub Releases 手動下載。',
+      updateErrNotGitInstall: '目前安裝目錄非 Git 託管複本，無法直接執行本機 Git 拉取更新。',
       updateThreadsBusyErr: (count) =>
         `尚有 ${count} 個執行緒正在執行中，請等待任務空閒後再執行更新或重啟。`,
       apiTimeoutErr: (sec) => `請求逾時（超過 ${sec} 秒），請稍後重試。`,
@@ -75856,6 +75902,13 @@
         pluginUpdateApplying = false;
         if (!res?.ok) {
           ctx.busy = false;
+          const resErrCode = String(res?.errorCode || '').trim();
+          if (
+            (resErrCode === 'update_in_progress' || resErrCode === 'recovery_pending') &&
+            typeof pollUpdateJobStatus === 'function'
+          ) {
+            void pollUpdateJobStatus({ onceIfIdle: true });
+          }
           const errMsg =
             typeof formatPluginUpdateApplyError === 'function'
               ? formatPluginUpdateApplyError(res, L().updateToastApplyErr)
@@ -76330,15 +76383,21 @@
           clearTimeout(pluginUpdatePollTimer);
           pluginUpdatePollTimer = null;
         }
+        pluginUpdateApplying = true;
         clearUpdateCardNotice();
+        renderUpdateCard();
         const res = await postApi(
           '/api/update_restart',
           '',
           {},
           { timeoutMs: API_UPDATE_TIMEOUT_MS, allowGetFallback: false, expectServerInfo: true },
         );
+        pluginUpdateApplying = false;
         if (!res?.ok || res.action !== 'sidecar_restart') {
-          throw new Error(res?.error || L().sidecarRestartErrToast);
+          const restartErr = new Error(res?.error || L().sidecarRestartErrToast);
+          restartErr.errorCode = String(res?.errorCode || '').trim();
+          restartErr.data = res && typeof res === 'object' ? res : null;
+          throw restartErr;
         }
         closePtModal(true);
         if (typeof handleUpdateJobAccepted === 'function') {
@@ -76400,6 +76459,13 @@
         pluginUpdateApplying = false;
         if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
           markStaleBackendMismatch(err.code || 'route_not_found');
+        }
+        const errCode = String(err?.errorCode || err?.data?.errorCode || '').trim();
+        if (
+          (errCode === 'update_in_progress' || errCode === 'recovery_pending') &&
+          typeof pollUpdateJobStatus === 'function'
+        ) {
+          void pollUpdateJobStatus({ onceIfIdle: true });
         }
         const defaultErr =
           ctx.mode === 'sidecar_restart' ? L().sidecarRestartErrToast : L().updateToastApplyErr;
@@ -82827,11 +82893,40 @@
         return t.updateThreadsBusyErr(count);
       }
     }
+    if ((errCode === 'dual_install' || errCode === 'dual_install_conflict') && t.updateErrDualInstall) {
+      return t.updateErrDualInstall;
+    }
+    if (errCode === 'unmanaged_install_path' && t.updateErrUnmanagedPath) {
+      return t.updateErrUnmanagedPath;
+    }
+    if (errCode === 'version_changed' && typeof t.updateErrVersionChanged === 'function') {
+      return t.updateErrVersionChanged(data?.expectedVersion, data?.actualVersion);
+    }
+    if (errCode === 'update_in_progress' && t.updateErrInProgress) {
+      return t.updateErrInProgress;
+    }
+    if (errCode === 'recovery_pending' && t.updateErrRecoveryPending) {
+      return t.updateErrRecoveryPending;
+    }
+    if (errCode === 'bundle_unavailable' && t.updateErrBundleUnavailable) {
+      return t.updateErrBundleUnavailable;
+    }
+    if (errCode === 'not_git_install' && t.updateErrNotGitInstall) {
+      return t.updateErrNotGitInstall;
+    }
     return String(data?.error || payload?.error || payload?.message || fallbackMsg || t.updateToastApplyErr);
   }
 
   const UPDATE_JOB_POLL_INTERVAL_MS = 1000;
   const UPDATE_JOB_RECONNECT_GRACE_MS = 35_000;
+  const UPDATE_JOB_ACTIVE_STAGES = new Set([
+    'preparing',
+    'downloading',
+    'verifying',
+    'installing',
+    'restarting',
+    'rolling_back',
+  ]);
   const UPDATE_JOB_STAGE_PCT = {
     preparing: 15,
     downloading: 40,
@@ -82850,6 +82945,16 @@
   let updateJobRecoveryPending = false;
   let updateJobDraftsRefreshPending = false;
   let updateJobPollSeq = 0;
+
+  function isUpdateJobActive() {
+    if (updateJobRecoveryPending) return true;
+    const status = String(updateJobState?.status || '').trim();
+    return Boolean(
+      updateJobState &&
+        !updateJobState.isTerminal &&
+        UPDATE_JOB_ACTIVE_STAGES.has(status),
+    );
+  }
 
   function formatBundleSizeCompact(bytes) {
     const num = Number(bytes);
@@ -82984,9 +83089,15 @@
     }
 
     const refreshBtn = document.getElementById('btn-update-job-refresh');
+    const showJobRefresh = Boolean(updateJobDraftsRefreshPending && isCompleted);
     if (refreshBtn) {
-      refreshBtn.hidden = !(updateJobDraftsRefreshPending && isCompleted);
+      refreshBtn.hidden = !showJobRefresh;
       refreshBtn.textContent = t.hotReloadRefreshPanelBtn;
+    }
+    const metaEl = document.getElementById('update-job-meta') || box.querySelector?.('.update-job-meta');
+    if (metaEl) {
+      const hasDetailText = Boolean(String(detailEl?.textContent || '').trim());
+      metaEl.hidden = !hasDetailText && !showJobRefresh;
     }
   }
 
@@ -83028,10 +83139,11 @@
     }
     const seq = ++updateJobPollSeq;
     try {
-      const res = await getApi('/api/update_job_status', {
-        timeoutMs: 4000,
-        expectServerInfo: false,
-      });
+      const { data: res } = await fetchJsonWithTimeout(
+        '/api/update_job_status',
+        { method: 'GET' },
+        { timeoutMs: 4000 },
+      );
       if (seq !== updateJobPollSeq) return null;
       updateJobDisconnectStartedAt = 0;
       updateJobRecoveryPending = Boolean(res?.recoveryPending);
@@ -83110,10 +83222,7 @@
       return res;
     } catch (err) {
       if (seq !== updateJobPollSeq) return null;
-      const stage = String(updateJobState?.status || '');
-      const allowReconnect =
-        !err?.isBackendMismatch &&
-        (stage === 'installing' || stage === 'restarting' || stage === 'rolling_back');
+      const allowReconnect = !err?.isBackendMismatch && isUpdateJobActive();
       if (allowReconnect) {
         if (!updateJobDisconnectStartedAt) {
           updateJobDisconnectStartedAt = Date.now();
@@ -83172,7 +83281,12 @@
 
   function triggerScheduledAutoPluginUpdateCheck() {
     if (typeof backendVersionMismatch !== 'undefined' && backendVersionMismatch) return false;
-    if (pluginUpdateChecking || pluginUpdateApplying || pluginUpdateAutoState.dismissInFlight) {
+    if (
+      pluginUpdateChecking ||
+      pluginUpdateApplying ||
+      pluginUpdateAutoState.dismissInFlight ||
+      isUpdateJobActive()
+    ) {
       if (pluginUpdateAutoState.schedulerActive) {
         scheduleNextAutoUpdateInterval(AUTO_UPDATE_CHECK_INTERVAL_MS);
       }
@@ -83367,6 +83481,16 @@
       for (const draftText of decisionCustomDrafts.values()) {
         if (String(draftText || '').trim().length > 0) return true;
       }
+    }
+
+    if (
+      (typeof memoryEditorDirty !== 'undefined' && memoryEditorDirty) ||
+      (typeof memoryDirty !== 'undefined' && memoryDirty)
+    ) {
+      return true;
+    }
+    if (typeof remoteAccessDirtyByUser !== 'undefined' && remoteAccessDirtyByUser) {
+      return true;
     }
 
     if (typeof settingsScreenOpen === 'undefined' || settingsScreenOpen) {
@@ -83896,7 +84020,7 @@
     const dismissBusy = Boolean(
       typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight,
     );
-    const busy = pluginUpdateChecking || pluginUpdateApplying || dismissBusy;
+    const busy = pluginUpdateChecking || pluginUpdateApplying || dismissBusy || isUpdateJobActive();
 
     const lblHdr = document.getElementById('lbl-update-hdr');
     if (lblHdr) lblHdr.textContent = t.updateHdr;
@@ -84233,8 +84357,23 @@
       const redundantWithBanner = Boolean(
         mismatch && !pluginUpdateAppliedVersion && errText === t.sidecarMismatchErr,
       );
-      elUpdateErr.hidden = !errText || redundantWithBanner;
-      elUpdateErr.textContent = redundantWithBanner ? '' : errText;
+      const jobProgressBox =
+        typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('update-job-progress')
+          : null;
+      const jobDetailEl =
+        typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('update-job-detail')
+          : null;
+      const redundantWithJobProgress = Boolean(
+        errText &&
+          jobProgressBox &&
+          !jobProgressBox.hidden &&
+          jobDetailEl &&
+          String(jobDetailEl.textContent || '').trim() === errText,
+      );
+      elUpdateErr.hidden = !errText || redundantWithBanner || redundantWithJobProgress;
+      elUpdateErr.textContent = redundantWithBanner || redundantWithJobProgress ? '' : errText;
     }
 
     renderUpdateStatusNotice();
@@ -84419,6 +84558,7 @@
       !supportsUpdateDismissAndFallback() ||
       pluginUpdateChecking ||
       pluginUpdateApplying ||
+      isUpdateJobActive() ||
       (typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight)
     ) {
       return;
@@ -84480,6 +84620,7 @@
     if (
       pluginUpdateChecking ||
       pluginUpdateApplying ||
+      isUpdateJobActive() ||
       (typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight)
     ) {
       return;
@@ -84544,6 +84685,8 @@
       (!st.isGitInstall && !canNonGitApply) ||
       (st.isGitInstall && st.isDirty) ||
       pluginUpdateApplying ||
+      pluginUpdateChecking ||
+      isUpdateJobActive() ||
       (typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight)
     ) {
       return;
@@ -84702,7 +84845,11 @@
       pills.push(`<span class="branch-pill">${ICONS.branch} <span>${esc(curBranch)}</span></span>`);
     }
     if (mismatch?.changedFiles?.length) {
-      pills.push(`<span class="commit-pill">${esc(String(mismatch.changedFiles.length))} files</span>`);
+      const filesLabel =
+        typeof t.sidecarRestartChangedFilesCount === 'function'
+          ? t.sidecarRestartChangedFilesCount(mismatch.changedFiles.length)
+          : `${mismatch.changedFiles.length}`;
+      pills.push(`<span class="commit-pill">${esc(filesLabel)}</span>`);
     }
     elModalWtInfo.innerHTML = pills.join('');
     elModalWarn.hidden = false;
@@ -84718,7 +84865,14 @@
       return;
     }
     if (!isManagedPluginInstallForRestart()) return;
-    if (pluginUpdateApplying || pluginUpdateChecking) return;
+    if (
+      pluginUpdateApplying ||
+      pluginUpdateChecking ||
+      isUpdateJobActive() ||
+      (typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight)
+    ) {
+      return;
+    }
     if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
 
     activeModalCtx = {
