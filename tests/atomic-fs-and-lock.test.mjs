@@ -304,3 +304,110 @@ test('Hand-written non-ASCII tree ops (copyTree/synchronizeTree/removeTreeEntrie
   assert.ok(rmRes.removedFiles >= 2);
   assert.equal(fs.existsSync(backupDir), false);
 });
+
+test('Windows EPERM resilience: default atomicWriteFile and lock.update() survive 8 consecutive EPERM retries and handle 25 rapid lock cycles', async (t) => {
+  const root = makeTempDir(t, 'apt-eperm-stress-');
+  const winOpt = process.platform === 'win32' ? {} : { platform: 'win32' };
+
+  // 1. Default atomicWriteFile & atomicWriteFileSync survive 8 consecutive EPERM faults and succeed on attempt 9
+  const fileRetry8 = path.join(root, 'retry-8.json');
+  let fileAttempts = 0;
+  const flakyFileFs = {
+    ...fs,
+    renameSync(oldP, newP) {
+      if (fileAttempts < 8) {
+        fileAttempts += 1;
+        const err = new Error(`Defender scan lock ${fileAttempts}`);
+        err.code = 'EPERM';
+        throw err;
+      }
+      return fs.renameSync(oldP, newP);
+    },
+  };
+  await atomicWriteFile(fileRetry8, '{"ok":true}\n', { fsOps: flakyFileFs, ...winOpt });
+  assert.equal(fileAttempts, 8);
+  assert.deepEqual(readRegularJsonSync(fileRetry8).data, { ok: true });
+
+  const syncRetry8 = path.join(root, 'sync-retry-8.json');
+  let syncAttempts = 0;
+  const flakySyncFs = {
+    ...fs,
+    renameSync(oldP, newP) {
+      if (syncAttempts < 8) {
+        syncAttempts += 1;
+        const err = new Error(`Defender sync scan lock ${syncAttempts}`);
+        err.code = 'EPERM';
+        throw err;
+      }
+      return fs.renameSync(oldP, newP);
+    },
+  };
+  atomicWriteFileSync(syncRetry8, '{"syncOk":true}\n', { fsOps: flakySyncFs, ...winOpt });
+  assert.equal(syncAttempts, 8);
+  assert.deepEqual(readRegularJsonSync(syncRetry8).data, { syncOk: true });
+
+  // 2. acquireOperationLock -> lock.update() survives 8 consecutive EPERM faults on renameSync using its robust retry defaults
+  const lockPath = path.join(root, 'update.lock');
+  let lockUpdateAttempts = 0;
+  let updating = false;
+  const flakyLockFs = {
+    ...fs,
+    renameSync(oldP, newP) {
+      if (updating && path.resolve(newP) === path.resolve(lockPath) && lockUpdateAttempts < 8) {
+        lockUpdateAttempts += 1;
+        const err = new Error(`Defender scanning update.lock (${lockUpdateAttempts})`);
+        err.code = 'EPERM';
+        throw err;
+      }
+      return fs.renameSync(oldP, newP);
+    },
+  };
+  const lock = await acquireOperationLock(
+    lockPath,
+    { kind: 'bundle-update', pid: process.pid, lockNonce: 'nonce-eperm-8' },
+    { fsOps: flakyLockFs, ...winOpt },
+  );
+  assert.equal(lock.acquired, true);
+  updating = true;
+  await lock.update({ stage: 'handed_off', pid: process.pid, lockNonce: 'nonce-eperm-8' });
+  updating = false;
+  assert.equal(lockUpdateAttempts, 8);
+  assert.equal(readRegularJsonSync(lockPath).data.stage, 'handed_off');
+  assert.equal(lock.release(), true);
+
+  // 3. Explicit caller maxRetries continues to take precedence over Windows defaults
+  let customAttempts = 0;
+  const alwaysFailFs = {
+    ...fs,
+    renameSync() {
+      customAttempts += 1;
+      const err = new Error('persistent EPERM');
+      err.code = 'EPERM';
+      throw err;
+    },
+  };
+  await assert.rejects(
+    () =>
+      atomicWriteFile(path.join(root, 'custom-limit.txt'), 'x', {
+        fsOps: alwaysFailFs,
+        maxRetries: 2,
+        retryDelayMs: 5,
+      }),
+    (err) => err?.code === 'EPERM',
+  );
+  assert.equal(customAttempts, 3, 'maxRetries=2 means 1 initial + 2 retries = 3 total attempts');
+
+  // 4. 25 back-to-back acquire -> update -> release cycles on the exact same NTFS lockPath
+  for (let i = 0; i < 25; i += 1) {
+    const l = await acquireOperationLock(lockPath, {
+      pid: process.pid,
+      lockNonce: `stress-${i}`,
+      iteration: i,
+    });
+    assert.equal(l.acquired, true, `Cycle ${i} failed acquire`);
+    await l.update({ stage: 'handed_off', iteration: i });
+    assert.equal(readRegularJsonSync(lockPath).data.iteration, i);
+    assert.equal(l.release(), true, `Cycle ${i} failed release`);
+  }
+  assert.equal(fs.existsSync(lockPath), false);
+});
