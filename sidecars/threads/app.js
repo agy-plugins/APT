@@ -75700,6 +75700,13 @@
         return;
       }
       if (ctx.mode === 'plugin_update') {
+        if (typeof pluginUpdateMutationSeq === 'number') {
+          pluginUpdateMutationSeq += 1;
+        }
+        if (typeof pluginUpdatePollTimer !== 'undefined' && pluginUpdatePollTimer) {
+          clearTimeout(pluginUpdatePollTimer);
+          pluginUpdatePollTimer = null;
+        }
         pluginUpdateApplying = true;
         clearUpdateCardNotice();
         renderUpdateCard();
@@ -82619,13 +82626,22 @@
   // ---------- Plugin Version & Update Checker ----------
   const AUTO_UPDATE_FIRST_DELAY_MS = 15_000;
   const AUTO_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+  let pluginUpdateMutationSeq = 0;
   const pluginUpdateAutoState = {
     dismissInFlight: false,
+    schedulerActive: false,
     firstDelayTimer: null,
     intervalTimer: null,
     pendingCheckOnFocus: false,
     lastAttemptAtMs: 0,
   };
+
+  function supportsUpdateDismissAndFallback() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      Boolean(serverCapabilities?.has?.('update_dismiss_and_fallback'))
+    );
+  }
 
   function formatPluginUpdateApplyError(payload, fallbackMsg) {
     const t = L();
@@ -82648,6 +82664,24 @@
     }
   }
 
+  function cancelAutoUpdateIntervalTimer() {
+    if (pluginUpdateAutoState.intervalTimer) {
+      clearTimeout(pluginUpdateAutoState.intervalTimer);
+      pluginUpdateAutoState.intervalTimer = null;
+    }
+  }
+
+  function scheduleNextAutoUpdateInterval(delayMs = AUTO_UPDATE_CHECK_INTERVAL_MS) {
+    cancelAutoUpdateIntervalTimer();
+    const waitMs = Math.max(0, Number(delayMs) || AUTO_UPDATE_CHECK_INTERVAL_MS);
+    const timerId = setTimeout(() => {
+      pluginUpdateAutoState.intervalTimer = null;
+      triggerScheduledAutoPluginUpdateCheck();
+    }, waitMs);
+    timerId?.unref?.();
+    pluginUpdateAutoState.intervalTimer = timerId;
+  }
+
   function canRunAutoPluginUpdateCheckNow() {
     const hidden = typeof isPanelHidden === 'function' ? Boolean(isPanelHidden()) : false;
     const blurred = typeof isWindowBlurred !== 'undefined' ? Boolean(isWindowBlurred) : false;
@@ -82656,39 +82690,45 @@
 
   function triggerScheduledAutoPluginUpdateCheck() {
     if (typeof backendVersionMismatch !== 'undefined' && backendVersionMismatch) return false;
-    if (pluginUpdateChecking || pluginUpdateApplying) return false;
+    if (pluginUpdateChecking || pluginUpdateApplying || pluginUpdateAutoState.dismissInFlight) {
+      if (pluginUpdateAutoState.schedulerActive) {
+        scheduleNextAutoUpdateInterval(AUTO_UPDATE_CHECK_INTERVAL_MS);
+      }
+      return false;
+    }
     if (!canRunAutoPluginUpdateCheckNow()) {
       pluginUpdateAutoState.pendingCheckOnFocus = true;
+      if (pluginUpdateAutoState.schedulerActive) {
+        scheduleNextAutoUpdateInterval(AUTO_UPDATE_CHECK_INTERVAL_MS);
+      }
       return false;
     }
     pluginUpdateAutoState.pendingCheckOnFocus = false;
     pluginUpdateAutoState.lastAttemptAtMs = Date.now();
+    if (pluginUpdateAutoState.schedulerActive) {
+      scheduleNextAutoUpdateInterval(AUTO_UPDATE_CHECK_INTERVAL_MS);
+    }
     Promise.resolve(loadPluginUpdateStatus({ bg: true, autoPolicy: true })).catch(() => {});
     return true;
   }
 
   function scheduleAutoPluginUpdateCheck() {
+    pluginUpdateAutoState.schedulerActive = true;
     cancelAutoUpdateFirstDelay();
-    if (pluginUpdateAutoState.intervalTimer) {
-      clearTimeout(pluginUpdateAutoState.intervalTimer);
-      pluginUpdateAutoState.intervalTimer = null;
+    cancelAutoUpdateIntervalTimer();
+    const lastAt = Number(pluginUpdateAutoState.lastAttemptAtMs) || 0;
+    if (lastAt > 0) {
+      const elapsed = Math.max(0, Date.now() - lastAt);
+      const remaining = Math.max(0, AUTO_UPDATE_CHECK_INTERVAL_MS - elapsed);
+      scheduleNextAutoUpdateInterval(remaining);
+      return;
     }
-    const scheduleNextRecurringTick = () => {
-      const recurringId = setTimeout(() => {
-        pluginUpdateAutoState.intervalTimer = null;
-        scheduleNextRecurringTick();
-        triggerScheduledAutoPluginUpdateCheck();
-      }, AUTO_UPDATE_CHECK_INTERVAL_MS);
-      recurringId?.unref?.();
-      pluginUpdateAutoState.intervalTimer = recurringId;
-    };
     const delayId = setTimeout(() => {
       pluginUpdateAutoState.firstDelayTimer = null;
       triggerScheduledAutoPluginUpdateCheck();
     }, AUTO_UPDATE_FIRST_DELAY_MS);
     delayId?.unref?.();
     pluginUpdateAutoState.firstDelayTimer = delayId;
-    scheduleNextRecurringTick();
   }
 
   function onHostFocusOrVisibleAutoUpdateCheck() {
@@ -83371,7 +83411,10 @@
     const isGit = st ? Boolean(st.isGitInstall) : true;
     const isDirty = Boolean(isGit && st?.isDirty);
     const hasChecked = Boolean(st?.checkedAt);
-    const busy = pluginUpdateChecking || pluginUpdateApplying;
+    const dismissBusy = Boolean(
+      typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight,
+    );
+    const busy = pluginUpdateChecking || pluginUpdateApplying || dismissBusy;
 
     const lblHdr = document.getElementById('lbl-update-hdr');
     if (lblHdr) lblHdr.textContent = t.updateHdr;
@@ -83722,14 +83765,15 @@
         ? document.getElementById('btn-update-dismiss')
         : null;
     if (elBtnUpdateDismiss) {
-      const dismissBusy = Boolean(
-        typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight,
-      );
       const canShowDismiss = Boolean(
-        st && (st.hasUpdate || st.isDismissed) && !staleWithoutStatus,
+        supportsUpdateDismissAndFallback() &&
+          st &&
+          (st.hasUpdate || st.isDismissed) &&
+          !staleWithoutStatus,
       );
       elBtnUpdateDismiss.hidden = !canShowDismiss;
-      elBtnUpdateDismiss.disabled = busy || dismissBusy;
+      elBtnUpdateDismiss.disabled = busy;
+      elBtnUpdateDismiss.setAttribute?.('aria-busy', dismissBusy ? 'true' : 'false');
       elBtnUpdateDismiss.textContent = dismissBusy
         ? t.updateDismissingBtn
         : st?.isDismissed
@@ -83746,14 +83790,20 @@
       if (typeof cancelAutoUpdateFirstDelay === 'function') {
         cancelAutoUpdateFirstDelay();
       }
-      if (autoPolicy && typeof pluginUpdateAutoState !== 'undefined') {
+      if (typeof pluginUpdateAutoState !== 'undefined') {
+        pluginUpdateAutoState.pendingCheckOnFocus = false;
         pluginUpdateAutoState.lastAttemptAtMs = Date.now();
+        if (pluginUpdateAutoState.schedulerActive) {
+          scheduleNextAutoUpdateInterval(AUTO_UPDATE_CHECK_INTERVAL_MS);
+        }
       }
     }
+    const reqMutationSeq = pluginUpdateMutationSeq;
     if (
       !retryCount &&
       typeof pluginUpdateStatusInFlight !== 'undefined' &&
       pluginUpdateStatusInFlight &&
+      pluginUpdateStatusInFlight.mutationSeq === reqMutationSeq &&
       (Boolean(bg) || !pluginUpdateStatusInFlight.bg)
     ) {
       return pluginUpdateStatusInFlight.promise;
@@ -83770,7 +83820,7 @@
     const uiLangToken =
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     let flightSettled = false;
-    const flightEntry = { promise: null, bg: Boolean(bg) };
+    const flightEntry = { promise: null, bg: Boolean(bg), mutationSeq: reqMutationSeq };
     const runPromise = (async () => {
       try {
         const { data } = await fetchJsonWithTimeout(
@@ -83778,6 +83828,9 @@
           { method: 'GET' },
           { timeoutMs: API_READ_TIMEOUT_MS },
         );
+        if (reqMutationSeq !== pluginUpdateMutationSeq) {
+          return null;
+        }
         if (typeof applyServerLocaleHint === 'function') {
           applyServerLocaleHint(data, uiLangToken);
         } else if (data?.locale && typeof applyLocale === 'function') {
@@ -83815,6 +83868,9 @@
           }
         }
       } catch (err) {
+        if (reqMutationSeq !== pluginUpdateMutationSeq) {
+          return null;
+        }
         if (err?.isBackendMismatch) {
           markStaleBackendMismatch(err.code || 'route_not_found');
           updateCardError = err.message || L().sidecarMismatchErr;
@@ -83842,6 +83898,7 @@
 
   async function togglePluginUpdateDismiss() {
     if (
+      !supportsUpdateDismissAndFallback() ||
       pluginUpdateChecking ||
       pluginUpdateApplying ||
       (typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight)
@@ -83854,6 +83911,11 @@
     const nextDismissed = !Boolean(st.isDismissed);
     const targetVer = String(st.targetVersion || '').trim();
     const targetSha = String(st.targetSha || '').trim();
+    pluginUpdateMutationSeq += 1;
+    if (pluginUpdatePollTimer) {
+      clearTimeout(pluginUpdatePollTimer);
+      pluginUpdatePollTimer = null;
+    }
     if (typeof pluginUpdateAutoState !== 'undefined') {
       pluginUpdateAutoState.dismissInFlight = true;
     }
@@ -83871,7 +83933,10 @@
         },
         { timeoutMs: API_WRITE_TIMEOUT_MS, allowGetFallback: false, expectServerInfo: true },
       );
-      if (res && typeof res === 'object' && ('currentVersion' in res || 'hasUpdate' in res)) {
+      if (!res || res.ok === false || res.action !== 'update_dismiss') {
+        throw new Error(res?.error || t.updateToastDismissErr);
+      }
+      if ('currentVersion' in res || 'hasUpdate' in res) {
         pluginUpdateState = res;
       }
       syncSettingsUpdateDot();
@@ -83894,8 +83959,19 @@
   }
 
   async function runManualUpdateCheck(channelOverride = '') {
-    if (pluginUpdateChecking || pluginUpdateApplying) return;
+    if (
+      pluginUpdateChecking ||
+      pluginUpdateApplying ||
+      (typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight)
+    ) {
+      return;
+    }
     const t = L();
+    pluginUpdateMutationSeq += 1;
+    if (pluginUpdatePollTimer) {
+      clearTimeout(pluginUpdatePollTimer);
+      pluginUpdatePollTimer = null;
+    }
     pluginUpdateChecking = true;
     clearUpdateCardNotice();
     renderUpdateCard();
@@ -83938,7 +84014,15 @@
 
   function openPluginUpdateModal(triggerBtn = null) {
     const st = pluginUpdateState;
-    if (!st || !st.isGitInstall || st.isDirty || pluginUpdateApplying) return;
+    if (
+      !st ||
+      !st.isGitInstall ||
+      st.isDirty ||
+      pluginUpdateApplying ||
+      (typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight)
+    ) {
+      return;
+    }
     if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     const targetChannel = st.channel === 'dev' ? 'dev' : 'stable';
 

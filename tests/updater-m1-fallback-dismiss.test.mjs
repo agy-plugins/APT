@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -21,6 +22,7 @@ import {
   getPluginUpdateStatus,
   isAllowedGithubAssetUrl,
   isAllowedGithubRepoPathUrl,
+  parseSemver,
   probeAssetAvailable,
   readResponseTextLimited,
   resetUpdateCache,
@@ -262,6 +264,9 @@ function makeMockEl(id = '') {
     setAttribute(k, v) {
       this.attributes.set(k, String(v));
     },
+    getAttribute(k) {
+      return this.attributes.has(k) ? this.attributes.get(k) : null;
+    },
     removeAttribute(k) {
       this.attributes.delete(k);
     },
@@ -280,7 +285,8 @@ function createM1FrontendVm({
   panelHidden = false,
   blurred = false,
   fetchResponder = async () => ({ data: {} }),
-  postResponder = async () => ({ ok: true }),
+  postResponder = async () => ({ ok: true, action: 'update_dismiss' }),
+  capabilities = ['update_status', 'update_check', 'update_apply', 'update_dismiss_and_fallback'],
 } = {}) {
   const appSrc = readFileSync(APP_JS_PATH, 'utf8').replace(/\r\n/g, '\n');
   const i18nStart = appSrc.indexOf('const I18N = {');
@@ -289,7 +295,7 @@ function createM1FrontendVm({
   const i18nSlice = appSrc.slice(i18nStart, i18nEnd);
 
   const checkerStart = appSrc.indexOf('// ---------- Plugin Version & Update Checker ----------');
-  const checkerEnd = appSrc.indexOf('\n  function openPluginUpdateModal(', checkerStart);
+  const checkerEnd = appSrc.indexOf('\n  function renderPluginUpdateModalContent(', checkerStart);
   assert.ok(checkerStart !== -1 && checkerEnd > checkerStart);
   const checkerSlice = appSrc.slice(checkerStart, checkerEnd);
 
@@ -304,7 +310,7 @@ function createM1FrontendVm({
     'update-channel-seg',
     'btn-channel-stable',
     'btn-channel-dev',
-    'update-channel-desc',
+    'desc-update-channel',
     'lbl-update-hdr',
     'lbl-update-channel',
     'update-install-pill',
@@ -322,16 +328,24 @@ function createM1FrontendVm({
     'update-commits-list',
     'update-checked-meta',
     'update-dirty-warn',
-    'update-non-git-hint',
+    'update-nongit-hint',
     'update-reload-banner',
     'update-hot-reload-row',
     'btn-update-hot-reload',
     'btn-update-refresh-panel',
-    'update-error-msg',
+    'update-err',
     'btn-update-check',
     'btn-update-apply',
     'btn-update-release',
     'btn-update-dismiss',
+    'modal-remove-row',
+    'modal-branch-row',
+    'modal-force-row',
+    'modal-err',
+    'modal-confirm',
+    'modal-cancel',
+    'modal-close',
+    'modal-backdrop',
   ]) {
     els.set(id, makeMockEl(id));
   }
@@ -364,8 +378,9 @@ function createM1FrontendVm({
     pluginUpdateAppliedVersion: '',
     pluginUpdatePollTimer: null,
     pluginUpdateStatusInFlight: null,
+    activeModalCtx: null,
     backendVersionMismatch: null,
-    serverCapabilities: new Set(['update_status', 'update_check', 'update_apply', 'update_dismiss_and_fallback']),
+    serverCapabilities: new Set(capabilities),
     updateCardError: '',
     updateStatusTimer: null,
     updateStatusNotice: { text: '', tone: 'ok' },
@@ -387,12 +402,22 @@ function createM1FrontendVm({
     elBtnChannelStable: els.get('btn-channel-stable'),
     elBtnChannelDev: els.get('btn-channel-dev'),
     elUpdateDirtyWarn: els.get('update-dirty-warn'),
-    elUpdateNonGitHint: els.get('update-non-git-hint'),
+    elUpdateNonGitHint: els.get('update-nongit-hint'),
     elUpdateReloadBanner: els.get('update-reload-banner'),
-    elUpdateErr: els.get('update-error-msg'),
+    elUpdateErr: els.get('update-err'),
     elBtnUpdateCheck: els.get('btn-update-check'),
     elBtnUpdateApply: els.get('btn-update-apply'),
     elBtnUpdateRelease: els.get('btn-update-release'),
+    elModalRemoveRow: els.get('modal-remove-row'),
+    elModalBranchRow: els.get('modal-branch-row'),
+    elModalForceRow: els.get('modal-force-row'),
+    elModalErr: els.get('modal-err'),
+    elModalConfirm: els.get('modal-confirm'),
+    elModalCancel: els.get('modal-cancel'),
+    elModalClose: els.get('modal-close'),
+    elModalBackdrop: els.get('modal-backdrop'),
+    resetExtraModalBoxes: () => {},
+    renderPluginUpdateModalContent: () => {},
     isPanelHidden: () => hiddenFlag,
     get isWindowBlurred() {
       return blurredFlag;
@@ -430,23 +455,36 @@ function createM1FrontendVm({
   vm.runInContext(
     `${checkerSlice}\nthis.__m1Api = {
       pluginUpdateAutoState,
+      supportsUpdateDismissAndFallback,
       formatPluginUpdateApplyError,
       loadPluginUpdateStatus,
       togglePluginUpdateDismiss,
       runManualUpdateCheck,
+      openPluginUpdateModal,
       scheduleAutoPluginUpdateCheck,
       onHostFocusOrVisibleAutoUpdateCheck,
       renderUpdateCard,
       syncSettingsUpdateDot,
+      setServerCapabilities: (next) => {
+        serverCapabilities = next ? new Set(next) : new Set();
+      },
       setState: (patch) => {
         if ('pluginUpdateState' in patch) pluginUpdateState = patch.pluginUpdateState;
         if ('pluginUpdateAppliedVersion' in patch) pluginUpdateAppliedVersion = patch.pluginUpdateAppliedVersion;
         if ('backendVersionMismatch' in patch) backendVersionMismatch = patch.backendVersionMismatch;
         if ('settingsScreenOpen' in patch) settingsScreenOpen = patch.settingsScreenOpen;
+        if ('pluginUpdateChecking' in patch) pluginUpdateChecking = patch.pluginUpdateChecking;
+        if ('pluginUpdateApplying' in patch) pluginUpdateApplying = patch.pluginUpdateApplying;
+        if ('updateCardError' in patch) updateCardError = patch.updateCardError;
+        if ('activeModalCtx' in patch) activeModalCtx = patch.activeModalCtx;
       },
       getState: () => ({
         pluginUpdateState,
         pluginUpdateAutoState: { ...pluginUpdateAutoState },
+        pluginUpdateMutationSeq,
+        updateStatusNotice: { ...updateStatusNotice },
+        updateCardError,
+        activeModalCtx,
         backendVersionMismatch,
       }),
     };`,
@@ -676,10 +714,136 @@ test('REST bundleAsset extraction & 403/429 fallback checkStableReleaseViaWeb / 
   });
   assert.equal(prereleaseStableWeb.hasUpdate, false);
 
-  // 3. Dev REST 429 -> releases.atom fallback chooses highest SemVer, ignores CDATA-poisoned fake link
+  // R1 P1-4: Strict SemVer 2.0.0 leading-zero rejection & cli-v* non-plugin tag filtering (REST, Web 302, Atom)
+  for (const invalidVer of ['01.2.3', '1.02.3', '1.2.03', 'v01.0.0', '1.2.3-rc.01', '1.2.3-01', '1.2.3-rc..1', 'cli-v3.5.0']) {
+    assert.equal(parseSemver(invalidVer), null, `Must reject invalid SemVer: ${invalidVer}`);
+  }
+  assert.ok(parseSemver('3.3.0-rc.0'));
+  assert.ok(parseSemver('3.3.0-01a'));
+
+  const cliFilteredRest = await checkPluginUpdate({
+    channel: 'stable',
+    force: true,
+    pluginDir,
+    stateDir,
+    nowFn: () => now + 5000,
+    fetchFn: async () =>
+      makeMockResponse({
+        status: 200,
+        json: [
+          { tag_name: 'cli-v9.9.9', draft: false, prerelease: false, body: 'CLI', assets: [] },
+          {
+            tag_name: 'v3.2.0',
+            draft: false,
+            prerelease: false,
+            body: 'Plugin',
+            assets: [],
+          },
+        ],
+      }),
+  });
+  assert.equal(cliFilteredRest.targetVersion, '3.2.0');
+
+  for (const badWebLoc of [
+    'https://github.com/agy-plugins/APT/releases/tag/cli-v9.9.9',
+    'https://github.com/agy-plugins/APT/releases/tag/v03.2.0',
+    'https://github.com/agy-plugins/APT/releases/tag/v3.2.0/extra',
+  ]) {
+    const badWebRes = await checkStableReleaseViaWeb({
+      manifest: {
+        version: '3.1.0',
+        repoSlug: 'agy-plugins/APT',
+        releasesPageUrl: 'https://github.com/agy-plugins/APT/releases',
+      },
+      fetchFn: async () =>
+        makeMockResponse({
+          status: 302,
+          headers: { location: badWebLoc },
+        }),
+    });
+    assert.equal(badWebRes.hasUpdate, false, `Must ignore web fallback location ${badWebLoc}`);
+  }
+
+  // R1 P1-2: Sub-stage timeoutMs forwarded & >=50% budget remains for fallback; body read respects stage timeout
+  const recordedTimeouts = [];
+  const subBudgetRes = await checkPluginUpdate({
+    channel: 'stable',
+    force: true,
+    httpTimeoutMs: 1200,
+    pluginDir,
+    stateDir,
+    nowFn: () => now + 7000,
+    fetchFn: async (url, init) => {
+      recordedTimeouts.push({ url, timeoutMs: init?.timeoutMs });
+      if (url.startsWith('https://api.github.com/')) {
+        return makeMockResponse({ status: 403, body: '{}' });
+      }
+      if (url === 'https://github.com/agy-plugins/APT/releases/latest') {
+        return makeMockResponse({
+          status: 302,
+          headers: { location: 'https://github.com/agy-plugins/APT/releases/tag/v3.2.0' },
+        });
+      }
+      return makeMockResponse({ status: 404 });
+    },
+  });
+  assert.equal(subBudgetRes.ok, true);
+  assert.ok(recordedTimeouts.length >= 2);
+  assert.ok(recordedTimeouts[0].timeoutMs > 0 && recordedTimeouts[0].timeoutMs <= 1200);
+  assert.ok(recordedTimeouts[1].timeoutMs >= 200);
+
+  // Atom slow-body timeout aborted cleanly by checkDevReleaseViaAtom timer (keeps timer across body read)
+  const slowAtomRes = await checkDevReleaseViaAtom({
+    manifest: {
+      version: '3.1.0',
+      repoSlug: 'agy-plugins/APT',
+      releasesPageUrl: 'https://github.com/agy-plugins/APT/releases',
+    },
+    timeoutMs: 100,
+    fetchFn: async (_url, init) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      body: {
+        getReader() {
+          return {
+            read() {
+              return new Promise((_resolve, reject) => {
+                init.signal.addEventListener(
+                  'abort',
+                  () => {
+                    const err = new Error('Aborted during stream read');
+                    err.name = 'AbortError';
+                    reject(err);
+                  },
+                  { once: true },
+                );
+              });
+            },
+            cancel: async () => {},
+            releaseLock: () => {},
+          };
+        },
+      },
+    }),
+  });
+  assert.equal(slowAtomRes.ok, false);
+  assert.equal(slowAtomRes.errorCode, 'github_timeout');
+
+  // 3. Dev REST 429 -> releases.atom fallback chooses highest SemVer, ignores CDATA-poisoned fake link & cli-v*/leading-zero/extra-seg tags
   const atomSha = 'c'.repeat(64);
   const atomXml = `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/1/cli-v9.8.0</id>
+    <updated>2026-12-21T02:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/agy-plugins/APT/releases/tag/cli-v9.8.0"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v3.3.0-rc.09</id>
+    <updated>2026-12-21T01:30:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/agy-plugins/APT/releases/tag/v3.3.0-rc.09"/>
+  </entry>
   <entry>
     <id>tag:github.com,2008:Repository/1/v3.3.0-rc.2</id>
     <updated>2026-12-21T01:00:00Z</updated>
@@ -982,6 +1146,91 @@ test('autoPolicy 3-tier TTL (12h/1h/15m vs 10m manual), setPluginUpdateDismissed
   });
   assert.notEqual(gitCheck2.targetSha, gitCheck1.targetSha);
   assert.equal(gitCheck2.isDismissed, false);
+
+  // 5. R1 P1-7: Git same-version (`verCmp === 0`, `headSha !== dismissedTargetSha`) offline or unchecked MUST NOT wipe disk dismissal
+  const gitOfflineSandbox = setupGitUpdaterSandbox(join(workDir, 'git-offline-keep'), {
+    localVersion: '3.1.0',
+    remoteVersion: '3.1.0',
+  });
+  const gitOnlineFirst = await checkPluginUpdate({
+    channel: 'stable',
+    force: true,
+    pluginDir: gitOfflineSandbox.pluginDir,
+    stateDir,
+    fetchFn: async () => makeMockResponse({ status: 404 }),
+  });
+  assert.equal(gitOnlineFirst.hasUpdate, true);
+  await setPluginUpdateDismissed({
+    dismissed: true,
+    version: '3.1.0',
+    targetSha: gitOnlineFirst.targetSha,
+    channel: 'stable',
+    pluginDir: gitOfflineSandbox.pluginDir,
+    stateDir,
+  });
+  resetUpdateCache();
+  rmSync(join(stateDir, 'update-cache.json'), { force: true });
+  // Unchecked initial status without cache (checkedAt === '') preserves update-check.json entry
+  const uncheckedSt = await getPluginUpdateStatus({
+    channel: 'stable',
+    backgroundRefresh: false,
+    pluginDir: gitOfflineSandbox.pluginDir,
+    stateDir,
+  });
+  assert.equal(uncheckedSt.checkedAt, '');
+  const metaAfterUnchecked = JSON.parse(readFileSync(join(stateDir, 'update-check.json'), 'utf8'));
+  const gitOfflineKey = Object.keys(metaAfterUnchecked.entries).find(
+    (k) => k.endsWith('::stable') && metaAfterUnchecked.entries[k].dismissedTargetSha === gitOnlineFirst.targetSha,
+  );
+  assert.ok(gitOfflineKey, 'Unchecked initial status must keep same-version dismissedTargetSha');
+
+  // Offline check failure (`ok: false`) preserves same-version dismissedTargetSha; real checked up-to-date clears it
+  await checkPluginUpdate({
+    channel: 'stable',
+    force: true,
+    pluginDir: gitOfflineSandbox.pluginDir,
+    stateDir,
+    remoteName: 'missing-remote-offline',
+    fetchFn: async () => makeMockResponse({ status: 404 }),
+  });
+  const metaAfterOffline = JSON.parse(readFileSync(join(stateDir, 'update-check.json'), 'utf8'));
+  assert.equal(metaAfterOffline.entries[gitOfflineKey]?.dismissedVersion, '3.1.0');
+  assert.equal(metaAfterOffline.entries[gitOfflineKey]?.dismissedTargetSha, gitOnlineFirst.targetSha);
+
+  // Once fast-forwarded locally to dismissedTargetSha and checked ok: true, dismissal clears automatically
+  git(['merge', '--ff-only', gitOnlineFirst.targetSha], gitOfflineSandbox.pluginDir);
+  const afterCatchup = await checkPluginUpdate({
+    channel: 'stable',
+    force: true,
+    pluginDir: gitOfflineSandbox.pluginDir,
+    stateDir,
+    fetchFn: async () => makeMockResponse({ status: 404 }),
+  });
+  assert.equal(afterCatchup.ok, true);
+  assert.equal(afterCatchup.isDismissed, false);
+  const metaAfterCatchup = JSON.parse(readFileSync(join(stateDir, 'update-check.json'), 'utf8'));
+  assert.equal(metaAfterCatchup.entries[gitOfflineKey]?.dismissedVersion || '', '');
+
+  // readOnly: true never writes to update-check.json even when upgrade has caught up
+  createReleasePluginDir(pluginDir, { version: '3.3.0' });
+  await setPluginUpdateDismissed({
+    dismissed: true,
+    version: '3.4.0',
+    channel: 'stable',
+    pluginDir,
+    stateDir,
+  });
+  createReleasePluginDir(pluginDir, { version: '3.4.0' });
+  const beforeReadOnlyRaw = readFileSync(join(stateDir, 'update-check.json'), 'utf8');
+  const readOnlyRes = await getPluginUpdateStatus({
+    channel: 'stable',
+    backgroundRefresh: false,
+    readOnly: true,
+    pluginDir,
+    stateDir,
+  });
+  assert.equal(readOnlyRes.isDismissed, false);
+  assert.equal(readFileSync(join(stateDir, 'update-check.json'), 'utf8'), beforeReadOnlyRaw);
 });
 
 test('applyPluginUpdate enforces Fail-Closed 409 mcp_busy_inflight gate and returns previousCommitSha + rollbackHint', async (t) => {
@@ -1134,11 +1383,17 @@ test('Sidecar POST /api/update_dismiss, POST /api/update_apply 409 passthrough, 
   assert.equal(okDismissJson.ok, true);
   assert.equal(okDismissJson.dismissed, true);
 
-  // 4. Remote GET /api/update_status forces backgroundRefresh: false and autoPolicy: false (returns quickly without git fetch)
+  // 4. Remote GET /api/update_status forces backgroundRefresh: false, autoPolicy: false, readOnly: true (zero disk write & checking: false)
+  const checkFilePath = join(stateDir, 'update-check.json');
+  const beforeRemoteRaw = readFileSync(checkFilePath, 'utf8');
+  const beforeRemoteStat = statSync(checkFilePath);
   const statusGet = await fetch(`http://127.0.0.1:${port}/api/update_status?bg=1&autoPolicy=1`);
   assert.equal(statusGet.status, 200);
   const statusJson = await statusGet.json();
   assert.equal(statusJson.serverInfo.apiRevision, SERVER_API_REVISION);
+  assert.equal(statusJson.checking, false);
+  assert.equal(readFileSync(checkFilePath, 'utf8'), beforeRemoteRaw);
+  assert.equal(statSync(checkFilePath).mtimeMs, beforeRemoteStat.mtimeMs);
 
   // 5. POST /api/update_apply passes HTTP 409 JSON when active MCP PID is inflight
   const alivePid = process.pid;
@@ -1173,37 +1428,57 @@ test('Frontend M1 VM: 15s delay + 6h autoPolicy, hidden/focus catch-up, early ca
   });
   t.after(() => vmCtx.timers.cleanup());
 
-  // 1. Cold boot uses bg=0 and schedules 15s delay + self-chaining 6h timeout (0 extra intervals)
+  // 1. Cold boot uses bg=0 and schedules ONLY 15s delay first (6h starts only after first tick; 0 extra intervals)
   await vmCtx.api.loadPluginUpdateStatus({ bg: false });
   assert.equal(vmCtx.fetchCalls[0].url, '/api/update_status?bg=0');
   vmCtx.api.scheduleAutoPluginUpdateCheck();
   assert.equal(vmCtx.timers.hasDelayTimeout(15_000), true);
-  assert.equal(vmCtx.timers.hasDelayTimeout(6 * 60 * 60 * 1000), true);
+  assert.equal(vmCtx.timers.hasDelayTimeout(6 * 60 * 60 * 1000), false);
   assert.equal(vmCtx.timers.countIntervals(), 0);
 
   await vmCtx.timers.advanceBy(15_000);
   assert.equal(vmCtx.fetchCalls.length, 2);
   assert.equal(vmCtx.fetchCalls[1].url, '/api/update_status?bg=1&autoPolicy=1');
+  assert.equal(vmCtx.timers.hasDelayTimeout(6 * 60 * 60 * 1000), true);
 
-  // 2. Hidden/blurred skips 6h tick and marks pendingCheckOnFocus, then catches up on focus
+  // 2. Hidden/blurred skips 6h tick, still schedules next 6h timer, and marks pendingCheckOnFocus -> catches up on focus & re-anchors 6h phase
   vmCtx.setVisibility({ hidden: true, blurred: true });
   await vmCtx.timers.advanceBy(6 * 60 * 60 * 1000);
   assert.equal(vmCtx.fetchCalls.length, 2, '6h tick must skip network call while hidden');
   assert.equal(vmCtx.api.getState().pluginUpdateAutoState.pendingCheckOnFocus, true);
+  assert.equal(vmCtx.timers.hasDelayTimeout(6 * 60 * 60 * 1000), true);
 
+  // Advance 5 minutes while hidden, then focus -> immediate catch-up & phase re-aligned (NO firing at old 6h phase 5m earlier)
+  await vmCtx.timers.advanceBy(5 * 60 * 1000);
   vmCtx.setVisibility({ hidden: false, blurred: false });
   assert.equal(vmCtx.api.onHostFocusOrVisibleAutoUpdateCheck(), true);
-  await Promise.resolve();
+  await new Promise((resolveTick) => setImmediate(resolveTick));
   assert.equal(vmCtx.fetchCalls.length, 3);
   assert.equal(vmCtx.fetchCalls[2].url, '/api/update_status?bg=1&autoPolicy=1');
+  // 5h55m later -> old un-realigned timer would have fired, single phase-aligned timer must NOT fire yet!
+  await vmCtx.timers.advanceBy(6 * 60 * 60 * 1000 - 5 * 60 * 1000 - 1000);
+  assert.equal(vmCtx.fetchCalls.length, 3, 'Must NOT fire before full 6h from lastAttemptAtMs');
+  // Advance remaining 5m + 1s (full 6h from focus catch-up at 15s+6h+5m) -> triggers #4 at exact phase!
+  await vmCtx.timers.advanceBy(5 * 60 * 1000 + 1000);
+  await new Promise((resolveTick) => setImmediate(resolveTick));
+  assert.equal(vmCtx.fetchCalls.length, 4);
 
-  // 3. Opening Settings early (bg=true) cancels pending 15s delay timer
+  // 2b. Pre-start() Settings bg=true skips 15s delay and schedules 6h directly
+  const preStartCtx = createM1FrontendVm();
+  t.after(() => preStartCtx.timers.cleanup());
+  await preStartCtx.api.loadPluginUpdateStatus({ bg: true });
+  preStartCtx.api.scheduleAutoPluginUpdateCheck();
+  assert.equal(preStartCtx.timers.hasDelayTimeout(15_000), false);
+  assert.equal(preStartCtx.timers.hasDelayTimeout(6 * 60 * 60 * 1000), true);
+
+  // 3. Opening Settings early (bg=true) cancels pending 15s delay timer and continues 6h chain
   const earlyCtx = createM1FrontendVm();
   t.after(() => earlyCtx.timers.cleanup());
   earlyCtx.api.scheduleAutoPluginUpdateCheck();
   assert.equal(earlyCtx.timers.hasDelayTimeout(15_000), true);
   await earlyCtx.api.loadPluginUpdateStatus({ bg: true });
   assert.equal(earlyCtx.timers.hasDelayTimeout(15_000), false);
+  assert.equal(earlyCtx.timers.hasDelayTimeout(6 * 60 * 60 * 1000), true);
 
   // 4. Dismiss suppresses red dot & renders .update-badge.dismissed while preserving manual update button
   vmCtx.api.setState({
@@ -1235,7 +1510,7 @@ test('Frontend M1 VM: 15s delay + 6h autoPolicy, hidden/focus catch-up, early ca
   assert.equal(vmCtx.els.get('settings-update-dot').classList.contains('is-warn'), true);
   assert.equal(vmCtx.els.get('update-status-badge').className, 'update-badge warn');
 
-  // 5. togglePluginUpdateDismiss invokes POST /api/update_dismiss with allowGetFallback: false
+  // 5. togglePluginUpdateDismiss invokes POST /api/update_dismiss with allowGetFallback: false & aria-busy / res.action validation
   vmCtx.api.setState({ pluginUpdateAppliedVersion: '' });
   await vmCtx.api.togglePluginUpdateDismiss();
   assert.equal(vmCtx.postCalls.length, 1);
@@ -1243,6 +1518,128 @@ test('Frontend M1 VM: 15s delay + 6h autoPolicy, hidden/focus catch-up, early ca
   assert.equal(vmCtx.postCalls[0].getFallbackPath, null);
   assert.equal(vmCtx.postCalls[0].opts.allowGetFallback, false);
   assert.equal(vmCtx.postCalls[0].payload.dismissed, false);
+  assert.equal(vmCtx.els.get('btn-update-dismiss').getAttribute('aria-busy'), 'false');
+
+  // 5b. R1 P1-5 & P2-2: pluginUpdateMutationSeq drops stale GET; dismissInFlight locks busy/check/apply + aria-busy='true'; capability & res.action gate
+  let resolveSlowGet;
+  let resolveSlowDismiss;
+  let dismissResponsePayload = {
+    ok: true,
+    action: 'update_dismiss',
+    currentVersion: '3.1.0',
+    targetVersion: '3.2.0',
+    hasUpdate: true,
+    isDismissed: true,
+    isGitInstall: true,
+    canApplyUpdate: true,
+    checkedAt: '2026-12-21T02:00:00Z',
+  };
+  const raceCtx = createM1FrontendVm({
+    fetchResponder: () =>
+      new Promise((resolvePromise) => {
+        resolveSlowGet = resolvePromise;
+      }),
+    postResponder: () =>
+      new Promise((resolvePromise) => {
+        resolveSlowDismiss = resolvePromise;
+      }),
+  });
+  t.after(() => raceCtx.timers.cleanup());
+  raceCtx.api.setState({
+    settingsScreenOpen: true,
+    pluginUpdateState: {
+      ok: true,
+      currentVersion: '3.1.0',
+      targetVersion: '3.2.0',
+      hasUpdate: true,
+      isDismissed: false,
+      isGitInstall: true,
+      canApplyUpdate: true,
+      checkedAt: '2026-12-21T00:00:00Z',
+    },
+  });
+  const staleGetPromise = raceCtx.api.loadPluginUpdateStatus({ bg: true });
+  const dismissPromise = raceCtx.api.togglePluginUpdateDismiss();
+  // While dismissInFlight === true: channel/check/apply/dismiss disabled, aria-busy='true', manual check & apply modal blocked
+  assert.equal(raceCtx.api.getState().pluginUpdateAutoState.dismissInFlight, true);
+  assert.equal(raceCtx.els.get('btn-update-dismiss').getAttribute('aria-busy'), 'true');
+  assert.equal(raceCtx.els.get('btn-channel-stable').disabled, true);
+  assert.equal(raceCtx.els.get('btn-update-check').disabled, true);
+  assert.equal(raceCtx.els.get('btn-update-apply').disabled, true);
+  assert.equal(raceCtx.els.get('btn-update-dismiss').disabled, true);
+  await raceCtx.api.runManualUpdateCheck('dev');
+  raceCtx.api.openPluginUpdateModal();
+  assert.equal(raceCtx.postCalls.length, 1, 'runManualUpdateCheck must ignore while dismissInFlight');
+  assert.equal(raceCtx.api.getState().activeModalCtx, null, 'openPluginUpdateModal must ignore while dismissInFlight');
+
+  resolveSlowDismiss(dismissResponsePayload);
+  await dismissPromise;
+  assert.equal(raceCtx.api.getState().pluginUpdateAutoState.dismissInFlight, false);
+  assert.equal(raceCtx.els.get('btn-update-dismiss').getAttribute('aria-busy'), 'false');
+  assert.equal(raceCtx.api.getState().pluginUpdateState.isDismissed, true);
+
+  // Late GET settles AFTER mutation -> must be discarded without overwriting isDismissed: true!
+  resolveSlowGet({
+    data: {
+      ok: true,
+      currentVersion: '3.1.0',
+      targetVersion: '3.2.0',
+      hasUpdate: true,
+      isDismissed: false,
+      isGitInstall: true,
+      canApplyUpdate: true,
+      checkedAt: '2026-12-21T00:00:00Z',
+    },
+  });
+  await staleGetPromise;
+  assert.equal(raceCtx.api.getState().pluginUpdateState.isDismissed, true);
+
+  // Wrong res.action triggers error notice instead of success toast
+  const badActionCtx = createM1FrontendVm({
+    postResponder: async () => ({ ok: true, action: 'other_action' }),
+  });
+  t.after(() => badActionCtx.timers.cleanup());
+  badActionCtx.api.setState({
+    pluginUpdateState: {
+      ok: true,
+      currentVersion: '3.1.0',
+      targetVersion: '3.2.0',
+      hasUpdate: true,
+      isDismissed: false,
+      checkedAt: '2026-12-21T00:00:00Z',
+    },
+  });
+  await badActionCtx.api.togglePluginUpdateDismiss();
+  assert.ok(badActionCtx.api.getState().updateCardError.length > 0);
+  assert.equal(badActionCtx.api.getState().updateStatusNotice.text, '');
+  assert.equal(badActionCtx.els.get('update-err').hidden, false);
+
+  // Capability gating: hiding update_dismiss_and_fallback hides #btn-update-dismiss & blocks toggle
+  raceCtx.api.setServerCapabilities(['update_status']);
+  assert.equal(raceCtx.api.supportsUpdateDismissAndFallback(), false);
+  raceCtx.api.renderUpdateCard();
+  assert.equal(raceCtx.els.get('btn-update-dismiss').hidden, true);
+  await raceCtx.api.togglePluginUpdateDismiss();
+  assert.equal(raceCtx.postCalls.length, 1);
+
+  // Stub DOM alignment check: real IDs desc-update-channel / update-nongit-hint / update-err populated
+  vmCtx.api.setState({
+    settingsScreenOpen: true,
+    pluginUpdateState: {
+      ok: false,
+      error: 'Test card err',
+      currentVersion: '3.1.0',
+      targetVersion: '3.2.0',
+      channel: 'dev',
+      hasUpdate: false,
+      isGitInstall: false,
+      checkedAt: '2026-12-21T00:00:00Z',
+    },
+  });
+  vmCtx.api.renderUpdateCard();
+  assert.match(vmCtx.els.get('desc-update-channel').textContent, /\S/);
+  assert.equal(vmCtx.els.get('update-nongit-hint').hidden, false);
+  assert.equal(vmCtx.els.get('update-err').textContent, 'Test card err');
 
   // 6. 409 mcp_busy_inflight trilingual error formatting
   const busyPayload = {

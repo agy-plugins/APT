@@ -3706,6 +3706,7 @@ async function handleUpdateStatus(data = {}, { method = 'POST' } = {}) {
       channel: data.channel || '',
       backgroundRefresh: readOnlyRemoteGet ? false : parseBool(data.bg, true),
       autoPolicy: readOnlyRemoteGet ? false : parseBool(data.autoPolicy, false),
+      readOnly: readOnlyRemoteGet,
       pluginDir: PLUGIN_ROOT,
     });
     return { ...status, locale: resolveAppLocale(), serverInfo: buildServerInfo({ force: true }) };

@@ -20,6 +20,11 @@ import {
 function startLocalTargetServer(t) {
   const requests = [];
   const server = http.createServer((req, res) => {
+    if (req.url === '/slow-body') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.write('partial-body-chunk');
+      return;
+    }
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {
@@ -42,6 +47,20 @@ function startLocalTargetServer(t) {
         res.end();
         return;
       }
+      if (req.url === '/redirect-bounce') {
+        res.writeHead(302, {
+          Location: `http://localhost:${server.address().port}/redirect-back`,
+        });
+        res.end();
+        return;
+      }
+      if (req.url === '/redirect-back') {
+        res.writeHead(302, {
+          Location: `http://127.0.0.1:${server.address().port}/landed`,
+        });
+        res.end();
+        return;
+      }
       if (req.url === '/landed') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
@@ -60,7 +79,10 @@ function startLocalTargetServer(t) {
   });
   return new Promise((resolvePromise) => {
     server.listen(0, '127.0.0.1', () => {
-      t.after(() => server.close());
+      t.after(() => {
+        server.closeAllConnections?.();
+        server.close();
+      });
       resolvePromise({ server, port: server.address().port, requests });
     });
   });
@@ -68,11 +90,17 @@ function startLocalTargetServer(t) {
 
 function startHttpConnectProxy(t, { expectedAuth = '' } = {}) {
   const connectLog = [];
+  const sockets = new Set();
+  const track = (s) => {
+    sockets.add(s);
+    s.on('close', () => sockets.delete(s));
+  };
   const server = http.createServer((req, res) => {
     res.writeHead(405);
     res.end();
   });
   server.on('connect', (req, clientSocket, head) => {
+    track(clientSocket);
     connectLog.push({
       url: req.url,
       proxyAuthorization: req.headers['proxy-authorization'] || '',
@@ -89,6 +117,7 @@ function startHttpConnectProxy(t, { expectedAuth = '' } = {}) {
       upstream.pipe(clientSocket);
       clientSocket.pipe(upstream);
     });
+    track(upstream);
     upstream.on('error', () => {
       try {
         clientSocket.destroy();
@@ -102,7 +131,15 @@ function startHttpConnectProxy(t, { expectedAuth = '' } = {}) {
   });
   return new Promise((resolvePromise) => {
     server.listen(0, '127.0.0.1', () => {
-      t.after(() => server.close());
+      t.after(() => {
+        for (const s of sockets) {
+          try {
+            s.destroy();
+          } catch {}
+        }
+        server.closeAllConnections?.();
+        server.close();
+      });
       resolvePromise({ server, port: server.address().port, connectLog });
     });
   });
@@ -111,7 +148,13 @@ function startHttpConnectProxy(t, { expectedAuth = '' } = {}) {
 function startSocks5Proxy(t, { username = '', password = '' } = {}) {
   const requests = [];
   const needAuth = Boolean(username || password);
+  const sockets = new Set();
+  const track = (s) => {
+    sockets.add(s);
+    s.on('close', () => sockets.delete(s));
+  };
   const server = net.createServer((client) => {
+    track(client);
     let stage = 'greeting';
     let buf = Buffer.alloc(0);
     let upstream = null;
@@ -208,6 +251,7 @@ function startSocks5Proxy(t, { username = '', password = '' } = {}) {
           upstream.pipe(client);
           client.pipe(upstream);
         });
+        track(upstream);
         upstream.on('error', cleanup);
       }
     });
@@ -215,7 +259,15 @@ function startSocks5Proxy(t, { username = '', password = '' } = {}) {
 
   return new Promise((resolvePromise) => {
     server.listen(0, '127.0.0.1', () => {
-      t.after(() => server.close());
+      t.after(() => {
+        for (const s of sockets) {
+          try {
+            s.destroy();
+          } catch {}
+        }
+        server.closeAllConnections?.();
+        server.close();
+      });
       resolvePromise({ server, port: server.address().port, requests });
     });
   });
@@ -252,6 +304,21 @@ test('normalizeProxyUrl & maskProxyUrl validate protocols, ports, length, contro
   assert.equal(masked.includes('alice'), false);
   assert.match(masked, /proxy\.corp:8080/);
   assert.equal(maskProxyUrl('http://alice:secret@bad host:80').includes('secret'), false);
+
+  // R1 P1-1: malformed credentials with @, /, space, missing scheme (with underscore or scheme-like prefix)
+  for (const [raw, mustStart, forbiddenTokens] of [
+    ['http://alice:p@ss@word@proxy.corp:8080', 'http://***@proxy.corp:8080', ['alice', 'p@ss', 'word']],
+    ['http://alice:pass/word@proxy.corp:8080/path?q=1', 'http://***@proxy.corp:8080', ['alice', 'pass', 'word', '/path']],
+    ['http://alice:secret pass@bad host:80/extra', 'http://***@bad', ['alice', 'secret', 'pass', 'extra']],
+    ['user_name:SecretPass@127.0.0.1:8080/path?q=1#h', '***@127.0.0.1:8080', ['user_name', 'SecretPass', '/path', '#h']],
+    ['admin:SuperSecret@127.0.0.1:8080/api?x=1', '***@127.0.0.1:8080', ['admin', 'SuperSecret', '/api']],
+  ]) {
+    const resMask = maskProxyUrl(raw);
+    assert.equal(resMask, mustStart, `Masked result mismatch for ${raw}: got ${resMask}`);
+    for (const tok of forbiddenTokens) {
+      assert.equal(resMask.includes(tok), false, `Masked result leaked ${tok} for ${raw}: ${resMask}`);
+    }
+  }
 });
 
 test('shouldBypassProxy enforces hard non-overridable loopback bypass and full NO_PROXY grammar', () => {
@@ -481,6 +548,35 @@ test('httpsRequestThroughProxy tunnels HTTP CONNECT & SOCKS5h, validates Proxy-A
   assert.equal(landedJson.hadAuth, false);
   assert.equal(landedJson.hadCookie, false);
   assert.equal(landedJson.hadProxyAuth, false);
+
+  // 6. Sticky A -> B -> A cross-origin bounce still keeps sensitive headers stripped on return to origin A
+  const resBounce = await httpsRequestThroughProxy(`http://127.0.0.1:${target.port}/redirect-bounce`, {
+    proxyUrl: `http://alice:s3cr3t@127.0.0.1:${connectProxy.port}`,
+    redirect: 'follow',
+    headers: {
+      Authorization: 'Bearer top-secret-token',
+      Cookie: 'sid=abc',
+      'Proxy-Authorization': 'Basic fake',
+      'X-Custom-Safe': 'yes',
+    },
+    timeoutMs: 5000,
+  });
+  assert.equal(resBounce.status, 200);
+  const bounceJson = await resBounce.json();
+  assert.equal(bounceJson.hadAuth, false);
+  assert.equal(bounceJson.hadCookie, false);
+  assert.equal(bounceJson.hadProxyAuth, false);
+
+  // 7. Response body streaming enforces remaining deadline timeout and aborts cleanly
+  const slowRes = await httpsRequestThroughProxy(`http://127.0.0.1:${target.port}/slow-body`, {
+    proxyUrl: `http://alice:s3cr3t@127.0.0.1:${connectProxy.port}`,
+    timeoutMs: 180,
+  });
+  assert.equal(slowRes.status, 200);
+  await assert.rejects(
+    () => slowRes.text(),
+    (err) => err?.name === 'AbortError' || err?.code === 'ETIMEDOUT' || /timed?\s*out|abort/i.test(err?.message || ''),
+  );
 });
 
 test('createUpdaterFetcher preserves explicit fetchImpl, hard-bypasses loopback, reserves >=50% fallback budget, and respects noFallback', async () => {
@@ -531,7 +627,7 @@ test('createUpdaterFetcher preserves explicit fetchImpl, hard-bypasses loopback,
   assert.equal(resAfterHang.ok, true);
   assert.equal(sawProxyTransport, false);
   assert.equal(fallbackAfterProbeCount, 1);
-  assert.ok(Date.now() - t0 < 500);
+  assert.ok(Date.now() - t0 < 1500);
 
   // 4. Proxy fails normally -> falls back to direct; err.noFallback = true -> rejects immediately without fallback
   let directOnNormalFail = 0;

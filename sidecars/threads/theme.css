@@ -11290,6 +11290,7 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 }
 
 .update-card-hdr {
+  flex-wrap: wrap;
   margin-bottom: 10px;
 }
 
@@ -11329,9 +11330,9 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   border-color: transparent;
 }
 .update-badge.dismissed {
-  background: var(--pt-surface-1);
+  background: color-mix(in srgb, var(--pt-fg) 5.5%, transparent);
   color: var(--pt-dim);
-  border-color: var(--pt-line);
+  border-color: transparent;
 }
 
 .update-channel-row {

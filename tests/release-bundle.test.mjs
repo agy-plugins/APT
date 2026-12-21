@@ -4,6 +4,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   unlinkSync,
@@ -264,6 +265,18 @@ test('buildReleaseBundle, decodeReleaseBundle, writeReleaseBundle & verifyWritte
   assert.equal(zipBuf.subarray(0, 4).toString('binary'), 'PK\x03\x04');
   assert.ok(zipBuf.includes(Buffer.from('PK\x05\x06')));
 
+  // R1 P1-3: Default decodeReleaseBundle requires valid 64-hex expectedSha256; allowUnverifiedSha256 overrides
+  assert.throws(
+    () => decodeReleaseBundle(gzBuf),
+    (err) => err?.code === 'BUNDLE_SHA256_REQUIRED',
+  );
+  assert.throws(
+    () => decodeReleaseBundle(gzBuf, { expectedSha256: '   ' }),
+    (err) => err?.code === 'BUNDLE_SHA256_REQUIRED',
+  );
+  const unverifiedDecoded = decodeReleaseBundle(gzBuf, { allowUnverifiedSha256: true });
+  assert.equal(unverifiedDecoded.entries.length, built.fileCount);
+
   // Stage 2 decode + SHA-256 + version + all drift files check
   const decoded = decodeReleaseBundle(gzBuf, {
     expectedSha256: shaFromFile,
@@ -304,6 +317,44 @@ test('buildReleaseBundle, decodeReleaseBundle, writeReleaseBundle & verifyWritte
       }),
     (err) => err?.code === 'BUNDLE_SIZE_MISMATCH',
   );
+
+  // R1 P1-3: malformed/whitespace/non-canonical Base64, missing/invalid size, mismatched top-level totalFiles/totalBytes
+  for (const badB64 of ['ABCD ', 'AB=C', '===', `${Buffer.from('LICENSE').toString('base64')}==`, 'TElDRU5TRF==']) {
+    const mutated = JSON.parse(gunzipSync(gzBuf).toString('utf8'));
+    mutated.files.find((f) => f.path === 'LICENSE').contentBase64 = badB64;
+    const gzMut = gzipSync(Buffer.from(JSON.stringify(mutated), 'utf8'));
+    assert.throws(
+      () => decodeReleaseBundle(gzMut, { expectedSha256: sha256Hex(gzMut) }),
+      (err) => err?.code === 'INVALID_BUNDLE_ENTRY',
+    );
+  }
+  for (const badSize of [undefined, -1, 1.5, '123']) {
+    const mutated = JSON.parse(gunzipSync(gzBuf).toString('utf8'));
+    mutated.files.find((f) => f.path === 'LICENSE').size = badSize;
+    const gzMut = gzipSync(Buffer.from(JSON.stringify(mutated), 'utf8'));
+    assert.throws(
+      () => decodeReleaseBundle(gzMut, { expectedSha256: sha256Hex(gzMut) }),
+      (err) => err?.code === 'INVALID_BUNDLE_ENTRY',
+    );
+  }
+  {
+    const mutated = JSON.parse(gunzipSync(gzBuf).toString('utf8'));
+    mutated.totalFiles += 1;
+    const gzMut = gzipSync(Buffer.from(JSON.stringify(mutated), 'utf8'));
+    assert.throws(
+      () => decodeReleaseBundle(gzMut, { expectedSha256: sha256Hex(gzMut) }),
+      (err) => err?.code === 'INVALID_BUNDLE_MANIFEST',
+    );
+  }
+  {
+    const mutated = JSON.parse(gunzipSync(gzBuf).toString('utf8'));
+    mutated.totalBytes += 10;
+    const gzMut = gzipSync(Buffer.from(JSON.stringify(mutated), 'utf8'));
+    assert.throws(
+      () => decodeReleaseBundle(gzMut, { expectedSha256: sha256Hex(gzMut) }),
+      (err) => err?.code === 'BUNDLE_SIZE_MISMATCH',
+    );
+  }
 
   // Decompression bomb > 48MB limit test
   const bombPayload = Buffer.alloc(49 * 1024 * 1024, 0x41);
@@ -375,7 +426,7 @@ test('buildReleaseBundle rejects symlinks and enforces file count / byte caps, a
     (err) => err?.code === 'BUNDLE_SYMLINK_FORBIDDEN',
   );
 
-  // 4. Target symlink defense in writeReleaseBundle
+  // 4. Target symlink defense in writeReleaseBundle & verifyWrittenBundle (intermediate parent dir symlink/junction)
   const safeBuild = buildReleaseBundle({ rootDir: REPO_ROOT });
   const decoded = decodeReleaseBundle(safeBuild.gzBuffer, { expectedSha256: safeBuild.bundleSha256 });
   const symTarget = join(workDir, 'target-with-symlink');
@@ -383,6 +434,42 @@ test('buildReleaseBundle rejects symlinks and enforces file count / byte caps, a
   symlinkSync(outsideDir, join(symTarget, 'lib'), process.platform === 'win32' ? 'junction' : 'dir');
   assert.throws(
     () => writeReleaseBundle(decoded, symTarget),
+    (err) => err?.code === 'BUNDLE_SYMLINK_FORBIDDEN',
+  );
+  // Also write cleanly first, then swap an exactFile's intermediate parent (`rules`) with a junction -> verifyWrittenBundle rejects!
+  const verifyTarget = join(workDir, 'verify-sym-parent');
+  writeReleaseBundle(decoded, verifyTarget);
+  const rulesEscapeDir = join(workDir, 'rules-escape');
+  mkdirSync(rulesEscapeDir, { recursive: true });
+  writeFileSync(join(rulesEscapeDir, 'AGENTS.md'), readFileSync(join(verifyTarget, 'rules', 'AGENTS.md')));
+  rmSync(join(verifyTarget, 'rules'), { recursive: true, force: true });
+  symlinkSync(rulesEscapeDir, join(verifyTarget, 'rules'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(
+    () => verifyWrittenBundle(decoded, verifyTarget),
+    (err) => err?.code === 'BUNDLE_SYMLINK_FORBIDDEN',
+  );
+
+  // Also test collectWhitelistFiles rejects intermediate parent dir symlink in exactFiles (`rules`) & rootFiles (`scripts`)
+  const exactSymFixture = join(workDir, 'exact-sym-fixture');
+  writeMinimalPluginFixture(exactSymFixture, { version: '3.1.0' });
+  rmSync(join(exactSymFixture, 'rules'), { recursive: true, force: true });
+  symlinkSync(rulesEscapeDir, join(exactSymFixture, 'rules'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(
+    () => collectWhitelistFiles(exactSymFixture),
+    (err) => err?.code === 'BUNDLE_SYMLINK_FORBIDDEN',
+  );
+
+  const scriptEscapeDir = join(workDir, 'scripts-escape');
+  mkdirSync(scriptEscapeDir, { recursive: true });
+  writeFileSync(join(scriptEscapeDir, 'hook-handler.mjs'), '// escape\n', 'utf8');
+  writeFileSync(join(scriptEscapeDir, 'run-hook.cmd'), '@echo off\n', 'utf8');
+  writeFileSync(join(scriptEscapeDir, 'run-hook.sh'), '#!/bin/sh\n', 'utf8');
+  const scriptSymFixture = join(workDir, 'script-sym-fixture');
+  writeMinimalPluginFixture(scriptSymFixture, { version: '3.1.0' });
+  rmSync(join(scriptSymFixture, 'scripts'), { recursive: true, force: true });
+  symlinkSync(scriptEscapeDir, join(scriptSymFixture, 'scripts'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(
+    () => collectWhitelistFiles(scriptSymFixture),
     (err) => err?.code === 'BUNDLE_SYMLINK_FORBIDDEN',
   );
 

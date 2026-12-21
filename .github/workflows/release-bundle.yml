@@ -48,8 +48,8 @@ jobs:
             if (panelPkg.version !== plugin.version) throw new Error('Sidecar package.json version mismatch');
             if (mcpVer !== plugin.version) throw new Error('mcp/server.mjs SERVER_INFO.version mismatch');
             const tag = String(process.env.RELEASE_TAG || '').trim();
-            if (tag && tag.replace(/^v/i, '') !== plugin.version) {
-              throw new Error('Release tag ' + tag + ' does not match plugin.json version ' + plugin.version);
+            if (!tag || tag !== 'v' + plugin.version) {
+              throw new Error('Release tag ' + JSON.stringify(tag) + ' must strictly equal v' + plugin.version);
             }
           "
 
@@ -81,4 +81,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
         run: |
-          gh release upload "$RELEASE_TAG" dist/apt-v*.bundle.gz dist/apt-v*.bundle.gz.sha256 --clobber
+          VER=$(node -e "console.log(JSON.parse(require('node:fs').readFileSync('plugin.json','utf8')).version)")
+          gh release upload "$RELEASE_TAG" -- "dist/apt-v${VER}.bundle.gz" "dist/apt-v${VER}.bundle.gz.sha256" --clobber
