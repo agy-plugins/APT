@@ -31,6 +31,7 @@ import {
   checkPluginUpdate,
   getPluginUpdateStatus,
   hotReloadAptMcp,
+  setPluginUpdateDismissed,
 } from '../../lib/updater.mjs';
 import { createDriftMonitor, evaluatePluginDriftState } from '../../lib/version-drift.mjs';
 import {
@@ -132,7 +133,7 @@ function resolvePluginRoot() {
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
-const SERVER_API_REVISION = 45;
+const SERVER_API_REVISION = 46;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -189,6 +190,7 @@ const SERVER_CAPABILITIES = [
   'remote_access_tailscale_serve',
   'remote_access_streaming_and_attachments',
   'remote_access_client_diagnostics',
+  'update_dismiss_and_fallback',
 ];
 
 export { SERVER_API_REVISION, SERVER_CAPABILITIES };
@@ -251,6 +253,7 @@ const EXPLICIT_API_ROUTE_META = Object.freeze({
   'GET /api/task_todos': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/task_todos_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/hot_reload': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/update_dismiss': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /_sidecar/get-conversation-metadata': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'GET /api/remote_access_status': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/remote_access_save': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
@@ -3678,6 +3681,22 @@ async function handleWatchdogSnooze(data = {}) {
 }
 registerDualApi('/api/watchdog_snooze', handleWatchdogSnooze, { sideEffect: 'write' });
 
+function buildJsonStatusResponse(payload, statusCode = 500) {
+  const status =
+    Number.isInteger(Number(statusCode)) && Number(statusCode) >= 400 && Number(statusCode) < 600
+      ? Number(statusCode)
+      : 500;
+  return new Response(JSON.stringify(payload), {
+    status,
+    contentType: 'application/json; charset=utf-8',
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
 async function handleUpdateStatus(data = {}, { method = 'POST' } = {}) {
   try {
     const readOnlyRemoteGet =
@@ -3686,6 +3705,7 @@ async function handleUpdateStatus(data = {}, { method = 'POST' } = {}) {
     const status = await getPluginUpdateStatus({
       channel: data.channel || '',
       backgroundRefresh: readOnlyRemoteGet ? false : parseBool(data.bg, true),
+      autoPolicy: readOnlyRemoteGet ? false : parseBool(data.autoPolicy, false),
       pluginDir: PLUGIN_ROOT,
     });
     return { ...status, locale: resolveAppLocale(), serverInfo: buildServerInfo({ force: true }) };
@@ -3720,6 +3740,42 @@ async function handleUpdateCheck(data = {}) {
 }
 registerDualApi('/api/update_check', handleUpdateCheck, { sideEffect: 'write' });
 
+async function handleUpdateDismiss(data = {}) {
+  try {
+    const res = await setPluginUpdateDismissed({
+      dismissed: parseBool(data.dismissed, true),
+      version: typeof data.version === 'string' ? data.version : '',
+      targetSha: typeof data.targetSha === 'string' ? data.targetSha : '',
+      channel: typeof data.channel === 'string' ? data.channel : '',
+      pluginDir: PLUGIN_ROOT,
+    });
+    const payload = {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo({ force: true }),
+    };
+    const statusCode = Number(res?.statusCode);
+    if (Number.isInteger(statusCode) && statusCode >= 400 && statusCode < 600) {
+      return buildJsonStatusResponse(payload, statusCode);
+    }
+    return payload;
+  } catch (err) {
+    const statusCode = inferTaskErrorStatusCode(err);
+    return buildJsonStatusResponse(
+      {
+        ok: false,
+        statusCode,
+        errorCode: String(err?.errorCode || err?.code || 'update_dismiss_failed'),
+        error: err?.message || 'Failed to update dismiss preference.',
+        locale: resolveAppLocale(),
+        serverInfo: buildServerInfo({ force: true }),
+      },
+      statusCode,
+    );
+  }
+}
+app.api('/api/update_dismiss', handleUpdateDismiss, 'POST');
+
 async function handleUpdateApply(data = {}) {
   try {
     const res = await applyPluginUpdate({
@@ -3741,18 +3797,29 @@ async function handleUpdateApply(data = {}) {
         codeChanged: Boolean(res.currentSha && res.previousSha && res.currentSha !== res.previousSha),
       };
     }
-    return {
+    const payload = {
       ...res,
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo({ force: true }),
     };
+    const statusCode = Number(res?.statusCode);
+    if (Number.isInteger(statusCode) && statusCode >= 400 && statusCode < 600) {
+      return buildJsonStatusResponse(payload, statusCode);
+    }
+    return payload;
   } catch (err) {
-    return {
-      ok: false,
-      error: err.message,
-      locale: resolveAppLocale(),
-      serverInfo: buildServerInfo({ force: true }),
-    };
+    const statusCode = inferTaskErrorStatusCode(err);
+    return buildJsonStatusResponse(
+      {
+        ok: false,
+        statusCode,
+        errorCode: String(err?.errorCode || err?.code || 'update_apply_failed'),
+        error: err?.message || 'Plugin update failed.',
+        locale: resolveAppLocale(),
+        serverInfo: buildServerInfo({ force: true }),
+      },
+      statusCode,
+    );
   }
 }
 registerDualApi('/api/update_apply', handleUpdateApply, { sideEffect: 'write' });

@@ -1,0 +1,84 @@
+name: Build & Upload APT Release Bundle
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing GitHub Release tag to attach bundle assets to (e.g. v3.1.0)'
+        required: true
+        type: string
+
+jobs:
+  release-bundle:
+    name: Build, verify, and upload .bundle.gz + .sha256
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Syntax check core modules & validate APT three-way manifest versions
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+        run: |
+          node -v
+          for f in lib/net-proxy.mjs lib/release-bundle.mjs lib/updater.mjs lib/version-drift.mjs scripts/build-release-bundle.mjs mcp/server.mjs sidecars/threads/main.mjs; do
+            node --check "$f"
+          done
+          node -e "
+            const fs = require('node:fs');
+            const plugin = JSON.parse(fs.readFileSync('plugin.json', 'utf8'));
+            const panelPkg = JSON.parse(fs.readFileSync('sidecars/threads/package.json', 'utf8'));
+            const mcpSrc = fs.readFileSync('mcp/server.mjs', 'utf8');
+            const mcpVer = mcpSrc.match(/const\s+SERVER_INFO\s*=\s*\{[\s\S]*?\bversion\s*:\s*['\"]([^'\"]+)['\"]/)?.[1];
+            if (plugin.name !== 'apt') throw new Error('plugin.json name must be apt');
+            if (panelPkg.name !== 'apt-panel' || panelPkg.type !== 'module') throw new Error('Invalid sidecar package.json');
+            if (panelPkg.version !== plugin.version) throw new Error('Sidecar package.json version mismatch');
+            if (mcpVer !== plugin.version) throw new Error('mcp/server.mjs SERVER_INFO.version mismatch');
+            const tag = String(process.env.RELEASE_TAG || '').trim();
+            if (tag && tag.replace(/^v/i, '') !== plugin.version) {
+              throw new Error('Release tag ' + tag + ' does not match plugin.json version ' + plugin.version);
+            }
+          "
+
+      - name: Run core isolated updater & bundler tests
+        env:
+          APT_FORBID_DEFAULT_HOST_STATE_DIR: '1'
+          ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:1'
+        run: |
+          node --test tests/net-proxy.test.mjs tests/release-bundle.test.mjs tests/updater-m1-fallback-dismiss.test.mjs tests/plugin-updater.test.mjs tests/updater-release-notes.test.mjs
+
+      - name: Build & self-verify release bundle
+        run: |
+          node scripts/build-release-bundle.mjs dist
+          ls -lh dist/
+          node -e "
+            import('./lib/release-bundle.mjs').then(({ decodeReleaseBundle }) => {
+              const fs = require('node:fs');
+              const plugin = JSON.parse(fs.readFileSync('plugin.json', 'utf8'));
+              const bundleName = 'apt-v' + plugin.version + '.bundle.gz';
+              const gz = fs.readFileSync('dist/' + bundleName);
+              const chk = fs.readFileSync('dist/' + bundleName + '.sha256', 'utf8').trim().split(/\s+/)[0];
+              const decoded = decodeReleaseBundle(gz, { expectedSha256: chk, expectedVersion: plugin.version, requireAllDriftFiles: true });
+              console.log('Self-verified decoded files:', decoded.fileCount, 'version:', decoded.version);
+            });
+          "
+
+      - name: Upload bundle assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+        run: |
+          gh release upload "$RELEASE_TAG" dist/apt-v*.bundle.gz dist/apt-v*.bundle.gz.sha256 --clobber

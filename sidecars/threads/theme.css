@@ -11328,6 +11328,11 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   color: var(--pt-danger);
   border-color: transparent;
 }
+.update-badge.dismissed {
+  background: var(--pt-surface-1);
+  color: var(--pt-dim);
+  border-color: var(--pt-line);
+}
 
 .update-channel-row {
   display: flex;

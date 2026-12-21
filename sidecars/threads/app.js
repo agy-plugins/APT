@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 45;
+  const EXPECTED_SERVER_API_REVISION = 46;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -621,6 +621,19 @@
       updateToastApplied: 'Updated — toggle plugin or reload window',
       updateToastCheckErr: 'Update check failed',
       updateToastApplyErr: 'Plugin update failed',
+      updateBadgeDismissed: 'Dismissed',
+      updateBadgeRateLimited: 'Rate limited',
+      updateDismissBtn: 'Dismiss this version',
+      updateUndismissBtn: 'Resume reminders',
+      updateDismissingBtn: 'Saving…',
+      updateToastDismissed: (ver) =>
+        ver ? `Reminder muted for v${ver}` : 'Update reminder muted',
+      updateToastUndismissed: 'Update reminders resumed',
+      updateToastDismissErr: 'Failed to update reminder preference',
+      updateRateLimitedFallbackHint: 'GitHub API rate limit reached; verified via fallback channel.',
+      updateRateLimitedErr: 'GitHub API rate limit reached; retrying automatically in 1 hour.',
+      updateMcpBusyErr: (count, tools) =>
+        `MCP coordinator has ${count || 1} active tool call(s)${tools ? ` (${tools})` : ''}; please wait and retry.`,
       hotReloadMcpBtn: 'Hot Reload MCP',
       hotReloadMcpBusyBtn: 'Reloading MCP…',
       hotReloadMcpTip:
@@ -3362,6 +3375,18 @@
       updateToastApplied: '已更新至新版本，请重载插件或窗口生效',
       updateToastCheckErr: '检查更新失败',
       updateToastApplyErr: '插件更新失败',
+      updateBadgeDismissed: '已忽略此版本',
+      updateBadgeRateLimited: '接口限流降级',
+      updateDismissBtn: '忽略此版本',
+      updateUndismissBtn: '恢复提醒',
+      updateDismissingBtn: '保存中…',
+      updateToastDismissed: (ver) => (ver ? `已忽略 v${ver} 更新提醒` : '已忽略此版本更新提醒'),
+      updateToastUndismissed: '已恢复新版本提醒',
+      updateToastDismissErr: '更新提醒偏好失败',
+      updateRateLimitedFallbackHint: 'GitHub API 已达匿名限流配额，已自动降级通过备用源完成检测。',
+      updateRateLimitedErr: 'GitHub 接口当前限流，已暂停 1 小时后重试；可稍后再试或配置网络代理。',
+      updateMcpBusyErr: (count, tools) =>
+        `MCP 总控仍有 ${count || 1} 个工具调用进行中${tools ? `（${tools}）` : ''}，请稍候完成后再更新。`,
       hotReloadMcpBtn: '一键热重载 MCP',
       hotReloadMcpBusyBtn: '热重载 MCP 中…',
       hotReloadMcpTip: '调用 Antigravity RefreshMcpServers 仅热重启 APT MCP 协调器，无需重载整个窗口',
@@ -6044,6 +6069,18 @@
       updateToastApplied: '已更新至新版本，請重新載入外掛或視窗生效',
       updateToastCheckErr: '檢查更新失敗',
       updateToastApplyErr: '外掛更新失敗',
+      updateBadgeDismissed: '已忽略此版本',
+      updateBadgeRateLimited: '介面限流降級',
+      updateDismissBtn: '忽略此版本',
+      updateUndismissBtn: '恢復提醒',
+      updateDismissingBtn: '儲存中…',
+      updateToastDismissed: (ver) => (ver ? `已忽略 v${ver} 更新提醒` : '已忽略此版本更新提醒'),
+      updateToastUndismissed: '已恢復新版本提醒',
+      updateToastDismissErr: '更新提醒偏好失敗',
+      updateRateLimitedFallbackHint: 'GitHub API 已達匿名限流配額，已自動降級透過備援來源完成偵測。',
+      updateRateLimitedErr: 'GitHub 介面目前限流，已暫停 1 小時後重試；可稍後再試或設定網路代理。',
+      updateMcpBusyErr: (count, tools) =>
+        `MCP 總控仍有 ${count || 1} 個工具呼叫進行中${tools ? `（${tools}）` : ''}，請稍候完成後再更新。`,
       hotReloadMcpBtn: '一鍵熱重載 MCP',
       hotReloadMcpBusyBtn: '熱重載 MCP 中…',
       hotReloadMcpTip: '呼叫 Antigravity RefreshMcpServers 僅熱重啟 APT MCP 協調器，無需重新載入整個視窗',
@@ -55548,7 +55585,9 @@
         (typeof dossierAutoDirtyByUser !== 'undefined' && dossierAutoDirtyByUser),
     );
     const hasUpdate = Boolean(
-      typeof pluginUpdateState !== 'undefined' && pluginUpdateState?.hasUpdate,
+      typeof pluginUpdateState !== 'undefined' &&
+        pluginUpdateState?.hasUpdate &&
+        !pluginUpdateState?.isDismissed,
     );
     const mismatch =
       typeof backendVersionMismatch !== 'undefined' ? backendVersionMismatch : null;
@@ -75676,7 +75715,10 @@
         pluginUpdateApplying = false;
         if (!res?.ok) {
           ctx.busy = false;
-          const errMsg = res?.error || L().updateToastApplyErr;
+          const errMsg =
+            typeof formatPluginUpdateApplyError === 'function'
+              ? formatPluginUpdateApplyError(res, L().updateToastApplyErr)
+              : res?.error || L().updateToastApplyErr;
           elModalErr.hidden = false;
           elModalErr.textContent = errMsg;
           elModalConfirm.disabled = false;
@@ -76175,6 +76217,7 @@
       const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
       const modalStillActive =
         activeModalCtx === ctx && (ctx.mode === 'plugin_update' || reqEpoch === curEpoch);
+      let pluginUpdateModalErrMsg = '';
       if (ctx.mode === 'rebind_coordinator' && modalStillActive) {
         if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
           markStaleBackendMismatch(err.code || 'route_not_found');
@@ -76186,7 +76229,11 @@
         if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
           markStaleBackendMismatch(err.code || 'route_not_found');
         }
-        setUpdateCardNotice(err?.message || L().updateToastApplyErr, 'err');
+        pluginUpdateModalErrMsg =
+          typeof formatPluginUpdateApplyError === 'function'
+            ? formatPluginUpdateApplyError(err, L().updateToastApplyErr)
+            : err?.message || L().updateToastApplyErr;
+        setUpdateCardNotice(pluginUpdateModalErrMsg, 'err');
         renderUpdateCard();
       }
       if (ctx.mode === 'batch_archive_worktrees' && modalStillActive) {
@@ -76350,7 +76397,7 @@
       }
       if (!modalStillActive) return;
       elModalErr.hidden = false;
-      elModalErr.textContent = err?.message || 'Request failed';
+      elModalErr.textContent = pluginUpdateModalErrMsg || err?.message || 'Request failed';
       elModalConfirm.disabled = false;
       elModalCancel.disabled = false;
       elModalClose.disabled = false;
@@ -77221,6 +77268,9 @@
           });
         }
         refreshBoard(false);
+        if (typeof onHostFocusOrVisibleAutoUpdateCheck === 'function') {
+          onHostFocusOrVisibleAutoUpdateCheck();
+        }
       }
     }
   });
@@ -77261,6 +77311,9 @@
             });
           }
           refreshBoard(false);
+          if (typeof onHostFocusOrVisibleAutoUpdateCheck === 'function') {
+            onHostFocusOrVisibleAutoUpdateCheck();
+          }
         }
       }
     });
@@ -82564,6 +82617,91 @@
   }
 
   // ---------- Plugin Version & Update Checker ----------
+  const AUTO_UPDATE_FIRST_DELAY_MS = 15_000;
+  const AUTO_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+  const pluginUpdateAutoState = {
+    dismissInFlight: false,
+    firstDelayTimer: null,
+    intervalTimer: null,
+    pendingCheckOnFocus: false,
+    lastAttemptAtMs: 0,
+  };
+
+  function formatPluginUpdateApplyError(payload, fallbackMsg) {
+    const t = L();
+    const data = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+    const errCode = String(payload?.errorCode || data?.errorCode || '').trim();
+    if (errCode === 'mcp_busy_inflight') {
+      const count = Number(data?.inFlightCount) || 0;
+      const tools = Array.isArray(data?.activeTools) ? data.activeTools.filter(Boolean).join(', ') : '';
+      if (typeof t.updateMcpBusyErr === 'function') {
+        return t.updateMcpBusyErr(count, tools);
+      }
+    }
+    return String(data?.error || payload?.error || payload?.message || fallbackMsg || t.updateToastApplyErr);
+  }
+
+  function cancelAutoUpdateFirstDelay() {
+    if (pluginUpdateAutoState.firstDelayTimer) {
+      clearTimeout(pluginUpdateAutoState.firstDelayTimer);
+      pluginUpdateAutoState.firstDelayTimer = null;
+    }
+  }
+
+  function canRunAutoPluginUpdateCheckNow() {
+    const hidden = typeof isPanelHidden === 'function' ? Boolean(isPanelHidden()) : false;
+    const blurred = typeof isWindowBlurred !== 'undefined' ? Boolean(isWindowBlurred) : false;
+    return !hidden && !blurred;
+  }
+
+  function triggerScheduledAutoPluginUpdateCheck() {
+    if (typeof backendVersionMismatch !== 'undefined' && backendVersionMismatch) return false;
+    if (pluginUpdateChecking || pluginUpdateApplying) return false;
+    if (!canRunAutoPluginUpdateCheckNow()) {
+      pluginUpdateAutoState.pendingCheckOnFocus = true;
+      return false;
+    }
+    pluginUpdateAutoState.pendingCheckOnFocus = false;
+    pluginUpdateAutoState.lastAttemptAtMs = Date.now();
+    Promise.resolve(loadPluginUpdateStatus({ bg: true, autoPolicy: true })).catch(() => {});
+    return true;
+  }
+
+  function scheduleAutoPluginUpdateCheck() {
+    cancelAutoUpdateFirstDelay();
+    if (pluginUpdateAutoState.intervalTimer) {
+      clearTimeout(pluginUpdateAutoState.intervalTimer);
+      pluginUpdateAutoState.intervalTimer = null;
+    }
+    const scheduleNextRecurringTick = () => {
+      const recurringId = setTimeout(() => {
+        pluginUpdateAutoState.intervalTimer = null;
+        scheduleNextRecurringTick();
+        triggerScheduledAutoPluginUpdateCheck();
+      }, AUTO_UPDATE_CHECK_INTERVAL_MS);
+      recurringId?.unref?.();
+      pluginUpdateAutoState.intervalTimer = recurringId;
+    };
+    const delayId = setTimeout(() => {
+      pluginUpdateAutoState.firstDelayTimer = null;
+      triggerScheduledAutoPluginUpdateCheck();
+    }, AUTO_UPDATE_FIRST_DELAY_MS);
+    delayId?.unref?.();
+    pluginUpdateAutoState.firstDelayTimer = delayId;
+    scheduleNextRecurringTick();
+  }
+
+  function onHostFocusOrVisibleAutoUpdateCheck() {
+    if (!pluginUpdateAutoState.pendingCheckOnFocus) return false;
+    if (!canRunAutoPluginUpdateCheckNow()) return false;
+    const lastAt = Number(pluginUpdateAutoState.lastAttemptAtMs) || 0;
+    const now = Date.now();
+    if (lastAt === 0 || now - lastAt >= AUTO_UPDATE_CHECK_INTERVAL_MS) {
+      return triggerScheduledAutoPluginUpdateCheck();
+    }
+    return false;
+  }
+
   function renderUpdateStatusNotice() {
     if (!elUpdateStatusMsg) return;
     const text = String(updateStatusNotice?.text || '');
@@ -83075,7 +83213,7 @@
   function syncSettingsUpdateDot() {
     if (elBtnSettings) {
       const t = L();
-      const hasUpdate = Boolean(pluginUpdateState?.hasUpdate);
+      const hasUpdate = Boolean(pluginUpdateState?.hasUpdate && !pluginUpdateState?.isDismissed);
       const needsReload = Boolean(pluginUpdateAppliedVersion || backendVersionMismatch);
       const showDot = hasUpdate || needsReload;
       if (elSettingsUpdateDot) {
@@ -83275,6 +83413,12 @@
       } else if (st?.offline) {
         elUpdateBadge.className = 'update-badge err';
         elUpdateBadge.textContent = t.updateBadgeOffline;
+      } else if (st?.rateLimited && st?.ok === false) {
+        elUpdateBadge.className = 'update-badge err';
+        elUpdateBadge.textContent = t.updateBadgeRateLimited;
+      } else if (st?.hasUpdate && st?.isDismissed) {
+        elUpdateBadge.className = 'update-badge dismissed';
+        elUpdateBadge.textContent = t.updateBadgeDismissed;
       } else if (st?.hasUpdate) {
         elUpdateBadge.className = 'update-badge avail';
         elUpdateBadge.textContent = t.updateBadgeAvailable;
@@ -83433,11 +83577,16 @@
 
     const elChecked = document.getElementById('update-checked-meta');
     if (elChecked) {
-      elChecked.textContent = staleWithoutStatus
-        ? t.updateChannelMismatchHint
-        : st?.checkedAt
-          ? t.updateCheckedAgo(relTimeAgo(st.checkedAt))
-          : t.updateNotCheckedYet;
+      if (staleWithoutStatus) {
+        elChecked.textContent = t.updateChannelMismatchHint;
+      } else if (st?.checkedAt) {
+        const agoText = t.updateCheckedAgo(relTimeAgo(st.checkedAt));
+        elChecked.textContent = st?.rateLimitedFallback
+          ? `${agoText} — ${t.updateRateLimitedFallbackHint}`
+          : agoText;
+      } else {
+        elChecked.textContent = t.updateNotCheckedYet;
+      }
     }
 
     if (elUpdateDirtyWarn) {
@@ -83520,7 +83669,14 @@
     }
 
     if (elUpdateErr) {
-      const statusErr = st && st.ok === false && st.error ? String(st.error) : '';
+      const statusErr =
+        st && st.ok === false
+          ? st.rateLimited || st.errorCode === 'rate_limited'
+            ? t.updateRateLimitedErr
+            : st.error
+              ? String(st.error)
+              : ''
+          : '';
       const errText = updateCardError || statusErr;
       const redundantWithBanner = Boolean(
         mismatch && !pluginUpdateAppliedVersion && errText === t.sidecarMismatchErr,
@@ -83561,12 +83717,39 @@
         elBtnUpdateRelease.href = '';
       }
     }
+    const elBtnUpdateDismiss =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('btn-update-dismiss')
+        : null;
+    if (elBtnUpdateDismiss) {
+      const dismissBusy = Boolean(
+        typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight,
+      );
+      const canShowDismiss = Boolean(
+        st && (st.hasUpdate || st.isDismissed) && !staleWithoutStatus,
+      );
+      elBtnUpdateDismiss.hidden = !canShowDismiss;
+      elBtnUpdateDismiss.disabled = busy || dismissBusy;
+      elBtnUpdateDismiss.textContent = dismissBusy
+        ? t.updateDismissingBtn
+        : st?.isDismissed
+          ? t.updateUndismissBtn
+          : t.updateDismissBtn;
+    }
     if (typeof syncSettingsTabIndicators === 'function') {
       syncSettingsTabIndicators();
     }
   }
 
-  async function loadPluginUpdateStatus({ bg = true, retryCount = 0 } = {}) {
+  async function loadPluginUpdateStatus({ bg = true, autoPolicy = false, retryCount = 0 } = {}) {
+    if (bg || autoPolicy) {
+      if (typeof cancelAutoUpdateFirstDelay === 'function') {
+        cancelAutoUpdateFirstDelay();
+      }
+      if (autoPolicy && typeof pluginUpdateAutoState !== 'undefined') {
+        pluginUpdateAutoState.lastAttemptAtMs = Date.now();
+      }
+    }
     if (
       !retryCount &&
       typeof pluginUpdateStatusInFlight !== 'undefined' &&
@@ -83580,6 +83763,9 @@
       pluginUpdatePollTimer = null;
     }
     const qs = new URLSearchParams({ bg: bg ? '1' : '0' });
+    if (autoPolicy) {
+      qs.set('autoPolicy', '1');
+    }
     const url = `/api/update_status?${qs}`;
     const uiLangToken =
       typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
@@ -83603,8 +83789,11 @@
         if (hasUpdatePayload) {
           const prevCheckedAt = pluginUpdateState?.checkedAt || '';
           pluginUpdateState = data;
-          if (data.ok === false && data.error) {
-            updateCardError = String(data.error);
+          if (data.ok === false && (data.error || data.rateLimited || data.errorCode === 'rate_limited')) {
+            updateCardError =
+              data.rateLimited || data.errorCode === 'rate_limited'
+                ? L().updateRateLimitedErr
+                : String(data.error);
           } else if (!bg || (data.checkedAt && data.checkedAt !== prevCheckedAt)) {
             updateCardError = '';
           }
@@ -83651,6 +83840,59 @@
     return runPromise;
   }
 
+  async function togglePluginUpdateDismiss() {
+    if (
+      pluginUpdateChecking ||
+      pluginUpdateApplying ||
+      (typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight)
+    ) {
+      return;
+    }
+    const st = pluginUpdateState;
+    if (!st) return;
+    const t = L();
+    const nextDismissed = !Boolean(st.isDismissed);
+    const targetVer = String(st.targetVersion || '').trim();
+    const targetSha = String(st.targetSha || '').trim();
+    if (typeof pluginUpdateAutoState !== 'undefined') {
+      pluginUpdateAutoState.dismissInFlight = true;
+    }
+    clearUpdateCardNotice();
+    renderUpdateCard();
+    try {
+      const res = await postApi(
+        '/api/update_dismiss',
+        null,
+        {
+          dismissed: nextDismissed,
+          version: targetVer,
+          targetSha,
+          channel: st.channel || '',
+        },
+        { timeoutMs: API_WRITE_TIMEOUT_MS, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (res && typeof res === 'object' && ('currentVersion' in res || 'hasUpdate' in res)) {
+        pluginUpdateState = res;
+      }
+      syncSettingsUpdateDot();
+      setUpdateCardNotice(
+        nextDismissed ? t.updateToastDismissed(targetVer) : t.updateToastUndismissed,
+        'ok',
+        3200,
+      );
+    } catch (err) {
+      if (err?.isBackendMismatch) {
+        markStaleBackendMismatch(err.code || 'route_not_found');
+      }
+      setUpdateCardNotice(err?.message || t.updateToastDismissErr, 'err');
+    } finally {
+      if (typeof pluginUpdateAutoState !== 'undefined') {
+        pluginUpdateAutoState.dismissInFlight = false;
+      }
+      renderUpdateCard();
+    }
+  }
+
   async function runManualUpdateCheck(channelOverride = '') {
     if (pluginUpdateChecking || pluginUpdateApplying) return;
     const t = L();
@@ -83671,7 +83913,11 @@
       }
       syncSettingsUpdateDot();
       if (res?.ok === false) {
-        setUpdateCardNotice(res.error || t.updateToastCheckErr, 'err');
+        const msg =
+          res.rateLimited || res.errorCode === 'rate_limited'
+            ? t.updateRateLimitedErr
+            : res.error || t.updateToastCheckErr;
+        setUpdateCardNotice(msg, 'err');
       } else if (res?.hasUpdate) {
         setUpdateCardNotice(t.updateToastAvailable(res.targetVersion || ''), 'ok', 3600);
       } else if (backendVersionMismatch || pluginUpdateAppliedVersion) {
@@ -84119,6 +84365,15 @@
   if (elBtnUpdateApply) {
     elBtnUpdateApply.addEventListener('click', (ev) => {
       openPluginUpdateModal(ev.currentTarget);
+    });
+  }
+  const elBtnUpdateDismissInit =
+    typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById('btn-update-dismiss')
+      : null;
+  if (elBtnUpdateDismissInit) {
+    elBtnUpdateDismissInit.addEventListener('click', () => {
+      togglePluginUpdateDismiss();
     });
   }
   const boardDriftDomInit = getBoardDriftDom();
@@ -84569,10 +84824,13 @@
     );
     if (!hasUpdateState && typeof loadPluginUpdateStatus === 'function') {
       try {
-        await loadPluginUpdateStatus({ bg: true });
+        await loadPluginUpdateStatus({ bg: false });
       } catch {
         // Ignore cold update check errors
       }
+    }
+    if (typeof scheduleAutoPluginUpdateCheck === 'function') {
+      scheduleAutoPluginUpdateCheck();
     }
   }
 
