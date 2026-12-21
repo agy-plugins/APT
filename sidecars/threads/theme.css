@@ -11631,6 +11631,102 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   max-width: 100%;
 }
 
+.update-job-progress {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: var(--pt-r-md);
+  background: var(--pt-surface-2);
+  border: 1px solid var(--pt-line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.update-job-progress[hidden] {
+  display: none !important;
+}
+.update-job-progress.is-running {
+  background: color-mix(in srgb, var(--pt-accent-soft) 68%, var(--pt-surface-1));
+  border-color: color-mix(in srgb, var(--pt-accent) 34%, transparent);
+}
+.update-job-progress.is-completed {
+  background: var(--pt-ok-soft);
+  border-color: color-mix(in srgb, var(--pt-ok) 36%, transparent);
+}
+.update-job-progress.is-warn {
+  background: var(--pt-warn-soft);
+  border-color: color-mix(in srgb, var(--pt-warn) 40%, transparent);
+}
+.update-job-progress.is-failed {
+  background: var(--pt-err-soft);
+  border-color: color-mix(in srgb, var(--pt-err) 36%, transparent);
+}
+.update-job-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.update-job-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.update-job-stage-label {
+  font-size: var(--pt-text-xs);
+  font-weight: 600;
+  color: var(--pt-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.update-job-pct {
+  font-family: var(--pt-mono);
+  font-size: var(--pt-text-xs);
+  font-weight: 600;
+  color: var(--pt-fg-2);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.update-job-track {
+  position: relative;
+  width: 100%;
+  height: 5px;
+  border-radius: var(--pt-r-pill);
+  background: color-mix(in srgb, var(--pt-fg) 10%, transparent);
+  overflow: hidden;
+}
+.update-job-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pt-accent);
+  transition: width 0.28s ease;
+}
+.update-job-progress.is-completed .update-job-fill {
+  background: var(--pt-ok);
+}
+.update-job-progress.is-warn .update-job-fill {
+  background: var(--pt-warn);
+}
+.update-job-progress.is-failed .update-job-fill {
+  background: var(--pt-err);
+}
+.update-job-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.update-job-detail {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--pt-sub);
+  word-break: break-word;
+  flex: 1 1 auto;
+}
+
 a.btn-link-secondary,
 a.btn-link-primary {
   display: inline-flex;
@@ -20183,6 +20279,25 @@ button.row-act.pt-dossier-bg-diff-toggle:active {
 :root[data-theme="light"] .pt-dossier-bg-bar.is-canceled {
   background: #ffffff;
 }
+:root[data-theme="light"] .update-job-progress {
+  background: #f8fafc;
+}
+:root[data-theme="light"] .update-job-progress.is-running {
+  background: #f0f9ff;
+  border-color: color-mix(in srgb, var(--pt-accent) 34%, transparent);
+}
+:root[data-theme="light"] .update-job-progress.is-completed {
+  background: #ecfdf5;
+  border-color: color-mix(in srgb, var(--pt-ok) 36%, transparent);
+}
+:root[data-theme="light"] .update-job-progress.is-warn {
+  background: #fffbeb;
+  border-color: color-mix(in srgb, var(--pt-warn) 44%, transparent);
+}
+:root[data-theme="light"] .update-job-progress.is-failed {
+  background: #fef2f2;
+  border-color: color-mix(in srgb, #dc2626 36%, transparent);
+}
 :root[data-theme="light"] .pt-dossier-bg-preview {
   background: rgba(255, 255, 255, 0.85);
 }
@@ -21618,11 +21733,27 @@ button.row-act.pt-dossier-bg-diff-toggle:active {
   border-color: var(--pt-line);
   background: var(--pt-surface-1);
 }
+:root[data-status-tint="off"] .update-job-progress,
+:root[data-status-tint="off"] .update-job-progress.is-running,
+:root[data-status-tint="off"] .update-job-progress.is-completed,
+:root[data-status-tint="off"] .update-job-progress.is-warn,
+:root[data-status-tint="off"] .update-job-progress.is-failed {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+}
 :root[data-theme="light"][data-status-tint="off"] .pt-dossier-bg-bar,
 :root[data-theme="light"][data-status-tint="off"] .pt-dossier-bg-bar.is-running,
 :root[data-theme="light"][data-status-tint="off"] .pt-dossier-bg-bar.is-conflict,
 :root[data-theme="light"][data-status-tint="off"] .pt-dossier-bg-bar.is-failed,
 :root[data-theme="light"][data-status-tint="off"] .pt-dossier-bg-bar.is-canceled {
+  border-color: var(--pt-line);
+  background: #ffffff;
+}
+:root[data-theme="light"][data-status-tint="off"] .update-job-progress,
+:root[data-theme="light"][data-status-tint="off"] .update-job-progress.is-running,
+:root[data-theme="light"][data-status-tint="off"] .update-job-progress.is-completed,
+:root[data-theme="light"][data-status-tint="off"] .update-job-progress.is-warn,
+:root[data-theme="light"][data-status-tint="off"] .update-job-progress.is-failed {
   border-color: var(--pt-line);
   background: #ffffff;
 }

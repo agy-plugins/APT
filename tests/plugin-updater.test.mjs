@@ -434,14 +434,15 @@ test('Non-Git install: queries GitHub Releases API for stable/dev, handles offli
     'https://github.com/agy-plugins/APT/releases',
   );
 
-  // applyPluginUpdate refuses non-Git installation without touching files
+  // applyPluginUpdate refuses unmanaged non-Git installation without touching files
   const applyNonGit = await applyPluginUpdate({
     pluginDir: plainPluginDir,
     stateDir,
     channel: 'stable',
   });
   assert.equal(applyNonGit.ok, false);
-  assert.equal(applyNonGit.errorCode, 'not_git_install');
+  assert.equal(applyNonGit.statusCode, 409);
+  assert.equal(applyNonGit.errorCode, 'unmanaged_install_path');
   assert.equal(
     JSON.parse(readFileSync(join(plainPluginDir, 'plugin.json'), 'utf8')).version,
     '1.1.0',

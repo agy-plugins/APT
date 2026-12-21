@@ -243,6 +243,16 @@ const server = http.createServer(async (req, res) => {
   }
   try {
     const out = await route.handler(data);
+    if (out && typeof out === 'object' && typeof out.body === 'string' && out.init) {
+      res.statusCode = Number(out.init.status) || 200;
+      const contentType =
+        out.init?.headers?.['Content-Type'] ||
+        out.init?.headers?.['content-type'] ||
+        'application/json; charset=utf-8';
+      res.setHeader('Content-Type', contentType);
+      res.end(out.body);
+      return;
+    }
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.end(JSON.stringify(out));
@@ -741,7 +751,7 @@ test('Same-commit channel switch (main@sha -> dev@sha) keeps Reload Required bad
 
   // Verify backend serverInfo directly
   const statusAfterApply = await bridge.getJson('/api/update_status?bg=0');
-  assert.equal(statusAfterApply.serverInfo.apiRevision, 46);
+  assert.equal(statusAfterApply.serverInfo.apiRevision, 47);
   assert.equal(statusAfterApply.serverInfo.versionDrifted, true);
   assert.equal(statusAfterApply.serverInfo.driftReason, 'applied_update');
   assert.ok(statusAfterApply.serverInfo.appliedUpdate);
@@ -1036,7 +1046,7 @@ test('v1.3.1: DEFAULT_DRIFT_WATCH_FILES covers sidecars/threads/{package,sidecar
 
   const s0 = await bridge.getJson('/api/state');
   assert.equal(s0.serverInfo.versionDrifted, false);
-  assert.equal(s0.serverInfo.apiRevision, 46);
+  assert.equal(s0.serverInfo.apiRevision, 47);
   assert.ok(s0.serverInfo.bootToken);
 
   const slashAbs = join(pluginSandbox, 'lib', 'slash-commands.mjs');
@@ -1075,7 +1085,7 @@ test('v1.3.1: DEFAULT_DRIFT_WATCH_FILES covers sidecars/threads/{package,sidecar
     .replace(/&amp;/g, '&');
   const bootPayload = JSON.parse(unescaped);
   assert.equal(bootPayload.startedVersion, '1.3.0');
-  assert.equal(bootPayload.apiRevision, 46);
+  assert.equal(bootPayload.apiRevision, 47);
   assert.equal(bootPayload.bootToken, s0.serverInfo.bootToken);
   assert.equal('pluginRoot' in bootPayload, false);
   assert.equal('workspacePath' in bootPayload, false);
@@ -1107,7 +1117,7 @@ test('v1.3.1: Frontend bidirectional stale_frontend detection, warn toast on man
         diskVersion: '1.4.0',
         startedGitSha: 'eee5555',
         bootToken: 'tok-rev22',
-        apiRevision: 46,
+        apiRevision: 47,
         capabilities: ['update_status', 'update_check', 'update_apply'],
         versionDrifted: false,
       },

@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 46;
+  const EXPECTED_SERVER_API_REVISION = 47;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -656,6 +656,40 @@
           : 'MCP hot-reload unavailable — toggle "APT" off/on in Plugin Manager or reload the window',
       hotReloadAutoAppliedToast:
         'Plugin updated and MCP hot-reloaded — click "Refresh Panel" to apply sidebar UI updates',
+      updateJobStagePreparing: 'Preparing update worker...',
+      updateJobStageDownloading: 'Downloading release bundle...',
+      updateJobStageVerifying: 'Verifying bundle integrity...',
+      updateJobStageInstalling: 'Swapping plugin files...',
+      updateJobStageRestarting: 'Restarting panel process...',
+      updateJobStageRollingBack: 'Health probe failed, rolling back...',
+      updateJobStageCompleted: 'Update complete and healthy',
+      updateJobStageRolledBack: 'Update rolled back safely',
+      updateJobStageFailed: 'Update job failed',
+      updateJobReconnecting: (sec) => `Reconnecting to panel backend (${sec}s)...`,
+      updateJobReconnectTimeoutErr:
+        'Reconnection timed out after restart. Reload the window if the panel does not recover.',
+      updateJobDraftsReloadPrompt:
+        'Update completed — unsaved drafts detected, click "Refresh Panel" when ready.',
+      updateJobStartedToast: 'Detached update started in background',
+      updateJobRecoveryPendingHint: 'Pending automatic recovery from interrupted update',
+      updateModalBundleNote:
+        'Update runs via an isolated detached worker with full SHA-256 verification, automatic backup, and automatic rollback if health checks fail.',
+      updateNonGitBundleHint:
+        'Signed release package detected: one-click atomic update with automatic rollback is ready.',
+      updateBundleAssetBadge: (name, sizeText) => (sizeText ? `${name} (${sizeText})` : name),
+      sidecarRestartBtn: 'Hot Restart Panel',
+      sidecarRestartBtnTip:
+        'Safely restart the managed Sidecar process to load updated backend code without closing the IDE',
+      sidecarRestartModalTitle: 'Hot Restart Panel Process',
+      sidecarRestartModalConfirm: 'Restart Panel',
+      sidecarRestartWorking: 'Restarting...',
+      sidecarRestartModalLabel: 'APT Managed Sidecar',
+      sidecarRestartModalDesc:
+        'A detached worker will briefly stop the APT Sidecar, checkpoint SQLite WAL safely, and restore the managed plugin immediately. The panel may disconnect for 1-3 seconds.',
+      sidecarRestartStartedToast: 'Panel hot restart initiated, reconnecting...',
+      sidecarRestartErrToast: 'Failed to hot restart panel process',
+      updateThreadsBusyErr: (count) =>
+        `${count} background thread(s) still running — wait until idle before updating or restarting.`,
       apiTimeoutErr: (sec) => `Request timed out after ${sec}s. Please try again.`,
       apiHttpErr: (status) => `Sidecar request failed (HTTP ${status})`,
       apiInvalidJsonErr: 'Received an unexpected non-JSON response from the sidecar backend.',
@@ -3405,6 +3439,39 @@
           ? `MCP 热重载未能完成（${reason}），请在插件管理器中关闭再开启 APT 或重载窗口`
           : 'MCP 热重载未能完成，请在插件管理器中关闭再开启 APT 或重载窗口',
       hotReloadAutoAppliedToast: '插件已更新且 MCP 已自动热重载，点击「刷新面板」即可生效',
+      updateJobStagePreparing: '正在准备脱壳更新进程...',
+      updateJobStageDownloading: '正在下载并校验发行版更新包...',
+      updateJobStageVerifying: '正在校验文件哈希与核心清单...',
+      updateJobStageInstalling: '正在原子替换插件目录并更新配置...',
+      updateJobStageRestarting: '正在重启侧边栏服务并等待健康就绪...',
+      updateJobStageRollingBack: '新版探活失败，正在自动回滚上一版本...',
+      updateJobStageCompleted: '更新已完成，面板健康就绪',
+      updateJobStageRolledBack: '已安全回滚至更新前版本',
+      updateJobStageFailed: '更新任务未能完成',
+      updateJobReconnecting: (sec) => `正在等待面板重连恢复（已耗时 ${sec} 秒）...`,
+      updateJobReconnectTimeoutErr:
+        '等待新面板恢复连接超时，如未自动恢复请尝试重载 Antigravity 窗口。',
+      updateJobDraftsReloadPrompt:
+        '更新已完成，检测到未保存草稿，请在就绪后手动点击「刷新面板」。',
+      updateJobStartedToast: '已启动后台脱壳原子更新任务',
+      updateJobRecoveryPendingHint: '检测到上次未完成更新的待回滚状态，正在准备自愈恢复',
+      updateModalBundleNote:
+        '更新将由独立脱壳进程执行：全程 SHA-256 校验并自动备份，若新版探活失败将自动完整回滚；更新期间请勿强关 Antigravity。',
+      updateNonGitBundleHint:
+        '此发行版安装已包含签名校验包，支持脱壳一键原子更新与失败自动回滚。',
+      updateBundleAssetBadge: (name, sizeText) => (sizeText ? `${name} (${sizeText})` : name),
+      sidecarRestartBtn: '热重启面板进程',
+      sidecarRestartBtnTip: '在托管插件目录下安全重启面板进程，无需重启 Antigravity 即可生效最新代码',
+      sidecarRestartModalTitle: '确认热重启面板进程',
+      sidecarRestartModalConfirm: '确认重启面板',
+      sidecarRestartWorking: '重启中...',
+      sidecarRestartModalLabel: 'APT 托管面板进程',
+      sidecarRestartModalDesc:
+        '独立控制进程将优雅停止当前侧边栏服务（安全落盘 SQLite WAL），并立即恢复托管插件拉起新进程。期间面板会短暂断开 1-3 秒；如有运行中线程或 MCP 调用将自动拦截保护。',
+      sidecarRestartStartedToast: '已触发面板受控热重启，正在等待重连...',
+      sidecarRestartErrToast: '面板受控热重启未能启动',
+      updateThreadsBusyErr: (count) =>
+        `尚有 ${count} 个线程正在运行中，请等待任务空闲后再执行更新或重启。`,
       apiTimeoutErr: (sec) => `请求超时（超过 ${sec} 秒），请稍后重试。`,
       apiHttpErr: (status) => `侧边栏服务请求失败（HTTP ${status}）`,
       apiInvalidJsonErr: '侧边栏后端返回了非 JSON 响应，请稍后重试或重载插件。',
@@ -6099,6 +6166,39 @@
           ? `MCP 熱重載未能完成（${reason}），請在外掛管理器中關閉再開啟 APT 或重新載入視窗`
           : 'MCP 熱重載未能完成，請在外掛管理器中關閉再開啟 APT 或重新載入視窗',
       hotReloadAutoAppliedToast: '外掛已更新且 MCP 已自動熱重載，點擊「重新整理面板」即可生效',
+      updateJobStagePreparing: '正在準備脫殼更新程序...',
+      updateJobStageDownloading: '正在下載並校驗發行版更新包...',
+      updateJobStageVerifying: '正在校驗檔案雜湊與核心清單...',
+      updateJobStageInstalling: '正在原子替換外掛目錄並更新設定...',
+      updateJobStageRestarting: '正在重啟側邊欄服務並等待健康就緒...',
+      updateJobStageRollingBack: '新版探活失敗，正在自動回滾上一版本...',
+      updateJobStageCompleted: '更新已完成，面板健康就緒',
+      updateJobStageRolledBack: '已安全回滾至更新前版本',
+      updateJobStageFailed: '更新任務未能完成',
+      updateJobReconnecting: (sec) => `正在等待面板重連恢復（已耗時 ${sec} 秒）...`,
+      updateJobReconnectTimeoutErr:
+        '等待新面板恢復連線逾時，如未自動恢復請嘗試重新載入 Antigravity 視窗。',
+      updateJobDraftsReloadPrompt:
+        '更新已完成，偵測到未儲存草稿，請在就緒後手動點擊「重新整理面板」。',
+      updateJobStartedToast: '已啟動背景脫殼原子更新任務',
+      updateJobRecoveryPendingHint: '偵測到上次未完成更新的待回滾狀態，正在準備自動恢復',
+      updateModalBundleNote:
+        '更新將由獨立脫殼程序執行：全程 SHA-256 校驗並自動備份，若新版探活失敗將自動完整回滾；更新期間請勿強關 Antigravity。',
+      updateNonGitBundleHint:
+        '此發行版安裝已包含簽章校驗包，支援脫殼一鍵原子更新與失敗自動回滾。',
+      updateBundleAssetBadge: (name, sizeText) => (sizeText ? `${name} (${sizeText})` : name),
+      sidecarRestartBtn: '熱重啟面板程序',
+      sidecarRestartBtnTip: '在託管外掛目錄下安全重啟面板程序，無需重啟 Antigravity 即可載入最新程式碼',
+      sidecarRestartModalTitle: '確認熱重啟面板程序',
+      sidecarRestartModalConfirm: '確認重啟面板',
+      sidecarRestartWorking: '重啟中...',
+      sidecarRestartModalLabel: 'APT 託管面板程序',
+      sidecarRestartModalDesc:
+        '獨立控制程序將優雅停止目前側邊欄服務（安全寫入 SQLite WAL），並立即恢復託管外掛啟動新程序。期間面板會短暫中斷 1-3 秒；如有執行中執行緒或 MCP 呼叫將自動攔截保護。',
+      sidecarRestartStartedToast: '已觸發面板受控熱重啟，正在等待重連...',
+      sidecarRestartErrToast: '面板受控熱重啟未能啟動',
+      updateThreadsBusyErr: (count) =>
+        `尚有 ${count} 個執行緒正在執行中，請等待任務空閒後再執行更新或重啟。`,
       apiTimeoutErr: (sec) => `請求逾時（超過 ${sec} 秒），請稍後重試。`,
       apiHttpErr: (status) => `側邊欄服務請求失敗（HTTP ${status}）`,
       apiInvalidJsonErr: '側邊欄後端回傳了非 JSON 回應，請稍後重試或重新載入外掛。',
@@ -12540,6 +12640,17 @@
     }
     if (
       typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'sidecar_restart' &&
+      !activeModalCtx.busy &&
+      typeof renderSidecarRestartModalContent === 'function'
+    ) {
+      renderSidecarRestartModalContent();
+    }
+    if (typeof renderUpdateJobProgress === 'function') {
+      renderUpdateJobProgress();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
       activeModalCtx &&
       !activeModalCtx.busy &&
       typeof isCoordTaskModalMode === 'function' &&
@@ -13268,6 +13379,13 @@
     if (activeModalCtx.mode === 'plugin_update') {
       elModalConfirm.className = 'btn-solid';
       elModalConfirm.textContent = activeModalCtx.busy ? t.updateApplyingBtn : t.updateModalConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'sidecar_restart') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.sidecarRestartWorking
+        : t.sidecarRestartModalConfirm;
       return;
     }
     if (activeModalCtx.mode === 'rebind_coordinator') {
@@ -31274,6 +31392,20 @@
     return (
       typeof serverCapabilities !== 'undefined' &&
       serverCapabilities.has('hot_reload_mcp')
+    );
+  }
+
+  function supportsDetachedBundleUpdate() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      Boolean(serverCapabilities?.has?.('detached_bundle_update'))
+    );
+  }
+
+  function supportsControlledSidecarRestart() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      Boolean(serverCapabilities?.has?.('controlled_sidecar_restart'))
     );
   }
 
@@ -75710,13 +75842,15 @@
         pluginUpdateApplying = true;
         clearUpdateCardNotice();
         renderUpdateCard();
+        const applyBody = {
+          channel: ctx.channel || '',
+          persistChannel: true,
+          ...(ctx.expectedVersion ? { expectedVersion: ctx.expectedVersion } : {}),
+        };
         const res = await postApi(
           '/api/update_apply',
           '/api/update_apply_get',
-          {
-            channel: ctx.channel || '',
-            persistChannel: true,
-          },
+          applyBody,
           { timeoutMs: API_UPDATE_TIMEOUT_MS, allowGetFallback: false, expectServerInfo: true },
         );
         pluginUpdateApplying = false;
@@ -75745,6 +75879,12 @@
           return;
         }
         closePtModal(true);
+        if (res.accepted) {
+          if (typeof handleUpdateJobAccepted === 'function') {
+            handleUpdateJobAccepted(res);
+          }
+          return;
+        }
         if (res.status) {
           pluginUpdateState = res.status;
         }
@@ -76182,6 +76322,30 @@
         flashToast(L().dossierTodoDeletedToast, 'ok', 2800);
         return;
       }
+      if (ctx.mode === 'sidecar_restart') {
+        if (typeof pluginUpdateMutationSeq === 'number') {
+          pluginUpdateMutationSeq += 1;
+        }
+        if (typeof pluginUpdatePollTimer !== 'undefined' && pluginUpdatePollTimer) {
+          clearTimeout(pluginUpdatePollTimer);
+          pluginUpdatePollTimer = null;
+        }
+        clearUpdateCardNotice();
+        const res = await postApi(
+          '/api/update_restart',
+          '',
+          {},
+          { timeoutMs: API_UPDATE_TIMEOUT_MS, allowGetFallback: false, expectServerInfo: true },
+        );
+        if (!res?.ok || res.action !== 'sidecar_restart') {
+          throw new Error(res?.error || L().sidecarRestartErrToast);
+        }
+        closePtModal(true);
+        if (typeof handleUpdateJobAccepted === 'function') {
+          handleUpdateJobAccepted(res);
+        }
+        return;
+      }
       if (ctx.mode === 'archive') {
         const removeWorktree = elModalRemoveWt.checked;
         const forceWorktree = removeWorktree && elModalForceWt.checked;
@@ -76223,7 +76387,8 @@
       ctx.submittingAction = '';
       const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
       const modalStillActive =
-        activeModalCtx === ctx && (ctx.mode === 'plugin_update' || reqEpoch === curEpoch);
+        activeModalCtx === ctx &&
+        (ctx.mode === 'plugin_update' || ctx.mode === 'sidecar_restart' || reqEpoch === curEpoch);
       let pluginUpdateModalErrMsg = '';
       if (ctx.mode === 'rebind_coordinator' && modalStillActive) {
         if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
@@ -76231,15 +76396,17 @@
         }
         flashToast(err?.message || L().rebindErrToast, 'err', 4200);
       }
-      if (ctx.mode === 'plugin_update') {
+      if (ctx.mode === 'plugin_update' || ctx.mode === 'sidecar_restart') {
         pluginUpdateApplying = false;
         if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
           markStaleBackendMismatch(err.code || 'route_not_found');
         }
+        const defaultErr =
+          ctx.mode === 'sidecar_restart' ? L().sidecarRestartErrToast : L().updateToastApplyErr;
         pluginUpdateModalErrMsg =
           typeof formatPluginUpdateApplyError === 'function'
-            ? formatPluginUpdateApplyError(err, L().updateToastApplyErr)
-            : err?.message || L().updateToastApplyErr;
+            ? formatPluginUpdateApplyError(err, defaultErr)
+            : err?.message || defaultErr;
         setUpdateCardNotice(pluginUpdateModalErrMsg, 'err');
         renderUpdateCard();
       }
@@ -82654,7 +82821,322 @@
         return t.updateMcpBusyErr(count, tools);
       }
     }
+    if (errCode === 'threads_busy_running') {
+      const count = Number(data?.runningCount) || 1;
+      if (typeof t.updateThreadsBusyErr === 'function') {
+        return t.updateThreadsBusyErr(count);
+      }
+    }
     return String(data?.error || payload?.error || payload?.message || fallbackMsg || t.updateToastApplyErr);
+  }
+
+  const UPDATE_JOB_POLL_INTERVAL_MS = 1000;
+  const UPDATE_JOB_RECONNECT_GRACE_MS = 35_000;
+  const UPDATE_JOB_STAGE_PCT = {
+    preparing: 15,
+    downloading: 40,
+    verifying: 60,
+    installing: 80,
+    restarting: 92,
+    rolling_back: 70,
+    completed: 100,
+    'rolled-back': 100,
+    failed: 100,
+  };
+  let updateJobState = null;
+  let updateJobPollTimer = null;
+  let updateJobDisconnectStartedAt = 0;
+  let updateJobInitialBootToken = '';
+  let updateJobRecoveryPending = false;
+  let updateJobDraftsRefreshPending = false;
+  let updateJobPollSeq = 0;
+
+  function formatBundleSizeCompact(bytes) {
+    const num = Number(bytes);
+    if (!Number.isFinite(num) || num <= 0) return '';
+    if (num >= 1024 * 1024) return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+    return `${Math.max(1, Math.round(num / 1024))} KB`;
+  }
+
+  function isManagedPluginInstallForRestart() {
+    const guard =
+      typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard
+        ? lastServerInfoSnapshot.installGuard
+        : null;
+    if (!guard || guard.status === 'dual_install' || guard.hasConflict) return false;
+    return Array.isArray(guard.installs) && guard.installs.some((item) => Boolean(item?.isCurrent));
+  }
+
+  function canShowControlledSidecarRestart(st, mismatch) {
+    if (typeof supportsControlledSidecarRestart !== 'function' || !supportsControlledSidecarRestart()) {
+      return false;
+    }
+    if (!isManagedPluginInstallForRestart()) return false;
+    if (st && st.isGitInstall === false) return false;
+    if (updateJobState && !updateJobState.isTerminal && updateJobState.status && updateJobState.status !== 'completed') {
+      return false;
+    }
+    return Boolean(
+      mismatch &&
+        (mismatch.kind === 'stale_backend' ||
+          mismatch.driftSource === 'sidecar' ||
+          mismatch.driftSource === 'both' ||
+          mismatch.sidecarDrift?.drifted),
+    );
+  }
+
+  function stopUpdateJobPolling() {
+    if (updateJobPollTimer) {
+      clearTimeout(updateJobPollTimer);
+      updateJobPollTimer = null;
+    }
+  }
+
+  function scheduleNextUpdateJobPoll(delayMs = UPDATE_JOB_POLL_INTERVAL_MS) {
+    stopUpdateJobPolling();
+    const timer = setTimeout(() => {
+      updateJobPollTimer = null;
+      void pollUpdateJobStatus();
+    }, Math.max(200, Number(delayMs) || UPDATE_JOB_POLL_INTERVAL_MS));
+    if (typeof timer?.unref === 'function') timer.unref();
+    updateJobPollTimer = timer;
+  }
+
+  function getUpdateJobStageLabel(status, t) {
+    if (status === 'preparing') return t.updateJobStagePreparing;
+    if (status === 'downloading') return t.updateJobStageDownloading;
+    if (status === 'verifying') return t.updateJobStageVerifying;
+    if (status === 'installing') return t.updateJobStageInstalling;
+    if (status === 'restarting') return t.updateJobStageRestarting;
+    if (status === 'rolling_back') return t.updateJobStageRollingBack;
+    if (status === 'completed') return t.updateJobStageCompleted;
+    if (status === 'rolled-back') return t.updateJobStageRolledBack;
+    return t.updateJobStageFailed;
+  }
+
+  function renderUpdateJobProgress() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const box = document.getElementById('update-job-progress');
+    if (!box) return;
+    const job = updateJobState;
+    if (!job && !updateJobRecoveryPending && !updateJobDraftsRefreshPending) {
+      box.hidden = true;
+      return;
+    }
+
+    const t = L();
+    const status = String(job?.status || (updateJobRecoveryPending ? 'rolling_back' : 'preparing'));
+    const isCompleted = status === 'completed';
+    const isFailed = status === 'failed';
+    const isRolledBack = status === 'rolled-back' || status === 'rolling_back';
+    const isRunning = !isCompleted && !isFailed && status !== 'rolled-back';
+    const pct = Object.prototype.hasOwnProperty.call(UPDATE_JOB_STAGE_PCT, status)
+      ? UPDATE_JOB_STAGE_PCT[status]
+      : 15;
+
+    box.hidden = false;
+    box.className = 'update-job-progress';
+    if (isCompleted) box.classList.add('is-completed');
+    else if (isFailed) box.classList.add('is-failed');
+    else if (isRolledBack) box.classList.add('is-warn');
+    else box.classList.add('is-running');
+
+    const dotEl = document.getElementById('update-job-dot');
+    if (dotEl) {
+      dotEl.hidden = !isRunning;
+      dotEl.className = isRunning ? 'sdot run' : 'sdot';
+    }
+    const labelEl = document.getElementById('update-job-stage-label');
+    if (labelEl) {
+      labelEl.textContent = getUpdateJobStageLabel(status, t);
+    }
+    const pctEl = document.getElementById('update-job-pct');
+    if (pctEl) {
+      pctEl.textContent = `${pct}%`;
+    }
+    const trackEl = box.querySelector?.('.update-job-track');
+    if (trackEl) {
+      trackEl.setAttribute?.('aria-valuenow', String(pct));
+    }
+    const fillEl = document.getElementById('update-job-fill');
+    if (fillEl) {
+      fillEl.style.width = `${pct}%`;
+    }
+
+    const detailEl = document.getElementById('update-job-detail');
+    if (detailEl) {
+      if (updateJobDisconnectStartedAt > 0 && isRunning) {
+        const elapsedSec = Math.max(1, Math.round((Date.now() - updateJobDisconnectStartedAt) / 1000));
+        detailEl.textContent = t.updateJobReconnecting(elapsedSec);
+      } else if (updateJobDraftsRefreshPending && isCompleted) {
+        detailEl.textContent = t.updateJobDraftsReloadPrompt;
+      } else if (job?.error && (isFailed || status === 'rolled-back')) {
+        detailEl.textContent = String(job.error);
+      } else if (updateJobRecoveryPending && isRunning) {
+        detailEl.textContent = t.updateJobRecoveryPendingHint;
+      } else if (job?.targetVersion && job?.fromVersion && job.targetVersion !== job.fromVersion) {
+        detailEl.textContent = `v${job.fromVersion} -> v${job.targetVersion}`;
+      } else if (job?.targetVersion) {
+        detailEl.textContent = `v${job.targetVersion}`;
+      } else {
+        detailEl.textContent = '';
+      }
+    }
+
+    const refreshBtn = document.getElementById('btn-update-job-refresh');
+    if (refreshBtn) {
+      refreshBtn.hidden = !(updateJobDraftsRefreshPending && isCompleted);
+      refreshBtn.textContent = t.hotReloadRefreshPanelBtn;
+    }
+  }
+
+  function handleUpdateJobAccepted(res) {
+    const bootAnchorToken =
+      typeof clientBootAnchor !== 'undefined' && clientBootAnchor?.bootToken
+        ? clientBootAnchor.bootToken
+        : '';
+    updateJobDisconnectStartedAt = 0;
+    updateJobDraftsRefreshPending = false;
+    updateJobRecoveryPending = false;
+    updateJobInitialBootToken = String(
+      res?.job?.bootTokenBefore || bootAnchorToken || '',
+    ).trim();
+    updateJobState =
+      res?.job && typeof res.job === 'object'
+        ? { ...res.job, isTerminal: false }
+        : {
+            jobId: String(res?.jobId || ''),
+            status: String(res?.status || 'preparing'),
+            fromVersion: String(res?.fromVersion || res?.previousVersion || ''),
+            targetVersion: String(res?.targetVersion || res?.currentVersion || ''),
+            bootTokenBefore: updateJobInitialBootToken,
+            isTerminal: false,
+          };
+    const toastMsg =
+      res?.action === 'sidecar_restart'
+        ? L().sidecarRestartStartedToast
+        : L().updateJobStartedToast;
+    setUpdateCardNotice(toastMsg, 'ok', 4200);
+    renderUpdateJobProgress();
+    renderUpdateCard();
+    scheduleNextUpdateJobPoll(400);
+  }
+
+  async function pollUpdateJobStatus({ onceIfIdle = false } = {}) {
+    if (typeof supportsDetachedBundleUpdate === 'function' && !supportsDetachedBundleUpdate()) {
+      return null;
+    }
+    const seq = ++updateJobPollSeq;
+    try {
+      const res = await getApi('/api/update_job_status', {
+        timeoutMs: 4000,
+        expectServerInfo: false,
+      });
+      if (seq !== updateJobPollSeq) return null;
+      updateJobDisconnectStartedAt = 0;
+      updateJobRecoveryPending = Boolean(res?.recoveryPending);
+      const job = res?.job && typeof res.job === 'object' ? res.job : null;
+
+      if (!job && !updateJobRecoveryPending) {
+        if (onceIfIdle) {
+          updateJobState = null;
+          renderUpdateJobProgress();
+        }
+        return res;
+      }
+
+      if (job) {
+        updateJobState = job;
+        if (!updateJobInitialBootToken && job.bootTokenBefore) {
+          updateJobInitialBootToken = String(job.bootTokenBefore).trim();
+        }
+      }
+
+      if (res?.serverInfo && typeof inspectServerInfo === 'function') {
+        inspectServerInfo(res, { expectServerInfo: false });
+      }
+
+      const status = String(job?.status || '');
+      if (status === 'completed') {
+        stopUpdateJobPolling();
+        const bootAnchorToken =
+          typeof clientBootAnchor !== 'undefined' && clientBootAnchor?.bootToken
+            ? clientBootAnchor.bootToken
+            : '';
+        const beforeToken = String(
+          updateJobInitialBootToken || job?.bootTokenBefore || bootAnchorToken || '',
+        ).trim();
+        const afterToken = String(
+          res?.liveBootToken ||
+            res?.currentBootToken ||
+            job?.bootTokenAfter ||
+            res?.serverInfo?.bootToken ||
+            '',
+        ).trim();
+        const bootSwitched = Boolean(afterToken && (!beforeToken || afterToken !== beforeToken));
+        const hasDrafts = typeof hasUnsavedPanelDrafts === 'function' && hasUnsavedPanelDrafts();
+        if (bootSwitched && !hasDrafts) {
+          renderUpdateJobProgress();
+          if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+            window.location.reload();
+          }
+          return res;
+        }
+        if (hasDrafts) {
+          updateJobDraftsRefreshPending = true;
+          setUpdateCardNotice(L().updateJobDraftsReloadPrompt, 'warn', 8000);
+        } else {
+          setUpdateCardNotice(L().updateJobStageCompleted, 'ok', 4200);
+        }
+        renderUpdateJobProgress();
+        renderUpdateCard();
+        return res;
+      }
+
+      if (status === 'rolled-back' || status === 'failed') {
+        stopUpdateJobPolling();
+        if (job?.error) {
+          updateCardError = String(job.error);
+        }
+        renderUpdateJobProgress();
+        renderUpdateCard();
+        return res;
+      }
+
+      renderUpdateJobProgress();
+      if (!onceIfIdle || res?.active || updateJobRecoveryPending) {
+        scheduleNextUpdateJobPoll(UPDATE_JOB_POLL_INTERVAL_MS);
+      }
+      return res;
+    } catch (err) {
+      if (seq !== updateJobPollSeq) return null;
+      const stage = String(updateJobState?.status || '');
+      const allowReconnect =
+        !err?.isBackendMismatch &&
+        (stage === 'installing' || stage === 'restarting' || stage === 'rolling_back');
+      if (allowReconnect) {
+        if (!updateJobDisconnectStartedAt) {
+          updateJobDisconnectStartedAt = Date.now();
+        }
+        if (Date.now() - updateJobDisconnectStartedAt < UPDATE_JOB_RECONNECT_GRACE_MS) {
+          renderUpdateJobProgress();
+          scheduleNextUpdateJobPoll(UPDATE_JOB_POLL_INTERVAL_MS);
+          return null;
+        }
+        stopUpdateJobPolling();
+        updateJobDisconnectStartedAt = 0;
+        const msg = L().updateJobReconnectTimeoutErr;
+        updateCardError = msg;
+        if (updateJobState) {
+          updateJobState = { ...updateJobState, status: 'failed', error: msg, isTerminal: true };
+        }
+        renderUpdateJobProgress();
+        renderUpdateCard();
+        return null;
+      }
+      stopUpdateJobPolling();
+      return null;
+    }
   }
 
   function cancelAutoUpdateFirstDelay() {
@@ -83640,9 +84122,18 @@
     }
 
     if (elUpdateNonGitHint) {
+      const showBundleAutoHint = Boolean(
+        st &&
+          !isGit &&
+          st.canApplyUpdate &&
+          typeof supportsDetachedBundleUpdate === 'function' &&
+          supportsDetachedBundleUpdate(),
+      );
       elUpdateNonGitHint.hidden = !st || isGit;
       if (st && !isGit) {
-        elUpdateNonGitHint.textContent = t.updateNonGitHint;
+        elUpdateNonGitHint.textContent = showBundleAutoHint
+          ? t.updateNonGitBundleHint
+          : t.updateNonGitHint;
       }
     }
 
@@ -83673,19 +84164,33 @@
     if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
       const hrRowEl = document.getElementById('update-hot-reload-row');
       const hrBtnEl = document.getElementById('btn-update-hot-reload');
+      const hrRestartBtnEl = document.getElementById('btn-update-sidecar-restart');
       const hrRefreshBtnEl = document.getElementById('btn-update-refresh-panel');
       const hrUi =
         typeof getHotReloadMcpUiState === 'function'
           ? getHotReloadMcpUiState()
           : { showHotReload: false, showRefreshPanel: false, busy: false };
+      const showSidecarRestart =
+        typeof canShowControlledSidecarRestart === 'function'
+          ? canShowControlledSidecarRestart(st, mismatch)
+          : false;
       const hasReloadPrompt = Boolean(pluginUpdateAppliedVersion || mismatch);
-      const showHotReloadRow = Boolean(hasReloadPrompt && (hrUi.showHotReload || hrUi.showRefreshPanel));
+      const showHotReloadRow = Boolean(
+        (hasReloadPrompt && (hrUi.showHotReload || hrUi.showRefreshPanel)) || showSidecarRestart,
+      );
       if (hrBtnEl) {
         hrBtnEl.hidden = !(hasReloadPrompt && hrUi.showHotReload);
         hrBtnEl.disabled = Boolean(hrUi.busy);
         hrBtnEl.textContent = hrUi.busy ? t.hotReloadMcpBusyBtn : t.hotReloadMcpBtn;
         hrBtnEl.title = t.hotReloadMcpTip;
         hrBtnEl.setAttribute?.('aria-label', t.hotReloadMcpTip);
+      }
+      if (hrRestartBtnEl) {
+        hrRestartBtnEl.hidden = !showSidecarRestart;
+        hrRestartBtnEl.disabled = Boolean(busy || hrUi.busy);
+        hrRestartBtnEl.textContent = t.sidecarRestartBtn;
+        hrRestartBtnEl.title = t.sidecarRestartBtnTip;
+        hrRestartBtnEl.setAttribute?.('aria-label', t.sidecarRestartBtnTip);
       }
       if (hrRefreshBtnEl) {
         const showHrRefresh = Boolean(hasReloadPrompt && hrUi.showRefreshPanel);
@@ -83709,6 +84214,10 @@
       if (hrRowEl) {
         hrRowEl.hidden = !showHotReloadRow;
       }
+    }
+
+    if (typeof renderUpdateJobProgress === 'function') {
+      renderUpdateJobProgress();
     }
 
     if (elUpdateErr) {
@@ -83736,12 +84245,21 @@
     }
 
     if (elBtnUpdateApply) {
-      const showApply = Boolean(st && isGit && st.canApplyUpdate && !staleWithoutStatus);
+      const canNonGitApply = Boolean(
+        st &&
+          !isGit &&
+          st.canApplyUpdate &&
+          typeof supportsDetachedBundleUpdate === 'function' &&
+          supportsDetachedBundleUpdate(),
+      );
+      const showApply = Boolean(
+        st && !staleWithoutStatus && ((isGit && st.canApplyUpdate) || canNonGitApply),
+      );
       elBtnUpdateApply.hidden = !showApply;
-      elBtnUpdateApply.disabled = busy || isDirty;
+      elBtnUpdateApply.disabled = busy || (isGit && isDirty);
       elBtnUpdateApply.textContent = pluginUpdateApplying
         ? t.updateApplyingBtn
-        : st?.channelMismatch && !st?.hasUpdate
+        : isGit && st?.channelMismatch && !st?.hasUpdate
           ? t.updateSwitchApplyBtn
           : t.updateApplyBtn;
       elBtnUpdateApply.title = isDirty ? t.updateDirtyWarn(st?.dirtyCount || 1) : '';
@@ -84014,10 +84532,17 @@
 
   function openPluginUpdateModal(triggerBtn = null) {
     const st = pluginUpdateState;
+    const canNonGitApply = Boolean(
+      st &&
+        !st.isGitInstall &&
+        st.canApplyUpdate &&
+        typeof supportsDetachedBundleUpdate === 'function' &&
+        supportsDetachedBundleUpdate(),
+    );
     if (
       !st ||
-      !st.isGitInstall ||
-      st.isDirty ||
+      (!st.isGitInstall && !canNonGitApply) ||
+      (st.isGitInstall && st.isDirty) ||
       pluginUpdateApplying ||
       (typeof pluginUpdateAutoState !== 'undefined' && pluginUpdateAutoState.dismissInFlight)
     ) {
@@ -84029,6 +84554,8 @@
     activeModalCtx = {
       mode: 'plugin_update',
       channel: targetChannel,
+      isGitInstall: Boolean(st.isGitInstall),
+      expectedVersion: String(st.targetVersion || '').replace(/^v/i, '').trim(),
       triggerBtn,
       busy: false,
       onDone: null,
@@ -84076,16 +84603,31 @@
         : `${st.displayName || 'APT'} (${targetChannel})`;
 
     const pills = [];
-    pills.push(
-      `<span class="branch-pill">${ICONS.branch} <span>${esc(
-        st.currentBranch || t.updateBranchDetached,
-      )} -> ${esc(st.targetBranch || targetChannel)}</span></span>`,
-    );
-    if (st.behindCount > 0) {
-      pills.push(`<span class="commit-pill">${esc(t.updateBehindCommits(st.behindCount))}</span>`);
-    }
-    if (st.targetShortSha) {
-      pills.push(`<span class="wt-pill">${esc(st.targetShortSha)}</span>`);
+    if (st.isGitInstall) {
+      pills.push(
+        `<span class="branch-pill">${ICONS.branch} <span>${esc(
+          st.currentBranch || t.updateBranchDetached,
+        )} -> ${esc(st.targetBranch || targetChannel)}</span></span>`,
+      );
+      if (st.behindCount > 0) {
+        pills.push(`<span class="commit-pill">${esc(t.updateBehindCommits(st.behindCount))}</span>`);
+      }
+      if (st.targetShortSha) {
+        pills.push(`<span class="wt-pill">${esc(st.targetShortSha)}</span>`);
+      }
+    } else {
+      pills.push(`<span class="branch-pill">${esc(t.updateInstallRelease)}</span>`);
+      if (st.bundleAsset?.name) {
+        const sizeLabel =
+          typeof formatBundleSizeCompact === 'function'
+            ? formatBundleSizeCompact(st.bundleAsset.size)
+            : '';
+        const assetText =
+          typeof t.updateBundleAssetBadge === 'function'
+            ? t.updateBundleAssetBadge(st.bundleAsset.name, sizeLabel)
+            : st.bundleAsset.name;
+        pills.push(`<span class="wt-pill">${esc(assetText)}</span>`);
+      }
     }
     elModalWtInfo.innerHTML = pills.join('');
 
@@ -84109,6 +84651,7 @@
         : null;
     if (modalCommitsEl) {
       const showModalCommits =
+        st.isGitInstall &&
         showingReleaseNotes &&
         Boolean(st.hasCommitsBeyondRelease) &&
         Array.isArray(st.recentCommits) &&
@@ -84119,7 +84662,8 @@
         : '';
     }
 
-    const warnLines = [t.updateModalNote];
+    const baseNote = st.isGitInstall ? t.updateModalNote : t.updateModalBundleNote;
+    const warnLines = [baseNote];
     if (!showingReleaseNotes && st.summary) warnLines.unshift(st.summary);
     elModalWarn.hidden = false;
     elModalWarn.textContent = warnLines.join(' ');
@@ -84127,6 +84671,73 @@
     if (typeof syncModalConfirmButton === 'function') {
       syncModalConfirmButton();
     }
+  }
+
+  function renderSidecarRestartModalContent() {
+    if (
+      typeof activeModalCtx === 'undefined' ||
+      !activeModalCtx ||
+      activeModalCtx.mode !== 'sidecar_restart'
+    ) {
+      return;
+    }
+    const t = L();
+    const mismatch = typeof getBackendMismatchState === 'function' ? getBackendMismatchState() : null;
+    const curVer = String(mismatch?.startedVersion || pluginUpdateState?.currentVersion || '').trim();
+    const diskVer = String(mismatch?.diskVersion || curVer || '').trim();
+
+    elModalTitle.textContent = t.sidecarRestartModalTitle;
+    elModalClose.title = t.closeTip;
+    elModalCancel.textContent = t.fCancel;
+    elModalThread.textContent =
+      curVer && diskVer && curVer !== diskVer
+        ? `${t.sidecarRestartModalLabel}: v${curVer} -> v${diskVer}`
+        : diskVer
+          ? `${t.sidecarRestartModalLabel} (v${diskVer})`
+          : t.sidecarRestartModalLabel;
+
+    const pills = [];
+    const curBranch = pluginUpdateState?.currentBranch;
+    if (curBranch) {
+      pills.push(`<span class="branch-pill">${ICONS.branch} <span>${esc(curBranch)}</span></span>`);
+    }
+    if (mismatch?.changedFiles?.length) {
+      pills.push(`<span class="commit-pill">${esc(String(mismatch.changedFiles.length))} files</span>`);
+    }
+    elModalWtInfo.innerHTML = pills.join('');
+    elModalWarn.hidden = false;
+    elModalWarn.textContent = t.sidecarRestartModalDesc;
+
+    if (typeof syncModalConfirmButton === 'function') {
+      syncModalConfirmButton();
+    }
+  }
+
+  function openSidecarRestartModal(triggerBtn = null) {
+    if (typeof supportsControlledSidecarRestart !== 'function' || !supportsControlledSidecarRestart()) {
+      return;
+    }
+    if (!isManagedPluginInstallForRestart()) return;
+    if (pluginUpdateApplying || pluginUpdateChecking) return;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+
+    activeModalCtx = {
+      mode: 'sidecar_restart',
+      triggerBtn,
+      busy: false,
+      onDone: null,
+    };
+    renderSidecarRestartModalContent();
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+    elModalBackdrop.hidden = false;
+    elModalConfirm.focus();
   }
 
   // ---------- Dual-Install Guard & Legacy Migration Transition ----------
@@ -84503,6 +85114,28 @@
   if (updateRefreshPanelBtnInit) {
     updateRefreshPanelBtnInit.addEventListener('click', () => {
       if (typeof triggerPanelRefreshForHotReload === 'function') triggerPanelRefreshForHotReload();
+    });
+  }
+  const updateSidecarRestartBtnInit =
+    typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById('btn-update-sidecar-restart')
+      : null;
+  if (updateSidecarRestartBtnInit) {
+    updateSidecarRestartBtnInit.addEventListener('click', (ev) => {
+      if (typeof openSidecarRestartModal === 'function') openSidecarRestartModal(ev.currentTarget);
+    });
+  }
+  const updateJobRefreshBtnInit =
+    typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById('btn-update-job-refresh')
+      : null;
+  if (updateJobRefreshBtnInit) {
+    updateJobRefreshBtnInit.addEventListener('click', () => {
+      if (typeof triggerPanelRefreshForHotReload === 'function') {
+        triggerPanelRefreshForHotReload();
+      } else if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+        window.location.reload();
+      }
     });
   }
 
@@ -84915,6 +85548,9 @@
     }
     if (typeof scheduleAutoPluginUpdateCheck === 'function') {
       scheduleAutoPluginUpdateCheck();
+    }
+    if (typeof pollUpdateJobStatus === 'function') {
+      void pollUpdateJobStatus({ onceIfIdle: true });
     }
   }
 

@@ -657,7 +657,7 @@ test('REST bundleAsset extraction & 403/429 fallback checkStableReleaseViaWeb / 
   });
   assert.equal(restRes.ok, true);
   assert.equal(restRes.hasUpdate, true);
-  assert.equal(restRes.canApplyUpdate, false);
+  assert.equal(restRes.canApplyUpdate, true);
   assert.equal(restRes.bundleAvailable, true);
   assert.equal(restRes.bundleAsset?.sha256, digestHex);
   assert.equal(restRes.bundleAsset?.url, bundleUrl);
@@ -1664,11 +1664,11 @@ test('M1 static hygiene: rev 46, 56 capabilities, 58 drift files, trilingual I18
   const cssSrc = readFileSync(CSS_PATH, 'utf8');
   const selfSrc = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.equal(SERVER_API_REVISION, 46);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 46;/);
-  assert.equal(SERVER_CAPABILITIES.length, 56);
+  assert.equal(SERVER_API_REVISION, 47);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 47;/);
+  assert.equal(SERVER_CAPABILITIES.length, 58);
   assert.equal(SERVER_CAPABILITIES.includes('update_dismiss_and_fallback'), true);
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 58);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 63);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/net-proxy.mjs'), true);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/release-bundle.mjs'), true);
 

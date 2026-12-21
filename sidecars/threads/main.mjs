@@ -29,10 +29,15 @@ import {
 import {
   applyPluginUpdate,
   checkPluginUpdate,
+  getPluginUpdateJobStatus,
   getPluginUpdateStatus,
   hotReloadAptMcp,
+  maybeTriggerStartupRecovery,
+  runStartupAutoHotReloadIfNeeded,
   setPluginUpdateDismissed,
+  triggerControlledSidecarRestart,
 } from '../../lib/updater.mjs';
+import { normalizePluginRootPath, serveSidecarControl } from '../../lib/runtime-control.mjs';
 import { createDriftMonitor, evaluatePluginDriftState } from '../../lib/version-drift.mjs';
 import {
   createWatchdogScheduler,
@@ -133,7 +138,7 @@ function resolvePluginRoot() {
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
-const SERVER_API_REVISION = 46;
+const SERVER_API_REVISION = 47;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -191,6 +196,8 @@ const SERVER_CAPABILITIES = [
   'remote_access_streaming_and_attachments',
   'remote_access_client_diagnostics',
   'update_dismiss_and_fallback',
+  'detached_bundle_update',
+  'controlled_sidecar_restart',
 ];
 
 export { SERVER_API_REVISION, SERVER_CAPABILITIES };
@@ -254,6 +261,8 @@ const EXPLICIT_API_ROUTE_META = Object.freeze({
   'POST /api/task_todos_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/hot_reload': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/update_dismiss': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/update_job_status': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/update_restart': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /_sidecar/get-conversation-metadata': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'GET /api/remote_access_status': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/remote_access_save': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
@@ -3782,9 +3791,11 @@ async function handleUpdateApply(data = {}) {
     const res = await applyPluginUpdate({
       channel: data.channel || '',
       persistChannel: parseBool(data.persistChannel, true),
+      expectedVersion: typeof data.expectedVersion === 'string' ? data.expectedVersion : '',
+      bootToken: BOOT_TOKEN,
       pluginDir: PLUGIN_ROOT,
     });
-    if (res?.ok && (res.updated || res.needsReload)) {
+    if (res?.ok && (res.updated || res.needsReload) && !res.accepted) {
       appliedUpdateRef.value = {
         appliedAt: new Date().toISOString(),
         previousVersion: String(res.previousVersion || ''),
@@ -3860,6 +3871,74 @@ async function handleHotReload() {
 }
 app.api('/api/hot_reload', handleHotReload, 'POST');
 
+async function handleUpdateJobStatus(data = {}) {
+  try {
+    const res = getPluginUpdateJobStatus({
+      pluginDir: PLUGIN_ROOT,
+      currentBootToken: BOOT_TOKEN,
+    });
+    if (
+      res.recoveryPending &&
+      !res.lockBusy &&
+      parseBool(data?.recover, true) &&
+      process.env.APT_SIDECAR_NO_AUTOSTART !== '1'
+    ) {
+      void maybeTriggerStartupRecovery({ pluginDir: PLUGIN_ROOT }).catch(() => {});
+    }
+    const terminalDone =
+      res?.job?.status === 'completed' || res?.job?.status === 'rolled-back';
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo({ force: terminalDone }),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      errorCode: 'update_job_status_failed',
+      error: err?.message || 'Failed to read update job status.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/update_job_status', handleUpdateJobStatus, 'GET');
+
+async function handleUpdateRestart() {
+  try {
+    const res = await triggerControlledSidecarRestart({
+      pluginDir: PLUGIN_ROOT,
+      bootToken: BOOT_TOKEN,
+    });
+    const payload = {
+      ...res,
+      action: 'sidecar_restart',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo({ force: true }),
+    };
+    const statusCode = Number(res?.statusCode);
+    if (Number.isInteger(statusCode) && statusCode >= 400 && statusCode < 600) {
+      return buildJsonStatusResponse(payload, statusCode);
+    }
+    return payload;
+  } catch (err) {
+    const statusCode = inferTaskErrorStatusCode(err);
+    return buildJsonStatusResponse(
+      {
+        ok: false,
+        action: 'sidecar_restart',
+        statusCode,
+        errorCode: String(err?.errorCode || err?.code || 'sidecar_restart_failed'),
+        error: err?.message || 'Controlled Sidecar restart failed.',
+        locale: resolveAppLocale(),
+        serverInfo: buildServerInfo({ force: true }),
+      },
+      statusCode,
+    );
+  }
+}
+app.api('/api/update_restart', handleUpdateRestart, 'POST');
+
   let hostMetadataRegistered = false;
   function registerHostMetadataOverride(targetApp = appLike) {
     if (!targetApp || typeof targetApp.api !== 'function') {
@@ -3919,6 +3998,8 @@ app.api('/api/hot_reload', handleHotReload, 'POST');
     getCachedTodoSummary: (scopeKey) => getCachedScopeTodoSummary(scopeKey),
     registerHostMetadataOverride,
     registerDualApi,
+    bootToken: BOOT_TOKEN,
+    driftMonitor,
   };
 }
 
@@ -4596,6 +4677,11 @@ export function startThreadsBackgroundLoops({
     void stopRemoteGateway().catch(() => {});
     if (stopped) return;
     stopped = true;
+    try {
+      activeSidecarControlHandle?.unlinkDescriptorSync?.();
+    } catch {
+      // ignore descriptor cleanup failures during shutdown
+    }
     clearInterval(eventLoopLagTimer);
     clearInterval(completionSyncTimer);
     clearInterval(walCheckpointTimer);
@@ -4652,6 +4738,15 @@ function isMainModuleEntry() {
   }
 }
 
+let activeSidecarControlHandle = null;
+
+function cleanupActiveSidecarControlSync() {
+  const handle = activeSidecarControlHandle;
+  activeSidecarControlHandle = null;
+  if (!handle) return Promise.resolve();
+  return handle.close().catch(() => {});
+}
+
 export function registerProcessDiagnostics() {
   if (processDiagnosticsRegistered) return false;
   processDiagnosticsRegistered = true;
@@ -4659,13 +4754,19 @@ export function registerProcessDiagnostics() {
     void stopRemoteGateway().catch(() => {});
     logSidecarStderr('[apt sidecar] received SIGINT; shutting down');
     shutdownBackgroundLoops();
-    process.exit(0);
+    void Promise.race([
+      cleanupActiveSidecarControlSync(),
+      new Promise((resolveWait) => setTimeout(resolveWait, 400)),
+    ]).finally(() => process.exit(0));
   });
   process.once('SIGTERM', () => {
     void stopRemoteGateway().catch(() => {});
     logSidecarStderr('[apt sidecar] received SIGTERM; shutting down');
     shutdownBackgroundLoops();
-    process.exit(0);
+    void Promise.race([
+      cleanupActiveSidecarControlSync(),
+      new Promise((resolveWait) => setTimeout(resolveWait, 400)),
+    ]).finally(() => process.exit(0));
   });
   process.on('uncaughtException', (err) => {
     logSidecarStderr(
@@ -4834,7 +4935,7 @@ async function tryImportSidecarSdk() {
   }
 }
 
-export async function bootstrapDefaultSidecar(sdkModule = null) {
+export async function bootstrapDefaultSidecar(sdkModule = null, bootOptions = {}) {
   try {
     assertNodeSqliteRuntime('sidecar');
   } catch (err) {
@@ -4913,13 +5014,63 @@ export async function bootstrapDefaultSidecar(sdkModule = null) {
   app.run();
   // Override sidecar_sdk's blocking built-in metadata handler with an async cached LS RPC route after app.run().
   factory.registerHostMetadataOverride(app);
-  if (
-    process.env.APT_SIDECAR_NO_AUTOSTART !== '1' &&
-    normalizeRemoteAccessConfig(loadSettings()?.remoteAccess).enabled
-  ) {
-    void startOrSyncRemoteGatewayFromSettings().catch(() => {});
+
+  let controlServer = null;
+  if (process.env.APT_SIDECAR_NO_AUTOSTART !== '1') {
+    if (normalizeRemoteAccessConfig(loadSettings()?.remoteAccess).enabled) {
+      void startOrSyncRemoteGatewayFromSettings().catch(() => {});
+    }
+
+    try {
+      const stateDir = getStateDir();
+      const runtimeDir = join(stateDir, 'runtime');
+      const serverMeta = factory.buildServerInfo();
+      controlServer = await serveSidecarControl({
+        runtimeDir,
+        version: serverMeta.startedVersion || '',
+        apiRevision: SERVER_API_REVISION,
+        bootToken: factory.bootToken,
+        startedFingerprint: factory.driftMonitor?.startedFingerprint || serverMeta.diskFingerprint || '',
+        pluginRootNorm: normalizePluginRootPath(pluginRoot),
+        unref: true,
+        onStop: async () => {
+          await stopRemoteGateway().catch(() => {});
+          backgroundLoops.stop({ closeDb: false });
+          try {
+            closeStoreDb('', { checkpoint: 'TRUNCATE', busyTimeoutMs: 1500 });
+          } catch {
+            // ignore DB close failures during controlled stop
+          }
+        },
+        onAfterStop: () => {
+          if (!bootOptions?.skipProcessExit) {
+            process.exit(0);
+          }
+        },
+      });
+      activeSidecarControlHandle = controlServer;
+    } catch (err) {
+      logSidecarStderr(
+        `[apt sidecar] WARNING: failed to start runtime control server: ${err?.message || err}`,
+      );
+    }
+
+    try {
+      const stateDir = getStateDir();
+      void maybeTriggerStartupRecovery({ pluginDir: pluginRoot, stateDir }).catch(() => {});
+      const autoHotReloadTimer = setTimeout(() => {
+        void runStartupAutoHotReloadIfNeeded({
+          pluginRoot,
+          stateDir,
+          driftMonitor: factory.driftMonitor,
+        }).catch(() => {});
+      }, 600);
+      autoHotReloadTimer.unref?.();
+    } catch {
+      // ignore startup recovery / auto hot-reload scheduling errors
+    }
   }
-  return { app, factory, backgroundLoops };
+  return { app, factory, backgroundLoops, controlServer };
 }
 
 if (!isAutostartSuppressed()) {

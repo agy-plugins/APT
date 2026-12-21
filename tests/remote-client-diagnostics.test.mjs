@@ -212,7 +212,7 @@ function makeValidPayload(overrides = {}) {
       role: 'control',
       connectionStatus: 'connected',
       lsOnline: true,
-      apiRevision: 46,
+      apiRevision: 47,
       consecutiveFailures: 0,
       inCooldown: false,
       inUnreachableBackoff: false,
@@ -269,8 +269,8 @@ test('1. Static hygiene: rev 45, 55 capabilities (remote_access_client_diagnosti
   const fileStreamSrc = readFileSync(join(REPO_ROOT, 'lib', 'remote', 'file-stream.mjs'), 'utf8');
   const selfSrc = readFileSync(fileURLToPath(import.meta.url), 'utf8');
 
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*46\s*;/);
-  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*46\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*47\s*;/);
+  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*47\s*;/);
   assert.doesNotMatch(
     mainSrc,
     /^\s*import\s+[^;]*lib\/remote\//m,
@@ -280,11 +280,12 @@ test('1. Static hygiene: rev 45, 55 capabilities (remote_access_client_diagnosti
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 56);
+  assert.equal(capItems.length, 58);
   assert.ok(capItems.includes("'remote_access_client_diagnostics'"));
-  assert.equal(capItems[capItems.length - 1], "'update_dismiss_and_fallback'");
+  assert.ok(capItems.includes("'update_dismiss_and_fallback'"));
+  assert.equal(capItems[capItems.length - 1], "'controlled_sidecar_restart'");
 
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 58);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 63);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/remote/client-diagnostics.mjs'), true);
   assert.equal(isSensitiveSegment('apt-remote'), true);
   assert.equal(SENSITIVE_META_KEYS.size, 29);
@@ -818,7 +819,7 @@ test('4. Gateway pre-body guards: 405 methods, 400 query, 401 auth, Cookie Origi
   const diskFile = join(diagDir, rRoDiag.json.fileName);
   const saved = JSON.parse(readFileSync(diskFile, 'utf8'));
   assert.equal(saved.reportId, rRoDiag.json.reportId);
-  assert.equal(saved.apiRevision, 46);
+  assert.equal(saved.apiRevision, 47);
   assert.equal(saved.serverMeta.deviceId, roBearer.device.id);
   assert.equal(saved.serverMeta.role, 'readonly');
   assert.equal(saved.serverMeta.authMode, 'bearer');
@@ -1350,7 +1351,7 @@ test('9. R1 security & scrubbing fixes: route authority/underscore IDs, non-meta
         role: 'control',
         connectionStatus: 'https://100.64.0.1:8443/fail',
         lsOnline: false,
-        apiRevision: 46,
+        apiRevision: 47,
         consecutiveFailures: 1,
         inCooldown: false,
         inUnreachableBackoff: false,

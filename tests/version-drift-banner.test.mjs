@@ -406,7 +406,8 @@ test('Issue #18: sidecars/threads/main.mjs & lib/updater.mjs isolate PROJECT_THR
   assert.equal(directStatus.isGitInstall, false);
   const directApply = await applyPluginUpdate({ stateDir });
   assert.equal(directApply.ok, false);
-  assert.equal(directApply.errorCode, 'not_git_install');
+  assert.equal(directApply.statusCode, 409);
+  assert.equal(directApply.errorCode, 'unmanaged_install_path');
 
   const sdkShimPath = join(tempRoot, 'sidecar-sdk-stub.mjs');
   writeFileSync(
@@ -457,15 +458,16 @@ writeFileSync(join(root, 'lib/store.mjs'), '// modified store in runtime test\\n
 writeFileSync(join(root, 'lib/transcript.mjs'), '// modified transcript in runtime test\\n', 'utf8');
 const res1 = await stateRoute.handler({});
 
-// Bump plugin.json version and verify forced check via handleUpdateApply (fast non-git local error)
+// Bump plugin.json version and verify forced check via handleUpdateApply (fast unmanaged local 409 guard)
 writeFileSync(join(root, 'plugin.json'), JSON.stringify({ name: 'project-threads', version: '1.3.0' }), 'utf8');
-const res2 = await updateApplyRoute.handler({});
+const rawRes2 = await updateApplyRoute.handler({});
+const res2 = typeof rawRes2?.body === 'string' ? JSON.parse(rawRes2.body) : rawRes2;
 
 process.stdout.write(JSON.stringify({
   s0: res0.serverInfo,
   updStatus: { isGitInstall: updStatus.isGitInstall, currentVersion: updStatus.currentVersion },
   s1: res1.serverInfo,
-  res2: { ok: res2.ok, errorCode: res2.errorCode, isGitInstall: res2.isGitInstall, serverInfo: res2.serverInfo },
+  res2: { ok: res2.ok, statusCode: res2.statusCode, errorCode: res2.errorCode, isGitInstall: res2.isGitInstall, serverInfo: res2.serverInfo },
 }));
 process.exit(0);
 `,
@@ -481,7 +483,7 @@ process.exit(0);
     encoding: 'utf8',
   });
   const parsed = JSON.parse(stdout);
-  assert.equal(parsed.s0.apiRevision, 46);
+  assert.equal(parsed.s0.apiRevision, 47);
   assert.ok(parsed.s0.capabilities.includes('version_drift_details'));
   assert.equal(parsed.s0.versionDrifted, false);
   assert.deepEqual(parsed.s0.changedFiles, []);
@@ -498,7 +500,8 @@ process.exit(0);
 
   // Version bump + handleUpdateApply isolated on fakePluginRoot (never touches REPO_ROOT git!)
   assert.equal(parsed.res2.ok, false);
-  assert.equal(parsed.res2.errorCode, 'not_git_install');
+  assert.equal(parsed.res2.statusCode, 409);
+  assert.equal(parsed.res2.errorCode, 'unmanaged_install_path');
   assert.equal(parsed.res2.isGitInstall, false);
   assert.equal(parsed.res2.serverInfo.versionDrifted, true);
   assert.equal(parsed.res2.serverInfo.driftReason, 'version_and_modules_changed');
@@ -879,12 +882,12 @@ test('Issue #18 static hygiene: 3-locale I18N keys, HTML/CSS board drift hooks, 
   assert.match(themeCss, /\.settings-update-dot\.is-warn\s*\{/);
 
   // Backend & MCP integration
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*46\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*47\s*;/);
   assert.match(mainMjs, /['"]version_drift_details['"]/);
   assert.match(mainMjs, /createDriftMonitor/);
   assert.match(mcpMjs, /createDriftMonitor/);
   assert.match(mcpMjs, /maybeAttachDriftNotice/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*46\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*47\s*;/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
 
   // Extract I18N and verify all Issue #18 keys in en / zh-CN / zh-TW with zero U+00B7
@@ -1782,7 +1785,7 @@ test('tsk-083 Phase 1A: DEFAULT_DRIFT_WATCH_FILES includes all lib/remote/*.mjs 
     'lib/remote/file-stream.mjs',
     'lib/remote/client-diagnostics.mjs',
   ];
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 58);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 63);
   for (const rel of remoteModules) {
     assert.equal(
       DEFAULT_DRIFT_WATCH_FILES.includes(rel),
