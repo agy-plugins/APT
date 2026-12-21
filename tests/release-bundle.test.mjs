@@ -488,11 +488,33 @@ test('buildReleaseBundle rejects symlinks and enforces file count / byte caps, a
     (err) => err?.code === 'BUNDLE_SYMLINK_FORBIDDEN',
   );
 
-  // R2 P1-1: release-bundle.yml places `--clobber` before `--` in `gh release upload`
+  // R2 P1-1: release-bundle.yml places `--clobber` before `--` in `gh release upload` & enforces strict index LF
   const workflowSrc = readFileSync(join(REPO_ROOT, '.github', 'workflows', 'release-bundle.yml'), 'utf8');
-  assert.equal(workflowSrc.includes('\r'), false, 'release-bundle.yml must use strict LF');
+  let checkedGitIndex = false;
+  try {
+    const eolOut = execFileSync(
+      'git',
+      ['ls-files', '--eol', '--', '.github/workflows/release-bundle.yml'],
+      { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true },
+    ).trim();
+    if (eolOut) {
+      assert.match(eolOut, /\bi\/lf\b/, `Expected Git index i/lf for release-bundle.yml: ${eolOut}`);
+      const indexContent = execFileSync(
+        'git',
+        ['show', ':0:.github/workflows/release-bundle.yml'],
+        { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true },
+      );
+      assert.equal(indexContent.includes('\r'), false, 'Git index for release-bundle.yml must use strict LF');
+      checkedGitIndex = true;
+    }
+  } catch (err) {
+    if (err?.name === 'AssertionError' || err?.code === 'ERR_ASSERTION') throw err;
+  }
+  if (!checkedGitIndex) {
+    assert.equal(workflowSrc.includes('\r'), false, 'release-bundle.yml must use strict LF');
+  }
   const uploadLine = workflowSrc
-    .split('\n')
+    .split(/\r?\n/)
     .find((line) => line.includes('gh release upload'));
   assert.ok(uploadLine, 'Must contain gh release upload command');
   const clobberIdx = uploadLine.indexOf('--clobber');
