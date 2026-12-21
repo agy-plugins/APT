@@ -14,22 +14,31 @@ const THIS_FILE = fileURLToPath(import.meta.url);
 const DEFAULT_PLAN_PATH = path.resolve(THIS_DIR, '..', '..', 'plan.json');
 
 function resolveDefaultStateDir() {
-  if (process.env.APT_STATE_DIR) {
-    return path.resolve(process.env.APT_STATE_DIR);
-  }
   const bootstrapParent = path.resolve(THIS_DIR, '..');
   const jobDir = path.resolve(bootstrapParent, '..');
   const jobsRoot = path.resolve(jobDir, '..');
   if (path.basename(bootstrapParent) === 'bootstrap' && path.basename(jobsRoot) === 'update-jobs') {
     return path.resolve(jobsRoot, '..');
   }
-  const geminiDir = process.env.ANTIGRAVITY_GEMINI_DIR
-    ? path.resolve(process.env.ANTIGRAVITY_GEMINI_DIR)
-    : path.join(os.homedir(), '.gemini');
-  const appDataDir = process.env.ANTIGRAVITY_APP_DATA_DIR
-    ? path.resolve(process.env.ANTIGRAVITY_APP_DATA_DIR)
-    : path.join(geminiDir, 'antigravity');
-  return path.join(appDataDir, 'apt');
+  const envAppData = String(process.env.ANTIGRAVITY_APP_DATA_DIR || '').trim();
+  const envGemini = String(process.env.ANTIGRAVITY_GEMINI_DIR || '').trim();
+  if (envAppData || envGemini) {
+    const appDataDir = envAppData
+      ? path.resolve(envAppData)
+      : path.join(path.resolve(envGemini), 'antigravity');
+    return path.join(appDataDir, 'apt');
+  }
+  const forbidHostFallback =
+    process.env.APT_FORBID_DEFAULT_HOST_STATE_DIR === '1' ||
+    Boolean(process.env.NODE_TEST_CONTEXT);
+  if (forbidHostFallback) {
+    const err = new Error(
+      'FORBIDDEN_HOST_STATE_DIR_IN_TEST: refusing to fall back to host ~/.gemini/antigravity/apt in test/isolation mode; pass --state-dir or set ANTIGRAVITY_APP_DATA_DIR / ANTIGRAVITY_GEMINI_DIR.'
+    );
+    err.code = 'FORBIDDEN_HOST_STATE_DIR_IN_TEST';
+    throw err;
+  }
+  return path.join(os.homedir(), '.gemini', 'antigravity', 'apt');
 }
 
 function parseArgs(argv) {
@@ -104,6 +113,11 @@ async function main() {
 }
 
 main().catch((err) => {
+  try {
+    process.stderr.write(`[apt update-worker] FATAL (${err?.code || 'ERR'}): ${err?.message || err}\n`);
+  } catch {
+    // ignore stderr write errors
+  }
   try {
     const { recover, planPath, stateDir } = parseArgs(process.argv.slice(2));
     const logPath = recover

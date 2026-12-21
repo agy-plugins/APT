@@ -25,6 +25,7 @@ import {
 import {
   dispatchDetachedUpdateJob,
   materializeWorkerBootstrap,
+  runStandaloneRecoveryCli,
   runUpdateWorkerPlan,
   WORKER_BOOTSTRAP_FILES,
 } from '../lib/update-worker.mjs';
@@ -1145,4 +1146,116 @@ test('R1 hardening: !granted orphan never overwrites update-state, SQLite checkH
   assert.equal(readRegularJsonSync(env.configPath).data.plugins.apt.enabled, true);
   assert.equal(readRegularJsonSync(env.configPath).data.plugins.apt.customSetting, 'preserve-me');
   assert.equal(fs.existsSync(lockPath), false);
+});
+
+test('R2 hardening: runStandaloneRecoveryCli rejects lock_held & empty stateDir, double-reads post-lock TOCTOU, and enforces host isolation guard', async (t) => {
+  const env = makeTempEnv(t, 'apt-m2-r2-');
+  const lockPath = path.join(env.stateDir, 'update.lock');
+  const recoveryPath = path.join(env.stateDir, 'install-recovery.json');
+  const statePath = path.join(env.stateDir, 'update-state.json');
+
+  // 1. Empty / whitespace stateDir throws ERR_INVALID_STATE_DIR instead of resolving cwd
+  await assert.rejects(
+    () => runStandaloneRecoveryCli(''),
+    (err) => err?.code === 'ERR_INVALID_STATE_DIR',
+  );
+  await assert.rejects(
+    () => runStandaloneRecoveryCli('   '),
+    (err) => err?.code === 'ERR_INVALID_STATE_DIR',
+  );
+
+  // 2. Active update.lock held -> ERR_UPDATE_LOCK_HELD, zero mutation to recovery, config.json, or update-state.json
+  const heldLock = await acquireOperationLock(lockPath, {
+    jobId: 'active-winner',
+    lockNonce: 'winner-lock-nonce',
+    pid: process.pid,
+  });
+  atomicWriteJsonSync(env.configPath, { plugins: { apt: { enabled: false }, unrelated: { enabled: true } } });
+  atomicWriteJsonSync(recoveryPath, {
+    kind: 'restart',
+    phase: 'restarting',
+    markerKey: 'r2-lock-held',
+    configPath: env.configPath,
+    configKey: 'apt',
+    previousConfigEntry: { enabled: true },
+    hadConfigEntry: true,
+  });
+  atomicWriteJsonSync(statePath, {
+    jobId: 'active-winner',
+    kind: 'bundle-update',
+    status: 'installing',
+    workerPid: process.pid,
+  });
+
+  await assert.rejects(
+    () => runStandaloneRecoveryCli(env.stateDir, { lockWaitMs: 60 }),
+    (err) => err?.code === 'ERR_UPDATE_LOCK_HELD',
+  );
+  assert.equal(fs.existsSync(recoveryPath), true, 'Held lock must preserve install-recovery.json');
+  assert.equal(readRegularJsonSync(env.configPath).data.plugins.apt.enabled, false);
+  assert.equal(readRegularJsonSync(statePath).data.jobId, 'active-winner');
+  assert.equal(readRegularJsonSync(statePath).data.status, 'installing');
+
+  // Also test real --recover --state-dir CLI refuses exit non-zero while lock is held
+  let cliHeldErr = null;
+  try {
+    execFileSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'scripts', 'update-worker.mjs'), '--recover', '--state-dir', env.stateDir],
+      {
+        cwd: os.tmpdir(),
+        env: { ...process.env, APT_FORBID_DEFAULT_HOST_STATE_DIR: '1' },
+        encoding: 'utf8',
+        timeout: 10_000,
+      },
+    );
+  } catch (err) {
+    cliHeldErr = err;
+  }
+  assert.ok(cliHeldErr && cliHeldErr.status !== 0, '--recover CLI must fail when update.lock is held');
+  assert.match(String(cliHeldErr.stderr || ''), /ERR_UPDATE_LOCK_HELD|lock is held/);
+  assert.equal(fs.existsSync(recoveryPath), true);
+  assert.equal(readRegularJsonSync(env.configPath).data.plugins.apt.enabled, false);
+  assert.equal(readRegularJsonSync(statePath).data.jobId, 'active-winner');
+  assert.equal(readRegularJsonSync(statePath).data.status, 'installing');
+
+  // 3. Post-lock TOCTOU double-read: worker finishes and clears recoveryPath right before releasing lock
+  let releaseTimer = setTimeout(() => {
+    try {
+      fs.unlinkSync(recoveryPath);
+    } catch {
+      // ignore
+    }
+    heldLock.release();
+  }, 80);
+  releaseTimer.unref?.();
+  t.after(() => clearTimeout(releaseTimer));
+
+  const toctouRes = await runStandaloneRecoveryCli(env.stateDir, { lockWaitMs: 1000 });
+  assert.equal(toctouRes.ok, true);
+  assert.equal(toctouRes.skipped, true);
+  assert.equal(toctouRes.reason, 'no_recovery');
+  assert.equal(readRegularJsonSync(statePath).data.jobId, 'active-winner', 'Skipped TOCTOU recovery must not overwrite update-state.json');
+
+  // 4. Isolation guard: APT_FORBID_DEFAULT_HOST_STATE_DIR=1 without --state-dir or ANTIGRAVITY_* (even with APT_STATE_DIR) refuses host fallback
+  let isolationErr = null;
+  const isoChildEnv = { ...process.env, APT_FORBID_DEFAULT_HOST_STATE_DIR: '1', APT_STATE_DIR: env.stateDir };
+  delete isoChildEnv.ANTIGRAVITY_GEMINI_DIR;
+  delete isoChildEnv.ANTIGRAVITY_APP_DATA_DIR;
+  try {
+    execFileSync(
+      process.execPath,
+      [path.join(REPO_ROOT, 'scripts', 'update-worker.mjs'), '--recover'],
+      {
+        cwd: os.tmpdir(),
+        env: isoChildEnv,
+        encoding: 'utf8',
+        timeout: 10_000,
+      },
+    );
+  } catch (err) {
+    isolationErr = err;
+  }
+  assert.ok(isolationErr && isolationErr.status !== 0, '--recover without isolation env/arg must fail under APT_FORBID_DEFAULT_HOST_STATE_DIR=1');
+  assert.match(String(isolationErr.stderr || ''), /FORBIDDEN_HOST_STATE_DIR_IN_TEST/);
 });
