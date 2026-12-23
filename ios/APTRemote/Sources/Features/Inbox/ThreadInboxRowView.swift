@@ -100,6 +100,8 @@ public struct ThreadInboxRowView: View {
                     Text(relativeUpdatedText)
                         .font(.system(size: 11.5))
                         .foregroundStyle(theme.textMuted)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
                 HStack(spacing: 5) {
@@ -107,19 +109,26 @@ public struct ThreadInboxRowView: View {
                         Text("\(item.project.runningThreadCount) 运行中")
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(theme.ok)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     } else if item.project.activeThreadCount > 0 {
                         Text("+\(item.project.activeThreadCount)")
                             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                             .foregroundStyle(theme.ok)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
 
                     if item.project.openTodoCount > 0 {
                         Text("\(item.project.openTodoCount) 待办")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(theme.warn)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
             }
+            .layoutPriority(2)
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 4)

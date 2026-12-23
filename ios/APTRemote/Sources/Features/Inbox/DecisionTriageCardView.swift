@@ -115,7 +115,7 @@ public struct DecisionTriageCardView: View {
                     )
                     .layoutPriority(1)
                     APTStatusPill(decision.projectName, tone: .neutral)
-                        .layoutPriority(-1)
+                        .layoutPriority(1)
                     Spacer(minLength: 4)
                     if store.showAllHostsSummary {
                         Text(item.hostName)
@@ -123,7 +123,7 @@ public struct DecisionTriageCardView: View {
                             .foregroundStyle(theme.textMuted)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .layoutPriority(-1)
+                            .layoutPriority(1)
                     }
                     Button {
                         onInspectChat()

@@ -63,8 +63,7 @@ public struct TaskCardView: View {
                         }
                         if showsHostBadge {
                             APTStatusPill(item.hostName, tone: .neutral)
-                                .frame(maxWidth: 96, alignment: .leading)
-                                .layoutPriority(0)
+                                .layoutPriority(1)
                         }
                         Spacer(minLength: 4)
                         APTStatusPill(task.status.displayName, tone: statusTone)

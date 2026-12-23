@@ -58,17 +58,22 @@ public struct HostStatusRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
 
-                HStack(spacing: 6) {
-                    APTStatusPill(status.displayLabel, tone: toneForStatus(status))
-                        .fixedSize(horizontal: true, vertical: false)
-                    if let latency = snapshot?.latencyMs, status == .online || status == .lsOffline {
-                        APTStatusPill("\(latency)ms", tone: .neutral, isMonospaced: true)
-                    }
-                    if let projCount = snapshot?.projectCount, projCount > 0 {
-                        APTStatusPill("\(projCount) 项目", tone: .neutral, isMonospaced: true)
-                    }
-                    if let pending = snapshot?.pendingDecisionCount, pending > 0 {
-                        APTStatusPill("\(pending) 待决策", tone: .warn, isMonospaced: true)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        APTStatusPill(status.displayLabel, tone: toneForStatus(status))
+                            .fixedSize(horizontal: true, vertical: false)
+                        if let latency = snapshot?.latencyMs, status == .online || status == .lsOffline {
+                            APTStatusPill("\(latency)ms", tone: .neutral, isMonospaced: true)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        if let projCount = snapshot?.projectCount, projCount > 0 {
+                            APTStatusPill("\(projCount) 项目", tone: .neutral, isMonospaced: true)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        if let pending = snapshot?.pendingDecisionCount, pending > 0 {
+                            APTStatusPill("\(pending) 待决策", tone: .warn, isMonospaced: true)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
                 }
             }

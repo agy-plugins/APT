@@ -387,8 +387,10 @@ public struct TaskDetailDossierView: View {
                                         } label: {
                                             Text("推进")
                                                 .font(.system(size: 12, weight: .semibold))
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
                                                 .padding(.horizontal, 12)
-                                                .frame(minHeight: 34)
+                                                .frame(minHeight: 36)
                                                 .background(Capsule().fill(viewModel.canRunCoordinatorActions ? theme.accentSoft : theme.elevated))
                                                 .foregroundStyle(viewModel.canRunCoordinatorActions ? theme.accent : theme.textMuted)
                                                 .frame(minWidth: 44, minHeight: 44)

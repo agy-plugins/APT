@@ -14,6 +14,7 @@ public struct APTHostProjectFilterOption: Identifiable, Equatable, Sendable {
 /// 顶栏固定哑光宿主/项目双筛选条：使用实底卡片表面避免与 iOS 26 导航栏触发 Glass-on-Glass 叠糊
 public struct APTHostProjectFilterBar: View {
     @Environment(\.aptTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public let hostLabel: String
     public let hostStatus: HostConnectionStatus?
@@ -67,6 +68,18 @@ public struct APTHostProjectFilterBar: View {
         )
     }
 
+    nonisolated public static func usesStrongBorder(for theme: APTThemePalette) -> Bool {
+        !theme.isDark
+    }
+
+    nonisolated public static func borderColor(for theme: APTThemePalette) -> Color {
+        usesStrongBorder(for: theme) ? theme.strongBorder : theme.border
+    }
+
+    nonisolated public static func shadowColor(for theme: APTThemePalette) -> Color {
+        theme.isDark ? Color.clear : Color.black.opacity(0.035)
+    }
+
     private var hostDotColor: Color {
         guard let hostStatus else { return theme.textMuted }
         switch hostStatus {
@@ -107,20 +120,8 @@ public struct APTHostProjectFilterBar: View {
                         .foregroundStyle(theme.textMuted)
                         .fixedSize(horizontal: true, vertical: false)
                 }
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(theme.card)
-                )
-                .overlay(
-                    Capsule(style: .continuous)
-                        .strokeBorder(theme.border, lineWidth: 0.75)
-                )
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(APTFilterPillButtonStyle(theme: theme, reduceMotion: reduceMotion))
             .accessibilityLabel("切换宿主机，当前为 \(hostLabel)")
 
             Menu {
@@ -159,21 +160,48 @@ public struct APTHostProjectFilterBar: View {
                         .foregroundStyle(theme.textMuted)
                         .fixedSize(horizontal: true, vertical: false)
                 }
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(theme.card)
-                )
-                .overlay(
-                    Capsule(style: .continuous)
-                        .strokeBorder(theme.border, lineWidth: 0.75)
-                )
-                .frame(minHeight: 44)
+                .aptMatteFilterPillContainer(theme: theme)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("筛选项目，当前为 \(selectedProjectLabel)")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct APTFilterPillButtonStyle: ButtonStyle {
+    let theme: APTThemePalette
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .aptMatteFilterPillContainer(theme: theme, isPressed: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1.0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+private extension View {
+    func aptMatteFilterPillContainer(theme: APTThemePalette, isPressed: Bool = false) -> some View {
+        self
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isPressed ? theme.elevated : theme.card)
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(APTHostProjectFilterBar.borderColor(for: theme), lineWidth: 0.75)
+            )
+            .shadow(
+                color: APTHostProjectFilterBar.shadowColor(for: theme),
+                radius: 8,
+                x: 0,
+                y: 2
+            )
     }
 }

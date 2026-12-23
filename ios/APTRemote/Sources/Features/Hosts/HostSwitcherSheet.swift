@@ -90,7 +90,6 @@ public struct HostSwitcherSheet: View {
                                                     .foregroundStyle(theme.textMuted)
                                                     .lineLimit(1)
                                                     .truncationMode(.middle)
-                                                    .frame(maxWidth: 120, alignment: .trailing)
                                             }
                                             if proj.coordinatorLive?.isRunning == true {
                                                 LivePulseDot(color: theme.ok, isAnimating: true, size: 6)

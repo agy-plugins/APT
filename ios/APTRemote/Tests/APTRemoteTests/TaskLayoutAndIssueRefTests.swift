@@ -46,6 +46,11 @@ final class TaskLayoutAndIssueRefTests: XCTestCase {
         XCTAssertEqual(ghPrRes.displayText, "openai/codex#999")
         XCTAssertEqual(ghPrRes.externalURL, try XCTUnwrap(URL(string: ghPrRaw)))
 
+        let ghUpperRaw = "https://GITHUB.COM/Octocat/Hello-World/issues/128/?tab=1#top"
+        let ghUpperRes = TaskIssueRefFormatter.format(ghUpperRaw)
+        XCTAssertEqual(ghUpperRes.displayText, "Octocat/Hello-World#128")
+        XCTAssertEqual(ghUpperRes.externalURL, try XCTUnwrap(URL(string: ghUpperRaw)))
+
         // 4. 其他合法 https:// URL：剥离 https:// 与可选 www.，去除末尾 /
         let genericRaw = "https://www.linear.app/acme-team/issue/ENG-42/long-slug-title/"
         let genericRes = TaskIssueRefFormatter.format(genericRaw)
@@ -176,6 +181,14 @@ final class TaskLayoutAndIssueRefTests: XCTestCase {
             )
         )
 
+        let task034ShortHost = AggregatedTaskItem(
+            hostId: hostId,
+            hostName: "公司",
+            hostRole: .control,
+            lsOnline: true,
+            task: task033.task
+        )
+
         // 393pt 视口内边距 16pt*2 -> 内容宽 361pt；375pt 视口内边距 16pt*2 -> 内容宽 343pt
         for contentWidth in [CGFloat(361), CGFloat(343)] {
             let card31Size = measureHostedSize(
@@ -210,6 +223,22 @@ final class TaskLayoutAndIssueRefTests: XCTestCase {
                 card33Size.width,
                 contentWidth + 0.5,
                 "Generic long URL card overflowed contentWidth \(contentWidth): measured \(card33Size.width)"
+            )
+
+            let card34ShortHostSize = measureHostedSize(
+                TaskCardView(
+                    item: task034ShortHost,
+                    showsHostBadge: true,
+                    onOpenTask: {},
+                    onAdvanceNextTodo: { _ in },
+                    onOpenThread: { _ in }
+                ),
+                targetWidth: contentWidth
+            )
+            XCTAssertLessThanOrEqual(
+                card34ShortHostSize.width,
+                contentWidth + 0.5,
+                "Short-host generic long URL card overflowed contentWidth \(contentWidth): measured \(card34ShortHostSize.width)"
             )
 
             let mixedList = VStack(alignment: .leading, spacing: 0) {
@@ -310,23 +339,42 @@ final class TaskLayoutAndIssueRefTests: XCTestCase {
         )
 
         for contentWidth in [CGFloat(361), CGFloat(343)] {
-            let measured = measureHostedSize(
+            store.showAllHostsSummary = true
+            let measuredAllHosts = measureHostedSize(
                 DecisionTriageCardView(item: item, store: store, onInspectChat: {}),
                 targetWidth: contentWidth
             )
-            XCTAssertGreaterThan(measured.height, 60)
+            XCTAssertGreaterThan(measuredAllHosts.height, 60)
             XCTAssertLessThanOrEqual(
-                measured.width,
+                measuredAllHosts.width,
                 contentWidth + 0.5,
-                "DecisionTriageCardView overflowed contentWidth \(contentWidth): measured \(measured.width)"
+                "DecisionTriageCardView (all-hosts) overflowed contentWidth \(contentWidth): measured \(measuredAllHosts.width)"
+            )
+
+            store.showAllHostsSummary = false
+            let measuredSingleHost = measureHostedSize(
+                DecisionTriageCardView(item: item, store: store, onInspectChat: {}),
+                targetWidth: contentWidth
+            )
+            XCTAssertGreaterThan(measuredSingleHost.height, 60)
+            XCTAssertLessThanOrEqual(
+                measuredSingleHost.width,
+                contentWidth + 0.5,
+                "DecisionTriageCardView (single-host) overflowed contentWidth \(contentWidth): measured \(measuredSingleHost.width)"
             )
         }
     }
 
-    // MARK: - 3. APTHostProjectFilterBar 哑光语义色板对比度与窄屏防溢出
+    // MARK: - 3. APTHostProjectFilterBar 哑光语义色板、浅色强边界辨识度与窄屏防溢出
 
-    func testMatteHostProjectFilterBarContrastAndLongNameBoundedWidth() throws {
+    func testMatteHostProjectFilterBarContrastLightStrongBorderAndLongNameBoundedWidth() throws {
         for (name, palette) in APTThemePalette.allVerifiedPalettes {
+            XCTAssertEqual(
+                APTHostProjectFilterBar.usesStrongBorder(for: palette),
+                !palette.isDark,
+                "Light themes must enable strongBorder on APTHostProjectFilterBar (\(name))"
+            )
+
             let primaryRatio = try XCTUnwrap(
                 APTContrastMath.contrastRatio(hexA: palette.textPrimaryHex, hexB: palette.cardHex),
                 "Invalid textPrimary/card hex pair in \(name)"
@@ -348,6 +396,29 @@ final class TaskLayoutAndIssueRefTests: XCTestCase {
             )
         }
 
+        // 验证浅色模式 strongBorder 在胶囊 card 与画布 canvas 边界处满足 >= 1.25:1 可辨识对比度
+        let adaptiveLight = APTThemePreset.systemAdaptive.palette(for: .light)
+        let adaptiveLightBorderRatio = try XCTUnwrap(
+            APTContrastMath.contrastRatioOnTintedSurface(
+                foregroundHex: adaptiveLight.canvasHex,
+                tintHex: "#0F172A",
+                tintAlpha: 0.14,
+                baseBackgroundHex: adaptiveLight.cardHex
+            )
+        )
+        XCTAssertGreaterThanOrEqual(adaptiveLightBorderRatio, 1.25)
+
+        let t3Light = APTThemePreset.t3Light.palette
+        let t3LightBorderRatio = try XCTUnwrap(
+            APTContrastMath.contrastRatioOnTintedSurface(
+                foregroundHex: t3Light.canvasHex,
+                tintHex: "#18181B",
+                tintAlpha: 0.18,
+                baseBackgroundHex: t3Light.cardHex
+            )
+        )
+        XCTAssertGreaterThanOrEqual(t3LightBorderRatio, 1.25)
+
         let longHostName = "Company-Workstation-Ultra-Long-Hostname-2026-MacStudio"
         let longProjectName = "antigravity-project-threads-super-long-repository-name"
         let bar = APTHostProjectFilterBar(
@@ -362,19 +433,88 @@ final class TaskLayoutAndIssueRefTests: XCTestCase {
             onTapHostSwitcher: {}
         )
 
+        for palette in [APTThemePreset.t3Dark.palette, adaptiveLight, t3Light] {
+            for contentWidth in [CGFloat(361), CGFloat(343)] {
+                let measured = measureHostedSize(bar, targetWidth: contentWidth, theme: palette)
+                XCTAssertGreaterThanOrEqual(measured.height, 44.0)
+                XCTAssertLessThanOrEqual(
+                    measured.width,
+                    contentWidth + 0.5,
+                    "APTHostProjectFilterBar (\(palette.preset.rawValue)) overflowed contentWidth \(contentWidth): measured \(measured.width)"
+                )
+            }
+        }
+    }
+
+    func testHostStatusRowAndThreadInboxRowNarrowViewportBounds() throws {
+        let host = HostProfile(
+            id: UUID(),
+            name: "Company-MacStudio-Ultra-Workstation-2026",
+            origin: "https://company-macstudio-very-long-tailnet-hostname.tail12345.ts.net:8443",
+            role: .readonly,
+            deviceId: "dev-1"
+        )
+        let snapshot = HostRuntimeSnapshot(
+            hostId: host.id,
+            hostName: host.name,
+            status: .lsOffline,
+            lsOnline: false,
+            apiRevision: 47,
+            role: .readonly,
+            latencyMs: 128,
+            projectCount: 12,
+            pendingDecisionCount: 2,
+            projects: []
+        )
+        let projectSummary = ProjectSummaryDTO(
+            scopeKey: "/repo/apt",
+            coordinatorId: "coord-1",
+            projectName: "antigravity-project-threads-super-long-repository-name",
+            defaultBranch: "thread/thr-1221-tsk-097-ios-app",
+            updatedAt: "2026-12-23T07:00:00Z",
+            activeThreadCount: 4,
+            runningThreadCount: 2,
+            openTodoCount: 3
+        )
+        let inboxItem = AggregatedProjectItem(
+            hostId: host.id,
+            hostName: host.name,
+            hostRole: .readonly,
+            lsOnline: false,
+            project: projectSummary
+        )
+
         for contentWidth in [CGFloat(361), CGFloat(343)] {
-            let measured = measureHostedSize(bar, targetWidth: contentWidth)
-            XCTAssertGreaterThanOrEqual(measured.height, 44.0)
+            let hostRowSize = measureHostedSize(
+                HostStatusRow(host: host, snapshot: snapshot, isActive: true),
+                targetWidth: contentWidth
+            )
+            XCTAssertGreaterThan(hostRowSize.height, 40)
             XCTAssertLessThanOrEqual(
-                measured.width,
+                hostRowSize.width,
                 contentWidth + 0.5,
-                "APTHostProjectFilterBar overflowed contentWidth \(contentWidth): measured \(measured.width)"
+                "HostStatusRow overflowed contentWidth \(contentWidth): measured \(hostRowSize.width)"
+            )
+
+            let inboxRowSize = measureHostedSize(
+                ThreadInboxRowView(item: inboxItem, showsHostSubtitle: true),
+                targetWidth: contentWidth
+            )
+            XCTAssertGreaterThan(inboxRowSize.height, 40)
+            XCTAssertLessThanOrEqual(
+                inboxRowSize.width,
+                contentWidth + 0.5,
+                "ThreadInboxRowView overflowed contentWidth \(contentWidth): measured \(inboxRowSize.width)"
             )
         }
     }
 
-    private func measureHostedSize<V: View>(_ view: V, targetWidth: CGFloat) -> CGSize {
-        let root = view.environment(\.aptTheme, APTThemePreset.t3Dark.palette)
+    private func measureHostedSize<V: View>(
+        _ view: V,
+        targetWidth: CGFloat,
+        theme: APTThemePalette = APTThemePreset.t3Dark.palette
+    ) -> CGSize {
+        let root = view.environment(\.aptTheme, theme)
         let controller = UIHostingController(rootView: root)
         controller.view.bounds = CGRect(x: 0, y: 0, width: targetWidth, height: 2_000)
         controller.view.setNeedsLayout()
