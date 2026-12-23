@@ -81,11 +81,16 @@ public struct HostSwitcherSheet: View {
                                             Text(proj.projectName)
                                                 .font(.system(size: 13.5, weight: isProjSelected ? .semibold : .regular))
                                                 .foregroundStyle(theme.textPrimary)
-                                            Spacer()
+                                                .lineLimit(1)
+                                                .truncationMode(.tail)
+                                            Spacer(minLength: 4)
                                             if !proj.defaultBranch.isEmpty {
                                                 Text(proj.defaultBranch)
                                                     .font(.system(size: 11, design: .monospaced))
                                                     .foregroundStyle(theme.textMuted)
+                                                    .lineLimit(1)
+                                                    .truncationMode(.middle)
+                                                    .frame(maxWidth: 120, alignment: .trailing)
                                             }
                                             if proj.coordinatorLive?.isRunning == true {
                                                 LivePulseDot(color: theme.ok, isAnimating: true, size: 6)

@@ -29,28 +29,6 @@ public struct TasksListView: View {
         let todoText: String
     }
 
-    private var activeHostDotColor: Color {
-        guard let snap = store.activeHostSnapshot else { return theme.textMuted }
-        switch snap.status {
-        case .online: return theme.ok
-        case .lsOffline, .rateLimited: return theme.warn
-        case .syncing: return theme.accent
-        case .unreachable, .unauthorized: return theme.danger
-        }
-    }
-
-    private var availableFilterProjects: [AggregatedProjectItem] {
-        store.displayedProjects
-    }
-
-    private var selectedProjectLabel: String {
-        if let scope = selectedProjectScopeFilter,
-           let matched = availableFilterProjects.first(where: { $0.project.scopeKey == scope }) {
-            return matched.project.projectName
-        }
-        return "全部项目 (\(availableFilterProjects.count))"
-    }
-
     private var filteredTasks: [AggregatedTaskItem] {
         store.displayedTasks.filter { item in
             if let scope = selectedProjectScopeFilter, item.task.scopeKey != scope {
@@ -77,8 +55,6 @@ public struct TasksListView: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
-                headerControls
-
                 if filteredTasks.isEmpty {
                     APTSectionCard(padding: 20) {
                         VStack(alignment: .leading, spacing: 8) {
@@ -93,7 +69,7 @@ public struct TasksListView: View {
                         }
                     }
                 } else {
-                    VStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(filteredTasks.enumerated()), id: \.element.id) { idx, item in
                             TaskCardView(
                                 item: item,
@@ -140,6 +116,10 @@ public struct TasksListView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 16)
+            .containerRelativeFrame(.horizontal, alignment: .topLeading)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            pinnedHeaderControls
         }
         .background(theme.canvas.ignoresSafeArea())
         .toolbar {
@@ -207,76 +187,30 @@ public struct TasksListView: View {
         }
     }
 
-    private var headerControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    Button {
+    private var pinnedHeaderControls: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                APTHostProjectFilterBar(
+                    store: store,
+                    selectedProjectScopeFilter: $selectedProjectScopeFilter,
+                    onTapHostSwitcher: {
                         router.isHostSwitcherPresented = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            LivePulseDot(
-                                color: activeHostDotColor,
-                                isAnimating: store.activeHostSnapshot?.status == .online,
-                                size: 6.5
-                            )
-                            Text(store.showAllHostsSummary ? "全部终端" : (store.activeHostSnapshot?.hostName ?? store.activeHost?.name ?? "选择终端"))
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(theme.textPrimary)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .foregroundStyle(theme.textMuted)
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border, interactive: true)
-                        .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                )
 
-                    Menu {
-                        Button {
-                            selectedProjectScopeFilter = nil
-                        } label: {
-                            Label("全部项目 (\(availableFilterProjects.count))", systemImage: selectedProjectScopeFilter == nil ? "checkmark" : "square.grid.2x2")
-                        }
-                        if !availableFilterProjects.isEmpty {
-                            Divider()
-                            ForEach(availableFilterProjects) { item in
-                                Button {
-                                    selectedProjectScopeFilter = item.project.scopeKey
-                                } label: {
-                                    Label(
-                                        item.project.projectName,
-                                        systemImage: selectedProjectScopeFilter == item.project.scopeKey ? "checkmark" : "folder"
-                                    )
-                                }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(selectedProjectLabel)
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(theme.textPrimary)
-                                .lineLimit(1)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .foregroundStyle(theme.textMuted)
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border, interactive: true)
-                        .contentShape(Capsule())
+                Picker("任务状态", selection: $selectedStatusFilter) {
+                    ForEach(StatusFilter.allCases) { st in
+                        Text(st.rawValue).tag(st)
                     }
                 }
+                .pickerStyle(.segmented)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 10)
 
-            Picker("任务状态", selection: $selectedStatusFilter) {
-                ForEach(StatusFilter.allCases) { st in
-                    Text(st.rawValue).tag(st)
-                }
-            }
-            .pickerStyle(.segmented)
+            APTHairlineDivider()
         }
+        .background(theme.canvas.ignoresSafeArea(edges: .top))
     }
 }

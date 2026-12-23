@@ -200,6 +200,7 @@ public struct TranscriptRowView: View {
                             Text(att.name)
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .lineLimit(1)
+                                .truncationMode(.middle)
                         }
                         .foregroundStyle(cat.pillForeground(isDark: theme.isDark))
                         .padding(.horizontal, 10)
@@ -236,9 +237,11 @@ public struct TranscriptRowView: View {
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(theme.textSecondary)
                             .lineLimit(1)
-                        Spacer()
+                            .truncationMode(.tail)
+                        Spacer(minLength: 4)
                         if let sec = item.durationSec, sec > 0 {
                             APTStatusPill("\(sec)s", tone: .neutral, isMonospaced: true)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                     }
                     .frame(minHeight: 44)
@@ -292,6 +295,7 @@ public struct TranscriptRowView: View {
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(theme.textPrimary)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                         Spacer()
                         Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                             .font(.system(size: 10))
@@ -323,13 +327,15 @@ public struct TranscriptRowView: View {
                     .foregroundStyle(theme.textSecondary)
                 if let steps = item.steps {
                     ForEach(Array(steps.enumerated()), id: \.offset) { _, st in
-                        HStack(spacing: 7) {
+                        HStack(alignment: .top, spacing: 7) {
                             Image(systemName: iconForStepStatus(st.status))
                                 .font(.system(size: 12))
                                 .foregroundStyle(colorForStepStatus(st.status))
+                                .padding(.top, 2)
                             Text(st.title)
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(theme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }

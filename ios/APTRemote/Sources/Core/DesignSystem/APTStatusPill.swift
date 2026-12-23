@@ -82,19 +82,22 @@ public struct APTStatusPill: View {
     public let systemImage: String?
     public let isPulsing: Bool
     public let isMonospaced: Bool
+    public let truncationMode: Text.TruncationMode
 
     public init(
         _ text: String,
         tone: APTStatusTone = .neutral,
         systemImage: String? = nil,
         isPulsing: Bool = false,
-        isMonospaced: Bool = false
+        isMonospaced: Bool = false,
+        truncationMode: Text.TruncationMode = .tail
     ) {
         self.text = text
         self.tone = tone
         self.systemImage = systemImage
         self.isPulsing = isPulsing
         self.isMonospaced = isMonospaced
+        self.truncationMode = truncationMode
     }
 
     public var body: some View {
@@ -114,6 +117,7 @@ public struct APTStatusPill: View {
                 )
                 .monospacedDigit()
                 .lineLimit(1)
+                .truncationMode(truncationMode)
         }
         .foregroundStyle(tone.foreground(in: theme))
         .padding(.horizontal, 8)

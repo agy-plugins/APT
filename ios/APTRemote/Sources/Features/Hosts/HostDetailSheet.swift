@@ -306,6 +306,8 @@ public struct HostDetailSheet: View {
                         Text(host.origin)
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(theme.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
                     LabeledContent("授权角色", value: host.role.displayName)
                     LabeledContent("连接状态", value: snapshot?.status.displayLabel ?? "同步中")
@@ -362,24 +364,33 @@ public struct HostDetailSheet: View {
                                     HStack(spacing: 6) {
                                         Text(dev.name)
                                             .font(.system(size: 14, weight: .semibold))
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
                                         if dev.id == host.deviceId {
                                             APTStatusPill("本机", tone: .accent)
+                                                .fixedSize(horizontal: true, vertical: false)
                                         }
                                         APTStatusPill(dev.role.displayName, tone: .neutral)
+                                            .fixedSize(horizontal: true, vertical: false)
                                         if dev.isRevoked {
                                             APTStatusPill("已吊销", tone: .danger)
+                                                .fixedSize(horizontal: true, vertical: false)
                                         }
                                     }
                                     Text("平台: \(dev.platform.isEmpty ? "unknown" : dev.platform)  IP: \(dev.lastIp.isEmpty ? "-" : dev.lastIp)")
                                         .font(.system(size: 11, design: .monospaced))
                                         .foregroundStyle(theme.textMuted)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
                                 }
-                                Spacer()
+                                Spacer(minLength: 4)
                                 if !dev.isRevoked && (host.role == .control || dev.id == host.deviceId) {
                                     Button("吊销", role: .destructive) {
                                         Task { await revokeSingleDevice(dev) }
                                     }
                                     .font(.system(size: 12.5, weight: .medium))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .disabled(isWorking)
                                 }
                             }
@@ -636,7 +647,7 @@ public struct HostDetailSheet: View {
                     }
                 }
 
-                VStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         if let exportURL = diagnosticsController.exportFileURL {
                             ShareLink(item: exportURL) {

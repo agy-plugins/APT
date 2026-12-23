@@ -25,28 +25,6 @@ public struct InboxView: View {
         store.activeHostSnapshot
     }
 
-    private var activeHostDotColor: Color {
-        guard let snap = activeHostSnapshot else { return theme.textMuted }
-        switch snap.status {
-        case .online: return theme.ok
-        case .lsOffline, .rateLimited: return theme.warn
-        case .syncing: return theme.accent
-        case .unreachable, .unauthorized: return theme.danger
-        }
-    }
-
-    private var availableFilterProjects: [AggregatedProjectItem] {
-        store.displayedProjects
-    }
-
-    private var selectedProjectLabel: String {
-        if let scope = selectedProjectScopeFilter,
-           let matched = availableFilterProjects.first(where: { $0.project.scopeKey == scope }) {
-            return matched.project.projectName
-        }
-        return "全部项目 (\(availableFilterProjects.count))"
-    }
-
     private var filteredDecisions: [AggregatedDecisionItem] {
         store.displayedDecisions.filter { item in
             if let scope = selectedProjectScopeFilter, item.decision.scopeKey != scope {
@@ -132,8 +110,6 @@ public struct InboxView: View {
                 if store.hosts.isEmpty {
                     emptyOnboardingView
                 } else {
-                    dualFilterPillsBar
-
                     hostHealthAlerts
 
                     if !filteredDecisions.isEmpty {
@@ -192,7 +168,7 @@ public struct InboxView: View {
                         }
 
                         if showWorkingSection {
-                            VStack(spacing: 0) {
+                            VStack(alignment: .leading, spacing: 0) {
                                 ForEach(Array(workingThreads.enumerated()), id: \.element.id) { idx, item in
                                     Button {
                                         store.selectScope(
@@ -240,6 +216,12 @@ public struct InboxView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 16)
+            .containerRelativeFrame(.horizontal, alignment: .topLeading)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !store.hosts.isEmpty {
+                pinnedFilterBar
+            }
         }
         .background(theme.canvas.ignoresSafeArea())
         .searchable(text: $searchText, prompt: "搜索当前终端决策、项目或线程")
@@ -251,73 +233,26 @@ public struct InboxView: View {
         }
     }
 
-    private var dualFilterPillsBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Button {
+    private var pinnedFilterBar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            APTHostProjectFilterBar(
+                store: store,
+                selectedProjectScopeFilter: $selectedProjectScopeFilter,
+                onTapHostSwitcher: {
                     router.isHostSwitcherPresented = true
-                } label: {
-                    HStack(spacing: 6) {
-                        LivePulseDot(
-                            color: activeHostDotColor,
-                            isAnimating: activeHostSnapshot?.status == .online,
-                            size: 6.5
-                        )
-                        Text(store.showAllHostsSummary ? "全部终端" : (activeHostSnapshot?.hostName ?? activeHost?.name ?? "选择终端"))
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(theme.textPrimary)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(theme.textMuted)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border, interactive: true)
-                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+            )
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
 
-                Menu {
-                    Button {
-                        selectedProjectScopeFilter = nil
-                    } label: {
-                        Label("全部项目 (\(availableFilterProjects.count))", systemImage: selectedProjectScopeFilter == nil ? "checkmark" : "square.grid.2x2")
-                    }
-
-                    if !availableFilterProjects.isEmpty {
-                        Divider()
-                        ForEach(availableFilterProjects) { item in
-                            Button {
-                                selectedProjectScopeFilter = item.project.scopeKey
-                            } label: {
-                                Label(
-                                    item.project.projectName,
-                                    systemImage: selectedProjectScopeFilter == item.project.scopeKey ? "checkmark" : "folder"
-                                )
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(selectedProjectLabel)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(theme.textPrimary)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(theme.textMuted)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .aptLiquidGlassCapsule(fallbackFill: theme.card, fallbackBorder: theme.border, interactive: true)
-                    .contentShape(Capsule())
-                }
-            }
+            APTHairlineDivider()
         }
+        .background(theme.canvas.ignoresSafeArea(edges: .top))
     }
 
     private func editorialProjectsBlock(_ items: [AggregatedProjectItem]) -> some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
                 Button {
                     store.selectScope(
@@ -352,15 +287,19 @@ public struct InboxView: View {
                     Text(item.thread.localId)
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(theme.accent)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     Text(item.thread.title)
                         .font(.system(size: 14.5, weight: .medium))
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 Text("\(item.projectName) / \(item.thread.engine)")
                     .font(.system(size: 12))
                     .foregroundStyle(theme.textMuted)
                     .lineLimit(1)
+                    .truncationMode(.middle)
             }
 
             Spacer(minLength: 6)
@@ -370,6 +309,8 @@ public struct InboxView: View {
                 tone: item.thread.runState == "RUN_STATE_WAITING_FOR_USER" ? .warn : .accent,
                 isPulsing: item.thread.runState == "RUN_STATE_RUNNING"
             )
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(2)
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 4)
@@ -399,6 +340,8 @@ public struct InboxView: View {
                                 router.presentPairSheet(replacingHostId: host.id)
                             }
                             .font(.system(size: 12.5, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 12)
                             .frame(minHeight: 44)
                             .background(Capsule().fill(theme.accentSolid))

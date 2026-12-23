@@ -106,8 +106,14 @@ public struct DecisionTriageCardView: View {
             VStack(alignment: .leading, spacing: 9) {
                 // Header: dec-NNN amber badge + project pill + host name + open chat button
                 HStack(spacing: 6) {
-                    APTStatusPill(badgeLabel, tone: .warn, systemImage: "exclamationmark.circle.fill", isMonospaced: true)
-                        .fixedSize()
+                    APTStatusPill(
+                        badgeLabel,
+                        tone: .warn,
+                        systemImage: "exclamationmark.circle.fill",
+                        isMonospaced: true,
+                        truncationMode: .middle
+                    )
+                    .layoutPriority(1)
                     APTStatusPill(decision.projectName, tone: .neutral)
                         .layoutPriority(-1)
                     Spacer(minLength: 4)
@@ -116,6 +122,8 @@ public struct DecisionTriageCardView: View {
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(theme.textMuted)
                             .lineLimit(1)
+                            .truncationMode(.tail)
+                            .layoutPriority(-1)
                     }
                     Button {
                         onInspectChat()
@@ -127,6 +135,8 @@ public struct DecisionTriageCardView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
                     .padding(.vertical, -8)
                     .padding(.trailing, -10)
                     .accessibilityLabel("前往总控会话")

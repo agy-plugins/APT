@@ -99,6 +99,7 @@ public struct TaskDetailDossierView: View {
             }
             .padding(16)
             .padding(.bottom, 40)
+            .containerRelativeFrame(.horizontal, alignment: .topLeading)
         }
         .background(theme.canvas.ignoresSafeArea())
         .overlay(alignment: .top) {
@@ -228,35 +229,75 @@ public struct TaskDetailDossierView: View {
         }
     }
 
+    private var formattedSummaryIssue: FormattedIssueRef? {
+        guard let task = viewModel.task else { return nil }
+        let formatted = TaskIssueRefFormatter.format(task.issueRef)
+        return formatted.displayText.isEmpty ? nil : formatted
+    }
+
     private var summaryCard: some View {
         APTSectionCard {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     if let projectName = viewModel.task?.projectName, !projectName.isEmpty {
                         APTStatusPill(projectName, tone: .neutral)
-                    }
-                    if let issue = viewModel.task?.issueRef, !issue.isEmpty {
-                        APTStatusPill(issue, tone: .neutral, isMonospaced: true)
+                            .layoutPriority(1)
                     }
                     if let status = viewModel.task?.status {
                         APTStatusPill(status.displayName, tone: status == .completed ? .ok : .accent)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(3)
                     }
-                    Spacer()
+                    Spacer(minLength: 4)
                     if let sha = viewModel.dossier?.contentSha256, !sha.isEmpty {
                         Text(String(sha.prefix(8)))
                             .font(.system(size: 10.5, design: .monospaced))
                             .foregroundStyle(theme.textMuted)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(3)
+                    }
+                }
+
+                if let formattedIssue = formattedSummaryIssue {
+                    if let externalURL = formattedIssue.externalURL {
+                        Button {
+                            router.openExternalWebURL(externalURL)
+                        } label: {
+                            APTStatusPill(
+                                formattedIssue.displayText,
+                                tone: .accent,
+                                systemImage: "link",
+                                isMonospaced: true,
+                                truncationMode: .middle
+                            )
+                            .frame(minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, -6)
+                        .accessibilityLabel("打开外部关联链接：\(formattedIssue.displayText)")
+                    } else {
+                        APTStatusPill(
+                            formattedIssue.displayText,
+                            tone: .neutral,
+                            isMonospaced: true,
+                            truncationMode: .middle
+                        )
                     }
                 }
 
                 Text(viewModel.task?.title ?? "加载任务档案中…")
                     .font(.system(size: 16.5, weight: .bold))
                     .foregroundStyle(theme.textPrimary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if let summary = viewModel.task?.summary, !summary.isEmpty {
                     Text(summary)
                         .font(.system(size: 13))
                         .foregroundStyle(theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if let rm = viewModel.dossier?.roadmapSummary ?? viewModel.task?.roadmapSummary, rm.total > 0 {
@@ -306,7 +347,7 @@ public struct TaskDetailDossierView: View {
                     }
                 } else {
                     APTSectionCard(padding: 0) {
-                        VStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(todos.enumerated()), id: \.element.id) { idx, todo in
                                 HStack(alignment: .center, spacing: 6) {
                                     Button {
@@ -421,7 +462,7 @@ public struct TaskDetailDossierView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(theme.textSecondary)
                     APTSectionCard(padding: 0) {
-                        VStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(activeThreads.enumerated()), id: \.element.id) { idx, th in
                                 linkedThreadRow(th)
                                 if idx < activeThreads.count - 1 {
@@ -438,7 +479,7 @@ public struct TaskDetailDossierView: View {
                         .foregroundStyle(theme.textMuted)
                         .padding(.top, 2)
                     APTSectionCard(padding: 0) {
-                        VStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(archivedThreads.enumerated()), id: \.element.id) { idx, th in
                                 linkedThreadRow(th)
                                 if idx < archivedThreads.count - 1 {
@@ -497,7 +538,7 @@ public struct TaskDetailDossierView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .frame(minHeight: 48, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -514,7 +555,7 @@ public struct TaskDetailDossierView: View {
             }
         } else {
             APTSectionCard(padding: 0) {
-                VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(docs.enumerated()), id: \.element.id) { idx, doc in
                         Button {
                             handleDocTap(doc)
@@ -527,17 +568,22 @@ public struct TaskDetailDossierView: View {
                                     Text(doc.title)
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(theme.textPrimary)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
                                     Text(doc.target)
                                         .font(.system(size: 11.5, design: .monospaced))
                                         .foregroundStyle(theme.textMuted)
                                         .lineLimit(1)
+                                        .truncationMode(.middle)
                                 }
                                 Spacer(minLength: 4)
                                 APTStatusPill(doc.kind, tone: .neutral, isMonospaced: true)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .layoutPriority(2)
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 11)
-                            .frame(minHeight: 48)
+                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

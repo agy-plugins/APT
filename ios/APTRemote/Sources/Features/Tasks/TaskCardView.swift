@@ -39,30 +39,44 @@ public struct TaskCardView: View {
         return min(1.0, max(0.0, Double(rm.done) / Double(rm.total)))
     }
 
+    private var formattedIssueRef: FormattedIssueRef {
+        TaskIssueRefFormatter.format(task.issueRef)
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             Button(action: onOpenTask) {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 6) {
                         APTStatusPill(task.localId, tone: statusTone, isMonospaced: true)
-                            .fixedSize()
-                        if !task.issueRef.isEmpty {
-                            APTStatusPill(task.issueRef, tone: .neutral, isMonospaced: true)
-                                .fixedSize()
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(3)
+                        if !formattedIssueRef.displayText.isEmpty {
+                            APTStatusPill(
+                                formattedIssueRef.displayText,
+                                tone: .neutral,
+                                systemImage: formattedIssueRef.externalURL != nil ? "link" : nil,
+                                isMonospaced: true,
+                                truncationMode: .middle
+                            )
+                            .layoutPriority(1)
                         }
                         if showsHostBadge {
                             APTStatusPill(item.hostName, tone: .neutral)
-                                .lineLimit(1)
+                                .frame(maxWidth: 96, alignment: .leading)
+                                .layoutPriority(0)
                         }
                         Spacer(minLength: 4)
                         APTStatusPill(task.status.displayName, tone: statusTone)
-                            .fixedSize()
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(3)
                     }
 
                     Text(task.title)
                         .font(.system(size: 15.5, weight: .semibold))
                         .foregroundStyle(theme.textPrimary)
                         .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
                     if !task.labels.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -71,6 +85,7 @@ public struct TaskCardView: View {
                                     Text(label)
                                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                                         .foregroundStyle(theme.textSecondary)
+                                        .lineLimit(1)
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2.5)
                                         .background(Capsule().fill(theme.elevated))
@@ -118,6 +133,8 @@ public struct TaskCardView: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(2)
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
                     Spacer(minLength: 4)
                     if item.hostRole == .control, let onAdvanceNextTodo {
                         Button {
@@ -125,6 +142,8 @@ public struct TaskCardView: View {
                         } label: {
                             Text("推进")
                                 .font(.system(size: 12, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 12)
                                 .frame(minHeight: 36)
                                 .background(Capsule().fill(item.lsOnline ? theme.accentSoft : theme.elevated))
@@ -153,22 +172,29 @@ public struct TaskCardView: View {
                                     isAnimating: th.runState == "RUN_STATE_RUNNING",
                                     size: 5
                                 )
+                                .fixedSize(horizontal: true, vertical: false)
                                 Text(th.localId)
                                     .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(theme.accent)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                 Text(th.title)
                                     .font(.system(size: 12.5))
                                     .foregroundStyle(theme.textSecondary)
                                     .lineLimit(1)
-                                Spacer()
+                                    .truncationMode(.tail)
+                                Spacer(minLength: 4)
                                 Text(th.engine)
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(theme.textMuted)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(theme.textMuted)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
-                            .frame(minHeight: 44)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -177,5 +203,6 @@ public struct TaskCardView: View {
             }
         }
         .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

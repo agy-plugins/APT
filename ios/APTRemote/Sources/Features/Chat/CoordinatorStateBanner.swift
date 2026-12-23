@@ -30,7 +30,7 @@ public struct CoordinatorStateBanner: View {
     }
 
     public var body: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             if !lsOnline {
                 LSOfflineBanner(hostName: hostName)
             }
@@ -39,19 +39,23 @@ public struct CoordinatorStateBanner: View {
                 // 不可关闭锁定条：仅开放「查看详情」与「紧急取消」，绝不提供强制绕过按钮
                 APTSectionCard(borderColor: theme.warn.opacity(0.45), background: theme.warnSoft) {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
+                        HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "lock.shield.fill")
                                 .font(.system(size: 16))
                                 .foregroundStyle(theme.warn)
+                                .padding(.top, 1)
                             Text("总控正在等待桌面端人工审批或确认（无远程应答接口）")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(theme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         HStack(spacing: 10) {
                             Button(action: onShowWaitingDetail) {
                                 Text("查看详情")
                                     .font(.system(size: 12.5, weight: .semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, 12)
                                     .frame(minHeight: 36)
                                     .background(RoundedRectangle(cornerRadius: 9).fill(theme.elevated))
@@ -74,6 +78,8 @@ public struct CoordinatorStateBanner: View {
                                                 .tint(theme.danger)
                                         }
                                         Text("紧急取消")
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
                                     }
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .padding(.horizontal, 12)

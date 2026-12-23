@@ -40,12 +40,15 @@ public struct HostStatusRow: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
+                        .truncationMode(.tail)
 
                     if host.role == .readonly {
                         APTStatusPill("只读观战", tone: .neutral)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     if isActive {
                         APTStatusPill("当前", tone: .accent)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
 
@@ -53,9 +56,11 @@ public struct HostStatusRow: View {
                     .font(.system(size: 11.5, design: .monospaced))
                     .foregroundStyle(theme.textMuted)
                     .lineLimit(1)
+                    .truncationMode(.middle)
 
                 HStack(spacing: 6) {
                     APTStatusPill(status.displayLabel, tone: toneForStatus(status))
+                        .fixedSize(horizontal: true, vertical: false)
                     if let latency = snapshot?.latencyMs, status == .online || status == .lsOffline {
                         APTStatusPill("\(latency)ms", tone: .neutral, isMonospaced: true)
                     }
