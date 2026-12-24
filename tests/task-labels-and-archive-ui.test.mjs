@@ -846,14 +846,14 @@ test('Static hygiene (#76 Phase 2 & #79 conflictSource): rev 38, 48 caps, coordi
   }
   assert.equal(/\bexecFileSync\b/.test(mainSrc), false, 'main.mjs must not use execFileSync');
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 47;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 48;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[([\s\S]*?)\];/);
   assert.ok(capsMatch, 'Expected SERVER_CAPABILITIES');
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 58, `Expected 55 SERVER_CAPABILITIES items, got ${caps.length}`);
+  assert.equal(caps.length, 59, `Expected 55 SERVER_CAPABILITIES items, got ${caps.length}`);
   assert.ok(caps.includes("'coordinator_task_labels'"));
 
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 47;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 48;/);
   assert.match(appSrc, /const ARCHIVED_TASKS_PAGE_SIZE = 15;/);
   assert.match(appSrc, /const ARCHIVED_PAGE_SIZE = 20;/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);

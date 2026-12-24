@@ -91,6 +91,7 @@ import {
   saveSettings,
   markThreadRead,
   migrateProjectMemory,
+  tidyProjectMemory,
   normalizeThreadType,
   normalizeUiPrefsConfig,
   defaultRemoteAccessConfig,
@@ -138,7 +139,7 @@ function resolvePluginRoot() {
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
-const SERVER_API_REVISION = 47;
+const SERVER_API_REVISION = 48;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -154,6 +155,7 @@ const SERVER_CAPABILITIES = [
   'review_model',
   'topic_memory',
   'legacy_topic_split',
+  'memory_tidy',
   'watchdog_patrol',
   'unified_local_thread_id',
   'thread_cancel',
@@ -239,6 +241,7 @@ const EXPLICIT_API_ROUTE_META = Object.freeze({
   'GET /api/mirror_pullback_detail': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/mirror_pullback_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'GET /api/memory': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/memory_tidy': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/claude_probe': Object.freeze({ sideEffect: 'write', dualRegistered: true, legacyGetAlias: false }),
   'GET /api/claude_probe': Object.freeze({ sideEffect: 'read', dualRegistered: true, legacyGetAlias: false }),
   'GET /api/claude_probe_get': Object.freeze({ sideEffect: 'read', dualRegistered: true, legacyGetAlias: true }),
@@ -2171,6 +2174,41 @@ async function handleMigrateMemory(data = {}) {
   }
 }
 registerDualApi('/api/memory_migrate', handleMigrateMemory, { sideEffect: 'write' });
+
+async function handleTidyMemory(data = {}) {
+  try {
+    const res = await tidyProjectMemory({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      conversationId: data.conversationId || '',
+      coordinatorId: data.coordinatorId || '',
+      projectId: data.projectId || '',
+      scope: data.scope || '',
+      topicId: data.topicId || data.topic || '',
+      note: data.note ?? '',
+    });
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    const statusCode = inferTaskErrorStatusCode(err);
+    return buildJsonStatusResponse(
+      {
+        ok: false,
+        action: 'memory_tidy',
+        statusCode,
+        error: err?.message || 'Failed to queue memory tidy request.',
+        ...(err?.code ? { errorCode: err.code } : {}),
+        locale: resolveAppLocale(),
+        serverInfo: buildServerInfo(),
+      },
+      statusCode,
+    );
+  }
+}
+app.api('/api/memory_tidy', handleTidyMemory, 'POST');
 
 function buildSettingsScopeOpts(data = {}) {
   return {

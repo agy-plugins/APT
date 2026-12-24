@@ -1100,12 +1100,12 @@ test('tsk-076 static hygiene: rev 40, 50 capabilities (ui_prefs_persistence), 41
   }
   assert.equal(/\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/.test(appSrc), false);
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 47;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 47;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 48;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 48;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 58);
+  assert.equal(capItems.length, 59);
   assert.ok(capItems.includes("'ui_prefs_persistence'"));
   assert.ok(capItems.includes("'task_todos_workbench'"));
   assert.ok(capItems.includes("'remote_access_client_diagnostics'"));
@@ -1434,14 +1434,14 @@ test('tsk-076 Sidecar HTTP E2E: GET 405 guard, fast-path POST skipping LS/probes
   assert.equal(saveRes.status, 200);
   assert.equal(saveRes.json.ok, true);
   assert.deepEqual(saveRes.json.uiPrefs, customAll9);
-  assert.equal(saveRes.json.serverInfo.apiRevision, 47);
-  assert.equal(saveRes.json.serverInfo.capabilities.length, 58);
+  assert.equal(saveRes.json.serverInfo.apiRevision, 48);
+  assert.equal(saveRes.json.serverInfo.capabilities.length, 59);
   assert.equal(ls.calls.length, 0, 'Pure uiPrefs fast-path must make ZERO LS RPC calls');
 
   // 4. GET / SSR injects <html data-status-tint data-layout-width data-motion> & pt-client-boot meta
   const pageRes = await sidecar.request('/');
   assert.equal(pageRes.status, 200);
-  assert.equal(pageRes.headers.get('x-pt-api-revision'), '47');
+  assert.equal(pageRes.headers.get('x-pt-api-revision'), '48');
   assert.match(pageRes.text, /<html\b[^>]*data-status-tint="on"/);
   assert.match(pageRes.text, /<html\b[^>]*data-layout-width="fixed"/);
   assert.match(pageRes.text, /<html\b[^>]*data-motion="off"/);
@@ -1491,7 +1491,7 @@ test('tsk-076 frontend VM: coalesced queue, uiPrefsSaveSeq race guard, selective
   const baseHtml = readLf(HTML_PATH);
   const bootPayload = {
     startedVersion: '3.1.0-rc.2',
-    apiRevision: 47,
+    apiRevision: 48,
     locale: 'en',
     uiLanguage: 'auto',
     detectedLocale: 'en',
@@ -1534,7 +1534,7 @@ test('tsk-076 frontend VM: coalesced queue, uiPrefsSaveSeq race guard, selective
               uiPrefs: bootPayload.uiPrefs,
               serverInfo: {
                 startedVersion: '3.1.0-rc.2',
-                apiRevision: 47,
+                apiRevision: 48,
                 capabilities: bootPayload.capabilities,
               },
             });
@@ -1557,7 +1557,7 @@ test('tsk-076 frontend VM: coalesced queue, uiPrefsSaveSeq race guard, selective
                 uiPrefs: replyUiPrefs || { ...bootPayload.uiPrefs, ...(body.uiPrefs || {}) },
                 serverInfo: {
                   startedVersion: '3.1.0-rc.2',
-                  apiRevision: 47,
+                  apiRevision: 48,
                   capabilities: bootPayload.capabilities,
                 },
               });
@@ -1568,7 +1568,7 @@ test('tsk-076 frontend VM: coalesced queue, uiPrefsSaveSeq race guard, selective
           uiPrefs: { ...bootPayload.uiPrefs, ...(body.uiPrefs || {}) },
           serverInfo: {
             startedVersion: '3.1.0-rc.2',
-            apiRevision: 47,
+            apiRevision: 48,
             capabilities: bootPayload.capabilities,
           },
         };
@@ -1942,7 +1942,7 @@ test('tsk-076 P2-3 & P2-4 regressions: jump-threads non-persistence, timeout unl
     '</head>',
     `  <meta name="pt-client-boot" content="${JSON.stringify({
       startedVersion: '3.1.0-rc.2',
-      apiRevision: 47,
+      apiRevision: 48,
       uiPrefsPersisted: true,
       uiPrefs: { companionSkin: 'pixel', layoutWidthMode: 'fill' },
       capabilities: caps,
@@ -1966,7 +1966,7 @@ test('tsk-076 P2-3 & P2-4 regressions: jump-threads non-persistence, timeout unl
           ok: true,
           uiPrefs: { ...timeoutApp.api.confirmedUiPrefs, ...(body.uiPrefs || {}) },
           uiPrefsPersisted: true,
-          serverInfo: { startedVersion: '3.1.0-rc.2', apiRevision: 47, capabilities: caps },
+          serverInfo: { startedVersion: '3.1.0-rc.2', apiRevision: 48, capabilities: caps },
         };
       }
       return { ok: true };
@@ -2059,7 +2059,7 @@ test('tsk-095 todoGanttLeftWidth: boundary validation, disk default omission & k
     '</head>',
     `  <meta name="pt-client-boot" content="${JSON.stringify({
       startedVersion: '3.1.0-rc.2',
-      apiRevision: 47,
+      apiRevision: 48,
       uiPrefsPersisted: false,
       uiPrefs: legacyUiPrefs13,
       capabilities: caps,
@@ -2086,7 +2086,7 @@ test('tsk-095 todoGanttLeftWidth: boundary validation, disk default omission & k
             ...(body.uiPrefs || {}),
           },
           uiPrefsPersisted: true,
-          serverInfo: { startedVersion: '3.1.0-rc.2', apiRevision: 47, capabilities: caps },
+          serverInfo: { startedVersion: '3.1.0-rc.2', apiRevision: 48, capabilities: caps },
         };
       }
       return { ok: true };

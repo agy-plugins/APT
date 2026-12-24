@@ -469,7 +469,7 @@ const TOOLS = [
   {
     name: 'update_project_memory',
     description:
-      'Read, list, update, or delete two-tier isolated Shared Project Memory: a concise thin index (.agents/rules/project-memory.md, target <= 60 lines / ~4KB) plus on-demand topic knowledge files (.agents/memory/<topic>.md), automatically keeping the thin-index topic table in sync and broadcasting updates to all active Worker Thread worktrees. Anti-bloat discipline: when existing conventions change, conflict, or memory grows beyond budget, call mode="read" first and consolidate/deduplicate using mode="replace" (or move domain details into a topic file via `topic`) rather than endlessly appending. Omitting `topic` remains 100% backward-compatible with legacy single-file usage.',
+      'Read, list, update, or delete two-tier isolated Shared Project Memory: a concise thin index (.agents/rules/project-memory.md, target <= 60 lines / ~4KB) plus on-demand topic knowledge files (.agents/memory/<topic>.md), automatically keeping the thin-index topic table in sync and broadcasting updates to all active Worker Thread worktrees. Anti-bloat discipline: when existing conventions change, conflict, or memory grows beyond budget (including on `[MEMORY_TIDY_REQUEST]` with `scope=thin_index|all|topic`), call mode="list" and mode="read" first and consolidate/deduplicate/split losslessly using mode="replace" (moving domain details into `.agents/memory/<topic>.md` via `topic` and tightening the thin index to `<= 60` lines / `<= 4KB`) rather than endlessly appending. Omitting `topic` remains 100% backward-compatible with legacy single-file usage.',
     inputSchema: {
       type: 'object',
       properties: {

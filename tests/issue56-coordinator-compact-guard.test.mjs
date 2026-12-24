@@ -408,7 +408,7 @@ test('Issue #56 P0: First-turn retry / model-switch rollback (step_index 0->1->0
     env,
   );
   assert.match(extractInjectedTexts(a1).join('\n'), /Project Coordinator Standing Protocol/);
-  assert.equal(queryCoordinatorByScope(openStoreDb(), key)?.directiveVersion, 27);
+  assert.equal(queryCoordinatorByScope(openStoreDb(), key)?.directiveVersion, 28);
   assert.equal(queryCoordinatorByScope(openStoreDb(), key)?.lastStepCount, 1);
 
   // User switches model / retries turn 1 -> Antigravity drops previous step 1 SYSTEM_MESSAGE and writes second step_index: 0
@@ -693,11 +693,11 @@ test('Issue #56 static contracts: rules/AGENTS.md boundary, hooks.json matcher, 
   assert.match(rulesMd, /Artifact/);
 
   const hookJs = readFileSync(HOOK_HANDLER_PATH, 'utf8');
-  assert.match(hookJs, /const\s+DIRECTIVE_VERSION\s*=\s*27\s*;/);
+  assert.match(hookJs, /const\s+DIRECTIVE_VERSION\s*=\s*28\s*;/);
   assert.equal(CURRENT_SCHEMA_VERSION, 2);
 
   const mainMjs = readFileSync(join(WORKTREE_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*47\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*48\s*;/);
 
   const libTop = readdirSync(join(WORKTREE_ROOT, 'lib')).filter((f) => f.endsWith('.mjs'));
   const libEngines = readdirSync(join(WORKTREE_ROOT, 'lib', 'engines')).filter((f) => f.endsWith('.mjs'));

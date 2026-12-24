@@ -1197,7 +1197,7 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
   const injectedAll = (hookJson.injectSteps || []).map((s) => s.systemMessage?.systemMessage || '').join('\n');
   assert.match(injectedAll, /manage_tasks/);
   assert.match(injectedAll, /\[tsk-001\]/);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].directiveVersion, 27);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].directiveVersion, 28);
 
   // 9. Direct store exports: buildStateTasksPayload, listTasksForScope, executeTaskAction contracts
   const statePayload = buildStateTasksPayload(loadRegistry({ bypassCache: true }), keyA);

@@ -1035,14 +1035,14 @@ test('Static contracts: rev 38, 48 capabilities, 3-locale I18N symmetry, CSS lig
     assert.equal(UNICODE_TRIANGLE_RE.test(src), false, `${name} must not contain Unicode triangles`);
   }
 
-  assert.match(main, /const\s+SERVER_API_REVISION\s*=\s*47\s*;/);
-  assert.match(app, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*47\s*;/);
+  assert.match(main, /const\s+SERVER_API_REVISION\s*=\s*48\s*;/);
+  assert.match(app, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*48\s*;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   const capsMatch = main.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 58, `Expected 55 capabilities, got ${capItems.length}`);
+  assert.equal(capItems.length, 59, `Expected 55 capabilities, got ${capItems.length}`);
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_edit')"));
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_advance')"));
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_reorder')"));

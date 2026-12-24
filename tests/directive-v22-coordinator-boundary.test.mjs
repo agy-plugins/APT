@@ -64,7 +64,7 @@ test('DIRECTIVE_VERSION=22 Plan B static alignment: hooks.json omits run_command
   assert.equal(preToolEntries.some((entry) => String(entry?.matcher || '').includes('run_command')), false);
 
   // 2. DIRECTIVE_VERSION bumped to 27
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*27\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*28\s*;/);
 
   // 3. Three-surface whitelist parity (hook-handler.mjs, rules/AGENTS.md, skills/coord/SKILL.md)
   for (const [name, src] of [
@@ -203,7 +203,7 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
     injected,
     /ONLY exact canonical `\^tsk-\\d\+\\\.md\$` task dossiers such as `\.agents\/tasks\/tsk-037\.md` MUST go through `manage_tasks` & `manage_task_todos`/i,
   );
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[key].directiveVersion, 27);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[key].directiveVersion, 28);
 
   // 2. PreToolUse allows run_command (Plan B), image-generator (plain & quoted), .agents, .worktrees, and external Artifact
   for (const tc of [

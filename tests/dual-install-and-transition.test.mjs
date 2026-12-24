@@ -454,10 +454,10 @@ test('Sidecar rev 17 exposes installGuard, migrationNotice, POST /api/migration_
 
   assert.match(run1.stderr, /WARNING: Duplicate APT/);
   const { sBefore, setRes, dismissRes, sAfter } = run1.parsed;
-  assert.equal(sBefore.serverInfo.apiRevision, 47);
+  assert.equal(sBefore.serverInfo.apiRevision, 48);
   assert.equal(sBefore.serverInfo.capabilities.includes('dual_install_guard'), true);
   assert.equal(sBefore.serverInfo.capabilities.includes('migration_transition_notice'), true);
-  assert.equal(sBefore.serverInfo.capabilities.length, 58);
+  assert.equal(sBefore.serverInfo.capabilities.length, 59);
   assert.equal(sBefore.serverInfo.installGuard.status, 'dual_install');
   assert.equal(sBefore.serverInfo.installGuard.severity, 'critical');
   assert.equal(setRes.serverInfo.installGuard.status, 'dual_install');
@@ -828,7 +828,7 @@ test('hook-handler PreInvocation delivers one-time [APT v2.0 Migration Notice] s
   const turn1Msgs = (turn1.injectSteps || []).map((s) => s.systemMessage?.systemMessage || '').join('\n');
   assert.match(turn1Msgs, /apt_coordinator/);
   assert.match(turn1Msgs, /\[APT v2\.0 Migration Notice\]/);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[repoDir].directiveVersion, 27);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[repoDir].directiveVersion, 28);
 
   // Turn 2: must NOT emit migration notice again (even after compaction simulation)
   const turn2Raw = await runHook('PreInvocation', {

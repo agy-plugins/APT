@@ -944,12 +944,12 @@ test('Issue #39 Stage 3 static contracts: HTML/CSS/JS namespaces, preserved VM s
 
   execFileSync(process.execPath, ['--check', APP_JS_PATH]);
 
-  assert.ok(main.includes('const SERVER_API_REVISION = 47;'));
-  assert.ok(app.includes('const EXPECTED_SERVER_API_REVISION = 47;'));
+  assert.ok(main.includes('const SERVER_API_REVISION = 48;'));
+  assert.ok(app.includes('const EXPECTED_SERVER_API_REVISION = 48;'));
   assert.ok(main.includes("'coordinator_task_archive_threads'"));
   assert.ok(app.includes("serverCapabilities.has('coordinator_task_archive_threads')"));
   assert.ok(app.includes('function supportsCoordinatorTaskArchiveThreads()'));
-  assert.ok(hookHandler.includes('const DIRECTIVE_VERSION = 27;'));
+  assert.ok(hookHandler.includes('const DIRECTIVE_VERSION = 28;'));
   assert.ok(!main.includes('execFileSync'));
 
   assert.ok(css.includes('.pt-modal-foot') && css.includes('flex-wrap: wrap'));

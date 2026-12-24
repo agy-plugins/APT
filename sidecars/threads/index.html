@@ -462,11 +462,15 @@
           </div>
 
           <textarea id="mem-editor" spellcheck="false"></textarea>
-          <div id="mem-budget-warn" class="mem-budget-warn" hidden></div>
+          <div id="mem-budget-warn" class="mem-budget-warn" hidden>
+            <span id="mem-budget-warn-text" class="mem-budget-warn-text"></span>
+            <button type="button" id="btn-mem-tidy-index" class="row-act act-legacy-split mem-budget-tidy-btn" hidden></button>
+          </div>
           <div id="mem-err" class="err" hidden></div>
           <div class="lib-card-foot">
             <button type="button" id="btn-save-mem" class="btn-solid"></button>
             <button type="button" id="btn-reload-mem" class="btn-secondary"></button>
+            <button type="button" id="btn-mem-tidy-open" class="btn-secondary mem-tidy-open-btn" hidden></button>
             <span id="mem-dirty-pill" class="mem-dirty-pill" hidden></span>
           </div>
         </div>
@@ -1869,6 +1873,37 @@
             <div id="pt-modal-todo-adv-chips" class="pt-todo-slash-chips" role="group"></div>
             <div id="pt-modal-todo-adv-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
           </div>
+        </div>
+        <div id="pt-modal-mem-tidy-box" class="pt-mem-tidy-box" hidden>
+          <div id="pt-modal-mem-tidy-scopes" class="pt-mem-tidy-scopes" role="radiogroup">
+            <label id="pt-mem-tidy-opt-thin" class="pt-mem-tidy-option" data-tidy-scope-opt="thin_index">
+              <input id="pt-mem-tidy-radio-thin" type="radio" name="pt-mem-tidy-scope" value="thin_index">
+              <span class="pt-mem-tidy-opt-body">
+                <span id="lbl-mem-tidy-opt-thin-title" class="pt-mem-tidy-opt-title"></span>
+                <span id="lbl-mem-tidy-opt-thin-desc" class="pt-mem-tidy-opt-desc"></span>
+              </span>
+            </label>
+            <label id="pt-mem-tidy-opt-all" class="pt-mem-tidy-option" data-tidy-scope-opt="all">
+              <input id="pt-mem-tidy-radio-all" type="radio" name="pt-mem-tidy-scope" value="all">
+              <span class="pt-mem-tidy-opt-body">
+                <span id="lbl-mem-tidy-opt-all-title" class="pt-mem-tidy-opt-title"></span>
+                <span id="lbl-mem-tidy-opt-all-desc" class="pt-mem-tidy-opt-desc"></span>
+              </span>
+            </label>
+            <label id="pt-mem-tidy-opt-topic" class="pt-mem-tidy-option" data-tidy-scope-opt="topic" hidden>
+              <input id="pt-mem-tidy-radio-topic" type="radio" name="pt-mem-tidy-scope" value="topic">
+              <span class="pt-mem-tidy-opt-body">
+                <span id="lbl-mem-tidy-opt-topic-title" class="pt-mem-tidy-opt-title"></span>
+                <span id="lbl-mem-tidy-opt-topic-desc" class="pt-mem-tidy-opt-desc"></span>
+              </span>
+            </label>
+          </div>
+          <div class="field pt-mem-tidy-note-field">
+            <label id="lbl-mem-tidy-note" for="pt-mem-tidy-note"></label>
+            <input id="pt-mem-tidy-note" type="text" maxlength="400" autocomplete="off">
+          </div>
+          <div id="pt-mem-tidy-busy-hint" class="pt-mem-tidy-hint is-info" hidden></div>
+          <div id="pt-mem-tidy-dirty-hint" class="pt-mem-tidy-hint is-warn" hidden></div>
         </div>
         <div id="pt-modal-warn" class="pt-modal-warn" hidden></div>
         <label id="pt-modal-remove-row" class="chk pt-modal-chk" hidden>

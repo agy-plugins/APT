@@ -1625,7 +1625,7 @@ test('Gateway gzip compresses >= 1024-byte JSON & JS assets, skips /files/stream
   assert.equal(authHealthGzip.headers['content-encoding'], 'gzip', '>= 1024-byte authenticated /health should be gzipped');
   const authHealthDecoded = JSON.parse(gunzipSync(authHealthGzip.rawBuffer).toString('utf8'));
   assert.equal(authHealthDecoded.ok, true);
-  assert.equal(authHealthDecoded.apiRevision, 47);
+  assert.equal(authHealthDecoded.apiRevision, 48);
 
   // 2. Large coordinator/messages legacy uncompressed vs compact=1 + gzip -> dramatic ~89% savings & lossless roundtrip
   const legacyRaw = await rawHttpRequest({

@@ -291,11 +291,11 @@ process.stdout.write(JSON.stringify({
   assert.equal(out.afterImportExitListeners, out.preExitListeners);
   assert.equal(out.afterFactoryExitListeners, out.preExitListeners);
   assert.equal(out.pagesCount, 3);
-  assert.equal(out.apisCount, 120);
-  assert.equal(out.manifestCount, 123);
-  assert.equal(out.onRouteCount, 123);
+  assert.equal(out.apisCount, 121);
+  assert.equal(out.manifestCount, 124);
+  assert.equal(out.onRouteCount, 124);
   assert.equal(out.rootPageStatus, 200);
-  assert.equal(out.rootPageRev, '47');
+  assert.equal(out.rootPageRev, '48');
   assert.equal(out.cssStatus, 200);
   assert.equal(out.jsStatus, 200);
   assert.equal(out.schedulerStarted, 1);
@@ -430,8 +430,8 @@ test('Route manifest contract guard & registerDualApi fail-closed validation on 
     SERVER_CAPABILITIES,
   } = await import(pathToFileURL(MAIN_MJS_PATH).href);
 
-  assert.equal(SERVER_API_REVISION, 47);
-  assert.equal(SERVER_CAPABILITIES.length, 58);
+  assert.equal(SERVER_API_REVISION, 48);
+  assert.equal(SERVER_CAPABILITIES.length, 59);
 
   assert.throws(() => registerThreadsRoutes(null), TypeError);
   assert.throws(() => registerThreadsRoutes({}), TypeError);
@@ -469,7 +469,7 @@ test('Route manifest contract guard & registerDualApi fail-closed validation on 
 
   const manifest = factory.getRouteManifest();
   assert.equal(Object.isFrozen(manifest), true);
-  assert.equal(manifest.length, 123);
+  assert.equal(manifest.length, 124);
 
   const seenKeys = new Set();
   for (const entry of manifest) {
@@ -1035,7 +1035,7 @@ test('GET /api/state snapshotOnly=1 & forceSnapshotOnlyState: true return comple
     assert.ok(snap.locale);
     assert.ok(snap.uiPrefs);
     assert.ok(snap.migrationNotice);
-    assert.equal(snap.serverInfo.apiRevision, 47);
+    assert.equal(snap.serverInfo.apiRevision, 48);
   }
 
   // 3. Call GET /api/state on factory with forceSnapshotOnlyState: true (no snapshotOnly query param; 已运行 Sidecar 稳态零写入)
@@ -1059,7 +1059,7 @@ test('GET /api/state snapshotOnly=1 & forceSnapshotOnlyState: true return comple
   assert.equal(forcedSnap.tasks.length, 1);
   assert.equal(forcedSnap.todoOpenCount, 2);
   assert.equal(forcedSnap.todoDocOpenCount, 0);
-  assert.equal(forcedSnap.serverInfo.apiRevision, 47);
+  assert.equal(forcedSnap.serverInfo.apiRevision, 48);
 
   // Verify an unshared forceSnapshotOnlyState instance keeps its own isolated cold todoSummaryCache while writing zero SQLite
   const factoryIsolatedForced = registerThreadsRoutes(createMockApp(), {

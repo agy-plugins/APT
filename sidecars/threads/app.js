@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 47;
+  const EXPECTED_SERVER_API_REVISION = 48;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -941,6 +941,39 @@
       memArchiveSuccessToast: (id) => `Backed up full memory locally to ${id} & reset thin index`,
       memSplitSentToast: 'Sent semantic split request to Coordinator',
       memMigrateErrToast: 'Memory upgrade failed',
+      memTidyBudgetBtn: 'Tidy Thin Index',
+      memTidyOpenBtn: 'AI Tidy',
+      memTidyOpenBtnTip: 'Ask Coordinator to tidy thin index or topic knowledge',
+      memTidyTopicBtn: 'Tidy',
+      memTidyTopicBtnTip: (id) => `Ask Coordinator to tidy topic "${id}"`,
+      memTidyNeedCoordErr: 'Bind an active Coordinator conversation first before tidying memory.',
+      memTidyUnsupportedErr: 'One-click memory tidy requires reloading the Sidecar service.',
+      memTidyModalTitle: 'AI Tidy Knowledge Base',
+      memTidyScopeGroupLabel: 'Tidy scope',
+      memTidyOptThinTitle: 'Thin index only (recommended)',
+      memTidyOptThinDesc: (lines, maxLines, maxKb) =>
+        `Currently ${lines} lines. Move over-budget module details into topic files and tighten to <= ${maxLines} lines and <= ${maxKb}.`,
+      memTidyOptAllTitle: 'Full tidy (thin index + all topics)',
+      memTidyOptAllDesc: (topicCount) =>
+        `Review thin index and all ${topicCount} topic ${topicCount === 1 ? 'file' : 'files'}: merge overlaps, prune stale entries, refresh summaries, and tighten index.`,
+      memTidyOptTopicTitle: (title) => `This topic only: ${title}`,
+      memTidyOptTopicDesc: (id, lines, bytes) => {
+        const kb = bytes >= 1024 ? `${(bytes / 1024).toFixed(1)}KB` : `${bytes}B`;
+        return `Deduplicate, refine, or split .agents/memory/${id}.md (${lines}L / ${kb}) and keep the index table in sync.`;
+      },
+      memTidyNoteLabel: 'Preferences for Coordinator (optional)',
+      memTidyNotePh: 'e.g. Keep CI guardrails at the top; merge overlapping UI notes',
+      memTidyBusyHint:
+        'Coordinator is currently running. This tidy request will be queued and executed after the active turn finishes.',
+      memTidyDirtyHint:
+        'Thin index editor has unsaved edits. Consider saving first so reloading after tidy does not overwrite your draft.',
+      memTidyModalConfirm: 'Send Tidy Request',
+      memTidyScopeLabelThin: 'thin index',
+      memTidyScopeLabelAll: 'full knowledge base',
+      memTidyScopeLabelTopic: (id) => `topic "${id}"`,
+      memTidySentToast: (scopeLabel) => `Sent tidy request (${scopeLabel}) to Coordinator`,
+      memTidyQueuedToast: (scopeLabel) => `Queued tidy request (${scopeLabel}) for Coordinator`,
+      memTidyErrToast: 'Failed to send memory tidy request',
       decisionAutoStallTitle: 'Thread appears stalled',
       decisionAutoStallSummary: (title, dur) => `${title} (stalled ~${dur})`,
       decisionAutoStallInspectBtn: 'Ask Coordinator to Inspect',
@@ -3737,6 +3770,39 @@
       memArchiveSuccessToast: (id) => `已纯本地归档至 ${id} 并重置薄索引模板`,
       memSplitSentToast: '已向总控发送智能拆分指令',
       memMigrateErrToast: '记忆升级操作失败',
+      memTidyBudgetBtn: '一键整理薄索引',
+      memTidyOpenBtn: 'AI 整理',
+      memTidyOpenBtnTip: '发给总控整理薄索引或专题知识库',
+      memTidyTopicBtn: '整理',
+      memTidyTopicBtnTip: (id) => `发给总控整理专题「${id}」`,
+      memTidyNeedCoordErr: '请先绑定当前项目的活跃总控会话，再执行整理。',
+      memTidyUnsupportedErr: '知识库一键整理需要重载 Sidecar 后台服务后方可使用。',
+      memTidyModalTitle: 'AI 整理知识库',
+      memTidyScopeGroupLabel: '整理范围',
+      memTidyOptThinTitle: '仅精简薄索引（推荐）',
+      memTidyOptThinDesc: (lines, maxLines, maxKb) =>
+        `当前 ${lines} 行。将超预算的模块细节无损迁入专题文件，并将薄索引精炼至 <= ${maxLines} 行且 <= ${maxKb}。`,
+      memTidyOptAllTitle: '全量整理（薄索引 + 全部专题）',
+      memTidyOptAllDesc: (topicCount) =>
+        `通读薄索引与全部 ${topicCount} 个专题：合并重叠、去重清理失效条目、刷新摘要并精简薄索引。`,
+      memTidyOptTopicTitle: (title) => `仅整理专题：${title}`,
+      memTidyOptTopicDesc: (id, lines, bytes) => {
+        const kb = bytes >= 1024 ? `${(bytes / 1024).toFixed(1)}KB` : `${bytes}B`;
+        return `对 .agents/memory/${id}.md（${lines}行 / ${kb}）去重精炼或按子域无损拆分，保持索引表同步。`;
+      },
+      memTidyNoteLabel: '补充整理偏好（可选）',
+      memTidyNotePh: '例如：保留 CI 红线在顶部；合并重复的 UI 笔记',
+      memTidyBusyHint:
+        '当前总控执行中，整理指令将自动进入总控队列并在当前轮次完成后执行。',
+      memTidyDirtyHint:
+        '薄索引编辑器存在未保存修改，建议先保存，避免整理后重新读取覆盖草稿。',
+      memTidyModalConfirm: '发送整理指令',
+      memTidyScopeLabelThin: '薄索引',
+      memTidyScopeLabelAll: '全量知识库',
+      memTidyScopeLabelTopic: (id) => `专题「${id}」`,
+      memTidySentToast: (scopeLabel) => `已发送至总控：整理${scopeLabel}`,
+      memTidyQueuedToast: (scopeLabel) => `已入总控队列：整理${scopeLabel}`,
+      memTidyErrToast: '发送知识库整理指令失败',
       decisionAutoStallTitle: '线程疑似停滞，待核查',
       decisionAutoStallSummary: (title, dur) => `${title}（已停滞约 ${dur}）`,
       decisionAutoStallInspectBtn: '唤醒总控核查',
@@ -6478,6 +6544,39 @@
       memArchiveSuccessToast: (id) => `已純本地歸檔至 ${id} 並重設薄索引範本`,
       memSplitSentToast: '已向總控傳送智慧拆分指令',
       memMigrateErrToast: '記憶升級操作失敗',
+      memTidyBudgetBtn: '一鍵整理薄索引',
+      memTidyOpenBtn: 'AI 整理',
+      memTidyOpenBtnTip: '發給總控整理薄索引或專題知識庫',
+      memTidyTopicBtn: '整理',
+      memTidyTopicBtnTip: (id) => `發給總控整理專題「${id}」`,
+      memTidyNeedCoordErr: '請先綁定目前專案的活躍總控會話，再執行整理。',
+      memTidyUnsupportedErr: '知識庫一鍵整理需要重新載入 Sidecar 後台服務後方可使用。',
+      memTidyModalTitle: 'AI 整理知識庫',
+      memTidyScopeGroupLabel: '整理範圍',
+      memTidyOptThinTitle: '僅精簡薄索引（推薦）',
+      memTidyOptThinDesc: (lines, maxLines, maxKb) =>
+        `目前 ${lines} 行。將超預算的模組細節無損遷入專題檔案，並將薄索引精煉至 <= ${maxLines} 行且 <= ${maxKb}。`,
+      memTidyOptAllTitle: '全量整理（薄索引 + 全部專題）',
+      memTidyOptAllDesc: (topicCount) =>
+        `通讀薄索引與全部 ${topicCount} 個專題：合併重疊、去重清理失效條目、重新整理摘要並精簡薄索引。`,
+      memTidyOptTopicTitle: (title) => `僅整理專題：${title}`,
+      memTidyOptTopicDesc: (id, lines, bytes) => {
+        const kb = bytes >= 1024 ? `${(bytes / 1024).toFixed(1)}KB` : `${bytes}B`;
+        return `對 .agents/memory/${id}.md（${lines}行 / ${kb}）去重精煉或按子域無損拆分，維持索引表同步。`;
+      },
+      memTidyNoteLabel: '補充整理偏好（可選）',
+      memTidyNotePh: '例如：保留 CI 紅線在頂部；合併重複的 UI 筆記',
+      memTidyBusyHint:
+        '目前總控執行中，整理指令將自動進入總控佇列並在目前輪次完成後執行。',
+      memTidyDirtyHint:
+        '薄索引編輯器存在未儲存修改，建議先儲存，避免整理後重新讀取覆蓋草稿。',
+      memTidyModalConfirm: '傳送整理指令',
+      memTidyScopeLabelThin: '薄索引',
+      memTidyScopeLabelAll: '全量知識庫',
+      memTidyScopeLabelTopic: (id) => `專題「${id}」`,
+      memTidySentToast: (scopeLabel) => `已傳送至總控：整理${scopeLabel}`,
+      memTidyQueuedToast: (scopeLabel) => `已入總控佇列：整理${scopeLabel}`,
+      memTidyErrToast: '傳送知識庫整理指令失敗',
       decisionAutoStallTitle: '執行緒疑似停滯，待核查',
       decisionAutoStallSummary: (title, dur) => `${title}（已停滯約 ${dur}）`,
       decisionAutoStallInspectBtn: '喚醒總控核查',
@@ -12758,7 +12857,8 @@
       (activeModalCtx?.mode === 'delete_topic' ||
         activeModalCtx?.mode === 'archive_legacy_memory' ||
         activeModalCtx?.mode === 'split_legacy_topic' ||
-        activeModalCtx?.mode === 'split_memory_coord') &&
+        activeModalCtx?.mode === 'split_memory_coord' ||
+        activeModalCtx?.mode === 'memory_tidy') &&
       !activeModalCtx.busy &&
       typeof syncMemoryActionModalLocale === 'function'
     ) {
@@ -13492,6 +13592,14 @@
       elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.memModalLegacySplitConfirm;
       return;
     }
+    if (activeModalCtx.mode === 'memory_tidy') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.memTidyModalConfirm;
+      const selScope = String(activeModalCtx.selectedScope || '').trim();
+      const missingTopic = selScope === 'topic' && !String(activeModalCtx.topic?.id || '').trim();
+      elModalConfirm.disabled = Boolean(activeModalCtx.busy) || !selScope || missingTopic;
+      return;
+    }
     if (activeModalCtx.mode === 'codex_danger_sandbox') {
       elModalConfirm.className = 'btn-danger';
       elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.codexDangerModalConfirm;
@@ -13925,6 +14033,39 @@
     if (modalWarnNode) {
       modalWarnNode.hidden = true;
       modalWarnNode.textContent = '';
+    }
+    const memTidyBox = getModalNode(undefined, 'pt-modal-mem-tidy-box');
+    if (memTidyBox) memTidyBox.hidden = true;
+    const memTidyOptTopic = getModalNode(undefined, 'pt-mem-tidy-opt-topic');
+    if (memTidyOptTopic) {
+      memTidyOptTopic.hidden = true;
+      memTidyOptTopic.classList?.remove?.('is-selected');
+    }
+    for (const optId of ['pt-mem-tidy-opt-thin', 'pt-mem-tidy-opt-all']) {
+      const optEl = getModalNode(undefined, optId);
+      optEl?.classList?.remove?.('is-selected');
+    }
+    for (const radId of ['pt-mem-tidy-radio-thin', 'pt-mem-tidy-radio-all', 'pt-mem-tidy-radio-topic']) {
+      const radEl = getModalNode(undefined, radId);
+      if (radEl) {
+        radEl.checked = false;
+        radEl.disabled = false;
+      }
+    }
+    const memTidyNote = getModalNode(undefined, 'pt-mem-tidy-note');
+    if (memTidyNote) {
+      memTidyNote.value = '';
+      memTidyNote.disabled = false;
+    }
+    const memTidyBusyHint = getModalNode(undefined, 'pt-mem-tidy-busy-hint');
+    if (memTidyBusyHint) {
+      memTidyBusyHint.hidden = true;
+      memTidyBusyHint.textContent = '';
+    }
+    const memTidyDirtyHint = getModalNode(undefined, 'pt-mem-tidy-dirty-hint');
+    if (memTidyDirtyHint) {
+      memTidyDirtyHint.hidden = true;
+      memTidyDirtyHint.textContent = '';
     }
     const modalRemoveRowNode = getModalNode(
       typeof elModalRemoveRow !== 'undefined' ? elModalRemoveRow : undefined,
@@ -31064,6 +31205,10 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('legacy_topic_split');
   }
 
+  function supportsMemoryTidy() {
+    return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('memory_tidy');
+  }
+
   function supportsWatchdogPatrol() {
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('watchdog_patrol');
   }
@@ -32763,6 +32908,7 @@
     const prevCustomCap = supportsDecisionCustomReply();
     const prevTopicCap = supportsTopicMemory();
     const prevLegacySplitCap = supportsLegacyTopicSplit();
+    const prevMemoryTidyCap = typeof supportsMemoryTidy === 'function' && supportsMemoryTidy();
     const prevWatchdogCap = supportsWatchdogPatrol();
     const prevCancelCap = supportsThreadCancel();
     const prevThreadUnarchiveCap =
@@ -33096,7 +33242,11 @@
         renderDecisionsPanel(cachedDecisions, { force: true });
       }
     }
-    if (supportsTopicMemory() !== prevTopicCap || supportsLegacyTopicSplit() !== prevLegacySplitCap) {
+    if (
+      supportsTopicMemory() !== prevTopicCap ||
+      supportsLegacyTopicSplit() !== prevLegacySplitCap ||
+      (typeof supportsMemoryTidy === 'function' && supportsMemoryTidy()) !== prevMemoryTidyCap
+    ) {
       const lblMem = document.getElementById('lbl-lib-mem');
       if (lblMem) {
         lblMem.textContent = supportsTopicMemory() ? L().memThinIndexTitle : L().libMem;
@@ -68474,6 +68624,184 @@
       : typeof serverCapabilities !== 'undefined' && serverCapabilities.has('legacy_topic_split');
   }
 
+  function hasMemoryTidyCapability() {
+    return typeof supportsMemoryTidy === 'function'
+      ? supportsMemoryTidy()
+      : typeof serverCapabilities !== 'undefined' && serverCapabilities.has('memory_tidy');
+  }
+
+  function getMemTidyDomNode(id) {
+    return typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById(id)
+      : null;
+  }
+
+  function setMemoryTidyModalInputsDisabled(disabled) {
+    const isOff = Boolean(disabled);
+    for (const id of [
+      'pt-mem-tidy-radio-thin',
+      'pt-mem-tidy-radio-all',
+      'pt-mem-tidy-radio-topic',
+      'pt-mem-tidy-note',
+    ]) {
+      const node = getMemTidyDomNode(id);
+      if (node) node.disabled = isOff;
+    }
+  }
+
+  function syncMemoryTidyModalSelectionUi() {
+    const ctx = typeof activeModalCtx !== 'undefined' ? activeModalCtx : null;
+    if (!ctx || ctx.mode !== 'memory_tidy') return;
+    const selected = String(ctx.selectedScope || 'thin_index');
+    const map = [
+      ['thin_index', 'pt-mem-tidy-opt-thin', 'pt-mem-tidy-radio-thin'],
+      ['all', 'pt-mem-tidy-opt-all', 'pt-mem-tidy-radio-all'],
+      ['topic', 'pt-mem-tidy-opt-topic', 'pt-mem-tidy-radio-topic'],
+    ];
+    for (const [val, optId, radId] of map) {
+      const optEl = getMemTidyDomNode(optId);
+      const radEl = getMemTidyDomNode(radId);
+      const active = selected === val;
+      if (radEl) {
+        radEl.checked = active;
+        radEl.setAttribute?.('aria-checked', active ? 'true' : 'false');
+      }
+      if (optEl) {
+        optEl.classList?.toggle?.('is-selected', active);
+      }
+    }
+    if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+  }
+
+  function bindMemoryTidyModalControls() {
+    const map = [
+      ['thin_index', 'pt-mem-tidy-radio-thin'],
+      ['all', 'pt-mem-tidy-radio-all'],
+      ['topic', 'pt-mem-tidy-radio-topic'],
+    ];
+    for (const [val, radId] of map) {
+      const radEl = getMemTidyDomNode(radId);
+      if (!radEl || (radEl.dataset && radEl.dataset.tidyBound === '1')) continue;
+      if (radEl.dataset) radEl.dataset.tidyBound = '1';
+      radEl.addEventListener?.('change', () => {
+        const ctx = typeof activeModalCtx !== 'undefined' ? activeModalCtx : null;
+        if (!ctx || ctx.mode !== 'memory_tidy' || ctx.busy) return;
+        if (val === 'topic' && !ctx.allowTopicOption) return;
+        ctx.selectedScope = val;
+        syncMemoryTidyModalSelectionUi();
+      });
+    }
+    const noteEl = getMemTidyDomNode('pt-mem-tidy-note');
+    if (noteEl && (!noteEl.dataset || noteEl.dataset.tidyBound !== '1')) {
+      if (noteEl.dataset) noteEl.dataset.tidyBound = '1';
+      noteEl.addEventListener?.('input', () => {
+        const ctx = typeof activeModalCtx !== 'undefined' ? activeModalCtx : null;
+        if (!ctx || ctx.mode !== 'memory_tidy') return;
+        ctx.noteDraft = String(noteEl.value || '').slice(0, 400);
+      });
+    }
+  }
+
+  function renderMemoryTidyModalContent() {
+    const ctx = typeof activeModalCtx !== 'undefined' ? activeModalCtx : null;
+    if (!ctx || ctx.mode !== 'memory_tidy') return;
+    const t = L();
+    const budget = memorySnapshot?.budget || {};
+    const lines = Number(budget.lineCount) || 0;
+    const maxLines =
+      Number.isFinite(Number(budget.softMaxLines)) && Number(budget.softMaxLines) > 0
+        ? Number(budget.softMaxLines)
+        : 60;
+    const maxBytes =
+      Number.isFinite(Number(budget.softMaxBytes)) && Number(budget.softMaxBytes) > 0
+        ? Number(budget.softMaxBytes)
+        : 4096;
+    const maxKbNum = maxBytes / 1024;
+    const maxKb = Number.isInteger(maxKbNum) ? `${maxKbNum}KB` : `${maxKbNum.toFixed(1)}KB`;
+    const topics = Array.isArray(memorySnapshot?.topics) ? memorySnapshot.topics : [];
+    const coordTitle = String(lastSnap?.coordinator?.title || t.kickerCoord).trim();
+    const isCoordBusy = Boolean(lastSnap?.coordinatorLive?.isRunning);
+    const isIndexDirty = Boolean(typeof memoryEditorDirty !== 'undefined' && memoryEditorDirty);
+    const topicObj = ctx.topic || null;
+    const tid = String(topicObj?.id || '').trim();
+    const topicTitle = String(topicObj?.title || tid).trim();
+
+    if (elModalTitle) elModalTitle.textContent = t.memTidyModalTitle;
+    if (elModalThread) elModalThread.textContent = coordTitle;
+    if (elModalWtInfo) {
+      const pills = [];
+      if (lines > 0 || Number(budget.byteSize) > 0) {
+        pills.push(`<span class="wt-pill">${esc(t.memSizeTag(lines, Number(budget.byteSize) || 0))}</span>`);
+      }
+      if (ctx.allowTopicOption && tid) {
+        pills.push(`<span class="pt-modal-path">${esc(`.agents/memory/${tid}.md`)}</span>`);
+      }
+      elModalWtInfo.innerHTML = pills.join('');
+    }
+    if (elModalWarn) {
+      elModalWarn.hidden = true;
+      elModalWarn.textContent = '';
+    }
+
+    const box = getMemTidyDomNode('pt-modal-mem-tidy-box');
+    if (box) box.hidden = false;
+    const scopesEl = getMemTidyDomNode('pt-modal-mem-tidy-scopes');
+    scopesEl?.setAttribute?.('aria-label', t.memTidyScopeGroupLabel);
+    const thinTitleEl = getMemTidyDomNode('lbl-mem-tidy-opt-thin-title');
+    if (thinTitleEl) thinTitleEl.textContent = t.memTidyOptThinTitle;
+    const thinDescEl = getMemTidyDomNode('lbl-mem-tidy-opt-thin-desc');
+    if (thinDescEl) thinDescEl.textContent = t.memTidyOptThinDesc(lines, maxLines, maxKb);
+    const allTitleEl = getMemTidyDomNode('lbl-mem-tidy-opt-all-title');
+    if (allTitleEl) allTitleEl.textContent = t.memTidyOptAllTitle;
+    const allDescEl = getMemTidyDomNode('lbl-mem-tidy-opt-all-desc');
+    if (allDescEl) allDescEl.textContent = t.memTidyOptAllDesc(topics.length);
+
+    const optTopicEl = getMemTidyDomNode('pt-mem-tidy-opt-topic');
+    if (optTopicEl) optTopicEl.hidden = !ctx.allowTopicOption;
+    if (ctx.allowTopicOption && tid) {
+      const topicTitleEl = getMemTidyDomNode('lbl-mem-tidy-opt-topic-title');
+      if (topicTitleEl) topicTitleEl.textContent = t.memTidyOptTopicTitle(topicTitle);
+      const topicDescEl = getMemTidyDomNode('lbl-mem-tidy-opt-topic-desc');
+      if (topicDescEl) {
+        topicDescEl.textContent = t.memTidyOptTopicDesc(
+          tid,
+          Number(topicObj?.lineCount) || 0,
+          Number(topicObj?.byteSize) || 0,
+        );
+      }
+    }
+
+    const noteLbl = getMemTidyDomNode('lbl-mem-tidy-note');
+    if (noteLbl) noteLbl.textContent = t.memTidyNoteLabel;
+    const noteEl = getMemTidyDomNode('pt-mem-tidy-note');
+    if (noteEl) {
+      noteEl.placeholder = t.memTidyNotePh;
+      if (noteEl.value !== String(ctx.noteDraft || '')) {
+        noteEl.value = String(ctx.noteDraft || '');
+      }
+    }
+
+    const busyHintEl = getMemTidyDomNode('pt-mem-tidy-busy-hint');
+    if (busyHintEl) {
+      busyHintEl.hidden = !isCoordBusy;
+      busyHintEl.textContent = isCoordBusy ? t.memTidyBusyHint : '';
+    }
+    const dirtyHintEl = getMemTidyDomNode('pt-mem-tidy-dirty-hint');
+    if (dirtyHintEl) {
+      dirtyHintEl.hidden = !isIndexDirty;
+      dirtyHintEl.textContent = isIndexDirty ? t.memTidyDirtyHint : '';
+    }
+
+    bindMemoryTidyModalControls();
+    syncMemoryTidyModalSelectionUi();
+  }
+
+  function formatMemoryTidyScopeLabel(scope, topicId = '', t = L()) {
+    if (scope === 'all') return t.memTidyScopeLabelAll;
+    if (scope === 'topic') return t.memTidyScopeLabelTopic(topicId || '');
+    return t.memTidyScopeLabelThin;
+  }
+
   function renderMemoryTopicsList({ force = false } = {}) {
     if (!elMemTopicsSection || !elMemTopicsList) return;
     const capOk = supportsTopicMemory();
@@ -68483,6 +68811,7 @@
     const t = L();
     const topics = Array.isArray(memorySnapshot?.topics) ? memorySnapshot.topics : [];
     const hasLegacySplitCap = hasLegacyTopicSplitCapability();
+    const hasTidyCap = hasMemoryTidyCapability();
     const hasBoundCoord = Boolean(String(lastSnap?.coordinator?.conversationId || '').trim());
     if (elMemTopicsCount) elMemTopicsCount.textContent = topics.length > 0 ? String(topics.length) : '';
     if (elBtnMemNewTopic) elBtnMemNewTopic.textContent = t.memNewTopicBtn;
@@ -68492,6 +68821,7 @@
       view: memoryActiveView,
       activeId: memoryActiveTopicId,
       hasLegacySplitCap,
+      hasTidyCap,
       hasBoundCoord,
       topics: topics.map((x) => [x.id, x.title, x.summary, x.lineCount, x.byteSize, x.keywords]),
     });
@@ -68522,6 +68852,10 @@
             isLegacyTopic && hasLegacySplitCap
               ? `<button type="button" class="row-act act-legacy-split" data-action="split-legacy-topic" data-topic-id="${esc(topicIdStr)}" title="${esc(hasBoundCoord ? t.memLegacySplitBtnTip(topicIdStr) : t.memLegacySplitNeedCoordErr)}"${hasBoundCoord ? '' : ' disabled'}>${esc(t.memLegacySplitBtn)}</button>`
               : '';
+          const tidyBtnHtml =
+            !isLegacyTopic && hasTidyCap
+              ? `<button type="button" class="row-act act-mem-tidy" data-action="tidy-topic" data-topic-id="${esc(topicIdStr)}" title="${esc(hasBoundCoord ? t.memTidyTopicBtnTip(topicIdStr) : t.memTidyNeedCoordErr)}"${hasBoundCoord ? '' : ' disabled'}>${esc(t.memTidyTopicBtn)}</button>`
+              : '';
           const kws = Array.isArray(topic.keywords) ? topic.keywords.slice(0, 4) : [];
           const kwHtml = kws.length
             ? `<div class="mem-topic-kw-row">${kws.map((k) => `<span class="mem-kw-pill" title="${esc(k)}">${esc(k)}</span>`).join('')}</div>`
@@ -68539,6 +68873,7 @@
                 <div class="mem-topic-acts">
                   <span class="mem-size-pill tabular">${esc(sizeLabel)}</span>
                   ${splitBtnHtml}
+                  ${tidyBtnHtml}
                   <button type="button" class="row-act act-danger" data-action="delete-topic" data-topic-id="${esc(topic.id)}">${esc(t.memDeleteTopicBtn)}</button>
                 </div>
               </div>
@@ -68563,6 +68898,20 @@
           const tid = btn.dataset.topicId || '';
           const topicObj = topics.find((x) => x.id === tid) || { id: tid, title: tid };
           openMemoryActionModal({ mode: 'split_legacy_topic', topic: topicObj, triggerBtn: btn });
+        });
+      });
+      elMemTopicsList.querySelectorAll('button[data-action="tidy-topic"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (btn.disabled) return;
+          const tid = btn.dataset.topicId || '';
+          const topicObj = topics.find((x) => x.id === tid) || { id: tid, title: tid };
+          openMemoryActionModal({
+            mode: 'memory_tidy',
+            topic: topicObj,
+            tidyScope: 'topic',
+            triggerBtn: btn,
+          });
         });
       });
       elMemTopicsList.querySelectorAll('button[data-action="delete-topic"]').forEach((btn) => {
@@ -68598,6 +68947,8 @@
       }
       const t = L();
       const capOk = supportsTopicMemory();
+      const hasTidyCap = hasMemoryTidyCapability();
+      const hasBoundCoord = Boolean(String(lastSnap?.coordinator?.conversationId || '').trim());
       const snap = memorySnapshot || { path: '', content: '', topics: [], budget: null, migration: null };
       const lblMem = document.getElementById('lbl-lib-mem');
       if (lblMem) lblMem.textContent = capOk ? t.memThinIndexTitle : t.libMem;
@@ -68605,6 +68956,14 @@
       const saveBtn = document.getElementById('btn-save-mem');
       if (saveBtn && !saveBtn.disabled) {
         saveBtn.textContent = memoryActiveView === 'index' ? t.libSave : t.memSaveTopicBtn;
+      }
+      const tidyOpenBtn = getMemTidyDomNode('btn-mem-tidy-open');
+      if (tidyOpenBtn) {
+        const showTidyOpen = Boolean(capOk && hasTidyCap && memoryActiveView === 'index');
+        tidyOpenBtn.hidden = !showTidyOpen;
+        tidyOpenBtn.textContent = t.memTidyOpenBtn;
+        tidyOpenBtn.disabled = !hasBoundCoord;
+        tidyOpenBtn.title = hasBoundCoord ? t.memTidyOpenBtnTip : t.memTidyNeedCoordErr;
       }
 
       const isTopicView = capOk && (memoryActiveView === 'topic' || memoryActiveView === 'new_topic');
@@ -68643,7 +69002,7 @@
         if (elMemBudgetWarn) {
           const showWarn = Boolean(capOk && budget?.overBudget && !snap.migration?.needsMigration);
           elMemBudgetWarn.hidden = !showWarn;
-          elMemBudgetWarn.textContent = showWarn
+          const warnMsg = showWarn
             ? t.memBudgetWarnText(
                 budget.lineCount,
                 budget.softMaxLines || 60,
@@ -68651,6 +69010,27 @@
                 budget.softMaxBytes || 4096,
               )
             : '';
+          const warnTextEl = getMemTidyDomNode('mem-budget-warn-text');
+          const tidyIdxBtn = getMemTidyDomNode('btn-mem-tidy-index');
+          const hasEmbeddedWarnText = Boolean(
+            warnTextEl &&
+              warnTextEl !== elMemBudgetWarn &&
+              (typeof elMemBudgetWarn.contains === 'function'
+                ? elMemBudgetWarn.contains(warnTextEl)
+                : warnTextEl.parentNode === elMemBudgetWarn),
+          );
+          if (hasEmbeddedWarnText) {
+            warnTextEl.textContent = warnMsg;
+          } else {
+            elMemBudgetWarn.textContent = warnMsg;
+          }
+          if (tidyIdxBtn) {
+            const showTidyIdx = Boolean(showWarn && hasTidyCap);
+            tidyIdxBtn.hidden = !showTidyIdx;
+            tidyIdxBtn.textContent = t.memTidyBudgetBtn;
+            tidyIdxBtn.disabled = !hasBoundCoord;
+            tidyIdxBtn.title = hasBoundCoord ? t.memTidyOpenBtnTip : t.memTidyNeedCoordErr;
+          }
         }
         if (syncInputs && elMemEditor) {
           elMemEditor.value = snap.content || '';
@@ -68869,7 +69249,7 @@
     }
   }
 
-  function openMemoryActionModal({ mode, topic = null, triggerBtn = null } = {}) {
+  function openMemoryActionModal({ mode, topic = null, tidyScope = '', triggerBtn = null } = {}) {
     if (!supportsTopicMemory()) {
       flashToast(L().memUnsupportedErr, 'warn', 4200);
       return;
@@ -68886,13 +69266,37 @@
         return;
       }
     }
+    if (mode === 'memory_tidy') {
+      if (!hasMemoryTidyCapability()) {
+        flashToast(L().memTidyUnsupportedErr, 'warn', 4200);
+        return;
+      }
+      const hasBoundCoord = Boolean(String(lastSnap?.coordinator?.conversationId || '').trim());
+      if (!hasBoundCoord) {
+        flashToast(L().memTidyNeedCoordErr, 'warn', 4200);
+        return;
+      }
+    }
     const t = L();
     const mig = memorySnapshot?.migration || null;
     const legacyId = String(mig?.suggestedLegacyTopicId || 'legacy');
 
     const lockedCoordinatorId =
-      mode === 'split_legacy_topic' || mode === 'split_memory_coord'
+      mode === 'split_legacy_topic' || mode === 'split_memory_coord' || mode === 'memory_tidy'
         ? String(lastSnap?.coordinator?.conversationId || '').trim()
+        : '';
+
+    const allowTopicOption =
+      mode === 'memory_tidy' && Boolean(topic && String(topic.id || '').trim());
+    const initialTidyScope =
+      mode === 'memory_tidy'
+        ? tidyScope === 'topic' && allowTopicOption
+          ? 'topic'
+          : tidyScope === 'thin_index' || tidyScope === 'all'
+            ? tidyScope
+            : memorySnapshot?.budget?.overBudget
+              ? 'thin_index'
+              : 'all'
         : '';
 
     activeModalCtx = {
@@ -68900,6 +69304,13 @@
       topic,
       legacyId,
       coordinatorId: lockedCoordinatorId,
+      ...(mode === 'memory_tidy'
+        ? {
+            allowTopicOption,
+            selectedScope: initialTidyScope,
+            noteDraft: '',
+          }
+        : {}),
       renderedLocale:
         typeof curLocale === 'string' &&
         curLocale &&
@@ -68919,7 +69330,9 @@
     elModalErr.hidden = true;
     elModalErr.textContent = '';
 
-    if (mode === 'delete_topic') {
+    if (mode === 'memory_tidy') {
+      renderMemoryTidyModalContent();
+    } else if (mode === 'delete_topic') {
       const tid = String(topic?.id || '').trim();
       elModalTitle.textContent = t.memModalDelTitle;
       elModalThread.textContent = topic?.title ? `${topic.title} (${tid})` : tid;
@@ -68988,7 +69401,8 @@
       (activeModalCtx.mode !== 'delete_topic' &&
         activeModalCtx.mode !== 'archive_legacy_memory' &&
         activeModalCtx.mode !== 'split_legacy_topic' &&
-        activeModalCtx.mode !== 'split_memory_coord')
+        activeModalCtx.mode !== 'split_memory_coord' &&
+        activeModalCtx.mode !== 'memory_tidy')
     ) {
       return;
     }
@@ -69003,7 +69417,9 @@
     }
     if (elModalCancel) elModalCancel.textContent = t.fCancel;
 
-    if (mode === 'delete_topic') {
+    if (mode === 'memory_tidy') {
+      renderMemoryTidyModalContent();
+    } else if (mode === 'delete_topic') {
       const tid = String(topic?.id || '').trim();
       if (elModalTitle) elModalTitle.textContent = t.memModalDelTitle;
       if (elModalThread) elModalThread.textContent = topic?.title ? `${topic.title} (${tid})` : tid;
@@ -76112,6 +76528,61 @@
         flashToast(L().memLegacySplitSentToast(res.topicId || tid), 'ok', 3400);
         return;
       }
+      if (ctx.mode === 'memory_tidy') {
+        if (typeof hasMemoryTidyCapability === 'function' ? !hasMemoryTidyCapability() : !supportsMemoryTidy()) {
+          throw new Error(L().memTidyUnsupportedErr);
+        }
+        const selectedScope = String(ctx.selectedScope || '').trim();
+        const tid = selectedScope === 'topic' ? String(ctx.topic?.id || '').trim() : '';
+        const noteEl =
+          typeof document !== 'undefined' && typeof document.getElementById === 'function'
+            ? document.getElementById('pt-mem-tidy-note')
+            : null;
+        const rawNote = noteEl ? String(noteEl.value || '') : String(ctx.noteDraft || '');
+        const cleanNote = rawNote.trim().slice(0, 400);
+        const wasCoordBusy = Boolean(lastSnap?.coordinatorLive?.isRunning);
+        if (typeof setMemoryTidyModalInputsDisabled === 'function') {
+          setMemoryTidyModalInputsDisabled(true);
+        }
+        await syncHostConversationScope();
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return;
+        }
+        const res = await postApi(
+          '/api/memory_tidy',
+          '',
+          buildScopePayload(
+            {
+              scope: selectedScope,
+              ...(tid ? { topicId: tid } : {}),
+              ...(cleanNote ? { note: cleanNote } : {}),
+              coordinatorId: ctx.coordinatorId || '',
+            },
+            { stripUnmatchedHostConv: true },
+          ),
+          { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+        );
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return;
+        }
+        if (!res?.ok || res.action !== 'memory_tidy') {
+          throw new Error(res?.error || L().memTidyErrToast);
+        }
+        closePtModal(true);
+        const tDone = L();
+        const scopeLabel =
+          typeof formatMemoryTidyScopeLabel === 'function'
+            ? formatMemoryTidyScopeLabel(res.scope || selectedScope, res.topicId || tid, tDone)
+            : selectedScope;
+        flashToast(
+          wasCoordBusy ? tDone.memTidyQueuedToast(scopeLabel) : tDone.memTidySentToast(scopeLabel),
+          'ok',
+          3600,
+        );
+        return;
+      }
       if (ctx.mode === 'codex_danger_sandbox') {
         closePtModal(true);
         if (typeof codexDraftSandbox !== 'undefined') codexDraftSandbox = 'danger-full-access';
@@ -76633,6 +77104,14 @@
               ctx.origin === 'dossier' ? L().dossierActionFailed : L().todoActionErrToast;
             flashToast(err?.message || fallbackErr, 'err', 4200);
           }
+        }
+      }
+      if (ctx.mode === 'memory_tidy' && modalStillActive) {
+        if (typeof setMemoryTidyModalInputsDisabled === 'function') {
+          setMemoryTidyModalInputsDisabled(false);
+        }
+        if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+          markStaleBackendMismatch(err.code || 'route_not_found');
         }
       }
       if (!modalStillActive) return;
@@ -77301,6 +77780,32 @@
   if (elBtnMemArchiveLegacy) {
     elBtnMemArchiveLegacy.addEventListener('click', (ev) => {
       openMemoryActionModal({ mode: 'archive_legacy_memory', triggerBtn: ev.currentTarget });
+    });
+  }
+  const elBtnMemTidyIndexWire =
+    typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById('btn-mem-tidy-index')
+      : null;
+  if (elBtnMemTidyIndexWire) {
+    elBtnMemTidyIndexWire.addEventListener('click', (ev) => {
+      openMemoryActionModal({
+        mode: 'memory_tidy',
+        tidyScope: 'thin_index',
+        triggerBtn: ev.currentTarget,
+      });
+    });
+  }
+  const elBtnMemTidyOpenWire =
+    typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById('btn-mem-tidy-open')
+      : null;
+  if (elBtnMemTidyOpenWire) {
+    elBtnMemTidyOpenWire.addEventListener('click', (ev) => {
+      openMemoryActionModal({
+        mode: 'memory_tidy',
+        tidyScope: memorySnapshot?.budget?.overBudget ? 'thin_index' : 'all',
+        triggerBtn: ev.currentTarget,
+      });
     });
   }
 

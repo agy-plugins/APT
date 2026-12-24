@@ -1100,12 +1100,12 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   const tasksSrc = readStrictLf(TASKS_MJS_PATH);
   const storeSrc = readStrictLf(STORE_MJS_PATH);
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 47;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 47;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 48;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 48;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 58);
+  assert.equal(caps.length, 59);
   assert.ok(caps.includes("'task_todos_workbench'"));
   assert.ok(caps.includes("'remote_access_client_diagnostics'"));
   assert.ok(caps.includes("'update_dismiss_and_fallback'"));
@@ -1621,8 +1621,8 @@ test('HTTP E2E: GET /api/task_todos & POST-only /api/task_todos_action (405/404/
   // 3. GET /api/task_todos returns rev 41 + 51 caps + 2 sources
   const getTodos = await sidecar.request(`/api/task_todos?${qs}`);
   assert.equal(getTodos.status, 200);
-  assert.equal(getTodos.json.serverInfo.apiRevision, 47);
-  assert.equal(getTodos.json.serverInfo.capabilities.length, 58);
+  assert.equal(getTodos.json.serverInfo.apiRevision, 48);
+  assert.equal(getTodos.json.serverInfo.capabilities.length, 59);
   assert.equal(getTodos.json.sources.length, 2);
   const taskSrc = getTodos.json.sources.find((s) => s.kind === 'task');
   const docSrc = getTodos.json.sources.find((s) => s.kind === 'checklist_doc');
