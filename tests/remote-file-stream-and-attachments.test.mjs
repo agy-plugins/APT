@@ -1980,8 +1980,8 @@ test('Static hygiene: rev 44, 54 capabilities, 54 drift watch files, zero static
   const gatewaySrc = readFileSync(join(repoRoot, 'lib', 'remote', 'gateway.mjs'), 'utf8');
   const apiV1Src = readFileSync(join(repoRoot, 'lib', 'remote', 'api-v1.mjs'), 'utf8');
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 48;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 48;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 49;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 49;/);
   assert.doesNotMatch(mainSrc, /^\s*import\s+[^;]*lib\/remote\//m, 'sidecars/threads/main.mjs must keep zero top-level static imports of lib/remote/*');
   assert.match(gatewaySrc, /\/_r\/api\/v1\/files\/stream/);
   assert.match(gatewaySrc, /\/_r\/api\/v1\/thread\/send/);

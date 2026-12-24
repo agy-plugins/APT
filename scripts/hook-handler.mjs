@@ -26,8 +26,13 @@ import {
   upsertCoordinator,
   upsertRetiredCoordinatorNotice,
 } from '../lib/db.mjs';
-import { getAppDataDir, resolveLsEndpoint } from '../lib/ls-client.mjs';
+import { getAppDataDir, getStateDir, resolveLsEndpoint } from '../lib/ls-client.mjs';
 import { readMigrationMarker } from '../lib/migration.mjs';
+import {
+  formatCoordinatorMountedPromptsMessage,
+  hasPotentialPromptMountsForScope,
+  resolveEffectivePromptsForTarget,
+} from '../lib/prompts.mjs';
 import {
   clearManualCancelFieldsInRecord,
   finalizeTaskDossierRefreshThread,
@@ -241,12 +246,21 @@ function evaluateCoordinatorRepoEditGuard(coord, toolName, args, input) {
 
   let insideBoundRoot = false;
   let insideExemptSubdir = false;
+  let insideProtectedPrompts = false;
   for (const normRoot of realRoots) {
     if (!isRelativeInside(normRoot, normRealTarget)) continue;
     insideBoundRoot = true;
     const rel = relative(normRoot, normRealTarget);
-    const firstSeg = rel ? rel.split(/[\\/]/)[0] : '';
+    const segs = rel ? rel.split(/[\\/]/).filter(Boolean) : [];
+    const firstSeg = segs[0] || '';
+    const secondSeg = segs[1] || '';
     const cmpSeg = process.platform === 'win32' ? firstSeg.toLowerCase() : firstSeg;
+    const cmpSecond = process.platform === 'win32' ? secondSeg.toLowerCase() : secondSeg;
+    if (cmpSeg === '.agents' && cmpSecond === 'prompts') {
+      insideProtectedPrompts = true;
+      insideExemptSubdir = false;
+      break;
+    }
     if (cmpSeg === '.agents' || cmpSeg === '.worktrees') {
       insideExemptSubdir = true;
       break;
@@ -258,6 +272,14 @@ function evaluateCoordinatorRepoEditGuard(coord, toolName, args, input) {
   }
 
   const repo = coord.repoRoot || coord.workspacePath || '';
+  if (insideProtectedPrompts) {
+    return {
+      decision: 'deny',
+      reason:
+        `This conversation is bound as the Project Coordinator for ${repo}; direct ${toolName} edits to user-managed external prompt mounts (${absTarget}) under .agents/prompts/ are blocked so the AI cannot persistently rewrite mounted prompts. ` +
+        'Ask the user to manage prompt mounts via the APT Knowledge Base UI or Sidecar /api/prompts/* API.',
+    };
+  }
   const cid = coord.conversationId || '';
   const dispatchHint = coord.repoRoot
     ? `createWorktree: true, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)}`
@@ -1514,13 +1536,95 @@ async function main() {
         // Non-fatal: watchdog notice injection must never block PreInvocation
       }
 
+      // Incremental fingerprint injection / detach notice for mounted external prompts (O(1) zero-disk-read when idle)
+      let promptMountStateChanged = false;
+      let nextPromptMountState = null;
+      try {
+        const prevMountState =
+          coord.promptMountState && typeof coord.promptMountState === 'object'
+            ? coord.promptMountState
+            : null;
+        const prevMountHash = String(prevMountState?.activeHash || '').trim();
+        const prevMountIds = Array.isArray(prevMountState?.activeIds)
+          ? prevMountState.activeIds.filter(Boolean)
+          : [];
+        const prevMountTitles = Array.isArray(prevMountState?.activeTitles)
+          ? prevMountState.activeTitles.filter(Boolean)
+          : [];
+        const currentSettings = loadSettings();
+        const hasPotential = hasPotentialPromptMountsForScope(
+          currentSettings,
+          coord.key || '',
+          'coordinator',
+        );
+        if (hasPotential || prevMountHash) {
+          const resolvedMounts = resolveEffectivePromptsForTarget({
+            stateDir: getStateDir(),
+            workspacePath: coord.repoRoot || coord.workspacePath || '',
+            scopeKey: coord.key || '',
+            settings: currentSettings,
+            target: 'coordinator',
+          });
+          const nextHash = resolvedMounts.activeHash || '';
+          const shouldReinject = Boolean(
+            nextHash && (nextHash !== prevMountHash || coordEval.needsNotice),
+          );
+          const allDetached = Boolean(!nextHash && prevMountHash);
+
+          if (shouldReinject) {
+            const activeIdSet = new Set(resolvedMounts.activeIds);
+            const detachedTitles = [];
+            for (let i = 0; i < prevMountIds.length; i++) {
+              if (!activeIdSet.has(prevMountIds[i])) {
+                detachedTitles.push(prevMountTitles[i] || prevMountIds[i]);
+              }
+            }
+            const mountMsg = formatCoordinatorMountedPromptsMessage(resolvedMounts.prompts, {
+              detachedTitles,
+            });
+            if (mountMsg) {
+              messages.push(mountMsg);
+            }
+            promptMountStateChanged = true;
+            nextPromptMountState = {
+              activeHash: nextHash,
+              activeIds: resolvedMounts.activeIds,
+              activeTitles: resolvedMounts.activeTitles,
+              injectedAtStep: hasStepCount ? stepCount : Number(prevMountState?.injectedAtStep) || 0,
+            };
+          } else if (allDetached) {
+            const detachedLabelList =
+              prevMountTitles.length > 0
+                ? prevMountTitles
+                : prevMountIds.length > 0
+                  ? prevMountIds
+                  : ['previously mounted prompts'];
+            const detachMsg = formatCoordinatorMountedPromptsMessage([], {
+              detachedTitles: detachedLabelList,
+            });
+            if (detachMsg) {
+              messages.push(detachMsg);
+            }
+            promptMountStateChanged = true;
+            nextPromptMountState = {
+              activeHash: '',
+              activeIds: [],
+              activeTitles: [],
+              injectedAtStep: hasStepCount ? stepCount : Number(prevMountState?.injectedAtStep) || 0,
+            };
+          }
+        }
+      } catch {
+        // Non-fatal: prompt mount resolution must never interrupt PreInvocation
+      }
+
       if (
-        (shouldUpdateSteps || probeChanged) &&
+        (shouldUpdateSteps || probeChanged || promptMountStateChanged) &&
         !shouldUpdateDirective &&
         notifiedIds.length === 0 &&
         resumedCancelClearMap.size === 0
       ) {
-        if (probeChanged) {
+        if (probeChanged || promptMountStateChanged) {
           updateCoordinatorHookState(
             db,
             coord.key,
@@ -1532,6 +1636,7 @@ async function main() {
                 ? { lastContextSummaryStep: nextContextSummaryStep }
                 : {}),
               ...(nextProbe ? { transcriptProbeState: nextProbe } : {}),
+              ...(promptMountStateChanged ? { promptMountState: nextPromptMountState } : {}),
             },
             now,
           );
@@ -1542,6 +1647,7 @@ async function main() {
         shouldUpdateDirective ||
         shouldUpdateSteps ||
         probeChanged ||
+        promptMountStateChanged ||
         notifiedIds.length > 0 ||
         resumedCancelClearMap.size > 0
       ) {
@@ -1558,6 +1664,7 @@ async function main() {
               freshCoord.lastContextSummaryStep = nextContextSummaryStep;
             }
             if (nextProbe) freshCoord.transcriptProbeState = nextProbe;
+            if (promptMountStateChanged) freshCoord.promptMountState = nextPromptMountState;
             freshCoord.updatedAt = now;
             upsertCoordinator(txDb, freshCoord.key || coord.key, freshCoord);
           }

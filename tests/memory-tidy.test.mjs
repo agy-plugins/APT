@@ -537,7 +537,7 @@ function createMemoryTidyUiHarness({ mockPost = async () => ({ ok: true, action:
     scopeEpoch: 1,
     activeModalCtx: null,
     API_READ_TIMEOUT_MS: 8000,
-    EXPECTED_SERVER_API_REVISION: 48,
+    EXPECTED_SERVER_API_REVISION: 49,
     LEGACY_TOPIC_ID_RE: /^legacy(?:-[a-z0-9]+)*$/i,
     currentTab: 'library',
     syncHostConversationScope: async () => {},
@@ -992,8 +992,8 @@ test('POST /api/memory_tidy HTTP contract: strict POST-only, rev 48, 59 caps, er
   assert.equal(okJson.queued, true);
   assert.equal(okJson.coordinatorId, 'coord-http-1');
   assert.equal(okJson.topicCount, 1);
-  assert.equal(okJson.serverInfo.apiRevision, 48);
-  assert.equal(okJson.serverInfo.capabilities.length, 59);
+  assert.equal(okJson.serverInfo.apiRevision, 49);
+  assert.equal(okJson.serverInfo.capabilities.length, 60);
   assert.ok(okJson.serverInfo.capabilities.includes('memory_tidy'));
 
   // Static check: EXPLICIT_API_ROUTE_META, no registerDualApi, drift watch count unchanged (63)
@@ -1001,7 +1001,7 @@ test('POST /api/memory_tidy HTTP contract: strict POST-only, rev 48, 59 caps, er
   assert.match(mainSrc, /'POST \/api\/memory_tidy':\s*Object\.freeze\(\{\s*sideEffect:\s*'write',\s*dualRegistered:\s*false,\s*legacyGetAlias:\s*false\s*\}\)/);
   assert.match(mainSrc, /app\.api\('\/api\/memory_tidy',\s*handleTidyMemory,\s*'POST'\)/);
   assert.doesNotMatch(mainSrc, /registerDualApi\(['"]\/api\/memory_tidy['"]/);
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 63);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 64);
 
   // R1-P1-3 HTTP status matrix: 403 (cross-project / retired / SYMLINK_ESCAPE), 409 (coordinator_required / coordinator_changed / dedup), 500 (delivery failure)
   const repoB = join(env.tempRoot, 'http-repo-b');
@@ -1371,7 +1371,7 @@ test('R1-P1-2 safeReadJson treats structured business 404 JSON as http_error wit
               statusCode: 404,
               errorCode: 'topic_not_found',
               error: 'Topic "missing" does not exist in this project scope.',
-              serverInfo: { apiRevision: 48 },
+              serverInfo: { apiRevision: 49 },
             }),
         },
         { url: '/api/memory_tidy' },

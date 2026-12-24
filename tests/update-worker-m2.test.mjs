@@ -904,7 +904,7 @@ test('Sidecar registerThreadsRoutes exposes GET /api/update_job_status and POST-
   assert.equal(statusPayload.ok, true);
   assert.equal(statusPayload.recoveryPending, false);
   assert.equal(statusPayload.currentBootToken, factory.bootToken);
-  assert.equal(statusPayload.serverInfo.apiRevision, 48);
+  assert.equal(statusPayload.serverInfo.apiRevision, 49);
 
   const restartResp = await restartPostRoute.handler({});
   assert.ok(restartResp instanceof DefaultSidecarResponse);

@@ -575,7 +575,7 @@ function createSettingsTabsDomHarness({
       },
     },
     serverInfo: {
-      apiRevision: 48,
+      apiRevision: 49,
       capabilities: [
         'compact_state_payload',
         'watchdog_patrol',

@@ -61,6 +61,7 @@ import {
   CODEX_INSTALL_COMMAND,
   CODEX_LOGIN_COMMAND,
   createAndRebindCoordinator,
+  deletePromptForScope,
   dispatchThread,
   executeDecisionAction,
   executeMirrorPullbackAction,
@@ -72,6 +73,7 @@ import {
   getExternalCodexSessionDetailAsync,
   getExternalSessionDetailAsync,
   getMirrorPullbackDetail,
+  getPromptsForScope,
   getTaskDossierForScope,
   getTaskTodosForScope,
   computeScopeTodoSummaryFast,
@@ -117,15 +119,18 @@ import {
   resolveProjectScope,
   resolveUiPrefsMetaState,
   resolveUiPrefsState,
+  savePromptForScope,
   saveSettingsWithFastResponse,
   saveUiPrefsFast,
   sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
+  togglePromptForScope,
   unarchiveExternalCodexSessionsAsync,
   unarchiveExternalSessionsAsync,
   unarchiveThread,
   updateProjectMemory,
+  validatePromptIdsInput,
 } from '../../lib/store.mjs';
 
 const THIS_FILE = fileURLToPath(import.meta.url);
@@ -139,7 +144,7 @@ function resolvePluginRoot() {
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
-const SERVER_API_REVISION = 48;
+const SERVER_API_REVISION = 49;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -200,6 +205,7 @@ const SERVER_CAPABILITIES = [
   'update_dismiss_and_fallback',
   'detached_bundle_update',
   'controlled_sidecar_restart',
+  'prompt_mounts',
 ];
 
 export { SERVER_API_REVISION, SERVER_CAPABILITIES };
@@ -242,6 +248,10 @@ const EXPLICIT_API_ROUTE_META = Object.freeze({
   'POST /api/mirror_pullback_action': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'GET /api/memory': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/memory_tidy': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/prompts': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/prompts/save': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/prompts/toggle': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/prompts/delete': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/claude_probe': Object.freeze({ sideEffect: 'write', dualRegistered: true, legacyGetAlias: false }),
   'GET /api/claude_probe': Object.freeze({ sideEffect: 'read', dualRegistered: true, legacyGetAlias: false }),
   'GET /api/claude_probe_get': Object.freeze({ sideEffect: 'read', dualRegistered: true, legacyGetAlias: true }),
@@ -1742,6 +1752,29 @@ async function handleDispatch(data = {}) {
         throw err;
       }
     }
+    let parsedPromptIds;
+    if (data.promptIds !== undefined && data.promptIds !== '') {
+      let rawIds = data.promptIds;
+      if (typeof rawIds === 'string') {
+        const trimmedIds = rawIds.trim();
+        if (trimmedIds.startsWith('[')) {
+          try {
+            rawIds = JSON.parse(trimmedIds);
+          } catch {
+            const err = new Error('Invalid JSON in `promptIds`.');
+            err.code = 'invalid_request';
+            err.statusCode = 400;
+            throw err;
+          }
+        } else {
+          const err = new Error('Invalid `promptIds`: expected an array of prompt ID strings.');
+          err.code = 'invalid_request';
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+      parsedPromptIds = validatePromptIdsInput(rawIds, { fieldName: 'promptIds' });
+    }
     const thread = await dispatchThread({
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || data.scopeKey || '',
@@ -1768,6 +1801,7 @@ async function handleDispatch(data = {}) {
         ? { allowFallback: data.allowFallback }
         : {}),
       ...(parsedReviewContext !== undefined ? { reviewContext: parsedReviewContext } : {}),
+      ...(parsedPromptIds !== undefined ? { promptIds: parsedPromptIds } : {}),
       ...(hasExplicitCreateWt ? { createWorktree: explicitCreateWt } : {}),
     });
     return { ok: true, locale: resolveAppLocale(), thread, serverInfo: buildServerInfo() };
@@ -2263,6 +2297,106 @@ async function handleTidyMemory(data = {}) {
   }
 }
 app.api('/api/memory_tidy', handleTidyMemory, 'POST');
+
+function inferPromptApiStatusCode(err) {
+  const explicit = Number(err?.statusCode);
+  if (Number.isInteger(explicit) && explicit >= 400 && explicit < 600) {
+    return explicit;
+  }
+  const code = String(err?.code || '').trim();
+  if (
+    code === 'invalid_prompt_id' ||
+    code === 'invalid_file_path' ||
+    code === 'invalid_file_extension' ||
+    code === 'prompt_too_large' ||
+    code === 'invalid_request' ||
+    code === 'invalid_scope'
+  ) {
+    return 400;
+  }
+  if (
+    code === 'SYMLINK_ESCAPE' ||
+    code === 'forbidden_cross_project' ||
+    code === 'coordinator_retired' ||
+    code === 'scope_required'
+  ) {
+    return 403;
+  }
+  return inferTaskErrorStatusCode(err);
+}
+
+function buildPromptApiErrorResponse(action, err) {
+  const statusCode = inferPromptApiStatusCode(err);
+  const errorCode = String(err?.code || '').trim() || inferTaskErrorCode(err);
+  return buildJsonStatusResponse(
+    {
+      ok: false,
+      action,
+      statusCode,
+      errorCode,
+      error: err?.message || 'Prompt mount operation failed.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    },
+    statusCode,
+  );
+}
+
+async function handleGetPrompts(data = {}) {
+  try {
+    const res = await getPromptsForScope(data);
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return buildPromptApiErrorResponse('prompts_list', err);
+  }
+}
+app.api('/api/prompts', handleGetPrompts, 'GET');
+
+async function handleSavePrompt(data = {}) {
+  try {
+    const res = await savePromptForScope(data);
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return buildPromptApiErrorResponse('prompts_save', err);
+  }
+}
+app.api('/api/prompts/save', handleSavePrompt, 'POST');
+
+async function handleTogglePrompt(data = {}) {
+  try {
+    const res = await togglePromptForScope(data);
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return buildPromptApiErrorResponse('prompts_toggle', err);
+  }
+}
+app.api('/api/prompts/toggle', handleTogglePrompt, 'POST');
+
+async function handleDeletePrompt(data = {}) {
+  try {
+    const res = await deletePromptForScope(data);
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return buildPromptApiErrorResponse('prompts_delete', err);
+  }
+}
+app.api('/api/prompts/delete', handleDeletePrompt, 'POST');
 
 function buildSettingsScopeOpts(data = {}) {
   return {

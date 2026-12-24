@@ -483,7 +483,7 @@ process.exit(0);
     encoding: 'utf8',
   });
   const parsed = JSON.parse(stdout);
-  assert.equal(parsed.s0.apiRevision, 48);
+  assert.equal(parsed.s0.apiRevision, 49);
   assert.ok(parsed.s0.capabilities.includes('version_drift_details'));
   assert.equal(parsed.s0.versionDrifted, false);
   assert.deepEqual(parsed.s0.changedFiles, []);
@@ -882,12 +882,12 @@ test('Issue #18 static hygiene: 3-locale I18N keys, HTML/CSS board drift hooks, 
   assert.match(themeCss, /\.settings-update-dot\.is-warn\s*\{/);
 
   // Backend & MCP integration
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*48\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*49\s*;/);
   assert.match(mainMjs, /['"]version_drift_details['"]/);
   assert.match(mainMjs, /createDriftMonitor/);
   assert.match(mcpMjs, /createDriftMonitor/);
   assert.match(mcpMjs, /maybeAttachDriftNotice/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*48\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*49\s*;/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
 
   // Extract I18N and verify all Issue #18 keys in en / zh-CN / zh-TW with zero U+00B7
@@ -1785,7 +1785,7 @@ test('tsk-083 Phase 1A: DEFAULT_DRIFT_WATCH_FILES includes all lib/remote/*.mjs 
     'lib/remote/file-stream.mjs',
     'lib/remote/client-diagnostics.mjs',
   ];
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 63);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 64);
   for (const rel of remoteModules) {
     assert.equal(
       DEFAULT_DRIFT_WATCH_FILES.includes(rel),

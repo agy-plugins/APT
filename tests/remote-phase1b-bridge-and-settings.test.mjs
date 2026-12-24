@@ -205,7 +205,7 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
   const mainMod = await import('../sidecars/threads/main.mjs');
   const { app, handlers, invoke } = createHarnessApp();
   const factory = mainMod.registerThreadsRoutes(app, { disableLegacyGetWriteFallback: true });
-  assert.equal(mainMod.SERVER_API_REVISION, 48);
+  assert.equal(mainMod.SERVER_API_REVISION, 49);
   assert.ok(mainMod.SERVER_CAPABILITIES.includes('remote_access_gateway'));
   assert.ok(handlers.has('GET /api/remote_access_status'));
   assert.ok(handlers.has('POST /api/remote_access_save'));
@@ -286,7 +286,7 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
   });
   assert.equal(pairCtrl.ok, true);
   assert.equal(pairCtrl.role, 'control');
-  assert.equal(pairCtrl.apiRev, 48);
+  assert.equal(pairCtrl.apiRev, 49);
   assert.match(pairCtrl.iosQrSvg, /^<svg\b/);
   assert.match(pairCtrl.webQrSvg, /^<svg\b/);
   assert.match(pairCtrl.pairUrl, /^http:\/\/127\.0\.0\.1:\d+\/_r\/pair#p=/);
@@ -296,7 +296,7 @@ test('Host remote access routes enforce fail-closed validation, lazy start/stop,
   const qrPayload = JSON.parse(pairCtrl.qrPayloadJson);
   assert.equal(qrPayload.v, 1);
   assert.equal(qrPayload.hostName, 'Test-Workstation');
-  assert.equal(qrPayload.apiRev, 48);
+  assert.equal(qrPayload.apiRev, 49);
 
   // 6. Unauthenticated public endpoints & strict CSP / zero-inline-script verification
   for (const [assetPath, expectedCt] of [
@@ -1188,7 +1188,7 @@ test('dec-405 native iOS WKWebView bridge (aptBridge), readonly getConversationM
   assert.equal(meta.title, 'Host Coord');
   await iosBridgeWin.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri: 'file:///repo/init/a.md' });
   iosBridgeWin.sidecar.ui.toggleConversation('coord-init');
-  iosBridgeWin.sidecar.ui.boardReady({ apiRevision: 48, activeTab: 'board' });
+  iosBridgeWin.sidecar.ui.boardReady({ apiRevision: 49, activeTab: 'board' });
   iosBridgeWin.sidecar.ui.haptic('success');
 
   const invokedTypes = nativeInvokes.map((m) => m.type);

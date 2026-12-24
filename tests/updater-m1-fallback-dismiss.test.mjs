@@ -1664,11 +1664,11 @@ test('M1 static hygiene: rev 46, 56 capabilities, 58 drift files, trilingual I18
   const cssSrc = readFileSync(CSS_PATH, 'utf8');
   const selfSrc = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.equal(SERVER_API_REVISION, 48);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 48;/);
-  assert.equal(SERVER_CAPABILITIES.length, 59);
+  assert.equal(SERVER_API_REVISION, 49);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 49;/);
+  assert.equal(SERVER_CAPABILITIES.length, 60);
   assert.equal(SERVER_CAPABILITIES.includes('update_dismiss_and_fallback'), true);
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 63);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 64);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/net-proxy.mjs'), true);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/release-bundle.mjs'), true);
 
