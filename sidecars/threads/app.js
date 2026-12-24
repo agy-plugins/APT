@@ -974,6 +974,116 @@
       memTidySentToast: (scopeLabel) => `Sent tidy request (${scopeLabel}) to Coordinator`,
       memTidyQueuedToast: (scopeLabel) => `Queued tidy request (${scopeLabel}) for Coordinator`,
       memTidyErrToast: 'Failed to send memory tidy request',
+      libSubtabMemory: 'Project Memory',
+      libSubtabPrompts: 'Prompt Mounts',
+      libPromptsBadgeTip: (count, coordTok, workerTok) =>
+        `${count} external prompt mount${count === 1 ? '' : 's'} active (Coordinator ~${coordTok} tok | Worker max ~${workerTok} tok)`,
+      pmMountedCount: (enabled, total) => `Mounted ${enabled} / ${total}`,
+      pmCoordTokens: (tok) => `Coordinator ~${tok} tok`,
+      pmWorkerMaxTokens: (tok) => `Worker max ~${tok} tok`,
+      pmWorkerTokensTip: (wt, ro, rv) =>
+        `Default worker tokens: Worktree ~${wt} | Read-only ~${ro} | Review ~${rv}`,
+      pmBudgetWarn: (threshold) =>
+        `Context overhead exceeds ~${threshold} tok. Consider unmounting unused prompts or narrowing roles.`,
+      pmUnmountAllBtn: 'Unmount All (0 Token)',
+      pmUnmountAllBusy: 'Unmounting…',
+      pmUnmountAllDoneToast: 'Unmounted all prompts for this project (0 Token)',
+      pmNewBtn: '+ New Prompt',
+      pmSearchPh: 'Search prompts by title, ID, or tag…',
+      pmSearchClearAria: 'Clear prompt search',
+      pmFilterAll: 'All',
+      pmRoleCoordinator: 'Coordinator',
+      pmRoleWorktree: 'Worktree',
+      pmRoleReadonly: 'Read-only',
+      pmRoleReview: 'Review',
+      pmGroupProject: 'Project-Specific',
+      pmGroupGlobal: 'Global (Cross-Project)',
+      pmEmptyTitle: 'No prompt mounts yet',
+      pmEmptyDesc:
+        'Create an APT-managed Markdown prompt or soft-link an existing local .md file to mount context on demand with zero overhead when off.',
+      pmFilteredEmpty: 'No prompts match the current search or role filter.',
+      pmLoading: 'Loading prompt mounts…',
+      pmLoadErr: 'Failed to load prompt mounts',
+      pmRetryBtn: 'Retry',
+      pmSwitchAria: (title, enabled) =>
+        `${enabled ? 'Unmount' : 'Mount'} prompt "${title}"`,
+      pmZeroTok: '0 tok',
+      pmTokEstimate: (tok) => `~${tok} tok`,
+      pmSourceInline: 'APT Managed',
+      pmSourceFile: (path) => `Linked: ${path}`,
+      pmFileStatusMissing: 'Missing file',
+      pmFileStatusTooLarge: 'Too large (>32KB)',
+      pmFileStatusNotFile: 'Not a regular file',
+      pmFileStatusInvalid: 'Invalid path',
+      pmFileStatusReadError: 'Read error',
+      pmShadowedBadge: 'Shadowed by project',
+      pmProjectOverrideBadge: 'Project override',
+      pmInheritGlobalBadge: 'Inherits global',
+      pmResetInheritBtn: 'Reset inherit',
+      pmEditBtn: 'Edit',
+      pmDeleteBtn: 'Delete',
+      pmModalCreateTitle: 'New Prompt Mount',
+      pmModalEditTitle: 'Edit Prompt Mount',
+      pmModalSaveBtn: 'Save Changes',
+      pmModalCreateConfirm: 'Create Prompt',
+      pmModalDeleteTitle: 'Delete Prompt Mount',
+      pmModalDeleteConfirm: 'Delete',
+      pmModalDeleteWarn: (id, scopeLabel) =>
+        `Permanently delete ${scopeLabel} prompt "${id}" and clear its mount toggles?`,
+      pmFieldId: 'Prompt ID',
+      pmFieldIdPh: 'e.g. code-style-guide',
+      pmFieldIdHint: 'Lowercase letters, digits, "-" or "_", starting with a letter/digit.',
+      pmFieldScope: 'Scope',
+      pmScopeProject: 'Current Project',
+      pmScopeGlobal: 'Global (All Projects)',
+      pmFieldSource: 'Source type',
+      pmSourceOptInline: 'APT Managed Content',
+      pmSourceOptFile: 'External .md Soft Link',
+      pmFieldTitle: 'Title',
+      pmFieldTitlePh: 'Short display name',
+      pmFieldDesc: 'Description (optional)',
+      pmFieldDescPh: 'When to enable this prompt',
+      pmFieldTags: 'Tags (comma-separated)',
+      pmFieldTagsPh: 'style, security, frontend',
+      pmFieldFilePath: 'External .md path',
+      pmFieldFilePathPh: 'docs/rules.md or absolute local path',
+      pmFieldFilePathHint:
+        'Supports .md, .markdown, .txt (max 32KB). Workspace-relative or local absolute path, read-only.',
+      pmFieldContent: 'Markdown content',
+      pmFieldContentPh: 'Write concise prompt instructions…',
+      pmFieldTargets: 'Default active roles',
+      pmFieldEnableNow: 'Mount immediately after saving',
+      pmMetrics: (bytes, maxBytes, tok) =>
+        `${bytes} / ${maxBytes} B | ~${tok} tok`,
+      pmSizeWarn: (bytes, maxBytes) =>
+        `Content is ${bytes} bytes, exceeding the ${maxBytes}-byte limit. Trim before saving.`,
+      pmErrIdRequired: 'Prompt ID is required.',
+      pmErrIdInvalid:
+        'Invalid Prompt ID: use 1-64 lowercase letters, digits, "-" or "_", no reserved device names.',
+      pmErrFilePathRequired: 'External file path is required for soft-link mode.',
+      pmErrFilePathExt: 'External file path must end with .md, .markdown, or .txt.',
+      pmErrTooLarge: (bytes, maxBytes) =>
+        `Prompt content (${bytes} B) exceeds limit (${maxBytes} B).`,
+      pmErrSaveFailed: 'Failed to save prompt mount',
+      pmErrToggleFailed: 'Failed to update prompt mount',
+      pmErrDeleteFailed: 'Failed to delete prompt mount',
+      pmSavedToast: (title) => `Saved prompt "${title}"`,
+      pmDeletedToast: (id) => `Deleted prompt "${id}"`,
+      pmResetInheritToast: 'Reverted prompt to global defaults',
+      pmToggledToast: (title, enabled) =>
+        enabled ? `Mounted "${title}"` : `Unmounted "${title}" (0 tok)`,
+      pmDispatchBarLabel: (selected, tok) =>
+        `Mounted Prompts (${selected} selected | ~${tok} tok)`,
+      pmDispatchOverrideBadge: 'One-off override',
+      pmDispatchResetBtn: 'Use defaults',
+      pmDispatchEmpty: 'No mounted prompts configured. Manage them in Library > Prompt Mounts.',
+      pmDispatchLoadErr: 'Failed to load prompt mounts',
+      pmDispatchTagInherited: 'Default',
+      pmDispatchTagAdded: 'Added +',
+      pmDispatchTagSkipped: 'Skipped',
+      pmDispatchTagBroken: 'Unavailable',
+      pmDispatchHint: (modeLabel) =>
+        `Overrides apply to this dispatch only (defaults follow ${modeLabel} role).`,
       decisionAutoStallTitle: 'Thread appears stalled',
       decisionAutoStallSummary: (title, dur) => `${title} (stalled ~${dur})`,
       decisionAutoStallInspectBtn: 'Ask Coordinator to Inspect',
@@ -3803,6 +3913,116 @@
       memTidySentToast: (scopeLabel) => `已发送至总控：整理${scopeLabel}`,
       memTidyQueuedToast: (scopeLabel) => `已入总控队列：整理${scopeLabel}`,
       memTidyErrToast: '发送知识库整理指令失败',
+      libSubtabMemory: '项目记忆',
+      libSubtabPrompts: '提示词挂载',
+      libPromptsBadgeTip: (count, coordTok, workerTok) =>
+        `已挂载 ${count} 条外部提示词（总控 ~${coordTok} tok | 线程上限 ~${workerTok} tok）`,
+      pmMountedCount: (enabled, total) => `已挂载 ${enabled} / ${total} 条`,
+      pmCoordTokens: (tok) => `总控 ~${tok} tok`,
+      pmWorkerMaxTokens: (tok) => `线程上限 ~${tok} tok`,
+      pmWorkerTokensTip: (wt, ro, rv) =>
+        `线程默认预计: 开发 ~${wt} tok | 只读 ~${ro} tok | 评审 ~${rv} tok`,
+      pmBudgetWarn: (threshold) =>
+        `当前挂载开销超过 ~${threshold} tok，建议卸载暂不需要的提示词或缩小生效角色。`,
+      pmUnmountAllBtn: '全部卸载 (0 Token)',
+      pmUnmountAllBusy: '卸载中…',
+      pmUnmountAllDoneToast: '已卸载当前项目全部提示词 (0 Token)',
+      pmNewBtn: '+ 新增提示词',
+      pmSearchPh: '按标题、ID 或标签搜索…',
+      pmSearchClearAria: '清空提示词搜索',
+      pmFilterAll: '全部',
+      pmRoleCoordinator: '总控',
+      pmRoleWorktree: '开发',
+      pmRoleReadonly: '只读',
+      pmRoleReview: '评审',
+      pmGroupProject: '当前项目专属',
+      pmGroupGlobal: '全局跨项目通用',
+      pmEmptyTitle: '暂无提示词挂载',
+      pmEmptyDesc:
+        '可新建 APT 托管正文，或只读软引用本地已有 .md 文件；关闭态零注入（0 Token）。',
+      pmFilteredEmpty: '当前搜索或角色筛选下没有匹配的提示词。',
+      pmLoading: '正在加载提示词挂载…',
+      pmLoadErr: '加载提示词挂载失败',
+      pmRetryBtn: '重试',
+      pmSwitchAria: (title, enabled) =>
+        `${enabled ? '卸载' : '挂载'}提示词「${title}」`,
+      pmZeroTok: '0 tok',
+      pmTokEstimate: (tok) => `~${tok} tok`,
+      pmSourceInline: 'APT 托管',
+      pmSourceFile: (path) => `外链 ${path}`,
+      pmFileStatusMissing: '文件缺失',
+      pmFileStatusTooLarge: '超出 32KB 上限',
+      pmFileStatusNotFile: '非常规文件',
+      pmFileStatusInvalid: '路径无效',
+      pmFileStatusReadError: '读取失败',
+      pmShadowedBadge: '被项目同名覆盖',
+      pmProjectOverrideBadge: '项目覆写',
+      pmInheritGlobalBadge: '继承全局',
+      pmResetInheritBtn: '恢复继承',
+      pmEditBtn: '编辑',
+      pmDeleteBtn: '删除',
+      pmModalCreateTitle: '新增提示词挂载',
+      pmModalEditTitle: '编辑提示词挂载',
+      pmModalSaveBtn: '保存修改',
+      pmModalCreateConfirm: '创建提示词',
+      pmModalDeleteTitle: '删除提示词挂载',
+      pmModalDeleteConfirm: '确认删除',
+      pmModalDeleteWarn: (id, scopeLabel) =>
+        `确定永久删除${scopeLabel}提示词「${id}」并清除其挂载配置？`,
+      pmFieldId: '提示词 ID',
+      pmFieldIdPh: '例如: code-style-guide',
+      pmFieldIdHint: '小写字母/数字开头，支持 "-" 与 "_"（1-64 字符）。',
+      pmFieldScope: '作用域',
+      pmScopeProject: '当前项目',
+      pmScopeGlobal: '全局通用',
+      pmFieldSource: '来源类型',
+      pmSourceOptInline: 'APT 托管正文',
+      pmSourceOptFile: '外部 .md 软引用',
+      pmFieldTitle: '标题',
+      pmFieldTitlePh: '简短展示名称',
+      pmFieldDesc: '描述（可选）',
+      pmFieldDescPh: '说明适用场景',
+      pmFieldTags: '标签（逗号分隔）',
+      pmFieldTagsPh: '规范, 安全, 前端',
+      pmFieldFilePath: '外部 .md 路径',
+      pmFieldFilePathPh: 'docs/rules.md 或本地绝对路径',
+      pmFieldFilePathHint:
+        '支持 .md / .markdown / .txt（上限 32KB），仓内相对路径或本地绝对路径，只读读取。',
+      pmFieldContent: 'Markdown 正文',
+      pmFieldContentPh: '输入需要按需挂载的提示词正文…',
+      pmFieldTargets: '默认生效角色',
+      pmFieldEnableNow: '保存后立即启用',
+      pmMetrics: (bytes, maxBytes, tok) =>
+        `${bytes} / ${maxBytes} B | ~${tok} tok`,
+      pmSizeWarn: (bytes, maxBytes) =>
+        `当前正文 ${bytes} 字节，已超过 ${maxBytes} 字节上限，请精简后再保存。`,
+      pmErrIdRequired: '请填写提示词 ID。',
+      pmErrIdInvalid:
+        'ID 格式无效: 须以小写字母或数字开头，仅含小写字母/数字/"-"/"_"（1-64 字符），且不能使用系统保留名。',
+      pmErrFilePathRequired: '外链模式必须填写外部 .md 路径。',
+      pmErrFilePathExt: '外部文件路径仅支持 .md / .markdown / .txt 后缀。',
+      pmErrTooLarge: (bytes, maxBytes) =>
+        `提示词正文 (${bytes} B) 超出上限 (${maxBytes} B)。`,
+      pmErrSaveFailed: '保存提示词失败',
+      pmErrToggleFailed: '更新挂载状态失败',
+      pmErrDeleteFailed: '删除提示词失败',
+      pmSavedToast: (title) => `已保存提示词「${title}」`,
+      pmDeletedToast: (id) => `已删除提示词「${id}」`,
+      pmResetInheritToast: '已恢复继承全局设置',
+      pmToggledToast: (title, enabled) =>
+        enabled ? `已挂载「${title}」` : `已卸载「${title}」(0 tok)`,
+      pmDispatchBarLabel: (selected, tok) =>
+        `挂载提示词 (已选 ${selected} | ~${tok} tok)`,
+      pmDispatchOverrideBadge: '本次临时覆盖',
+      pmDispatchResetBtn: '恢复默认',
+      pmDispatchEmpty: '暂无可挂载提示词，可前往「知识库 > 提示词挂载」添加。',
+      pmDispatchLoadErr: '加载提示词挂载失败',
+      pmDispatchTagInherited: '默认继承',
+      pmDispatchTagAdded: '本次临时+',
+      pmDispatchTagSkipped: '本次跳过',
+      pmDispatchTagBroken: '不可用',
+      pmDispatchHint: (modeLabel) =>
+        `仅对本次派发生效（默认继承「${modeLabel}」角色配置）。`,
       decisionAutoStallTitle: '线程疑似停滞，待核查',
       decisionAutoStallSummary: (title, dur) => `${title}（已停滞约 ${dur}）`,
       decisionAutoStallInspectBtn: '唤醒总控核查',
@@ -6577,6 +6797,116 @@
       memTidySentToast: (scopeLabel) => `已傳送至總控：整理${scopeLabel}`,
       memTidyQueuedToast: (scopeLabel) => `已入總控佇列：整理${scopeLabel}`,
       memTidyErrToast: '傳送知識庫整理指令失敗',
+      libSubtabMemory: '專案記憶',
+      libSubtabPrompts: '提示詞掛載',
+      libPromptsBadgeTip: (count, coordTok, workerTok) =>
+        `已掛載 ${count} 條外部提示詞（總控 ~${coordTok} tok | 執行緒上限 ~${workerTok} tok）`,
+      pmMountedCount: (enabled, total) => `已掛載 ${enabled} / ${total} 條`,
+      pmCoordTokens: (tok) => `總控 ~${tok} tok`,
+      pmWorkerMaxTokens: (tok) => `執行緒上限 ~${tok} tok`,
+      pmWorkerTokensTip: (wt, ro, rv) =>
+        `執行緒預設預計: 開發 ~${wt} tok | 唯讀 ~${ro} tok | 評審 ~${rv} tok`,
+      pmBudgetWarn: (threshold) =>
+        `目前掛載開銷超過 ~${threshold} tok，建議卸載暫不需要的提示詞或縮小生效角色。`,
+      pmUnmountAllBtn: '全部卸載 (0 Token)',
+      pmUnmountAllBusy: '卸載中…',
+      pmUnmountAllDoneToast: '已卸載目前專案全部提示詞 (0 Token)',
+      pmNewBtn: '+ 新增提示詞',
+      pmSearchPh: '依標題、ID 或標籤搜尋…',
+      pmSearchClearAria: '清空提示詞搜尋',
+      pmFilterAll: '全部',
+      pmRoleCoordinator: '總控',
+      pmRoleWorktree: '開發',
+      pmRoleReadonly: '唯讀',
+      pmRoleReview: '評審',
+      pmGroupProject: '目前專案專屬',
+      pmGroupGlobal: '全域跨專案通用',
+      pmEmptyTitle: '尚無提示詞掛載',
+      pmEmptyDesc:
+        '可新建 APT 託管內文，或唯讀軟引用本機既有 .md 檔案；關閉態零注入（0 Token）。',
+      pmFilteredEmpty: '目前搜尋或角色篩選下沒有相符的提示詞。',
+      pmLoading: '正在載入提示詞掛載…',
+      pmLoadErr: '載入提示詞掛載失敗',
+      pmRetryBtn: '重試',
+      pmSwitchAria: (title, enabled) =>
+        `${enabled ? '卸載' : '掛載'}提示詞「${title}」`,
+      pmZeroTok: '0 tok',
+      pmTokEstimate: (tok) => `~${tok} tok`,
+      pmSourceInline: 'APT 託管',
+      pmSourceFile: (path) => `外鏈 ${path}`,
+      pmFileStatusMissing: '檔案遺失',
+      pmFileStatusTooLarge: '超出 32KB 上限',
+      pmFileStatusNotFile: '非常規檔案',
+      pmFileStatusInvalid: '路徑無效',
+      pmFileStatusReadError: '讀取失敗',
+      pmShadowedBadge: '被專案同名覆蓋',
+      pmProjectOverrideBadge: '專案覆寫',
+      pmInheritGlobalBadge: '繼承全域',
+      pmResetInheritBtn: '恢復繼承',
+      pmEditBtn: '編輯',
+      pmDeleteBtn: '刪除',
+      pmModalCreateTitle: '新增提示詞掛載',
+      pmModalEditTitle: '編輯提示詞掛載',
+      pmModalSaveBtn: '儲存修改',
+      pmModalCreateConfirm: '建立提示詞',
+      pmModalDeleteTitle: '刪除提示詞掛載',
+      pmModalDeleteConfirm: '確認刪除',
+      pmModalDeleteWarn: (id, scopeLabel) =>
+        `確定永久刪除${scopeLabel}提示詞「${id}」並清除其掛載設定？`,
+      pmFieldId: '提示詞 ID',
+      pmFieldIdPh: '例如: code-style-guide',
+      pmFieldIdHint: '小寫字母/數字開頭，支援 "-" 與 "_"（1-64 字元）。',
+      pmFieldScope: '作用域',
+      pmScopeProject: '目前專案',
+      pmScopeGlobal: '全域通用',
+      pmFieldSource: '來源類型',
+      pmSourceOptInline: 'APT 託管內文',
+      pmSourceOptFile: '外部 .md 軟引用',
+      pmFieldTitle: '標題',
+      pmFieldTitlePh: '簡短顯示名稱',
+      pmFieldDesc: '描述（可選）',
+      pmFieldDescPh: '說明適用場景',
+      pmFieldTags: '標籤（逗號分隔）',
+      pmFieldTagsPh: '規範, 安全, 前端',
+      pmFieldFilePath: '外部 .md 路徑',
+      pmFieldFilePathPh: 'docs/rules.md 或本機絕對路徑',
+      pmFieldFilePathHint:
+        '支援 .md / .markdown / .txt（上限 32KB），倉內相對路徑或本機絕對路徑，唯讀讀取。',
+      pmFieldContent: 'Markdown 內文',
+      pmFieldContentPh: '輸入需要按需掛載的提示詞內文…',
+      pmFieldTargets: '預設生效角色',
+      pmFieldEnableNow: '儲存後立即啟用',
+      pmMetrics: (bytes, maxBytes, tok) =>
+        `${bytes} / ${maxBytes} B | ~${tok} tok`,
+      pmSizeWarn: (bytes, maxBytes) =>
+        `目前內文 ${bytes} 位元組，已超過 ${maxBytes} 位元組上限，請精簡後再儲存。`,
+      pmErrIdRequired: '請填寫提示詞 ID。',
+      pmErrIdInvalid:
+        'ID 格式無效: 須以小寫字母或數字開頭，僅含小寫字母/數字/"-"/"_"（1-64 字元），且不能使用系統保留名。',
+      pmErrFilePathRequired: '外鏈模式必須填寫外部 .md 路徑。',
+      pmErrFilePathExt: '外部檔案路徑僅支援 .md / .markdown / .txt 副檔名。',
+      pmErrTooLarge: (bytes, maxBytes) =>
+        `提示詞內文 (${bytes} B) 超出上限 (${maxBytes} B)。`,
+      pmErrSaveFailed: '儲存提示詞失敗',
+      pmErrToggleFailed: '更新掛載狀態失敗',
+      pmErrDeleteFailed: '刪除提示詞失敗',
+      pmSavedToast: (title) => `已儲存提示詞「${title}」`,
+      pmDeletedToast: (id) => `已刪除提示詞「${id}」`,
+      pmResetInheritToast: '已恢復繼承全域設定',
+      pmToggledToast: (title, enabled) =>
+        enabled ? `已掛載「${title}」` : `已卸載「${title}」(0 tok)`,
+      pmDispatchBarLabel: (selected, tok) =>
+        `掛載提示詞 (已選 ${selected} | ~${tok} tok)`,
+      pmDispatchOverrideBadge: '本次臨時覆蓋',
+      pmDispatchResetBtn: '恢復預設',
+      pmDispatchEmpty: '暫無可掛載提示詞，可前往「知識庫 > 提示詞掛載」新增。',
+      pmDispatchLoadErr: '載入提示詞掛載失敗',
+      pmDispatchTagInherited: '預設繼承',
+      pmDispatchTagAdded: '本次臨時+',
+      pmDispatchTagSkipped: '本次跳過',
+      pmDispatchTagBroken: '不可用',
+      pmDispatchHint: (modeLabel) =>
+        `僅對本次派發有效（預設繼承「${modeLabel}」角色設定）。`,
       decisionAutoStallTitle: '執行緒疑似停滯，待核查',
       decisionAutoStallSummary: (title, dur) => `${title}（已停滯約 ${dur}）`,
       decisionAutoStallInspectBtn: '喚醒總控核查',
@@ -11849,6 +12179,9 @@
     if (typeof clearTodoPrefilledDispatchDraft === 'function') {
       clearTodoPrefilledDispatchDraft();
     }
+    if (typeof resetPromptMountsState === 'function') {
+      resetPromptMountsState({ closeModal: true });
+    }
     if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
       lastArchivedTasksSecRenderKey = '';
     }
@@ -12638,6 +12971,21 @@
     const lblTopics = document.getElementById('lbl-mem-topics');
     if (lblTopics) lblTopics.textContent = t.memTopicsTitle;
     if (elBtnMemNewTopic) elBtnMemNewTopic.textContent = t.memNewTopicBtn;
+    if (typeof syncLibrarySubtabsUi === 'function') {
+      syncLibrarySubtabsUi(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    }
+    if (typeof syncDispatchPromptsUi === 'function') {
+      syncDispatchPromptsUi({ loadIfNeeded: false });
+    }
+    if (
+      typeof currentTab !== 'undefined' &&
+      currentTab === 'library' &&
+      typeof promptMountsSubtab !== 'undefined' &&
+      promptMountsSubtab === 'prompts' &&
+      typeof renderPromptMountsPane === 'function'
+    ) {
+      renderPromptMountsPane({ force: true });
+    }
     if (elBtnMemBackIndex) elBtnMemBackIndex.textContent = t.memBackIndexBtn;
     if (elBtnMemDelTopic) elBtnMemDelTopic.textContent = t.memDeleteTopicBtn;
     const lblTopicId = document.getElementById('lbl-mem-topic-id');
@@ -12911,6 +13259,15 @@
       typeof syncTodoAdvanceModalLocale === 'function'
     ) {
       syncTodoAdvanceModalLocale();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      (activeModalCtx?.mode === 'prompt_mount_edit' ||
+        activeModalCtx?.mode === 'prompt_mount_delete') &&
+      !activeModalCtx.busy &&
+      typeof syncPromptMountModalLocale === 'function'
+    ) {
+      syncPromptMountModalLocale();
     }
     if (typeof syncRemoteAccessCardLocale === 'function') {
       syncRemoteAccessCardLocale();
@@ -13600,6 +13957,20 @@
       elModalConfirm.disabled = Boolean(activeModalCtx.busy) || !selScope || missingTopic;
       return;
     }
+    if (activeModalCtx.mode === 'prompt_mount_edit') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : activeModalCtx.isEdit
+          ? t.pmModalSaveBtn
+          : t.pmModalCreateConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'prompt_mount_delete') {
+      elModalConfirm.className = 'btn-danger';
+      elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.pmModalDeleteConfirm;
+      return;
+    }
     if (activeModalCtx.mode === 'codex_danger_sandbox') {
       elModalConfirm.className = 'btn-danger';
       elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.codexDangerModalConfirm;
@@ -14005,6 +14376,7 @@
     const modalDialogEl = getModalNode(undefined, 'pt-modal');
     if (modalDialogEl) {
       modalDialogEl.classList?.remove?.('is-media-preview');
+      modalDialogEl.classList?.remove?.('is-prompt-editor');
     }
     const modalConfirmBtn = getModalNode(
       typeof elModalConfirm !== 'undefined' ? elModalConfirm : undefined,
@@ -14066,6 +14438,48 @@
     if (memTidyDirtyHint) {
       memTidyDirtyHint.hidden = true;
       memTidyDirtyHint.textContent = '';
+    }
+    const pmModalBox = getModalNode(undefined, 'pt-modal-prompt-box');
+    if (pmModalBox) pmModalBox.hidden = true;
+    const pmSizeWarn = getModalNode(undefined, 'pt-pm-size-warn');
+    if (pmSizeWarn) {
+      pmSizeWarn.hidden = true;
+      pmSizeWarn.textContent = '';
+    }
+    const pmIdEl = getModalNode(undefined, 'pt-pm-id');
+    if (pmIdEl) {
+      pmIdEl.value = '';
+      pmIdEl.disabled = false;
+    }
+    const pmScopeEl = getModalNode(undefined, 'pt-pm-scope');
+    if (pmScopeEl) {
+      pmScopeEl.value = 'project';
+      pmScopeEl.disabled = false;
+    }
+    const pmEnableRow = getModalNode(undefined, 'pt-pm-enable-row');
+    if (pmEnableRow) pmEnableRow.hidden = false;
+    const pmEnableNow = getModalNode(undefined, 'pt-pm-enable-now');
+    if (pmEnableNow) {
+      pmEnableNow.checked = true;
+      pmEnableNow.disabled = false;
+    }
+    for (const fieldId of ['pt-pm-title', 'pt-pm-desc', 'pt-pm-tags', 'pt-pm-file-path', 'pt-pm-content']) {
+      const fEl = getModalNode(undefined, fieldId);
+      if (fEl) {
+        fEl.value = '';
+        fEl.disabled = false;
+      }
+    }
+    for (const srcId of ['btn-pt-pm-src-inline', 'btn-pt-pm-src-file']) {
+      const sBtn = getModalNode(undefined, srcId);
+      if (sBtn) sBtn.disabled = false;
+    }
+    for (const tgt of ['coordinator', 'worktree', 'readonly', 'review']) {
+      const cEl = getModalNode(undefined, `pt-pm-tgt-${tgt}`);
+      if (cEl) {
+        cEl.checked = false;
+        cEl.disabled = false;
+      }
     }
     const modalRemoveRowNode = getModalNode(
       typeof elModalRemoveRow !== 'undefined' ? elModalRemoveRow : undefined,
@@ -31218,6 +31632,10 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('memory_tidy');
   }
 
+  function supportsPromptMounts() {
+    return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('prompt_mounts');
+  }
+
   function supportsWatchdogPatrol() {
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('watchdog_patrol');
   }
@@ -32918,6 +33336,7 @@
     const prevTopicCap = supportsTopicMemory();
     const prevLegacySplitCap = supportsLegacyTopicSplit();
     const prevMemoryTidyCap = typeof supportsMemoryTidy === 'function' && supportsMemoryTidy();
+    const prevPromptMountsCap = typeof supportsPromptMounts === 'function' && supportsPromptMounts();
     const prevWatchdogCap = supportsWatchdogPatrol();
     const prevCancelCap = supportsThreadCancel();
     const prevThreadUnarchiveCap =
@@ -33511,6 +33930,30 @@
       typeof supportsTaskTodosWorkbench === 'function' && supportsTaskTodosWorkbench();
     if (typeof syncTodoWorkbenchTabUi === 'function') {
       syncTodoWorkbenchTabUi();
+    }
+    const nextPromptMountsCap =
+      typeof supportsPromptMounts === 'function' && supportsPromptMounts();
+    if (nextPromptMountsCap !== prevPromptMountsCap) {
+      if (!nextPromptMountsCap && typeof promptMountsSubtab !== 'undefined') {
+        promptMountsSubtab = 'memory';
+      }
+      if (typeof syncLibrarySubtabsUi === 'function') {
+        syncLibrarySubtabsUi(typeof lastSnap !== 'undefined' ? lastSnap : null);
+      }
+      if (typeof syncDispatchPromptsUi === 'function') {
+        syncDispatchPromptsUi({ loadIfNeeded: false });
+      }
+      if (typeof lastBoardHeaderKey !== 'undefined') lastBoardHeaderKey = '';
+      if (
+        nextPromptMountsCap &&
+        typeof currentTab !== 'undefined' &&
+        currentTab === 'library' &&
+        typeof promptMountsSubtab !== 'undefined' &&
+        promptMountsSubtab === 'prompts' &&
+        typeof loadPromptMounts === 'function'
+      ) {
+        loadPromptMounts({ force: true });
+      }
     }
     if (nextTodoWorkbenchCap !== prevTodoWorkbenchCap) {
       if (!nextTodoWorkbenchCap && typeof currentTab !== 'undefined' && currentTab === 'todos') {
@@ -49957,6 +50400,22 @@
         todoHeaderSupported && typeof computeTodoNavBadgeCount === 'function'
           ? computeTodoNavBadgeCount(snap)
           : 0;
+      const promptMountsSupportedForHdr = Boolean(
+        typeof supportsPromptMounts === 'function' && supportsPromptMounts(),
+      );
+      const promptsSummaryForHdr =
+        typeof getEffectivePromptMountsSummary === 'function'
+          ? getEffectivePromptMountsSummary(snap)
+          : snap?.promptMountsSummary || null;
+      const promptsEnabledForHdr = promptMountsSupportedForHdr
+        ? Math.max(0, Number(promptsSummaryForHdr?.enabledCount) || 0)
+        : 0;
+      const promptsCoordTokForHdr = promptMountsSupportedForHdr
+        ? Math.max(0, Number(promptsSummaryForHdr?.coordinatorTokens) || 0)
+        : 0;
+      const promptsWorkerTokForHdr = promptMountsSupportedForHdr
+        ? Math.max(0, Number(promptsSummaryForHdr?.maxWorkerTokens) || 0)
+        : 0;
       const nextHeaderKey = JSON.stringify([
         curLocale,
         snapScopeKey,
@@ -49972,6 +50431,10 @@
         libraryBadgeCount,
         todoHeaderSupported,
         todoNavCount,
+        promptMountsSupportedForHdr,
+        promptsEnabledForHdr,
+        promptsCoordTokForHdr,
+        promptsWorkerTokForHdr,
         archivedCount,
         sortMode,
         otherRunning,
@@ -50000,6 +50463,9 @@
         }
         if (typeof syncTodoWorkbenchTabUi === 'function') {
           syncTodoWorkbenchTabUi(snap);
+        }
+        if (typeof syncLibraryPromptsTabBadge === 'function') {
+          syncLibraryPromptsTabBadge(snap);
         }
         document.getElementById('cnt-library').textContent =
           libraryBadgeCount > 0 ? String(libraryBadgeCount) : '';
@@ -52997,10 +53463,16 @@
     let target = nextMode === 'review' || nextMode === 'readonly' ? nextMode : 'worktree';
     if (target === 'worktree' && !hasGit) target = 'readonly';
     dispatchThreadMode = target;
+    if (typeof dispatchPromptOverrides !== 'undefined') {
+      dispatchPromptOverrides = null;
+    }
     if (typeof invalidateDispatchClaudeSshPreview === 'function') {
       invalidateDispatchClaudeSshPreview({ render: false });
     }
     populateDispatchModelSelect();
+    if (typeof syncDispatchPromptsUi === 'function') {
+      syncDispatchPromptsUi({ loadIfNeeded: false });
+    }
   }
 
   function setDispatchEngine(nextEngine) {
@@ -69511,6 +69983,1428 @@
     activeModalCtx.renderedLocale = targetLoc;
   }
 
+  // ==================== Prompt Mounts Phase 1 UI (tsk-100) ====================
+  const PROMPT_MOUNT_MAX_BYTES = 32 * 1024;
+  const PROMPT_MOUNT_WARN_TOKENS = 4000;
+  const PROMPT_MOUNT_TARGETS = Object.freeze(['coordinator', 'worktree', 'readonly', 'review']);
+  const PROMPT_MOUNT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+  const PROMPT_MOUNT_RESERVED_ID_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+  const PROMPT_MOUNT_EXT_RE = /\.(?:md|markdown|txt)$/i;
+  const PROMPT_MOUNT_CJK_RE = /[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/g;
+
+  let promptMountsList = [];
+  let promptMountsBudget = null;
+  let promptMountsLoading = false;
+  let promptMountsLoaded = false;
+  let promptMountsScopeKey = '';
+  let promptMountsError = '';
+  let promptMountsReqSeq = 0;
+  let promptMountsAbortCtrl = null;
+  let promptMountsBusyKeys = new Set();
+  let promptMountsUnmountAllBusy = false;
+  let promptMountsSubtab = 'memory';
+  let promptMountsSearchQuery = '';
+  let promptMountsRoleFilter = 'all';
+  let promptMountsRenderKey = '';
+  let dispatchPromptsExpanded = false;
+  let dispatchPromptOverrides = null;
+  let promptMountsEventsBound = false;
+
+  function utf8ByteLengthClient(text) {
+    const s = String(text ?? '');
+    if (!s) return 0;
+    if (typeof TextEncoder === 'function') {
+      return new TextEncoder().encode(s).length;
+    }
+    if (typeof Buffer !== 'undefined' && typeof Buffer.byteLength === 'function') {
+      return Buffer.byteLength(s, 'utf8');
+    }
+    let bytes = 0;
+    for (let i = 0; i < s.length; i += 1) {
+      const code = s.charCodeAt(i);
+      if (code < 0x80) bytes += 1;
+      else if (code < 0x800) bytes += 2;
+      else if (code >= 0xd800 && code <= 0xdbff && i + 1 < s.length) {
+        bytes += 4;
+        i += 1;
+      } else bytes += 3;
+    }
+    return bytes;
+  }
+
+  function estimatePromptTokensClient(text) {
+    const s = String(text ?? '');
+    if (!s.trim()) return 0;
+    const cjkMatches = s.match(PROMPT_MOUNT_CJK_RE);
+    const cjkCount = cjkMatches ? cjkMatches.length : 0;
+    const otherLen = Math.max(0, s.length - cjkCount);
+    return Math.max(1, Math.ceil(cjkCount * 0.7 + otherLen / 4));
+  }
+
+  function validatePromptIdClient(rawId) {
+    const id = String(rawId ?? '').trim();
+    if (!id) return { ok: false, id: '', reason: 'required' };
+    if (
+      id.includes('/') ||
+      id.includes('\\') ||
+      id.includes('..') ||
+      !PROMPT_MOUNT_ID_RE.test(id) ||
+      PROMPT_MOUNT_RESERVED_ID_RE.test(id)
+    ) {
+      return { ok: false, id, reason: 'invalid' };
+    }
+    return { ok: true, id, reason: '' };
+  }
+
+  function computePromptMountsSummaryClient(list = []) {
+    let totalCount = 0;
+    let enabledCount = 0;
+    let coordinatorCount = 0;
+    let coordinatorTokens = 0;
+    const workerTokens = { worktree: 0, readonly: 0, review: 0 };
+    for (const item of Array.isArray(list) ? list : []) {
+      if (!item || item.shadowedByProject) continue;
+      totalCount += 1;
+      if (!item.enabled || item.fileStatus !== 'ok') continue;
+      enabledCount += 1;
+      const tok = Math.max(0, Number(item.tokens) || 0);
+      const targets = Array.isArray(item.targets) ? item.targets : [];
+      if (targets.includes('coordinator')) {
+        coordinatorCount += 1;
+        coordinatorTokens += tok;
+      }
+      if (targets.includes('worktree')) workerTokens.worktree += tok;
+      if (targets.includes('readonly')) workerTokens.readonly += tok;
+      if (targets.includes('review')) workerTokens.review += tok;
+    }
+    return {
+      totalCount,
+      enabledCount,
+      coordinatorCount,
+      coordinatorTokens,
+      workerTokens,
+      maxWorkerTokens: Math.max(workerTokens.worktree, workerTokens.readonly, workerTokens.review),
+    };
+  }
+
+  function getEffectivePromptMountsSummary(snap = null) {
+    const curScope = String(
+      (snap && snap.scopeKey) ||
+        (typeof lastSnap !== 'undefined' && lastSnap?.scopeKey) ||
+        (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
+        '',
+    ).trim();
+    if (
+      typeof promptMountsLoaded !== 'undefined' &&
+      promptMountsLoaded &&
+      typeof promptMountsBudget !== 'undefined' &&
+      promptMountsBudget &&
+      (!curScope || !promptMountsScopeKey || promptMountsScopeKey === curScope)
+    ) {
+      return promptMountsBudget;
+    }
+    const snapSummary =
+      snap && snap.promptMountsSummary && typeof snap.promptMountsSummary === 'object'
+        ? snap.promptMountsSummary
+        : typeof lastSnap !== 'undefined' &&
+            lastSnap &&
+            lastSnap.promptMountsSummary &&
+            typeof lastSnap.promptMountsSummary === 'object'
+          ? lastSnap.promptMountsSummary
+          : null;
+    if (snapSummary) return snapSummary;
+    if (typeof promptMountsBudget !== 'undefined' && promptMountsBudget) {
+      return promptMountsBudget;
+    }
+    return {
+      totalCount: 0,
+      enabledCount: 0,
+      coordinatorCount: 0,
+      coordinatorTokens: 0,
+      workerTokens: { worktree: 0, readonly: 0, review: 0 },
+      maxWorkerTokens: 0,
+    };
+  }
+
+  function filterPromptMountsList(list = [], query = '', roleFilter = 'all') {
+    const q = String(query || '').trim().toLowerCase();
+    const role = String(roleFilter || 'all').trim().toLowerCase();
+    return (Array.isArray(list) ? list : []).filter((item) => {
+      if (!item) return false;
+      if (role && role !== 'all') {
+        const effTargets = Array.isArray(item.targets) ? item.targets : [];
+        const defTargets = Array.isArray(item.defaultTargets) ? item.defaultTargets : [];
+        if (!effTargets.includes(role) && !defTargets.includes(role)) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      const haystack = [
+        item.id || '',
+        item.title || '',
+        item.description || '',
+        item.filePath || '',
+        ...(Array.isArray(item.tags) ? item.tags : []),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }
+
+  function buildPromptMountTogglePayload(item, patch = {}) {
+    if (!item || !item.id) return null;
+    // Toggle/role changes on both project and global cards apply as project-level overrides
+    // inside the current workspace so other projects are never mutated implicitly.
+    const out = { id: String(item.id), scope: 'project' };
+    if (Object.prototype.hasOwnProperty.call(patch, 'enabled')) {
+      out.enabled = patch.enabled;
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'targets')) {
+      out.targets = patch.targets;
+    }
+    return out;
+  }
+
+  function computeDispatchPromptPlan(list = [], mode = 'worktree', overridesMap = null) {
+    const cleanMode = mode === 'review' || mode === 'readonly' ? mode : 'worktree';
+    const hasMap = overridesMap && typeof overridesMap.has === 'function';
+    const rows = [];
+    const defaultIds = [];
+    const selectedIds = [];
+    let totalTokens = 0;
+    let addedCount = 0;
+    let skippedCount = 0;
+
+    for (const item of Array.isArray(list) ? list : []) {
+      if (!item || !item.id || item.shadowedByProject) continue;
+      const broken = item.fileStatus !== 'ok';
+      const targets = Array.isArray(item.targets) ? item.targets : [];
+      const isDefault = Boolean(!broken && item.enabled && targets.includes(cleanMode));
+      if (isDefault) defaultIds.push(item.id);
+      const hasExplicit = Boolean(!broken && hasMap && overridesMap.has(item.id));
+      const isSelected = broken ? false : hasExplicit ? Boolean(overridesMap.get(item.id)) : isDefault;
+      let tag = 'none';
+      if (broken) {
+        tag = 'broken';
+      } else if (isSelected && isDefault) {
+        tag = 'inherited';
+      } else if (isSelected && !isDefault) {
+        tag = 'added';
+        addedCount += 1;
+      } else if (!isSelected && isDefault) {
+        tag = 'skipped';
+        skippedCount += 1;
+      }
+      if (isSelected) {
+        selectedIds.push(item.id);
+        totalTokens += Math.max(0, Number(item.tokens) || 0);
+      }
+      rows.push({
+        id: item.id,
+        scope: item.scope === 'global' ? 'global' : 'project',
+        title: item.title || item.id,
+        tokens: Math.max(0, Number(item.tokens) || 0),
+        fileStatus: item.fileStatus || 'ok',
+        broken,
+        isDefault,
+        isSelected,
+        tag,
+      });
+    }
+
+    const defaultSorted = [...defaultIds].sort((a, b) => a.localeCompare(b));
+    const selectedSorted = [...selectedIds].sort((a, b) => a.localeCompare(b));
+    const hasOverride =
+      defaultSorted.length !== selectedSorted.length ||
+      defaultSorted.some((id, idx) => id !== selectedSorted[idx]);
+
+    return {
+      rows,
+      defaultIds: defaultSorted,
+      selectedIds: selectedSorted,
+      totalTokens,
+      hasOverride,
+      addedCount,
+      skippedCount,
+    };
+  }
+
+  function getDispatchPromptOverridePayload(list = promptMountsList, mode = null, overridesMap = dispatchPromptOverrides) {
+    const effMode =
+      mode ||
+      (typeof getDispatchThreadMode === 'function' ? getDispatchThreadMode() : 'worktree');
+    const plan = computeDispatchPromptPlan(list, effMode, overridesMap);
+    if (!plan.hasOverride) {
+      return { hasOverride: false };
+    }
+    return {
+      hasOverride: true,
+      promptIds: plan.selectedIds,
+    };
+  }
+
+  function getPromptRoleLabel(role, t = L()) {
+    if (role === 'coordinator') return t.pmRoleCoordinator;
+    if (role === 'worktree') return t.pmRoleWorktree;
+    if (role === 'readonly') return t.pmRoleReadonly;
+    if (role === 'review') return t.pmRoleReview;
+    return role;
+  }
+
+  function getPromptFileStatusLabel(status, t = L()) {
+    if (status === 'missing') return t.pmFileStatusMissing;
+    if (status === 'too_large') return t.pmFileStatusTooLarge;
+    if (status === 'not_file') return t.pmFileStatusNotFile;
+    if (status === 'invalid_path') return t.pmFileStatusInvalid;
+    if (status === 'read_error') return t.pmFileStatusReadError;
+    return status;
+  }
+
+  function resetPromptMountsState({ closeModal = false, resetSubtab = false } = {}) {
+    if (typeof promptMountsAbortCtrl !== 'undefined' && promptMountsAbortCtrl) {
+      try {
+        promptMountsAbortCtrl.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      promptMountsAbortCtrl = null;
+    }
+    promptMountsReqSeq += 1;
+    promptMountsList = [];
+    promptMountsBudget = null;
+    promptMountsLoading = false;
+    promptMountsLoaded = false;
+    promptMountsScopeKey = '';
+    promptMountsError = '';
+    if (promptMountsBusyKeys && typeof promptMountsBusyKeys.clear === 'function') {
+      promptMountsBusyKeys.clear();
+    }
+    promptMountsUnmountAllBusy = false;
+    promptMountsSearchQuery = '';
+    promptMountsRoleFilter = 'all';
+    promptMountsRenderKey = '';
+    dispatchPromptsExpanded = false;
+    dispatchPromptOverrides = null;
+    if (resetSubtab) promptMountsSubtab = 'memory';
+    const searchIn = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById('pm-search-input')
+      : null;
+    if (searchIn) searchIn.value = '';
+    const clearBtn = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById('btn-pm-search-clear')
+      : null;
+    if (clearBtn) clearBtn.hidden = true;
+    if (
+      closeModal &&
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx &&
+      (activeModalCtx.mode === 'prompt_mount_edit' || activeModalCtx.mode === 'prompt_mount_delete') &&
+      typeof closePtModal === 'function'
+    ) {
+      closePtModal(true);
+    }
+    if (typeof syncLibrarySubtabsUi === 'function') {
+      syncLibrarySubtabsUi(null);
+    }
+    if (typeof syncDispatchPromptsUi === 'function') {
+      syncDispatchPromptsUi({ loadIfNeeded: false });
+    }
+  }
+
+  function syncLibraryPromptsTabBadge(snap = null) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const supported = typeof supportsPromptMounts === 'function' && supportsPromptMounts();
+    const summary = supported ? getEffectivePromptMountsSummary(snap) : null;
+    const enabledCount = Math.max(0, Number(summary?.enabledCount) || 0);
+    const coordTok = Math.max(0, Number(summary?.coordinatorTokens) || 0);
+    const workerTok = Math.max(0, Number(summary?.maxWorkerTokens) || 0);
+    const t = L();
+
+    const badgeEl = document.getElementById('badge-prompts');
+    if (badgeEl) {
+      const show = supported && enabledCount > 0;
+      badgeEl.hidden = !show;
+      badgeEl.textContent = show ? String(enabledCount) : '';
+      badgeEl.title = show ? t.libPromptsBadgeTip(enabledCount, coordTok, workerTok) : '';
+    }
+    const subCntEl = document.getElementById('cnt-library-subtab-prompts');
+    if (subCntEl) {
+      const showSubCnt = supported && enabledCount > 0;
+      subCntEl.hidden = !showSubCnt;
+      subCntEl.textContent = showSubCnt ? String(enabledCount) : '0';
+      subCntEl.title = showSubCnt ? t.libPromptsBadgeTip(enabledCount, coordTok, workerTok) : '';
+    }
+  }
+
+  function syncLibrarySubtabsUi(snap = null) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const supported = typeof supportsPromptMounts === 'function' && supportsPromptMounts();
+    const t = L();
+    if (!supported && promptMountsSubtab !== 'memory') {
+      promptMountsSubtab = 'memory';
+    }
+    const subtabsEl = document.getElementById('library-subtabs');
+    if (subtabsEl) {
+      subtabsEl.hidden = !supported;
+    }
+    const lblMem = document.getElementById('lbl-library-subtab-memory');
+    if (lblMem) lblMem.textContent = t.libSubtabMemory;
+    const lblPm = document.getElementById('lbl-library-subtab-prompts');
+    if (lblPm) lblPm.textContent = t.libSubtabPrompts;
+
+    const btnMem = document.getElementById('btn-library-subtab-memory');
+    const btnPm = document.getElementById('btn-library-subtab-prompts');
+    const inPrompts = supported && promptMountsSubtab === 'prompts';
+    if (btnMem) {
+      btnMem.classList.toggle('active', !inPrompts);
+      btnMem.setAttribute?.('aria-selected', inPrompts ? 'false' : 'true');
+    }
+    if (btnPm) {
+      btnPm.classList.toggle('active', inPrompts);
+      btnPm.setAttribute?.('aria-selected', inPrompts ? 'true' : 'false');
+    }
+    const memPane = document.getElementById('library-memory-pane');
+    if (memPane) memPane.hidden = inPrompts;
+    const pmPane = document.getElementById('prompt-mounts-pane');
+    if (pmPane) pmPane.hidden = !inPrompts;
+
+    syncLibraryPromptsTabBadge(snap);
+  }
+
+  function setLibrarySubtab(nextSubtab, { load = true } = {}) {
+    const supported = typeof supportsPromptMounts === 'function' && supportsPromptMounts();
+    const target = supported && nextSubtab === 'prompts' ? 'prompts' : 'memory';
+    promptMountsSubtab = target;
+    syncLibrarySubtabsUi(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    if (target === 'prompts') {
+      renderPromptMountsPane({ force: true });
+      if (load) {
+        loadPromptMounts({ force: !promptMountsLoaded });
+      }
+    }
+  }
+
+  function applyPromptMountsResponse(data) {
+    if (!data || typeof data !== 'object') return;
+    if (Array.isArray(data.prompts)) {
+      promptMountsList = data.prompts;
+    }
+    if (data.summary && typeof data.summary === 'object') {
+      promptMountsBudget = data.summary;
+    } else {
+      promptMountsBudget = computePromptMountsSummaryClient(promptMountsList);
+    }
+    if (data.scopeKey) {
+      promptMountsScopeKey = String(data.scopeKey);
+    }
+    promptMountsLoaded = true;
+    promptMountsError = '';
+    if (typeof lastSnap !== 'undefined' && lastSnap && promptMountsBudget) {
+      if (!lastSnap.scopeKey || !promptMountsScopeKey || lastSnap.scopeKey === promptMountsScopeKey) {
+        lastSnap.promptMountsSummary = {
+          totalCount: Number(promptMountsBudget.totalCount) || 0,
+          enabledCount: Number(promptMountsBudget.enabledCount) || 0,
+          coordinatorCount: Number(promptMountsBudget.coordinatorCount) || 0,
+          coordinatorTokens: Number(promptMountsBudget.coordinatorTokens) || 0,
+          maxWorkerTokens: Number(promptMountsBudget.maxWorkerTokens) || 0,
+        };
+      }
+    }
+    if (typeof lastBoardHeaderKey !== 'undefined') lastBoardHeaderKey = '';
+    syncLibraryPromptsTabBadge(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    renderPromptMountsPane({ force: true });
+    syncDispatchPromptsUi({ loadIfNeeded: false });
+  }
+
+  async function loadPromptMounts({ force = false, silent = false } = {}) {
+    if (typeof supportsPromptMounts !== 'function' || !supportsPromptMounts()) {
+      return null;
+    }
+    if (promptMountsLoading && !force) return null;
+    if (promptMountsAbortCtrl) {
+      try {
+        promptMountsAbortCtrl.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      promptMountsAbortCtrl = null;
+    }
+    const reqSeq = ++promptMountsReqSeq;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    promptMountsAbortCtrl = controller;
+    promptMountsLoading = true;
+    if (!silent) {
+      promptMountsError = '';
+      renderPromptMountsPane({ force: true });
+    }
+    try {
+      await syncHostConversationScope({
+        waitForMeta: !String(workspace || '').trim(),
+      });
+      if (reqSeq !== promptMountsReqSeq || reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      const qs = new URLSearchParams(buildScopePayload({}, { stripUnmatchedHostConv: true }));
+      const { data } = await fetchJsonWithTimeout(
+        `/api/prompts?${qs}`,
+        { method: 'GET' },
+        { timeoutMs: API_READ_TIMEOUT_MS, signal: controller?.signal || null },
+      );
+      if (reqSeq !== promptMountsReqSeq || reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      if (typeof inspectServerInfo === 'function') {
+        inspectServerInfo(data);
+      }
+      if (!data || !data.ok || data.action !== 'prompts_list') {
+        throw new Error(data?.error || L().pmLoadErr);
+      }
+      applyPromptMountsResponse(data);
+      return data;
+    } catch (err) {
+      if (err?.name === 'AbortError' || err?.code === 'aborted') {
+        return null;
+      }
+      if (reqSeq !== promptMountsReqSeq || reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+        markStaleBackendMismatch(err.code || 'route_not_found');
+      }
+      promptMountsError = err?.message || L().pmLoadErr;
+      renderPromptMountsPane({ force: true });
+      syncDispatchPromptsUi({ loadIfNeeded: false });
+      return null;
+    } finally {
+      if (reqSeq === promptMountsReqSeq) {
+        promptMountsLoading = false;
+        if (promptMountsAbortCtrl === controller) {
+          promptMountsAbortCtrl = null;
+        }
+        renderPromptMountsPane({ force: false });
+        if (typeof syncDispatchPromptsUi === 'function') {
+          syncDispatchPromptsUi({ loadIfNeeded: false });
+        }
+      }
+    }
+  }
+
+  function renderPromptMountCardHtml(item, t) {
+    const busyKey = `${item.scope}:${item.id}`;
+    const isBusy = promptMountsBusyKeys.has(busyKey) || promptMountsUnmountAllBusy;
+    const isShadowed = Boolean(item.shadowedByProject);
+    const isBroken = item.fileStatus !== 'ok';
+    const isEnabled = Boolean(item.enabled);
+    const isGlobal = item.scope === 'global';
+    const hasProjOverride =
+      isGlobal && (item.projectOverrideEnabled !== null || item.projectOverrideTargets !== null);
+    const tokNum = Math.max(0, Number(item.tokens) || 0);
+    const showZeroTok = !isEnabled || isBroken || isShadowed;
+    const tokText = showZeroTok ? t.pmZeroTok : t.pmTokEstimate(tokNum);
+    const sourceText =
+      item.sourceType === 'file' ? t.pmSourceFile(item.filePath || '') : t.pmSourceInline;
+    const sourceTitle = item.sourceType === 'file' ? item.resolvedFilePath || item.filePath || '' : t.pmSourceInline;
+    const effTargets = Array.isArray(item.targets) ? item.targets : [];
+
+    const cls = [
+      'pt-pm-card',
+      isEnabled && !isShadowed ? 'is-enabled' : '',
+      isBroken ? 'is-broken' : '',
+      isShadowed ? 'is-shadowed' : '',
+      isBusy ? 'is-busy' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const pills = [
+      `<span class="pt-pm-mini-pill ${showZeroTok ? 'is-zero' : 'is-tok'} tabular">${esc(tokText)}</span>`,
+      `<span class="pt-pm-mini-pill pt-pm-source-pill" title="${esc(sourceTitle)}">${esc(sourceText)}</span>`,
+    ];
+    if (isBroken) {
+      pills.push(
+        `<span class="pt-pm-mini-pill is-warn" title="${esc(item.fileError || '')}">${esc(getPromptFileStatusLabel(item.fileStatus, t))}</span>`,
+      );
+    }
+    if (isShadowed) {
+      pills.push(`<span class="pt-pm-mini-pill is-warn">${esc(t.pmShadowedBadge)}</span>`);
+    } else if (hasProjOverride) {
+      pills.push(`<span class="pt-pm-mini-pill is-accent">${esc(t.pmProjectOverrideBadge)}</span>`);
+    } else if (isGlobal) {
+      pills.push(`<span class="pt-pm-mini-pill">${esc(t.pmInheritGlobalBadge)}</span>`);
+    }
+
+    const tagsHtml =
+      Array.isArray(item.tags) && item.tags.length > 0
+        ? `<div class="pt-pm-tags">${item.tags.map((tg) => `<span class="pt-pm-tag">${esc(tg)}</span>`).join('')}</div>`
+        : '';
+
+    const rolePillsHtml = PROMPT_MOUNT_TARGETS.map((role) => {
+      const active = effTargets.includes(role);
+      return `<button type="button" class="pt-pm-role-pill${active ? ' is-active' : ''}" data-pm-action="toggle-role" data-pm-scope="${esc(item.scope)}" data-pm-id="${esc(item.id)}" data-pm-role="${esc(role)}" aria-pressed="${active ? 'true' : 'false'}" ${isBusy || isShadowed ? 'disabled' : ''}>${esc(getPromptRoleLabel(role, t))}</button>`;
+    }).join('');
+
+    const resetInheritBtnHtml =
+      hasProjOverride && !isShadowed
+        ? `<button type="button" class="row-act pt-pm-reset-inherit" data-pm-action="reset-inherit" data-pm-scope="${esc(item.scope)}" data-pm-id="${esc(item.id)}" ${isBusy ? 'disabled' : ''}>${esc(t.pmResetInheritBtn)}</button>`
+        : '';
+
+    return `<div class="${cls}" data-pm-key="${esc(busyKey)}">
+      <button type="button" class="pt-pm-switch" role="switch" aria-checked="${isEnabled ? 'true' : 'false'}" aria-label="${esc(t.pmSwitchAria(item.title || item.id, isEnabled))}" data-pm-action="toggle-enabled" data-pm-scope="${esc(item.scope)}" data-pm-id="${esc(item.id)}" ${isBusy || isShadowed ? 'disabled' : ''}></button>
+      <div class="pt-pm-card-main">
+        <div class="pt-pm-card-top">
+          <div class="pt-pm-card-title-wrap">
+            <span class="pt-pm-card-title">${esc(item.title || item.id)}</span>
+            <span class="pt-pm-card-id">${esc(item.id)}</span>
+          </div>
+          <div class="pt-pm-card-actions">
+            <button type="button" class="row-act" data-pm-action="edit" data-pm-scope="${esc(item.scope)}" data-pm-id="${esc(item.id)}" ${isBusy ? 'disabled' : ''}>${esc(t.pmEditBtn)}</button>
+            <button type="button" class="row-act act-danger" data-pm-action="delete" data-pm-scope="${esc(item.scope)}" data-pm-id="${esc(item.id)}" ${isBusy ? 'disabled' : ''}>${esc(t.pmDeleteBtn)}</button>
+          </div>
+        </div>
+        <div class="pt-pm-meta-row">${pills.join('')}</div>
+        ${item.description ? `<div class="pt-pm-desc">${esc(item.description)}</div>` : ''}
+        ${tagsHtml}
+        <div class="pt-pm-roles-row">${rolePillsHtml}${resetInheritBtnHtml}</div>
+      </div>
+    </div>`;
+  }
+
+  function renderPromptMountsPane({ force = false } = {}) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const pane = document.getElementById('prompt-mounts-pane');
+    if (!pane) return;
+    const supported = typeof supportsPromptMounts === 'function' && supportsPromptMounts();
+    if (!supported) return;
+
+    const t = L();
+    const summary = getEffectivePromptMountsSummary(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    const totalCount = Math.max(0, Number(summary?.totalCount) || 0);
+    const enabledCount = Math.max(0, Number(summary?.enabledCount) || 0);
+    const coordTok = Math.max(0, Number(summary?.coordinatorTokens) || 0);
+    const maxWorkerTok = Math.max(0, Number(summary?.maxWorkerTokens) || 0);
+    const wtTok = Math.max(0, Number(summary?.workerTokens?.worktree) || 0);
+    const roTok = Math.max(0, Number(summary?.workerTokens?.readonly) || 0);
+    const rvTok = Math.max(0, Number(summary?.workerTokens?.review) || 0);
+    const peakTok = Math.max(coordTok, maxWorkerTok);
+    const overWarn = coordTok > PROMPT_MOUNT_WARN_TOKENS || maxWorkerTok > PROMPT_MOUNT_WARN_TOKENS;
+    const pct = Math.min(100, Math.round((peakTok / PROMPT_MOUNT_WARN_TOKENS) * 100));
+
+    const mountedEl = document.getElementById('pm-budget-mounted');
+    if (mountedEl) mountedEl.textContent = t.pmMountedCount(enabledCount, totalCount);
+    const coordEl = document.getElementById('pm-budget-coord');
+    if (coordEl) {
+      coordEl.textContent = t.pmCoordTokens(coordTok);
+      coordEl.classList?.toggle?.('is-warn', coordTok > PROMPT_MOUNT_WARN_TOKENS);
+    }
+    const workerEl = document.getElementById('pm-budget-worker');
+    if (workerEl) {
+      workerEl.textContent = t.pmWorkerMaxTokens(maxWorkerTok);
+      workerEl.title = t.pmWorkerTokensTip(wtTok, roTok, rvTok);
+      workerEl.classList?.toggle?.('is-warn', maxWorkerTok > PROMPT_MOUNT_WARN_TOKENS);
+    }
+    const barTrack = document.getElementById('pm-budget-progressbar');
+    if (barTrack) {
+      barTrack.setAttribute?.('aria-valuemax', String(PROMPT_MOUNT_WARN_TOKENS));
+      barTrack.setAttribute?.('aria-valuenow', String(peakTok));
+    }
+    const barFill = document.getElementById('pm-budget-progress-fill');
+    if (barFill) {
+      if (barFill.style) barFill.style.width = `${pct}%`;
+      barFill.classList?.toggle?.('is-warn', overWarn);
+    }
+    const warnEl = document.getElementById('pm-budget-warn');
+    if (warnEl) {
+      warnEl.hidden = !overWarn;
+      warnEl.textContent = overWarn ? t.pmBudgetWarn(PROMPT_MOUNT_WARN_TOKENS) : '';
+    }
+    const unmountBtn = document.getElementById('btn-pm-unmount-all');
+    if (unmountBtn) {
+      unmountBtn.textContent = promptMountsUnmountAllBusy ? t.pmUnmountAllBusy : t.pmUnmountAllBtn;
+      unmountBtn.disabled = enabledCount === 0 || promptMountsUnmountAllBusy || promptMountsLoading;
+    }
+    const newBtn = document.getElementById('btn-pm-new');
+    if (newBtn) newBtn.textContent = t.pmNewBtn;
+
+    const searchInput = document.getElementById('pm-search-input');
+    if (searchInput) searchInput.placeholder = t.pmSearchPh;
+    const clearBtn = document.getElementById('btn-pm-search-clear');
+    if (clearBtn) {
+      clearBtn.hidden = !String(promptMountsSearchQuery || '').length;
+      clearBtn.setAttribute?.('aria-label', t.pmSearchClearAria);
+    }
+
+    const filterGroup = document.getElementById('pm-role-filters');
+    if (filterGroup && typeof filterGroup.querySelectorAll === 'function') {
+      const roleLabels = {
+        all: t.pmFilterAll,
+        coordinator: t.pmRoleCoordinator,
+        worktree: t.pmRoleWorktree,
+        readonly: t.pmRoleReadonly,
+        review: t.pmRoleReview,
+      };
+      for (const chip of [...filterGroup.querySelectorAll('[data-pm-role]')]) {
+        const r = chip.dataset?.pmRole || 'all';
+        chip.textContent = roleLabels[r] || r;
+        const isAct = r === promptMountsRoleFilter;
+        chip.classList?.toggle?.('active', isAct);
+        chip.setAttribute?.('aria-pressed', isAct ? 'true' : 'false');
+      }
+    }
+
+    const errBox = document.getElementById('pm-err');
+    const errText = document.getElementById('pm-err-text');
+    const retryBtn = document.getElementById('btn-pm-retry');
+    if (errBox) errBox.hidden = !promptMountsError;
+    if (errText) errText.textContent = promptMountsError || '';
+    if (retryBtn) retryBtn.textContent = t.pmRetryBtn;
+
+    const contentEl = document.getElementById('pm-content');
+    if (!contentEl) return;
+
+    const nextKey = JSON.stringify([
+      curLocale,
+      promptMountsLoading,
+      promptMountsLoaded,
+      promptMountsError,
+      promptMountsSearchQuery,
+      promptMountsRoleFilter,
+      promptMountsUnmountAllBusy,
+      [...promptMountsBusyKeys],
+      promptMountsList.map((p) => [
+        p.scope,
+        p.id,
+        p.title,
+        p.description,
+        p.enabled,
+        p.fileStatus,
+        p.tokens,
+        p.sourceType,
+        p.filePath,
+        p.shadowedByProject,
+        p.projectOverrideEnabled,
+        p.projectOverrideTargets,
+        p.targets,
+        p.tags,
+      ]),
+    ]);
+    if (!force && promptMountsRenderKey === nextKey) return;
+    promptMountsRenderKey = nextKey;
+
+    if (promptMountsLoading && !promptMountsLoaded) {
+      contentEl.innerHTML = `<div class="pt-pm-empty"><div class="pt-pm-empty-desc">${esc(t.pmLoading)}</div></div>`;
+      return;
+    }
+
+    if (promptMountsError && !promptMountsLoaded) {
+      contentEl.innerHTML = '';
+      return;
+    }
+
+    if (promptMountsList.length === 0) {
+      contentEl.innerHTML = `<div class="pt-pm-empty"><div class="pt-pm-empty-title">${esc(t.pmEmptyTitle)}</div><div class="pt-pm-empty-desc">${esc(t.pmEmptyDesc)}</div></div>`;
+      return;
+    }
+
+    const filtered = filterPromptMountsList(promptMountsList, promptMountsSearchQuery, promptMountsRoleFilter);
+    if (filtered.length === 0) {
+      contentEl.innerHTML = `<div class="pt-pm-empty"><div class="pt-pm-empty-desc">${esc(t.pmFilteredEmpty)}</div></div>`;
+      return;
+    }
+
+    const projItems = filtered.filter((p) => p.scope === 'project');
+    const globalItems = filtered.filter((p) => p.scope === 'global');
+    const groups = [];
+    if (projItems.length > 0) {
+      groups.push(
+        `<section class="pt-pm-group"><div class="pt-pm-group-hdr"><span>${esc(t.pmGroupProject)}</span><span class="mono tabular">${projItems.length}</span></div><div class="pt-pm-card-list">${projItems.map((p) => renderPromptMountCardHtml(p, t)).join('')}</div></section>`,
+      );
+    }
+    if (globalItems.length > 0) {
+      groups.push(
+        `<section class="pt-pm-group"><div class="pt-pm-group-hdr"><span>${esc(t.pmGroupGlobal)}</span><span class="mono tabular">${globalItems.length}</span></div><div class="pt-pm-card-list">${globalItems.map((p) => renderPromptMountCardHtml(p, t)).join('')}</div></section>`,
+      );
+    }
+    contentEl.innerHTML = groups.join('');
+  }
+
+  async function togglePromptMountField(item, patch, { successToast = '' } = {}) {
+    if (!item || !item.id || typeof supportsPromptMounts !== 'function' || !supportsPromptMounts()) return;
+    const busyKey = `${item.scope}:${item.id}`;
+    if (promptMountsBusyKeys.has(busyKey) || promptMountsUnmountAllBusy) return;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const payload = buildPromptMountTogglePayload(item, patch);
+    if (!payload) return;
+    promptMountsBusyKeys.add(busyKey);
+    renderPromptMountsPane({ force: true });
+    try {
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      const res = await postApi(
+        '/api/prompts/toggle',
+        '',
+        buildScopePayload(payload, { stripUnmatchedHostConv: true }),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      if (!res?.ok || res.action !== 'prompts_toggle') {
+        throw new Error(res?.error || L().pmErrToggleFailed);
+      }
+      applyPromptMountsResponse(res);
+      if (successToast) {
+        flashToast(successToast, 'ok', 2400);
+      }
+    } catch (err) {
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+        markStaleBackendMismatch(err.code || 'route_not_found');
+      }
+      flashToast(err?.message || L().pmErrToggleFailed, 'err', 4000);
+    } finally {
+      promptMountsBusyKeys.delete(busyKey);
+      renderPromptMountsPane({ force: true });
+    }
+  }
+
+  async function unmountAllPromptMounts() {
+    if (typeof supportsPromptMounts !== 'function' || !supportsPromptMounts()) return;
+    if (promptMountsUnmountAllBusy) return;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    promptMountsUnmountAllBusy = true;
+    renderPromptMountsPane({ force: true });
+    try {
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      const res = await postApi(
+        '/api/prompts/toggle',
+        '',
+        buildScopePayload({ unmountAll: true, scope: 'project' }, { stripUnmatchedHostConv: true }),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      if (!res?.ok || res.action !== 'prompts_toggle') {
+        throw new Error(res?.error || L().pmErrToggleFailed);
+      }
+      applyPromptMountsResponse(res);
+      flashToast(L().pmUnmountAllDoneToast, 'ok', 2600);
+    } catch (err) {
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+        markStaleBackendMismatch(err.code || 'route_not_found');
+      }
+      flashToast(err?.message || L().pmErrToggleFailed, 'err', 4000);
+    } finally {
+      promptMountsUnmountAllBusy = false;
+      renderPromptMountsPane({ force: true });
+    }
+  }
+
+  function syncDispatchPromptsUi({ loadIfNeeded = false } = {}) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const wrap = document.getElementById('dispatch-prompts-wrap');
+    if (!wrap) return;
+    const supported = typeof supportsPromptMounts === 'function' && supportsPromptMounts();
+    wrap.hidden = !supported;
+    if (!supported) {
+      dispatchPromptsExpanded = false;
+      dispatchPromptOverrides = null;
+      return;
+    }
+
+    const curScope = String(
+      (typeof lastSnap !== 'undefined' && lastSnap?.scopeKey) ||
+        (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
+        '',
+    ).trim();
+    const cacheValid = Boolean(promptMountsLoaded && (!curScope || !promptMountsScopeKey || promptMountsScopeKey === curScope));
+    if (loadIfNeeded && !cacheValid && !promptMountsLoading) {
+      loadPromptMounts({ force: false, silent: true });
+    }
+
+    const t = L();
+    const mode = typeof getDispatchThreadMode === 'function' ? getDispatchThreadMode() : 'worktree';
+    const modeLabel = getPromptRoleLabel(mode, t);
+    const plan = computeDispatchPromptPlan(promptMountsList, mode, dispatchPromptOverrides);
+    const summaryFallback = !cacheValid ? getEffectivePromptMountsSummary(typeof lastSnap !== 'undefined' ? lastSnap : null) : null;
+    const displayCount = cacheValid
+      ? plan.selectedIds.length
+      : Math.max(0, Number(summaryFallback?.enabledCount) || 0);
+    const displayTok = cacheValid
+      ? plan.totalTokens
+      : Math.max(0, Number(summaryFallback?.maxWorkerTokens) || 0);
+
+    const toggleBtn = document.getElementById('btn-dispatch-prompts-toggle');
+    if (toggleBtn) {
+      toggleBtn.setAttribute?.('aria-expanded', dispatchPromptsExpanded ? 'true' : 'false');
+    }
+    const summaryEl = document.getElementById('lbl-dispatch-prompts-summary');
+    if (summaryEl) {
+      summaryEl.textContent = t.pmDispatchBarLabel(displayCount, displayTok);
+    }
+    const overrideBadge = document.getElementById('badge-dispatch-prompts-override');
+    if (overrideBadge) {
+      overrideBadge.hidden = !plan.hasOverride;
+      overrideBadge.textContent = plan.hasOverride ? t.pmDispatchOverrideBadge : '';
+    }
+    const resetBtn = document.getElementById('btn-dispatch-prompts-reset');
+    if (resetBtn) {
+      resetBtn.hidden = !plan.hasOverride;
+      resetBtn.textContent = t.pmDispatchResetBtn;
+    }
+
+    const body = document.getElementById('dispatch-prompts-body');
+    if (!body) return;
+    body.hidden = !dispatchPromptsExpanded;
+    if (!dispatchPromptsExpanded) return;
+
+    if (promptMountsLoading && !cacheValid) {
+      body.innerHTML = `<div class="dispatch-prompts-hint">${esc(t.pmLoading)}</div>`;
+      return;
+    }
+    if (promptMountsError && !cacheValid) {
+      body.innerHTML = `<div class="dispatch-prompts-hint">${esc(t.pmDispatchLoadErr)}: ${esc(promptMountsError)}</div>`;
+      return;
+    }
+    if (plan.rows.length === 0) {
+      body.innerHTML = `<div class="dispatch-prompts-hint">${esc(t.pmDispatchEmpty)}</div>`;
+      return;
+    }
+
+    const rowsHtml = plan.rows
+      .map((row) => {
+        const tagLabel =
+          row.tag === 'inherited'
+            ? t.pmDispatchTagInherited
+            : row.tag === 'added'
+              ? t.pmDispatchTagAdded
+              : row.tag === 'skipped'
+                ? t.pmDispatchTagSkipped
+                : row.tag === 'broken'
+                  ? t.pmDispatchTagBroken
+                  : '';
+        const tagCls =
+          row.tag === 'added'
+            ? 'is-accent'
+            : row.tag === 'skipped' || row.tag === 'broken'
+              ? 'is-warn'
+              : row.tag === 'inherited'
+                ? 'is-ok'
+                : '';
+        const scopeText = row.scope === 'global' ? t.pmScopeGlobal : t.pmScopeProject;
+        const tokText = row.broken ? t.pmZeroTok : t.pmTokEstimate(row.tokens);
+        return `<label class="dispatch-prompt-row${row.broken ? ' is-broken' : ''}">
+          <input type="checkbox" data-dispatch-pm-id="${esc(row.id)}" ${row.isSelected ? 'checked' : ''} ${row.broken ? 'disabled' : ''}>
+          <span class="dispatch-prompt-row-main">
+            <span class="dispatch-prompt-row-title">${esc(row.title)}</span>
+            <span class="pt-pm-mini-pill">${esc(scopeText)}</span>
+            <span class="pt-pm-mini-pill ${row.broken ? 'is-zero' : 'is-tok'} tabular">${esc(tokText)}</span>
+            ${tagLabel ? `<span class="pt-pm-mini-pill ${tagCls}">${esc(tagLabel)}</span>` : ''}
+          </span>
+        </label>`;
+      })
+      .join('');
+    body.innerHTML = `<div class="dispatch-prompts-hint">${esc(t.pmDispatchHint(modeLabel))}</div>${rowsHtml}`;
+  }
+
+  function resetDispatchPromptOverrides() {
+    dispatchPromptOverrides = null;
+    syncDispatchPromptsUi({ loadIfNeeded: false });
+  }
+
+  function syncPromptMountModalSourceUi(sourceTypeOverride = '') {
+    const src =
+      sourceTypeOverride ||
+      (typeof activeModalCtx !== 'undefined' && activeModalCtx?.sourceType) ||
+      'inline';
+    const isFile = src === 'file';
+    const btnInline = document.getElementById('btn-pt-pm-src-inline');
+    const btnFile = document.getElementById('btn-pt-pm-src-file');
+    if (btnInline) {
+      btnInline.classList?.toggle?.('active', !isFile);
+      btnInline.setAttribute?.('aria-selected', isFile ? 'false' : 'true');
+    }
+    if (btnFile) {
+      btnFile.classList?.toggle?.('active', isFile);
+      btnFile.setAttribute?.('aria-selected', isFile ? 'true' : 'false');
+    }
+    const fileWrap = document.getElementById('pt-pm-file-wrap');
+    if (fileWrap) fileWrap.hidden = !isFile;
+    const contentWrap = document.getElementById('pt-pm-content-wrap');
+    if (contentWrap) contentWrap.hidden = isFile;
+    syncPromptMountModalMetrics();
+  }
+
+  function syncPromptMountModalMetrics() {
+    const contentEl = document.getElementById('pt-pm-content');
+    const metricsEl = document.getElementById('pt-pm-metrics');
+    const warnEl = document.getElementById('pt-pm-size-warn');
+    if (!contentEl || !metricsEl || !warnEl) return;
+    const t = L();
+    const raw = String(contentEl.value || '');
+    const bytes = utf8ByteLengthClient(raw);
+    const tok = estimatePromptTokensClient(raw);
+    const over = bytes > PROMPT_MOUNT_MAX_BYTES;
+    metricsEl.textContent = t.pmMetrics(bytes, PROMPT_MOUNT_MAX_BYTES, tok);
+    metricsEl.classList?.toggle?.('is-warn', over);
+    warnEl.hidden = !over;
+    warnEl.textContent = over ? t.pmSizeWarn(bytes, PROMPT_MOUNT_MAX_BYTES) : '';
+  }
+
+  function setPromptMountModalInputsDisabled(disabled) {
+    const isEdit = Boolean(typeof activeModalCtx !== 'undefined' && activeModalCtx?.isEdit);
+    for (const id of [
+      'pt-pm-title',
+      'pt-pm-desc',
+      'pt-pm-tags',
+      'pt-pm-file-path',
+      'pt-pm-content',
+      'btn-pt-pm-src-inline',
+      'btn-pt-pm-src-file',
+      'pt-pm-tgt-coordinator',
+      'pt-pm-tgt-worktree',
+      'pt-pm-tgt-readonly',
+      'pt-pm-tgt-review',
+      'pt-pm-enable-now',
+    ]) {
+      const el = document.getElementById(id);
+      if (el) el.disabled = Boolean(disabled);
+    }
+    const idEl = document.getElementById('pt-pm-id');
+    if (idEl) idEl.disabled = Boolean(disabled || isEdit);
+    const scopeEl = document.getElementById('pt-pm-scope');
+    if (scopeEl) scopeEl.disabled = Boolean(disabled || isEdit);
+  }
+
+  function renderPromptMountModalLabels() {
+    const t = L();
+    const ctx = typeof activeModalCtx !== 'undefined' ? activeModalCtx : null;
+    if (!ctx) return;
+    if (ctx.mode === 'prompt_mount_delete') {
+      const scopeLabel = ctx.promptScope === 'global' ? t.pmScopeGlobal : t.pmScopeProject;
+      if (elModalTitle) elModalTitle.textContent = t.pmModalDeleteTitle;
+      if (elModalThread) elModalThread.textContent = `${ctx.promptTitle || ctx.promptId} (${ctx.promptId})`;
+      if (elModalWtInfo) {
+        const rel =
+          ctx.promptScope === 'global'
+            ? `<stateDir>/prompts/${ctx.promptId}.md`
+            : `.agents/prompts/${ctx.promptId}.md`;
+        elModalWtInfo.innerHTML = `<span class="pt-modal-path">${esc(rel)}</span>`;
+      }
+      if (elModalWarn) {
+        elModalWarn.hidden = false;
+        elModalWarn.textContent = t.pmModalDeleteWarn(ctx.promptId, scopeLabel);
+      }
+      if (elModalCancel) elModalCancel.textContent = t.fCancel;
+      if (elModalClose) {
+        elModalClose.title = t.closeTip;
+        elModalClose.setAttribute?.('aria-label', t.closeTip);
+      }
+      if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+      return;
+    }
+
+    if (elModalTitle) {
+      elModalTitle.textContent = ctx.isEdit ? t.pmModalEditTitle : t.pmModalCreateTitle;
+    }
+    if (elModalCancel) elModalCancel.textContent = t.fCancel;
+    if (elModalClose) {
+      elModalClose.title = t.closeTip;
+      elModalClose.setAttribute?.('aria-label', t.closeTip);
+    }
+    const setTxt = (id, txt) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    };
+    const setPh = (id, ph) => {
+      const el = document.getElementById(id);
+      if (el) el.placeholder = ph;
+    };
+    setTxt('lbl-pt-pm-id', t.pmFieldId);
+    setPh('pt-pm-id', t.pmFieldIdPh);
+    setTxt('lbl-pt-pm-id-hint', t.pmFieldIdHint);
+    setTxt('lbl-pt-pm-scope', t.pmFieldScope);
+    const scopeEl = document.getElementById('pt-pm-scope');
+    if (scopeEl && scopeEl.options?.length >= 2) {
+      scopeEl.options[0].textContent = t.pmScopeProject;
+      scopeEl.options[1].textContent = t.pmScopeGlobal;
+    }
+    setTxt('lbl-pt-pm-source', t.pmFieldSource);
+    setTxt('btn-pt-pm-src-inline', t.pmSourceOptInline);
+    setTxt('btn-pt-pm-src-file', t.pmSourceOptFile);
+    setTxt('lbl-pt-pm-title', t.pmFieldTitle);
+    setPh('pt-pm-title', t.pmFieldTitlePh);
+    setTxt('lbl-pt-pm-desc', t.pmFieldDesc);
+    setPh('pt-pm-desc', t.pmFieldDescPh);
+    setTxt('lbl-pt-pm-tags', t.pmFieldTags);
+    setPh('pt-pm-tags', t.pmFieldTagsPh);
+    setTxt('lbl-pt-pm-file-path', t.pmFieldFilePath);
+    setPh('pt-pm-file-path', t.pmFieldFilePathPh);
+    setTxt('lbl-pt-pm-file-hint', t.pmFieldFilePathHint);
+    setTxt('lbl-pt-pm-content', t.pmFieldContent);
+    setPh('pt-pm-content', t.pmFieldContentPh);
+    setTxt('lbl-pt-pm-targets', t.pmFieldTargets);
+    setTxt('lbl-pt-pm-tgt-coordinator', t.pmRoleCoordinator);
+    setTxt('lbl-pt-pm-tgt-worktree', t.pmRoleWorktree);
+    setTxt('lbl-pt-pm-tgt-readonly', t.pmRoleReadonly);
+    setTxt('lbl-pt-pm-tgt-review', t.pmRoleReview);
+    setTxt('lbl-pt-pm-enable-now', t.pmFieldEnableNow);
+    syncPromptMountModalMetrics();
+    if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+  }
+
+  function syncPromptMountModalLocale() {
+    const targetLoc =
+      typeof curLocale === 'string' &&
+      curLocale &&
+      (typeof I18N === 'undefined' || I18N[curLocale])
+        ? curLocale
+        : 'en';
+    if (
+      typeof activeModalCtx === 'undefined' ||
+      !activeModalCtx ||
+      activeModalCtx.busy ||
+      activeModalCtx.renderedLocale === targetLoc ||
+      (activeModalCtx.mode !== 'prompt_mount_edit' &&
+        activeModalCtx.mode !== 'prompt_mount_delete')
+    ) {
+      return;
+    }
+    renderPromptMountModalLabels();
+    activeModalCtx.renderedLocale = targetLoc;
+  }
+
+  function openPromptMountEditModal({ prompt = null, triggerBtn = null } = {}) {
+    if (typeof supportsPromptMounts !== 'function' || !supportsPromptMounts()) return;
+    if (activeModalCtx && activeModalCtx.busy) return;
+    resetExtraModalBoxes();
+    const isEdit = Boolean(prompt && prompt.id);
+    const sourceType = isEdit && prompt.sourceType === 'file' ? 'file' : 'inline';
+    activeModalCtx = {
+      mode: 'prompt_mount_edit',
+      isEdit,
+      sourceType,
+      promptId: isEdit ? String(prompt.id) : '',
+      promptScope: isEdit && prompt.scope === 'global' ? 'global' : 'project',
+      renderedLocale:
+        typeof curLocale === 'string' && curLocale && (typeof I18N === 'undefined' || I18N[curLocale])
+          ? curLocale
+          : 'en',
+      triggerBtn,
+      busy: false,
+      onDone: null,
+    };
+    const dialogEl = document.getElementById('pt-modal');
+    if (dialogEl) dialogEl.classList?.add?.('is-prompt-editor');
+    const box = document.getElementById('pt-modal-prompt-box');
+    if (box) box.hidden = false;
+    if (elModalThread) elModalThread.textContent = '';
+    if (elModalWtInfo) elModalWtInfo.innerHTML = '';
+    if (elModalWarn) {
+      elModalWarn.hidden = true;
+      elModalWarn.textContent = '';
+    }
+    if (elModalErr) {
+      elModalErr.hidden = true;
+      elModalErr.textContent = '';
+    }
+    const idEl = document.getElementById('pt-pm-id');
+    if (idEl) {
+      idEl.value = isEdit ? prompt.id : '';
+      idEl.disabled = isEdit;
+    }
+    const scopeEl = document.getElementById('pt-pm-scope');
+    if (scopeEl) {
+      scopeEl.value = isEdit && prompt.scope === 'global' ? 'global' : 'project';
+      scopeEl.disabled = isEdit;
+    }
+    const titleEl = document.getElementById('pt-pm-title');
+    if (titleEl) titleEl.value = isEdit ? prompt.title || '' : '';
+    const descEl = document.getElementById('pt-pm-desc');
+    if (descEl) descEl.value = isEdit ? prompt.description || '' : '';
+    const tagsEl = document.getElementById('pt-pm-tags');
+    if (tagsEl) tagsEl.value = isEdit && Array.isArray(prompt.tags) ? prompt.tags.join(', ') : '';
+    const fpEl = document.getElementById('pt-pm-file-path');
+    if (fpEl) fpEl.value = isEdit && prompt.filePath ? prompt.filePath : '';
+    const contentEl = document.getElementById('pt-pm-content');
+    if (contentEl) contentEl.value = isEdit && prompt.sourceType !== 'file' ? prompt.content || '' : '';
+    const targets = isEdit && Array.isArray(prompt.defaultTargets)
+      ? prompt.defaultTargets
+      : ['coordinator', 'worktree', 'readonly', 'review'];
+    for (const tgt of PROMPT_MOUNT_TARGETS) {
+      const cEl = document.getElementById(`pt-pm-tgt-${tgt}`);
+      if (cEl) cEl.checked = targets.includes(tgt);
+    }
+    const enableRow = document.getElementById('pt-pm-enable-row');
+    if (enableRow) enableRow.hidden = isEdit;
+    const enableNow = document.getElementById('pt-pm-enable-now');
+    if (enableNow) enableNow.checked = true;
+
+    renderPromptMountModalLabels();
+    syncPromptMountModalSourceUi(sourceType);
+    if (elModalConfirm) elModalConfirm.disabled = false;
+    if (elModalCancel) elModalCancel.disabled = false;
+    if (elModalClose) elModalClose.disabled = false;
+    if (elModalBackdrop) elModalBackdrop.hidden = false;
+    (isEdit ? titleEl : idEl)?.focus?.();
+  }
+
+  function openPromptMountDeleteModal(prompt, triggerBtn = null) {
+    if (!prompt || !prompt.id || typeof supportsPromptMounts !== 'function' || !supportsPromptMounts()) return;
+    if (activeModalCtx && activeModalCtx.busy) return;
+    resetExtraModalBoxes();
+    activeModalCtx = {
+      mode: 'prompt_mount_delete',
+      promptId: String(prompt.id),
+      promptScope: prompt.scope === 'global' ? 'global' : 'project',
+      promptTitle: String(prompt.title || prompt.id),
+      renderedLocale:
+        typeof curLocale === 'string' && curLocale && (typeof I18N === 'undefined' || I18N[curLocale])
+          ? curLocale
+          : 'en',
+      triggerBtn,
+      busy: false,
+      onDone: null,
+    };
+    if (elModalErr) {
+      elModalErr.hidden = true;
+      elModalErr.textContent = '';
+    }
+    renderPromptMountModalLabels();
+    if (elModalConfirm) elModalConfirm.disabled = false;
+    if (elModalCancel) elModalCancel.disabled = false;
+    if (elModalClose) elModalClose.disabled = false;
+    if (elModalBackdrop) elModalBackdrop.hidden = false;
+    elModalCancel?.focus?.();
+  }
+
+  function readAndValidatePromptMountModalDraft() {
+    const t = L();
+    const ctx = typeof activeModalCtx !== 'undefined' ? activeModalCtx : null;
+    const isEdit = Boolean(ctx?.isEdit);
+    const idRaw = isEdit
+      ? ctx.promptId
+      : document.getElementById('pt-pm-id')?.value || '';
+    const idCheck = validatePromptIdClient(idRaw);
+    if (!idCheck.ok) {
+      return {
+        ok: false,
+        error: idCheck.reason === 'required' ? t.pmErrIdRequired : t.pmErrIdInvalid,
+        focusId: 'pt-pm-id',
+      };
+    }
+    const scope = isEdit
+      ? ctx.promptScope === 'global'
+        ? 'global'
+        : 'project'
+      : document.getElementById('pt-pm-scope')?.value === 'global'
+        ? 'global'
+        : 'project';
+    const sourceType = ctx?.sourceType === 'file' ? 'file' : 'inline';
+    const title = String(document.getElementById('pt-pm-title')?.value || '').trim();
+    const description = String(document.getElementById('pt-pm-desc')?.value || '').trim();
+    const tagsRaw = String(document.getElementById('pt-pm-tags')?.value || '');
+    const tags = tagsRaw
+      .split(/[,，;；]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const filePath = String(document.getElementById('pt-pm-file-path')?.value || '').trim();
+    const content = String(document.getElementById('pt-pm-content')?.value || '');
+    const defaultTargets = [];
+    for (const tgt of PROMPT_MOUNT_TARGETS) {
+      const cEl = document.getElementById(`pt-pm-tgt-${tgt}`);
+      if (cEl && cEl.checked) defaultTargets.push(tgt);
+    }
+    if (sourceType === 'file') {
+      if (!filePath) {
+        return { ok: false, error: t.pmErrFilePathRequired, focusId: 'pt-pm-file-path' };
+      }
+      if (!PROMPT_MOUNT_EXT_RE.test(filePath)) {
+        return { ok: false, error: t.pmErrFilePathExt, focusId: 'pt-pm-file-path' };
+      }
+    } else {
+      const bytes = utf8ByteLengthClient(content);
+      if (bytes > PROMPT_MOUNT_MAX_BYTES) {
+        return {
+          ok: false,
+          error: t.pmErrTooLarge(bytes, PROMPT_MOUNT_MAX_BYTES),
+          focusId: 'pt-pm-content',
+        };
+      }
+    }
+    const enableNow = !isEdit && Boolean(document.getElementById('pt-pm-enable-now')?.checked);
+    return {
+      ok: true,
+      payload: {
+        id: idCheck.id,
+        scope,
+        sourceType,
+        title: title || idCheck.id,
+        description,
+        tags,
+        filePath: sourceType === 'file' ? filePath : '',
+        content: sourceType === 'inline' ? content : '',
+        defaultTargets,
+        ...(!isEdit ? { enabled: enableNow } : {}),
+      },
+      isEdit,
+    };
+  }
+
+  function bindPromptMountsEventHandlers() {
+    if (promptMountsEventsBound || typeof document === 'undefined') return;
+    promptMountsEventsBound = true;
+
+    const btnSubMem = document.getElementById('btn-library-subtab-memory');
+    if (btnSubMem) {
+      btnSubMem.addEventListener('click', () => setLibrarySubtab('memory'));
+    }
+    const btnSubPm = document.getElementById('btn-library-subtab-prompts');
+    if (btnSubPm) {
+      btnSubPm.addEventListener('click', () => setLibrarySubtab('prompts'));
+    }
+
+    const btnUnmountAll = document.getElementById('btn-pm-unmount-all');
+    if (btnUnmountAll) {
+      btnUnmountAll.addEventListener('click', () => unmountAllPromptMounts());
+    }
+    const btnNew = document.getElementById('btn-pm-new');
+    if (btnNew) {
+      btnNew.addEventListener('click', (ev) => {
+        openPromptMountEditModal({ triggerBtn: ev.currentTarget });
+      });
+    }
+    const btnRetry = document.getElementById('btn-pm-retry');
+    if (btnRetry) {
+      btnRetry.addEventListener('click', () => loadPromptMounts({ force: true }));
+    }
+
+    const searchIn = document.getElementById('pm-search-input');
+    if (searchIn) {
+      searchIn.addEventListener('input', () => {
+        promptMountsSearchQuery = String(searchIn.value || '');
+        renderPromptMountsPane({ force: false });
+      });
+    }
+    const clearSearchBtn = document.getElementById('btn-pm-search-clear');
+    if (clearSearchBtn) {
+      clearSearchBtn.addEventListener('click', () => {
+        promptMountsSearchQuery = '';
+        if (searchIn) searchIn.value = '';
+        renderPromptMountsPane({ force: false });
+        searchIn?.focus?.();
+      });
+    }
+    const filterGroup = document.getElementById('pm-role-filters');
+    if (filterGroup) {
+      filterGroup.addEventListener('click', (ev) => {
+        const chip = ev.target?.closest?.('[data-pm-role]');
+        if (!chip) return;
+        const role = String(chip.dataset?.pmRole || 'all');
+        if (promptMountsRoleFilter === role) return;
+        promptMountsRoleFilter = role;
+        renderPromptMountsPane({ force: false });
+      });
+    }
+
+    const contentEl = document.getElementById('pm-content');
+    if (contentEl) {
+      contentEl.addEventListener('click', (ev) => {
+        const actBtn = ev.target?.closest?.('[data-pm-action]');
+        if (!actBtn || actBtn.disabled) return;
+        const action = String(actBtn.dataset?.pmAction || '');
+        const pId = String(actBtn.dataset?.pmId || '');
+        const pScope = String(actBtn.dataset?.pmScope || 'project');
+        const item = promptMountsList.find((p) => p && p.id === pId && p.scope === pScope);
+        if (!item) return;
+        const t = L();
+        if (action === 'toggle-enabled') {
+          const nextEnabled = !item.enabled;
+          togglePromptMountField(item, { enabled: nextEnabled }, {
+            successToast: t.pmToggledToast(item.title || item.id, nextEnabled),
+          });
+        } else if (action === 'toggle-role') {
+          const role = String(actBtn.dataset?.pmRole || '');
+          if (!PROMPT_MOUNT_TARGETS.includes(role)) return;
+          const curTargets = Array.isArray(item.targets) ? item.targets : [];
+          const nextTargets = curTargets.includes(role)
+            ? curTargets.filter((r) => r !== role)
+            : [...curTargets, role];
+          togglePromptMountField(item, { targets: nextTargets });
+        } else if (action === 'reset-inherit') {
+          togglePromptMountField(item, { enabled: null, targets: null }, {
+            successToast: t.pmResetInheritToast,
+          });
+        } else if (action === 'edit') {
+          openPromptMountEditModal({ prompt: item, triggerBtn: actBtn });
+        } else if (action === 'delete') {
+          openPromptMountDeleteModal(item, actBtn);
+        }
+      });
+    }
+
+    const btnSrcInline = document.getElementById('btn-pt-pm-src-inline');
+    if (btnSrcInline) {
+      btnSrcInline.addEventListener('click', () => {
+        if (!activeModalCtx || activeModalCtx.busy || activeModalCtx.mode !== 'prompt_mount_edit') return;
+        activeModalCtx.sourceType = 'inline';
+        syncPromptMountModalSourceUi('inline');
+      });
+    }
+    const btnSrcFile = document.getElementById('btn-pt-pm-src-file');
+    if (btnSrcFile) {
+      btnSrcFile.addEventListener('click', () => {
+        if (!activeModalCtx || activeModalCtx.busy || activeModalCtx.mode !== 'prompt_mount_edit') return;
+        activeModalCtx.sourceType = 'file';
+        syncPromptMountModalSourceUi('file');
+      });
+    }
+    const modalContentEl = document.getElementById('pt-pm-content');
+    if (modalContentEl) {
+      modalContentEl.addEventListener('input', () => syncPromptMountModalMetrics());
+    }
+
+    const dispatchToggle = document.getElementById('btn-dispatch-prompts-toggle');
+    if (dispatchToggle) {
+      dispatchToggle.addEventListener('click', () => {
+        dispatchPromptsExpanded = !dispatchPromptsExpanded;
+        syncDispatchPromptsUi({ loadIfNeeded: dispatchPromptsExpanded });
+      });
+    }
+    const dispatchReset = document.getElementById('btn-dispatch-prompts-reset');
+    if (dispatchReset) {
+      dispatchReset.addEventListener('click', () => resetDispatchPromptOverrides());
+    }
+    const dispatchBody = document.getElementById('dispatch-prompts-body');
+    if (dispatchBody) {
+      dispatchBody.addEventListener('change', (ev) => {
+        const chk = ev.target?.closest?.('[data-dispatch-pm-id]');
+        if (!chk || chk.disabled) return;
+        const pId = String(chk.dataset?.dispatchPmId || '');
+        if (!pId) return;
+        if (!dispatchPromptOverrides || typeof dispatchPromptOverrides.set !== 'function') {
+          dispatchPromptOverrides = new Map();
+        }
+        const mode = typeof getDispatchThreadMode === 'function' ? getDispatchThreadMode() : 'worktree';
+        const item = promptMountsList.find((p) => p && !p.shadowedByProject && p.id === pId);
+        const isDefault = Boolean(
+          item &&
+            item.fileStatus === 'ok' &&
+            item.enabled &&
+            Array.isArray(item.targets) &&
+            item.targets.includes(mode),
+        );
+        const checked = Boolean(chk.checked);
+        if (checked === isDefault) {
+          dispatchPromptOverrides.delete(pId);
+        } else {
+          dispatchPromptOverrides.set(pId, checked);
+        }
+        syncDispatchPromptsUi({ loadIfNeeded: false });
+      });
+    }
+  }
+
   async function loadMemory(opts = {}) {
     const forceSyncEditor = Boolean(opts && opts.forceSyncEditor);
     const reqSeq = abortInFlightMemoryRequest();
@@ -69828,6 +71722,9 @@
           if (typeof clearTodoPrefilledDispatchDraft === 'function') {
             clearTodoPrefilledDispatchDraft();
           }
+          if (typeof resetPromptMountsState === 'function') {
+            resetPromptMountsState({ closeModal: true });
+          }
         } else if (convChanged) {
           clearToast({ target: 'board', onlyTone: 'err' });
         }
@@ -69837,6 +71734,13 @@
           threadOpenState.clear();
           if (currentTab === 'library') {
             loadMemory({ forceSyncEditor: scopeChanged });
+            if (
+              typeof promptMountsSubtab !== 'undefined' &&
+              promptMountsSubtab === 'prompts' &&
+              typeof loadPromptMounts === 'function'
+            ) {
+              loadPromptMounts({ force: true });
+            }
           }
         }
       }
@@ -70453,10 +72357,18 @@
       if (typeof syncDispatchClaudePermissionUi === 'function') {
         syncDispatchClaudePermissionUi();
       }
+      if (typeof syncDispatchPromptsUi === 'function') {
+        syncDispatchPromptsUi({ loadIfNeeded: true });
+      }
       document.getElementById('f-title').focus();
     } else {
       if (typeof clearTodoPrefilledDispatchDraft === 'function') {
         clearTodoPrefilledDispatchDraft();
+      }
+      if (typeof dispatchPromptsExpanded !== 'undefined') dispatchPromptsExpanded = false;
+      if (typeof dispatchPromptOverrides !== 'undefined') dispatchPromptOverrides = null;
+      if (typeof syncDispatchPromptsUi === 'function') {
+        syncDispatchPromptsUi({ loadIfNeeded: false });
       }
       if (typeof invalidateDispatchClaudeSshPreview === 'function') {
         invalidateDispatchClaudeSshPreview({ render: false });
@@ -75127,6 +77039,18 @@
         loadTaskTodos({ force: false });
       }
     } else if (currentTab === 'library') {
+      if (typeof syncLibrarySubtabsUi === 'function') {
+        syncLibrarySubtabsUi(lastSnap);
+      }
+      if (
+        typeof promptMountsSubtab !== 'undefined' &&
+        promptMountsSubtab === 'prompts' &&
+        typeof supportsPromptMounts === 'function' &&
+        supportsPromptMounts() &&
+        typeof loadPromptMounts === 'function'
+      ) {
+        loadPromptMounts({ force: !promptMountsLoaded });
+      }
       loadMemory();
       refreshBoard(true);
     } else if (currentTab === 'archived') {
@@ -76225,6 +78149,19 @@
       }
       ctx.targetBranchDraft = check.branch;
     }
+    if (ctx.mode === 'prompt_mount_edit') {
+      const draftCheck = readAndValidatePromptMountModalDraft();
+      if (!draftCheck.ok) {
+        if (elModalErr) {
+          elModalErr.hidden = false;
+          elModalErr.textContent = draftCheck.error;
+        }
+        document.getElementById(draftCheck.focusId)?.focus?.();
+        return;
+      }
+      ctx.validatedPayload = draftCheck.payload;
+      ctx.validatedIsEdit = draftCheck.isEdit;
+    }
     ctx.busy = true;
     ctx.submittingAction =
       ctx.mode === 'coord_task_archive' && ctx.canArchiveThreads ? 'archive_task_and_threads' : '';
@@ -76621,6 +78558,64 @@
           'ok',
           3600,
         );
+        return;
+      }
+      if (ctx.mode === 'prompt_mount_edit') {
+        const draftPayload = ctx.validatedPayload || null;
+        if (!draftPayload) {
+          throw new Error(L().pmErrSaveFailed);
+        }
+        if (typeof setPromptMountModalInputsDisabled === 'function') {
+          setPromptMountModalInputsDisabled(true);
+        }
+        await syncHostConversationScope();
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return;
+        }
+        const res = await postApi(
+          '/api/prompts/save',
+          '',
+          buildScopePayload(draftPayload, { stripUnmatchedHostConv: true }),
+          { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+        );
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return;
+        }
+        if (!res?.ok || res.action !== 'prompts_save') {
+          throw new Error(res?.error || L().pmErrSaveFailed);
+        }
+        applyPromptMountsResponse(res);
+        closePtModal(true);
+        flashToast(L().pmSavedToast(res.prompt?.title || draftPayload.title || draftPayload.id), 'ok', 2800);
+        return;
+      }
+      if (ctx.mode === 'prompt_mount_delete') {
+        await syncHostConversationScope();
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return;
+        }
+        const res = await postApi(
+          '/api/prompts/delete',
+          '',
+          buildScopePayload(
+            { id: ctx.promptId, scope: ctx.promptScope },
+            { stripUnmatchedHostConv: true },
+          ),
+          { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+        );
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return;
+        }
+        if (!res?.ok || res.action !== 'prompts_delete') {
+          throw new Error(res?.error || L().pmErrDeleteFailed);
+        }
+        applyPromptMountsResponse(res);
+        closePtModal(true);
+        flashToast(L().pmDeletedToast(ctx.promptId), 'ok', 2600);
         return;
       }
       if (ctx.mode === 'codex_danger_sandbox') {
@@ -77149,6 +79144,14 @@
       if (ctx.mode === 'memory_tidy' && modalStillActive) {
         if (typeof setMemoryTidyModalInputsDisabled === 'function') {
           setMemoryTidyModalInputsDisabled(false);
+        }
+        if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+          markStaleBackendMismatch(err.code || 'route_not_found');
+        }
+      }
+      if ((ctx.mode === 'prompt_mount_edit' || ctx.mode === 'prompt_mount_delete') && modalStillActive) {
+        if (ctx.mode === 'prompt_mount_edit' && typeof setPromptMountModalInputsDisabled === 'function') {
+          setPromptMountModalInputsDisabled(false);
         }
         if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
           markStaleBackendMismatch(err.code || 'route_not_found');
@@ -77687,6 +79690,16 @@
         lastSnap && lastSnapScopeEpoch === scopeEpoch && lastSnap.scopeKey
           ? String(lastSnap.coordinator?.conversationId || '').trim()
           : '';
+      const promptOverrideInfo =
+        typeof supportsPromptMounts === 'function' &&
+        supportsPromptMounts() &&
+        typeof getDispatchPromptOverridePayload === 'function'
+          ? getDispatchPromptOverridePayload(
+              typeof promptMountsList !== 'undefined' ? promptMountsList : [],
+              threadType,
+              typeof dispatchPromptOverrides !== 'undefined' ? dispatchPromptOverrides : null,
+            )
+          : { hasOverride: false };
       const res = await postApi(
         '/api/dispatch',
         '',
@@ -77700,6 +79713,7 @@
           ...(permissionMode ? { permissionMode } : {}),
           ...(selectedTaskId ? { taskId: selectedTaskId } : {}),
           ...(dispatchReviewContext ? { reviewContext: dispatchReviewContext } : {}),
+          ...(promptOverrideInfo.hasOverride ? { promptIds: promptOverrideInfo.promptIds } : {}),
           engine,
           threadType,
           createWorktree,
@@ -77752,6 +79766,8 @@
         }
         dispatchThreadMode = lastHasGitRepo !== false ? 'worktree' : 'readonly';
         dispatchEngineOverride = '';
+        if (typeof dispatchPromptsExpanded !== 'undefined') dispatchPromptsExpanded = false;
+        if (typeof dispatchPromptOverrides !== 'undefined') dispatchPromptOverrides = null;
         resetDispatchModelSelect();
         setDrawerOpen(false);
         if (typeof dispatchModelSelectDirty !== 'undefined') {
@@ -77847,6 +79863,9 @@
         triggerBtn: ev.currentTarget,
       });
     });
+  }
+  if (typeof bindPromptMountsEventHandlers === 'function') {
+    bindPromptMountsEventHandlers();
   }
 
   document.getElementById('btn-save-mem').addEventListener('click', async (ev) => {
@@ -86080,6 +88099,13 @@
               typeof loadMemory === 'function'
             ) {
               loadMemory();
+              if (
+                typeof promptMountsSubtab !== 'undefined' &&
+                promptMountsSubtab === 'prompts' &&
+                typeof loadPromptMounts === 'function'
+              ) {
+                loadPromptMounts({ force: true });
+              }
             }
             if (typeof refreshBoard === 'function') {
               refreshBoard(true);
@@ -86143,7 +88169,16 @@
               hostWorkspaceEventSeen = true;
               const nextWs = (next && next[0]) || '';
               if (resetScopeOnWorkspaceChange(nextWs)) {
-                if (currentTab === 'library') loadMemory({ forceSyncEditor: true });
+                if (currentTab === 'library') {
+                  loadMemory({ forceSyncEditor: true });
+                  if (
+                    typeof promptMountsSubtab !== 'undefined' &&
+                    promptMountsSubtab === 'prompts' &&
+                    typeof loadPromptMounts === 'function'
+                  ) {
+                    loadPromptMounts({ force: true });
+                  }
+                }
                 refreshBoard(true);
               }
             });
@@ -86198,6 +88233,14 @@
               typeof memoryScopeResetSeq !== 'undefined' &&
               memoryScopeResetSeq !== memResetBefore;
             loadMemory({ forceSyncEditor: didResetMemoryScope });
+            if (
+              didResetMemoryScope &&
+              typeof promptMountsSubtab !== 'undefined' &&
+              promptMountsSubtab === 'prompts' &&
+              typeof loadPromptMounts === 'function'
+            ) {
+              loadPromptMounts({ force: true });
+            }
           }
           refreshBoard(true);
         });

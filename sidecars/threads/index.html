@@ -220,6 +220,7 @@
         </button>
         <button type="button" role="tab" class="nav-tab" data-tab="library" id="tab-library" aria-selected="false">
           <span id="lbl-tab-library">Library</span>
+          <span id="badge-prompts" class="tab-badge accent tabular" hidden></span>
           <span id="cnt-library" class="tab-count tabular"></span>
         </button>
         <button type="button" role="tab" class="nav-tab" data-tab="archived" id="tab-archived" aria-selected="false">
@@ -355,6 +356,17 @@
           <div id="f-claude-ssh-content-scan-alert" class="claude-ssh-preview-scan-off-banner" role="alert" hidden></div>
           <div id="claude-ssh-preview-result" class="claude-ssh-preview-result" hidden></div>
         </div>
+        <div id="dispatch-prompts-wrap" class="dispatch-prompts-wrap" hidden>
+          <div class="dispatch-prompts-hdr-row">
+            <button type="button" id="btn-dispatch-prompts-toggle" class="dispatch-prompts-toggle" aria-expanded="false" aria-controls="dispatch-prompts-body">
+              <span class="sec-chev" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+              <span id="lbl-dispatch-prompts-summary" class="dispatch-prompts-summary"></span>
+              <span id="badge-dispatch-prompts-override" class="pt-pm-mini-pill is-accent" hidden></span>
+            </button>
+            <button type="button" id="btn-dispatch-prompts-reset" class="row-act dispatch-prompts-reset-btn" hidden></button>
+          </div>
+          <div id="dispatch-prompts-body" class="dispatch-prompts-body" hidden></div>
+        </div>
         <div class="field">
           <label id="lbl-f-prompt" for="f-prompt">Task instructions</label>
           <textarea id="f-prompt" rows="3"></textarea>
@@ -408,8 +420,19 @@
       <!-- Tab 1b: Aggregated Todo Workbench (List & Gantt Dual Views) -->
       <div id="todos-pane" class="pt-todos-pane" hidden></div>
 
-      <!-- Tab 2: Library (Two-Tier Shared Project Memory & Active Git Worktrees) -->
+      <!-- Tab 2: Library (Two-Tier Shared Project Memory, Prompt Mounts & Active Git Worktrees) -->
       <div id="library-pane" hidden>
+        <div id="library-subtabs" class="archived-subtabs library-subtabs" role="tablist" aria-label="Library sections" hidden>
+          <button type="button" role="tab" id="btn-library-subtab-memory" class="archived-subtab-btn active" data-library-subtab="memory" aria-selected="true">
+            <span id="lbl-library-subtab-memory" class="archived-subtab-lbl">Project Memory</span>
+          </button>
+          <button type="button" role="tab" id="btn-library-subtab-prompts" class="archived-subtab-btn" data-library-subtab="prompts" aria-selected="false">
+            <span id="lbl-library-subtab-prompts" class="archived-subtab-lbl">Prompt Mounts</span>
+            <span id="cnt-library-subtab-prompts" class="archived-subtab-cnt tabular" hidden>0</span>
+          </button>
+        </div>
+
+        <div id="library-memory-pane">
         <div id="mem-migrate-banner" class="mem-migrate-banner" hidden>
           <div class="mem-migrate-head">
             <span id="lbl-mem-migrate-title" class="mem-migrate-title">Upgrade to Two-Tier Knowledge</span>
@@ -492,6 +515,49 @@
             <span id="wt-count" class="mono tabular"></span>
           </div>
           <div id="lib-wt-list"></div>
+        </div>
+        </div>
+
+        <div id="prompt-mounts-pane" class="pt-pm-pane" hidden>
+          <div id="pm-budget-bar" class="pt-pm-budget-bar">
+            <div class="pt-pm-budget-top">
+              <div class="pt-pm-budget-stats">
+                <span id="pm-budget-mounted" class="pt-pm-budget-count tabular"></span>
+                <span id="pm-budget-coord" class="pt-pm-budget-chip tabular"></span>
+                <span id="pm-budget-worker" class="pt-pm-budget-chip tabular"></span>
+              </div>
+              <div class="pt-pm-budget-actions">
+                <button type="button" id="btn-pm-unmount-all" class="btn-secondary btn-xs"></button>
+                <button type="button" id="btn-pm-new" class="btn-solid btn-xs"></button>
+              </div>
+            </div>
+            <div class="pt-pm-progress-track" role="progressbar" id="pm-budget-progressbar" aria-valuemin="0" aria-valuemax="4000" aria-valuenow="0">
+              <div id="pm-budget-progress-fill" class="pt-pm-progress-fill"></div>
+            </div>
+            <div id="pm-budget-warn" class="pt-pm-budget-warn" hidden></div>
+          </div>
+
+          <div class="pt-pm-toolbar">
+            <div class="pt-arch-search-box pt-pm-search-box">
+              <svg class="ico ico-sm pt-arch-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+              <input id="pm-search-input" class="pt-arch-search-input" type="text" maxlength="160" autocomplete="off" spellcheck="false">
+              <button type="button" id="btn-pm-search-clear" class="pt-arch-search-clear" aria-label="Clear search" hidden>×</button>
+            </div>
+            <div id="pm-role-filters" class="pt-pm-role-filters" role="group">
+              <button type="button" class="pt-pm-filter-chip active" data-pm-role="all" aria-pressed="true"></button>
+              <button type="button" class="pt-pm-filter-chip" data-pm-role="coordinator" aria-pressed="false"></button>
+              <button type="button" class="pt-pm-filter-chip" data-pm-role="worktree" aria-pressed="false"></button>
+              <button type="button" class="pt-pm-filter-chip" data-pm-role="readonly" aria-pressed="false"></button>
+              <button type="button" class="pt-pm-filter-chip" data-pm-role="review" aria-pressed="false"></button>
+            </div>
+          </div>
+
+          <div id="pm-err" class="pt-pm-err" hidden>
+            <span id="pm-err-text" class="pt-pm-err-text"></span>
+            <button type="button" id="btn-pm-retry" class="row-act"></button>
+          </div>
+
+          <div id="pm-content" class="pt-pm-content"></div>
         </div>
       </div>
 
@@ -1904,6 +1970,67 @@
           </div>
           <div id="pt-mem-tidy-busy-hint" class="pt-mem-tidy-hint is-info" hidden></div>
           <div id="pt-mem-tidy-dirty-hint" class="pt-mem-tidy-hint is-warn" hidden></div>
+        </div>
+        <div id="pt-modal-prompt-box" class="pt-pm-modal-box" hidden>
+          <div class="pt-pm-modal-grid">
+            <div class="field pt-pm-modal-field">
+              <label id="lbl-pt-pm-id" for="pt-pm-id"></label>
+              <input id="pt-pm-id" class="mono" type="text" maxlength="64" autocomplete="off" spellcheck="false">
+              <div id="lbl-pt-pm-id-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
+            </div>
+            <div class="field pt-pm-modal-field">
+              <label id="lbl-pt-pm-scope" for="pt-pm-scope"></label>
+              <select id="pt-pm-scope">
+                <option value="project"></option>
+                <option value="global"></option>
+              </select>
+            </div>
+          </div>
+          <div class="field pt-pm-modal-field">
+            <label id="lbl-pt-pm-source"></label>
+            <div id="pt-pm-source-seg" class="seg-group" role="tablist">
+              <button type="button" role="tab" id="btn-pt-pm-src-inline" class="seg-btn active" data-pm-src="inline" aria-selected="true"></button>
+              <button type="button" role="tab" id="btn-pt-pm-src-file" class="seg-btn" data-pm-src="file" aria-selected="false"></button>
+            </div>
+          </div>
+          <div class="field pt-pm-modal-field">
+            <label id="lbl-pt-pm-title" for="pt-pm-title"></label>
+            <input id="pt-pm-title" type="text" maxlength="120" autocomplete="off">
+          </div>
+          <div class="field pt-pm-modal-field">
+            <label id="lbl-pt-pm-desc" for="pt-pm-desc"></label>
+            <input id="pt-pm-desc" type="text" maxlength="240" autocomplete="off">
+          </div>
+          <div class="field pt-pm-modal-field">
+            <label id="lbl-pt-pm-tags" for="pt-pm-tags"></label>
+            <input id="pt-pm-tags" type="text" maxlength="240" autocomplete="off">
+          </div>
+          <div id="pt-pm-file-wrap" class="field pt-pm-modal-field" hidden>
+            <label id="lbl-pt-pm-file-path" for="pt-pm-file-path"></label>
+            <input id="pt-pm-file-path" class="mono" type="text" maxlength="1024" autocomplete="off" spellcheck="false">
+            <div id="lbl-pt-pm-file-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
+          </div>
+          <div id="pt-pm-content-wrap" class="field pt-pm-modal-field">
+            <div class="pt-pm-content-hdr">
+              <label id="lbl-pt-pm-content" for="pt-pm-content"></label>
+              <span id="pt-pm-metrics" class="pt-pm-metrics tabular"></span>
+            </div>
+            <textarea id="pt-pm-content" class="pt-pm-textarea mono" rows="7" spellcheck="false"></textarea>
+            <div id="pt-pm-size-warn" class="pt-pm-size-warn" hidden></div>
+          </div>
+          <div class="field pt-pm-modal-field">
+            <label id="lbl-pt-pm-targets"></label>
+            <div id="pt-pm-targets" class="pt-pm-target-checks">
+              <label class="pt-pm-target-chk"><input type="checkbox" id="pt-pm-tgt-coordinator" data-pm-tgt="coordinator"><span id="lbl-pt-pm-tgt-coordinator"></span></label>
+              <label class="pt-pm-target-chk"><input type="checkbox" id="pt-pm-tgt-worktree" data-pm-tgt="worktree"><span id="lbl-pt-pm-tgt-worktree"></span></label>
+              <label class="pt-pm-target-chk"><input type="checkbox" id="pt-pm-tgt-readonly" data-pm-tgt="readonly"><span id="lbl-pt-pm-tgt-readonly"></span></label>
+              <label class="pt-pm-target-chk"><input type="checkbox" id="pt-pm-tgt-review" data-pm-tgt="review"><span id="lbl-pt-pm-tgt-review"></span></label>
+            </div>
+          </div>
+          <label id="pt-pm-enable-row" class="chk pt-modal-chk">
+            <input id="pt-pm-enable-now" type="checkbox" checked>
+            <span id="lbl-pt-pm-enable-now"></span>
+          </label>
         </div>
         <div id="pt-modal-warn" class="pt-modal-warn" hidden></div>
         <label id="pt-modal-remove-row" class="chk pt-modal-chk" hidden>

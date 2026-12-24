@@ -1,0 +1,873 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const APP_JS_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'app.js');
+const HTML_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'index.html');
+const CSS_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'theme.css');
+const MAIN_MJS_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs');
+const MIDDLE_DOT = String.fromCharCode(0x00b7);
+
+function readLf(path) {
+  return readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+}
+
+function extractBalancedFn(source, fnName) {
+  const sig = `function ${fnName}(`;
+  const asyncSig = `async function ${fnName}(`;
+  let idx = source.indexOf(asyncSig);
+  if (idx < 0) idx = source.indexOf(sig);
+  assert.ok(idx >= 0, `Missing function ${fnName}`);
+  const parenOpen = source.indexOf('(', idx);
+  let pDepth = 0;
+  let parenClose = parenOpen;
+  for (let i = parenOpen; i < source.length; i += 1) {
+    if (source[i] === '(') pDepth += 1;
+    else if (source[i] === ')') {
+      pDepth -= 1;
+      if (pDepth === 0) {
+        parenClose = i;
+        break;
+      }
+    }
+  }
+  const braceOpen = source.indexOf('{', parenClose);
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inTpl = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let escaped = false;
+  const tmplExprDepths = [];
+  for (let i = braceOpen; i < source.length; i += 1) {
+    const ch = source[i];
+    const next = source[i + 1] || '';
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i += 1;
+      }
+      continue;
+    }
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (inSingle) {
+      if (ch === '\\') escaped = true;
+      else if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\') escaped = true;
+      else if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (inTpl) {
+      if (ch === '\\') escaped = true;
+      else if (ch === '$' && next === '{') {
+        tmplExprDepths.push(depth);
+        depth += 1;
+        inTpl = false;
+        i += 1;
+      } else if (ch === '`') {
+        inTpl = false;
+      }
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === '`') {
+      inTpl = true;
+      continue;
+    }
+    if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (tmplExprDepths.length > 0 && depth === tmplExprDepths[tmplExprDepths.length - 1]) {
+        tmplExprDepths.pop();
+        inTpl = true;
+      } else if (depth === 0) {
+        return source.slice(idx, i + 1);
+      }
+    }
+  }
+  throw new Error(`Unclosed function ${fnName}`);
+}
+
+function makeMiniEl(id = '') {
+  const attrs = new Map();
+  const classes = new Set();
+  const el = {
+    id,
+    hidden: false,
+    disabled: false,
+    checked: false,
+    value: '',
+    textContent: '',
+    innerHTML: '',
+    title: '',
+    placeholder: '',
+    style: {},
+    dataset: {},
+    options: [],
+    classList: {
+      add: (...cs) => cs.forEach((c) => classes.add(c)),
+      remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+      contains: (c) => classes.has(c),
+      toggle: (c, force) => {
+        const next = force === undefined ? !classes.has(c) : Boolean(force);
+        if (next) classes.add(c);
+        else classes.delete(c);
+        return next;
+      },
+    },
+    setAttribute(k, v) {
+      attrs.set(k, String(v));
+    },
+    getAttribute(k) {
+      return attrs.has(k) ? attrs.get(k) : null;
+    },
+    removeAttribute(k) {
+      attrs.delete(k);
+    },
+    querySelectorAll() {
+      return [];
+    },
+    focus() {},
+  };
+  return el;
+}
+
+function extractI18nObject(appSrc) {
+  const start = appSrc.indexOf('const I18N = {');
+  assert.ok(start >= 0, 'Missing I18N object');
+  const braceOpen = appSrc.indexOf('{', start);
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inTpl = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let escaped = false;
+  const tmplExprDepths = [];
+  for (let i = braceOpen; i < appSrc.length; i += 1) {
+    const ch = appSrc[i];
+    const next = appSrc[i + 1] || '';
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i += 1;
+      }
+      continue;
+    }
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (inSingle) {
+      if (ch === '\\') escaped = true;
+      else if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\') escaped = true;
+      else if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (inTpl) {
+      if (ch === '\\') escaped = true;
+      else if (ch === '$' && next === '{') {
+        tmplExprDepths.push(depth);
+        depth += 1;
+        inTpl = false;
+        i += 1;
+      } else if (ch === '`') {
+        inTpl = false;
+      }
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "'") inSingle = true;
+    else if (ch === '"') inDouble = true;
+    else if (ch === '`') inTpl = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (tmplExprDepths.length > 0 && depth === tmplExprDepths[tmplExprDepths.length - 1]) {
+        tmplExprDepths.pop();
+        inTpl = true;
+      } else if (depth === 0) {
+        const objSrc = appSrc.slice(braceOpen, i + 1);
+        return vm.runInNewContext(`(${objSrc})`);
+      }
+    }
+  }
+  throw new Error('Unclosed I18N object');
+}
+
+function createPromptUiSandbox(appSrc, { capabilities = ['prompt_mounts'] } = {}) {
+  const els = new Map();
+  const ids = [
+    'library-subtabs',
+    'lbl-library-subtab-memory',
+    'lbl-library-subtab-prompts',
+    'btn-library-subtab-memory',
+    'btn-library-subtab-prompts',
+    'cnt-library-subtab-prompts',
+    'badge-prompts',
+    'library-memory-pane',
+    'prompt-mounts-pane',
+    'pm-budget-mounted',
+    'pm-budget-coord',
+    'pm-budget-worker',
+    'pm-budget-progressbar',
+    'pm-budget-progress-fill',
+    'pm-budget-warn',
+    'btn-pm-unmount-all',
+    'btn-pm-new',
+    'pm-search-input',
+    'btn-pm-search-clear',
+    'pm-role-filters',
+    'pm-err',
+    'pm-err-text',
+    'btn-pm-retry',
+    'pm-content',
+    'dispatch-prompts-wrap',
+    'btn-dispatch-prompts-toggle',
+    'lbl-dispatch-prompts-summary',
+    'badge-dispatch-prompts-override',
+    'btn-dispatch-prompts-reset',
+    'dispatch-prompts-body',
+  ];
+  for (const id of ids) els.set(id, makeMiniEl(id));
+
+  const i18n = extractI18nObject(appSrc);
+  const calls = {
+    postApi: [],
+    fetchJson: [],
+    toasts: [],
+    closedModal: 0,
+    syncHost: 0,
+    backendMismatch: [],
+  };
+
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    JSON,
+    Map,
+    Set,
+    Error,
+    RegExp,
+    TextEncoder,
+    Buffer,
+    URLSearchParams,
+    document: {
+      getElementById: (id) => els.get(id) || null,
+    },
+    I18N: i18n,
+    curLocale: 'zh-CN',
+    L() {
+      return i18n[sandbox.curLocale] || i18n.en;
+    },
+    esc: (s) =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;'),
+    serverCapabilities: new Set(capabilities),
+    workspace: '/repo/demo',
+    activeScopeKey: 'scope-a',
+    scopeEpoch: 1,
+    lastSnap: { scopeKey: 'scope-a', promptMountsSummary: { totalCount: 0, enabledCount: 0, coordinatorCount: 0, coordinatorTokens: 0, maxWorkerTokens: 0 } },
+    lastBoardHeaderKey: 'prev',
+    dispatchThreadMode: 'worktree',
+    lastHasGitRepo: true,
+    API_READ_TIMEOUT_MS: 5000,
+    AbortController,
+    activeModalCtx: null,
+    closePtModal: () => {
+      calls.closedModal += 1;
+      sandbox.activeModalCtx = null;
+    },
+    syncHostConversationScope: async () => {
+      calls.syncHost += 1;
+    },
+    buildScopePayload: (extra = {}, opts = {}) => ({
+      workspacePath: sandbox.workspace,
+      ...extra,
+      __stripUnmatchedHostConv: Boolean(opts.stripUnmatchedHostConv),
+    }),
+    inspectServerInfo: () => {},
+    markStaleBackendMismatch: (code) => calls.backendMismatch.push(code),
+    flashToast: (msg, tone) => calls.toasts.push({ msg, tone }),
+    postApi: async (postPath, getFallback, payload, opts) => {
+      calls.postApi.push({ postPath, getFallback, payload, opts });
+      return sandbox.__nextPostRes;
+    },
+    fetchJsonWithTimeout: async (url, opts, cfg) => {
+      calls.fetchJson.push({ url, opts, cfg });
+      if (sandbox.__nextFetchErr) throw sandbox.__nextFetchErr;
+      return { data: sandbox.__nextFetchData };
+    },
+    getDispatchThreadMode: () => sandbox.dispatchThreadMode,
+    populateDispatchModelSelect: () => {},
+    invalidateDispatchClaudeSshPreview: () => {},
+    __nextPostRes: { ok: true, action: 'prompts_toggle', scopeKey: 'scope-a', prompts: [], summary: { totalCount: 0, enabledCount: 0, coordinatorCount: 0, coordinatorTokens: 0, maxWorkerTokens: 0 } },
+    __nextFetchData: { ok: true, action: 'prompts_list', scopeKey: 'scope-a', prompts: [], summary: { totalCount: 0, enabledCount: 0, coordinatorCount: 0, coordinatorTokens: 0, maxWorkerTokens: 0 } },
+    __nextFetchErr: null,
+  };
+
+  const fnNames = [
+    'supportsPromptMounts',
+    'utf8ByteLengthClient',
+    'estimatePromptTokensClient',
+    'validatePromptIdClient',
+    'computePromptMountsSummaryClient',
+    'getEffectivePromptMountsSummary',
+    'filterPromptMountsList',
+    'buildPromptMountTogglePayload',
+    'computeDispatchPromptPlan',
+    'getDispatchPromptOverridePayload',
+    'getPromptRoleLabel',
+    'getPromptFileStatusLabel',
+    'resetPromptMountsState',
+    'syncLibraryPromptsTabBadge',
+    'syncLibrarySubtabsUi',
+    'setLibrarySubtab',
+    'applyPromptMountsResponse',
+    'loadPromptMounts',
+    'renderPromptMountCardHtml',
+    'renderPromptMountsPane',
+    'togglePromptMountField',
+    'unmountAllPromptMounts',
+    'syncDispatchPromptsUi',
+    'resetDispatchPromptOverrides',
+    'setDispatchThreadMode',
+  ];
+
+  const headerDecls = `
+    const PROMPT_MOUNT_MAX_BYTES = 32 * 1024;
+    const PROMPT_MOUNT_WARN_TOKENS = 4000;
+    const PROMPT_MOUNT_TARGETS = Object.freeze(['coordinator', 'worktree', 'readonly', 'review']);
+    const PROMPT_MOUNT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+    const PROMPT_MOUNT_RESERVED_ID_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+    const PROMPT_MOUNT_EXT_RE = /\\.(?:md|markdown|txt)$/i;
+    const PROMPT_MOUNT_CJK_RE = /[\\u3000-\\u303f\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]/g;
+    var promptMountsList = [];
+    var promptMountsBudget = null;
+    var promptMountsLoading = false;
+    var promptMountsLoaded = false;
+    var promptMountsScopeKey = '';
+    var promptMountsError = '';
+    var promptMountsReqSeq = 0;
+    var promptMountsAbortCtrl = null;
+    var promptMountsBusyKeys = new Set();
+    var promptMountsUnmountAllBusy = false;
+    var promptMountsSubtab = 'memory';
+    var promptMountsSearchQuery = '';
+    var promptMountsRoleFilter = 'all';
+    var promptMountsRenderKey = '';
+    var dispatchPromptsExpanded = false;
+    var dispatchPromptOverrides = null;
+  `;
+
+  const code = [headerDecls, ...fnNames.map((n) => extractBalancedFn(appSrc, n))].join('\n\n');
+  vm.runInNewContext(code, sandbox);
+  return { sandbox, els, calls };
+}
+
+test('Prompt Mounts I18N symmetry (en / zh-CN / zh-TW) and zero U+00B7 in touched assets', () => {
+  const appSrc = readLf(APP_JS_PATH);
+  const htmlSrc = readLf(HTML_PATH);
+  const cssSrc = readLf(CSS_PATH);
+  const mainSrc = readLf(MAIN_MJS_PATH);
+  const i18n = extractI18nObject(appSrc);
+
+  const enKeys = Object.keys(i18n.en).sort();
+  assert.deepEqual(Object.keys(i18n['zh-CN']).sort(), enKeys);
+  assert.deepEqual(Object.keys(i18n['zh-TW']).sort(), enKeys);
+
+  const pmKeys = enKeys.filter((k) => k.startsWith('pm') || k.startsWith('libSubtab') || k === 'libPromptsBadgeTip');
+  assert.ok(pmKeys.length >= 70, `Expected >= 70 prompt mount I18N keys, got ${pmKeys.length}`);
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    for (const k of pmKeys) {
+      assert.equal(typeof i18n[loc][k], typeof i18n.en[k], `Type mismatch for ${loc}.${k}`);
+      if (typeof i18n[loc][k] === 'string') {
+        assert.equal(i18n[loc][k].includes(MIDDLE_DOT), false, `${loc}.${k} must not contain U+00B7`);
+      } else if (typeof i18n[loc][k] === 'function') {
+        const sample = i18n[loc][k]('demo', '12', '34');
+        assert.equal(String(sample).includes(MIDDLE_DOT), false, `${loc}.${k}() must not emit U+00B7`);
+      }
+    }
+  }
+
+  for (const [name, src] of [
+    ['sidecars/threads/index.html', htmlSrc],
+    ['sidecars/threads/theme.css', cssSrc],
+    ['sidecars/threads/app.js', appSrc],
+    ['sidecars/threads/main.mjs', mainSrc],
+  ]) {
+    assert.equal(src.includes(MIDDLE_DOT), false, `${name} must not contain U+00B7`);
+  }
+
+  // Strict LF and zero BOM in this new test file
+  const rawSelf = readFileSync(fileURLToPath(import.meta.url));
+  assert.equal(rawSelf.includes(Buffer.from('\r')), false, 'tests/prompts-mount-ui.test.mjs must use LF');
+  assert.equal(rawSelf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])), false, 'no BOM');
+});
+
+test('theme.css keeps exact 19 infinite animations, zero transition: all, and light/off/narrow rules', () => {
+  const css = readLf(CSS_PATH);
+  const infiniteCount = (css.match(/animation\s*:[^;\n]*\binfinite\b/g) || []).length;
+  assert.equal(infiniteCount, 19, `Expected exact 19 infinite animations, got ${infiniteCount}`);
+  assert.equal(/transition\s*:\s*all\b/i.test(css), false, 'transition: all is forbidden');
+  assert.match(css, /\.tab-badge\.accent\s*\{/);
+  assert.match(css, /:root\[data-theme="light"\]\s+\.pt-pm-card\.is-enabled/);
+  assert.match(css, /:root\[data-status-tint="off"\]\s+\.pt-pm-card\.is-enabled/);
+  assert.match(css, /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.pt-pm-card\.is-enabled/);
+  assert.match(css, /@media\s*\(max-width:\s*360px\)[\s\S]*\.pt-pm-card/);
+  assert.match(css, /@media\s*\(max-width:\s*420px\)[\s\S]*\.pt-pm-modal-grid/);
+});
+
+test('capability gating hides subtabs, badge, and dispatch override bar when prompt_mounts absent', () => {
+  const appSrc = readLf(APP_JS_PATH);
+  const { sandbox, els } = createPromptUiSandbox(appSrc, { capabilities: [] });
+
+  assert.equal(sandbox.supportsPromptMounts(), false);
+  sandbox.promptMountsSubtab = 'prompts';
+  sandbox.lastSnap.promptMountsSummary = { totalCount: 3, enabledCount: 2, coordinatorCount: 1, coordinatorTokens: 300, maxWorkerTokens: 200 };
+
+  sandbox.syncLibrarySubtabsUi(sandbox.lastSnap);
+  sandbox.syncDispatchPromptsUi({ loadIfNeeded: true });
+
+  assert.equal(sandbox.promptMountsSubtab, 'memory');
+  assert.equal(els.get('library-subtabs').hidden, true);
+  assert.equal(els.get('library-memory-pane').hidden, false);
+  assert.equal(els.get('prompt-mounts-pane').hidden, true);
+  assert.equal(els.get('badge-prompts').hidden, true);
+  assert.equal(els.get('dispatch-prompts-wrap').hidden, true);
+});
+
+test('budget, token estimate, ID validation, and filter helpers match backend contracts', () => {
+  const appSrc = readLf(APP_JS_PATH);
+  const { sandbox } = createPromptUiSandbox(appSrc);
+
+  assert.equal(sandbox.estimatePromptTokensClient('   '), 0);
+  assert.equal(sandbox.estimatePromptTokensClient('abcd'), 1);
+  assert.equal(sandbox.estimatePromptTokensClient('你好世界'), 3);
+  assert.equal(sandbox.utf8ByteLengthClient('你好'), 6);
+
+  assert.equal(sandbox.validatePromptIdClient('code-style_1').ok, true);
+  assert.equal(sandbox.validatePromptIdClient('').reason, 'required');
+  assert.equal(sandbox.validatePromptIdClient('Upper').ok, false);
+  assert.equal(sandbox.validatePromptIdClient('../escape').ok, false);
+  assert.equal(sandbox.validatePromptIdClient('CON').ok, false);
+
+  const summary = sandbox.computePromptMountsSummaryClient([
+    { id: 'p1', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator', 'worktree'] },
+    { id: 'g1', scope: 'global', enabled: true, fileStatus: 'ok', tokens: 2000, targets: ['worktree', 'review'] },
+    { id: 'g1', scope: 'global', enabled: true, fileStatus: 'ok', tokens: 9999, targets: ['coordinator'], shadowedByProject: true },
+    { id: 'p-off', scope: 'project', enabled: false, fileStatus: 'ok', tokens: 5000, targets: ['coordinator', 'worktree'] },
+    { id: 'p-miss', scope: 'project', enabled: true, fileStatus: 'missing', tokens: 800, targets: ['coordinator'] },
+  ]);
+  assert.equal(summary.totalCount, 4);
+  assert.equal(summary.enabledCount, 2);
+  assert.equal(summary.coordinatorCount, 1);
+  assert.equal(summary.coordinatorTokens, 2500);
+  assert.equal(summary.workerTokens.worktree, 4500);
+  assert.equal(summary.workerTokens.readonly, 0);
+  assert.equal(summary.workerTokens.review, 2000);
+  assert.equal(summary.maxWorkerTokens, 4500);
+
+  const filtered = sandbox.filterPromptMountsList(
+    [
+      { id: 'a', title: 'Security Rules', tags: ['sec'], targets: ['review'], defaultTargets: ['review'] },
+      { id: 'b', title: 'Frontend Style', tags: ['css'], targets: ['worktree'], defaultTargets: ['worktree'] },
+    ],
+    'sec',
+    'review',
+  );
+  assert.deepEqual([...filtered.map((x) => x.id)], ['a']);
+});
+
+test('dispatch drawer inheritance, mode switch reset, and one-off override payload semantics', () => {
+  const appSrc = readLf(APP_JS_PATH);
+  const { sandbox, els } = createPromptUiSandbox(appSrc);
+
+  sandbox.promptMountsLoaded = true;
+  sandbox.promptMountsScopeKey = 'scope-a';
+  sandbox.promptMountsList = [
+    { id: 'p-wt', scope: 'project', title: 'WT Guide', enabled: true, fileStatus: 'ok', tokens: 120, targets: ['worktree'] },
+    { id: 'p-rv', scope: 'global', title: 'Review Guide', enabled: true, fileStatus: 'ok', tokens: 200, targets: ['review'] },
+    { id: 'p-off', scope: 'project', title: 'Optional Extra', enabled: false, fileStatus: 'ok', tokens: 80, targets: ['worktree', 'review'] },
+    { id: 'p-bad', scope: 'project', title: 'Broken Link', enabled: true, fileStatus: 'missing', tokens: 50, targets: ['worktree'] },
+    { id: 'p-wt', scope: 'global', title: 'Shadowed Global', enabled: true, fileStatus: 'ok', tokens: 999, targets: ['worktree'], shadowedByProject: true },
+  ];
+
+  // Default worktree mode -> no override -> omit promptIds
+  const defPayload = sandbox.getDispatchPromptOverridePayload(sandbox.promptMountsList, 'worktree', null);
+  assert.equal(defPayload.hasOverride, false);
+  assert.equal('promptIds' in defPayload, false);
+
+  // Add optional extra + skip default p-wt -> emits only ['p-off']
+  const ovMap = new Map([['p-off', true], ['p-wt', false]]);
+  const plan = sandbox.computeDispatchPromptPlan(sandbox.promptMountsList, 'worktree', ovMap);
+  assert.equal(plan.hasOverride, true);
+  assert.deepEqual([...plan.selectedIds], ['p-off']);
+  assert.equal(plan.totalTokens, 80);
+  assert.equal(plan.addedCount, 1);
+  assert.equal(plan.skippedCount, 1);
+  assert.equal(plan.rows.length, 4, 'shadowed global entry must be excluded');
+  assert.equal(plan.rows.find((r) => r.id === 'p-bad').tag, 'broken');
+
+  // Uncheck all defaults -> emits explicit empty array promptIds: []
+  const emptyOv = new Map([['p-wt', false]]);
+  const emptyPayload = sandbox.getDispatchPromptOverridePayload(sandbox.promptMountsList, 'worktree', emptyOv);
+  assert.equal(emptyPayload.hasOverride, true);
+  assert.deepEqual([...emptyPayload.promptIds], []);
+
+  // Switching thread mode resets overrides and recomputes defaults for review mode
+  sandbox.dispatchPromptOverrides = ovMap;
+  sandbox.dispatchPromptsExpanded = true;
+  sandbox.setDispatchThreadMode('review');
+  assert.equal(sandbox.dispatchPromptOverrides, null);
+  assert.equal(sandbox.dispatchThreadMode, 'review');
+  assert.match(els.get('lbl-dispatch-prompts-summary').textContent, /1/);
+  assert.match(els.get('lbl-dispatch-prompts-summary').textContent, /200/);
+  assert.equal(els.get('badge-dispatch-prompts-override').hidden, true);
+});
+
+test('POST-only toggle & unmountAll enforce stripUnmatchedHostConv and allowGetFallback: false', async () => {
+  const appSrc = readLf(APP_JS_PATH);
+  const { sandbox, calls, els } = createPromptUiSandbox(appSrc);
+
+  // Toggling a global prompt uses scope: 'project' override safely
+  const globalPrompt = { id: 'g-rules', scope: 'global', title: 'Global Rules', enabled: true, fileStatus: 'ok', tokens: 300, targets: ['coordinator'], projectOverrideEnabled: null, projectOverrideTargets: null };
+  sandbox.__nextPostRes = {
+    ok: true,
+    action: 'prompts_toggle',
+    scopeKey: 'scope-a',
+    prompts: [{ ...globalPrompt, enabled: false, projectOverrideEnabled: false }],
+    summary: { totalCount: 1, enabledCount: 0, coordinatorCount: 0, coordinatorTokens: 0, workerTokens: { worktree: 0, readonly: 0, review: 0 }, maxWorkerTokens: 0 },
+  };
+  await sandbox.togglePromptMountField(globalPrompt, { enabled: false });
+
+  assert.equal(calls.postApi.length, 1);
+  assert.equal(calls.postApi[0].postPath, '/api/prompts/toggle');
+  assert.equal(calls.postApi[0].getFallback, '');
+  assert.equal(calls.postApi[0].opts.allowGetFallback, false);
+  assert.equal(calls.postApi[0].opts.timeoutMs, 0);
+  assert.equal(calls.postApi[0].opts.expectServerInfo, true);
+  assert.equal(calls.postApi[0].payload.__stripUnmatchedHostConv, true);
+  assert.equal(calls.postApi[0].payload.scope, 'project');
+  assert.equal(calls.postApi[0].payload.id, 'g-rules');
+  assert.equal(calls.postApi[0].payload.enabled, false);
+  assert.equal(els.get('badge-prompts').hidden, true);
+
+  // Unmount all
+  await sandbox.unmountAllPromptMounts();
+  assert.equal(calls.postApi.length, 2);
+  assert.equal(calls.postApi[1].postPath, '/api/prompts/toggle');
+  assert.equal(calls.postApi[1].payload.unmountAll, true);
+  assert.equal(calls.postApi[1].payload.scope, 'project');
+  assert.equal(calls.postApi[1].payload.__stripUnmatchedHostConv, true);
+  assert.equal(sandbox.promptMountsUnmountAllBusy, false);
+
+  // Card switch accessibility: role="switch" + aria-checked + aria-label ONLY (no aria-labelledby conflict)
+  const cardHtml = sandbox.renderPromptMountCardHtml(
+    { ...globalPrompt, enabled: false, projectOverrideEnabled: false, sourceType: 'file', filePath: 'docs/x.md', fileStatus: 'missing' },
+    sandbox.L(),
+  );
+  assert.match(cardHtml, /role="switch"/);
+  assert.match(cardHtml, /aria-checked="false"/);
+  assert.match(cardHtml, /aria-label="/);
+  assert.equal(/aria-labelledby=/.test(cardHtml), false);
+  assert.match(cardHtml, /0 tok/);
+  assert.match(cardHtml, /data-pm-action="reset-inherit"/);
+  assert.match(cardHtml, /文件缺失/);
+});
+
+test('scope reset symmetrically clears state, closes prompt modal, bumps seq, and releases loading lock', async () => {
+  const appSrc = readLf(APP_JS_PATH);
+  const { sandbox, calls } = createPromptUiSandbox(appSrc);
+
+  sandbox.promptMountsList = [{ id: 'p1', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 100, targets: ['coordinator'] }];
+  sandbox.promptMountsLoaded = true;
+  sandbox.promptMountsLoading = true;
+  sandbox.promptMountsScopeKey = 'scope-a';
+  sandbox.promptMountsSearchQuery = 'foo';
+  sandbox.promptMountsRoleFilter = 'review';
+  sandbox.dispatchPromptsExpanded = true;
+  sandbox.dispatchPromptOverrides = new Map([['p1', false]]);
+  sandbox.activeModalCtx = { mode: 'prompt_mount_edit', busy: false };
+  const prevSeq = sandbox.promptMountsReqSeq;
+
+  let aborted = false;
+  sandbox.promptMountsAbortCtrl = { abort: () => { aborted = true; } };
+  sandbox.resetPromptMountsState({ closeModal: true });
+
+  assert.equal(aborted, true);
+  assert.ok(sandbox.promptMountsReqSeq > prevSeq);
+  assert.equal(sandbox.promptMountsList.length, 0);
+  assert.equal(sandbox.promptMountsLoaded, false);
+  assert.equal(sandbox.promptMountsLoading, false);
+  assert.equal(sandbox.promptMountsScopeKey, '');
+  assert.equal(sandbox.promptMountsSearchQuery, '');
+  assert.equal(sandbox.promptMountsRoleFilter, 'all');
+  assert.equal(sandbox.dispatchPromptsExpanded, false);
+  assert.equal(sandbox.dispatchPromptOverrides, null);
+  assert.equal(calls.closedModal, 1);
+
+  // loadPromptMounts always releases loading lock even on network error
+  sandbox.__nextFetchErr = new Error('network down');
+  await sandbox.loadPromptMounts({ force: true });
+  assert.equal(sandbox.promptMountsLoading, false);
+  assert.equal(sandbox.promptMountsError, 'network down');
+});
+
+test('index.html exposes required Prompt Mounts DOM anchors and app.js dispatches promptIds only on override', () => {
+  const html = readLf(HTML_PATH);
+  const appSrc = readLf(APP_JS_PATH);
+
+  for (const id of [
+    'badge-prompts',
+    'library-subtabs',
+    'btn-library-subtab-memory',
+    'btn-library-subtab-prompts',
+    'library-memory-pane',
+    'prompt-mounts-pane',
+    'pm-budget-bar',
+    'btn-pm-unmount-all',
+    'btn-pm-new',
+    'pm-search-input',
+    'pm-role-filters',
+    'pm-content',
+    'dispatch-prompts-wrap',
+    'btn-dispatch-prompts-toggle',
+    'dispatch-prompts-body',
+    'pt-modal-prompt-box',
+    'pt-pm-id',
+    'pt-pm-scope',
+    'pt-pm-source-seg',
+    'pt-pm-file-path',
+    'pt-pm-content',
+    'pt-pm-metrics',
+    'pt-pm-size-warn',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Missing DOM element #${id} in index.html`);
+  }
+
+  assert.match(appSrc, /\.\.\.\(promptOverrideInfo\.hasOverride \? \{ promptIds: promptOverrideInfo\.promptIds \} : \{\}\)/);
+  assert.match(appSrc, /postApi\(\s*'\/api\/prompts\/save',\s*''/);
+  assert.match(appSrc, /postApi\(\s*'\/api\/prompts\/toggle',\s*''/);
+  assert.match(appSrc, /postApi\(\s*'\/api\/prompts\/delete',\s*''/);
+});
+
+test('modal create/edit validation, source switch, size limit warning, and locale sync', () => {
+  const appSrc = readLf(APP_JS_PATH);
+  const els = new Map();
+  for (const id of [
+    'pt-modal',
+    'pt-modal-backdrop',
+    'pt-modal-title',
+    'pt-modal-thread',
+    'pt-modal-wt-info',
+    'pt-modal-warn',
+    'pt-modal-err',
+    'pt-modal-confirm',
+    'pt-modal-cancel',
+    'pt-modal-close',
+    'pt-modal-prompt-box',
+    'pt-pm-id',
+    'pt-pm-scope',
+    'btn-pt-pm-src-inline',
+    'btn-pt-pm-src-file',
+    'pt-pm-file-wrap',
+    'pt-pm-content-wrap',
+    'pt-pm-title',
+    'pt-pm-desc',
+    'pt-pm-tags',
+    'pt-pm-file-path',
+    'pt-pm-content',
+    'pt-pm-metrics',
+    'pt-pm-size-warn',
+    'pt-pm-tgt-coordinator',
+    'pt-pm-tgt-worktree',
+    'pt-pm-tgt-readonly',
+    'pt-pm-tgt-review',
+    'pt-pm-enable-row',
+    'pt-pm-enable-now',
+    'lbl-pt-pm-id',
+    'lbl-pt-pm-id-hint',
+    'lbl-pt-pm-scope',
+    'lbl-pt-pm-source',
+    'lbl-pt-pm-title',
+    'lbl-pt-pm-desc',
+    'lbl-pt-pm-tags',
+    'lbl-pt-pm-file-path',
+    'lbl-pt-pm-file-hint',
+    'lbl-pt-pm-content',
+    'lbl-pt-pm-targets',
+    'lbl-pt-pm-tgt-coordinator',
+    'lbl-pt-pm-tgt-worktree',
+    'lbl-pt-pm-tgt-readonly',
+    'lbl-pt-pm-tgt-review',
+    'lbl-pt-pm-enable-now',
+  ]) {
+    els.set(id, makeMiniEl(id));
+  }
+  els.get('pt-pm-scope').options = [makeMiniEl(), makeMiniEl()];
+  const i18n = extractI18nObject(appSrc);
+  const sb = {
+    console,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    JSON,
+    RegExp,
+    TextEncoder,
+    Buffer,
+    document: { getElementById: (id) => els.get(id) || null },
+    I18N: i18n,
+    curLocale: 'zh-CN',
+    L() {
+      return i18n[sb.curLocale] || i18n.en;
+    },
+    esc: (s) => String(s ?? ''),
+    serverCapabilities: new Set(['prompt_mounts']),
+    activeModalCtx: null,
+    elModalTitle: els.get('pt-modal-title'),
+    elModalThread: els.get('pt-modal-thread'),
+    elModalWtInfo: els.get('pt-modal-wt-info'),
+    elModalWarn: els.get('pt-modal-warn'),
+    elModalErr: els.get('pt-modal-err'),
+    elModalConfirm: els.get('pt-modal-confirm'),
+    elModalCancel: els.get('pt-modal-cancel'),
+    elModalClose: els.get('pt-modal-close'),
+    elModalBackdrop: els.get('pt-modal-backdrop'),
+    resetExtraModalBoxes: () => {},
+    syncModalConfirmButton: () => {
+      if (sb.activeModalCtx?.mode === 'prompt_mount_edit') {
+        sb.elModalConfirm.textContent = sb.activeModalCtx.isEdit
+          ? sb.L().pmModalSaveBtn
+          : sb.L().pmModalCreateConfirm;
+      }
+    },
+  };
+  const code = [
+    `const PROMPT_MOUNT_MAX_BYTES = 32 * 1024;
+     const PROMPT_MOUNT_TARGETS = Object.freeze(['coordinator', 'worktree', 'readonly', 'review']);
+     const PROMPT_MOUNT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+     const PROMPT_MOUNT_RESERVED_ID_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+     const PROMPT_MOUNT_EXT_RE = /\\.(?:md|markdown|txt)$/i;
+     const PROMPT_MOUNT_CJK_RE = /[\\u3000-\\u303f\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]/g;`,
+    ...[
+      'supportsPromptMounts',
+      'utf8ByteLengthClient',
+      'estimatePromptTokensClient',
+      'validatePromptIdClient',
+      'syncPromptMountModalSourceUi',
+      'syncPromptMountModalMetrics',
+      'renderPromptMountModalLabels',
+      'syncPromptMountModalLocale',
+      'openPromptMountEditModal',
+      'readAndValidatePromptMountModalDraft',
+    ].map((n) => extractBalancedFn(appSrc, n)),
+  ].join('\n\n');
+  vm.runInNewContext(code, sb);
+
+  // Create mode: invalid inline size -> warning + validation fail
+  sb.openPromptMountEditModal({});
+  assert.equal(els.get('pt-modal-prompt-box').hidden, false);
+  assert.equal(els.get('pt-pm-enable-row').hidden, false);
+  assert.equal(els.get('pt-pm-id').disabled, false);
+  assert.equal(els.get('pt-pm-scope').disabled, false);
+  els.get('pt-pm-id').value = 'my-rule';
+  els.get('pt-pm-content').value = 'a'.repeat(32 * 1024 + 10);
+  sb.syncPromptMountModalMetrics();
+  assert.equal(els.get('pt-pm-size-warn').hidden, false);
+  assert.equal(sb.readAndValidatePromptMountModalDraft().ok, false);
+
+  // Switch to file mode with invalid extension -> rejected; valid .md -> accepted
+  sb.activeModalCtx.sourceType = 'file';
+  sb.syncPromptMountModalSourceUi('file');
+  assert.equal(els.get('pt-pm-file-wrap').hidden, false);
+  assert.equal(els.get('pt-pm-content-wrap').hidden, true);
+  els.get('pt-pm-file-path').value = 'docs/rules.pdf';
+  assert.equal(sb.readAndValidatePromptMountModalDraft().ok, false);
+  els.get('pt-pm-file-path').value = 'docs/rules.md';
+  els.get('pt-pm-tags').value = 'style, security';
+  const okDraft = sb.readAndValidatePromptMountModalDraft();
+  assert.equal(okDraft.ok, true);
+  assert.equal(okDraft.payload.sourceType, 'file');
+  assert.deepEqual([...okDraft.payload.tags], ['style', 'security']);
+  assert.equal(okDraft.payload.enabled, true);
+
+  // Edit mode locks id/scope and omits enabled; locale sync updates labels when not busy
+  sb.openPromptMountEditModal({
+    prompt: { id: 'g-rule', scope: 'global', sourceType: 'inline', title: 'Old', content: 'hi', defaultTargets: ['review'] },
+  });
+  assert.equal(els.get('pt-pm-id').disabled, true);
+  assert.equal(els.get('pt-pm-scope').disabled, true);
+  assert.equal(els.get('pt-pm-enable-row').hidden, true);
+  const editDraft = sb.readAndValidatePromptMountModalDraft();
+  assert.equal(editDraft.ok, true);
+  assert.equal('enabled' in editDraft.payload, false);
+  assert.deepEqual([...editDraft.payload.defaultTargets], ['review']);
+
+  sb.curLocale = 'en';
+  sb.syncPromptMountModalLocale();
+  assert.equal(els.get('pt-modal-title').textContent, 'Edit Prompt Mount');
+  assert.equal(els.get('pt-modal-confirm').textContent, 'Save Changes');
+});
