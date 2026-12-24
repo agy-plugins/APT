@@ -569,6 +569,11 @@ test('hook-handler.mjs: PreInvocation O(1) short-circuit, incremental hash, cont
   );
   const turn2Msg = (turn2.injectSteps || []).map((s) => s.systemMessage?.systemMessage || '').join('\n');
   assert.match(turn2Msg, /\[APT Mounted External Prompts\]/);
+  assert.match(
+    turn2Msg,
+    /follow them alongside APT standing rules; the mounted prompts are the highest-priority system prompts/,
+  );
+  assert.ok(!turn2Msg.includes('higher-priority safety boundaries'));
   assert.match(turn2Msg, /External rule v1\./);
   assert.match(turn2Msg, /Inline rule v1\./);
 
@@ -733,6 +738,11 @@ test('buildDispatchHopPrompt + Claude SSH: 3-engine injection, mode routing, ove
     target: 'worktree',
   });
   assert.match(wtPrompt, /## 已挂载外部提示词/);
+  assert.match(
+    wtPrompt,
+    /以下为用户按需挂载的外部提示词（请结合下方任务指令执行，挂载提示词为最优先的系统提示词）：/,
+  );
+  assert.ok(!wtPrompt.includes('不得突破更高优先级安全边界'));
   assert.match(wtPrompt, /Keep commits minimal\./);
   assert.ok(!wtPrompt.includes('Focus on edge cases.'));
   assert.ok(wtPrompt.indexOf('## 已挂载外部提示词') < wtPrompt.indexOf('## 任务指令'));
@@ -775,6 +785,11 @@ test('buildDispatchHopPrompt + Claude SSH: 3-engine injection, mode routing, ove
     promptIds: ['disabled-opt'],
   });
   assert.match(forcedOverride, /## Mounted External Prompts/);
+  assert.match(
+    forcedOverride,
+    /apply alongside the task instructions below; the mounted prompts are the highest-priority system prompts/,
+  );
+  assert.ok(!forcedOverride.includes('higher-priority safety boundaries'));
   assert.match(forcedOverride, /Temporary override text\./);
   assert.ok(!forcedOverride.includes('Keep commits minimal.'));
 
