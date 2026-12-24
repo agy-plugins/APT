@@ -395,11 +395,11 @@ test('Issue #75, #80 & #84 static contracts: API rev 38, 48 capabilities, claude
   const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
   const selfJs = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*49\s*;/);
+  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*50\s*;/);
   const capsMatch = mainJs.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 60, `Expected 55 capabilities, got ${caps.length}`);
+  assert.equal(caps.length, 61, `Expected 55 capabilities, got ${caps.length}`);
   assert.ok(caps.includes("'claude_ssh_remote_mirror'"), 'SERVER_CAPABILITIES must include claude_ssh_remote_mirror');
   assert.ok(caps.includes("'claude_ssh_mirror_filters'"), 'SERVER_CAPABILITIES must include claude_ssh_mirror_filters');
   assert.ok(
@@ -411,7 +411,7 @@ test('Issue #75, #80 & #84 static contracts: API rev 38, 48 capabilities, claude
     'SERVER_CAPABILITIES must include claude_ssh_remote_mirror_write',
   );
   assert.doesNotMatch(mainJs, /\bexecFileSync\b/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*49\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*50\s*;/);
   assert.match(appJs, /function\s+supportsClaudeSshRemoteMirror\s*\(/);
   assert.match(appJs, /function\s+supportsClaudeSshMirrorFilters\s*\(/);
   assert.match(appJs, /function\s+supportsClaudeSshMirrorContentScanToggle\s*\(/);
@@ -1455,7 +1455,7 @@ process.exit(0);
   // 1. HTML boot meta & rev 38 headers
   const rootRes = await sidecar.request('/');
   assert.equal(rootRes.status, 200);
-  assert.equal(rootRes.headers.get('x-pt-api-revision'), '49');
+  assert.equal(rootRes.headers.get('x-pt-api-revision'), '50');
   assert.equal(readSshInvocationCount(), 0);
 
   // 2. Save remote_mirror configuration with 0 SSH spawns
@@ -1484,7 +1484,7 @@ process.exit(0);
     },
   });
   assert.equal(saveRes.json.ok, true);
-  assert.equal(saveRes.json.serverInfo.apiRevision, 49);
+  assert.equal(saveRes.json.serverInfo.apiRevision, 50);
   assert.equal(saveRes.json.serverInfo.capabilities.includes('claude_ssh_remote_mirror'), true);
   assert.equal(saveRes.json.serverInfo.capabilities.includes('claude_ssh_mirror_filters'), true);
   assert.equal(saveRes.json.serverInfo.capabilities.includes('claude_ssh_mirror_content_scan_toggle'), true);
@@ -3949,7 +3949,7 @@ test('Issue #80 Phase 2 Frontend UI VM & Sidecar E2E: Layer A/B filter forms, pr
   });
 
   const bootRes = await sidecar.request('/');
-  assert.equal(bootRes.headers.get('x-pt-api-revision'), '49');
+  assert.equal(bootRes.headers.get('x-pt-api-revision'), '50');
   const saveOk = await sidecar.request('/api/settings_save', {
     method: 'POST',
     body: {
@@ -3965,7 +3965,7 @@ test('Issue #80 Phase 2 Frontend UI VM & Sidecar E2E: Layer A/B filter forms, pr
     },
   });
   assert.equal(saveOk.json.ok, true);
-  assert.equal(saveOk.json.serverInfo.apiRevision, 49);
+  assert.equal(saveOk.json.serverInfo.apiRevision, 50);
   assert.equal(saveOk.json.serverInfo.capabilities.includes('claude_ssh_mirror_filters'), true);
   assert.equal(saveOk.json.serverInfo.capabilities.includes('claude_ssh_mirror_content_scan_toggle'), true);
 

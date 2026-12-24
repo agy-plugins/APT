@@ -1013,12 +1013,12 @@ test('Issue #78 static hygiene contracts: API rev 38, 48 capabilities, ui_langua
   const storeSrc = readLf(STORE_MJS_PATH);
 
   // 1. Backend / frontend API alignment
-  assert.match(mainSrc, /const SERVER_API_REVISION = 49;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 49;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 50;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 50;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES block must exist');
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 60, `Expected 55 capabilities, got ${capItems.length}`);
+  assert.equal(capItems.length, 61, `Expected 55 capabilities, got ${capItems.length}`);
   assert.ok(capItems.includes("'ui_language_setting'"));
 
   // 2. HTML placement: #settings-ui-language-card before #settings-appearance-card
@@ -1248,12 +1248,12 @@ test('Sidecar HTTP E2E: / pt-client-boot hydration, <html lang> dynamic injectio
   // 1. Initial GET / reflects uiLanguage: zh-CN overriding detectedLocale: zh-TW
   const page1 = await sidecar.request('/');
   assert.equal(page1.status, 200);
-  assert.equal(page1.headers.get('x-pt-api-revision'), '49');
+  assert.equal(page1.headers.get('x-pt-api-revision'), '50');
   assert.match(page1.text, /<html\b[^>]*\blang="zh-CN"/);
   const meta1 = page1.text.match(/<meta\s+name="pt-client-boot"\s+content="([^"]+)">/i);
   assert.ok(meta1);
   const boot1 = JSON.parse(decodeHtmlAttr(meta1[1]));
-  assert.equal(boot1.apiRevision, 49);
+  assert.equal(boot1.apiRevision, 50);
   assert.equal(boot1.locale, 'zh-CN');
   assert.equal(boot1.uiLanguage, 'zh-CN');
   assert.equal(boot1.detectedLocale, 'zh-TW');
@@ -1265,8 +1265,8 @@ test('Sidecar HTTP E2E: / pt-client-boot hydration, <html lang> dynamic injectio
   assert.equal(s1.json.uiLanguage, 'zh-CN');
   assert.equal(s1.json.locale, 'zh-CN');
   assert.equal(s1.json.detectedLocale, 'zh-TW');
-  assert.equal(s1.json.serverInfo.apiRevision, 49);
-  assert.equal(s1.json.serverInfo.capabilities.length, 60);
+  assert.equal(s1.json.serverInfo.apiRevision, 50);
+  assert.equal(s1.json.serverInfo.capabilities.length, 61);
 
   // 3. POST /api/settings_save rejects unknown/non-string uiLanguage with HTTP 400
   const badRes = await sidecar.request('/api/settings_save', {

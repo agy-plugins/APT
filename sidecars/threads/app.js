@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 49;
+  const EXPECTED_SERVER_API_REVISION = 50;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -1052,6 +1052,21 @@
       pmFieldContent: 'Markdown content',
       pmFieldContentPh: 'Write concise prompt instructions…',
       pmFieldTargets: 'Default active roles',
+      pmFieldModels: 'Match models (leave blank for all models)',
+      pmFieldModelsPh: 'e.g. gemini*neon*, gemini-4-neon*',
+      pmFieldModelsHint:
+        'Comma or newline separated wildcards (* and ?, case-insensitive, max 32 patterns). Blank matches all models.',
+      pmModelsBadge: (list) => `Models: ${Array.isArray(list) ? list.join(', ') : String(list ?? '')}`,
+      pmModelsAllOverrideBadge: 'Models: All (override)',
+      pmEditModelsBtn: 'Models',
+      pmSaveModelsBtn: 'Save',
+      pmCancelModelsBtn: 'Cancel',
+      pmResetModelsBtn: 'Inherit global',
+      pmModelsUpdatedToast: (title) => `Updated model filter for "${title}"`,
+      pmModelsResetToast: 'Reverted model filter to global default',
+      pmErrModelsTooMany: (max) => `At most ${max} model patterns are allowed.`,
+      pmErrModelsTooLong: (max) => `Each model pattern must be at most ${max} characters.`,
+      pmErrModelsControl: 'Model patterns must not contain control characters.',
       pmFieldEnableNow: 'Mount immediately after saving',
       pmFieldEnableGlobalDefault: 'Enable globally by default (all projects)',
       pmMetrics: (bytes, maxBytes, tok) =>
@@ -3992,6 +4007,21 @@
       pmFieldContent: 'Markdown 正文',
       pmFieldContentPh: '输入需要按需挂载的提示词正文…',
       pmFieldTargets: '默认生效角色',
+      pmFieldModels: '匹配模型（留空表示全部模型）',
+      pmFieldModelsPh: '例如: gemini*neon*, gemini-4-neon*',
+      pmFieldModelsHint:
+        '支持逗号或换行分隔通配模式（* 与 ?，大小写不敏感，最多 32 条）。留空表示匹配全部模型。',
+      pmModelsBadge: (list) => `模型: ${Array.isArray(list) ? list.join(', ') : String(list ?? '')}`,
+      pmModelsAllOverrideBadge: '模型: 全部（覆写）',
+      pmEditModelsBtn: '模型',
+      pmSaveModelsBtn: '保存',
+      pmCancelModelsBtn: '取消',
+      pmResetModelsBtn: '恢复继承',
+      pmModelsUpdatedToast: (title) => `已更新「${title}」模型匹配规则`,
+      pmModelsResetToast: '已清除项目模型覆写，恢复继承全局',
+      pmErrModelsTooMany: (max) => `最多允许配置 ${max} 条模型匹配模式。`,
+      pmErrModelsTooLong: (max) => `单条模型匹配模式长度不能超过 ${max} 字符。`,
+      pmErrModelsControl: '模型匹配模式不能包含控制字符。',
       pmFieldEnableNow: '保存后立即启用',
       pmFieldEnableGlobalDefault: '全局默认挂载（对未覆写项目生效）',
       pmMetrics: (bytes, maxBytes, tok) =>
@@ -6877,6 +6907,21 @@
       pmFieldContent: 'Markdown 內文',
       pmFieldContentPh: '輸入需要按需掛載的提示詞內文…',
       pmFieldTargets: '預設生效角色',
+      pmFieldModels: '匹配模型（留空表示全部模型）',
+      pmFieldModelsPh: '例如: gemini*neon*, gemini-4-neon*',
+      pmFieldModelsHint:
+        '支援逗號或換行分隔萬用模式（* 與 ?，大小寫不敏感，最多 32 條）。留空表示匹配全部模型。',
+      pmModelsBadge: (list) => `模型: ${Array.isArray(list) ? list.join(', ') : String(list ?? '')}`,
+      pmModelsAllOverrideBadge: '模型: 全部（覆寫）',
+      pmEditModelsBtn: '模型',
+      pmSaveModelsBtn: '儲存',
+      pmCancelModelsBtn: '取消',
+      pmResetModelsBtn: '恢復繼承',
+      pmModelsUpdatedToast: (title) => `已更新「${title}」模型匹配規則`,
+      pmModelsResetToast: '已清除專案模型覆寫，恢復繼承全域',
+      pmErrModelsTooMany: (max) => `最多允許設定 ${max} 條模型匹配模式。`,
+      pmErrModelsTooLong: (max) => `單條模型匹配模式長度不能超過 ${max} 字元。`,
+      pmErrModelsControl: '模型匹配模式不能包含控制字元。',
       pmFieldEnableNow: '儲存後立即啟用',
       pmFieldEnableGlobalDefault: '全域預設掛載（對未覆寫專案生效）',
       pmMetrics: (bytes, maxBytes, tok) =>
@@ -14469,7 +14514,7 @@
       pmEnableNow.checked = true;
       pmEnableNow.disabled = false;
     }
-    for (const fieldId of ['pt-pm-title', 'pt-pm-desc', 'pt-pm-tags', 'pt-pm-file-path', 'pt-pm-content']) {
+    for (const fieldId of ['pt-pm-title', 'pt-pm-desc', 'pt-pm-tags', 'pt-pm-file-path', 'pt-pm-content', 'pt-pm-models']) {
       const fEl = getModalNode(undefined, fieldId);
       if (fEl) {
         fEl.value = '';
@@ -31640,6 +31685,13 @@
 
   function supportsPromptMounts() {
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('prompt_mounts');
+  }
+
+  function supportsPromptMountsModelFilter() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('prompt_mounts_model_filter')
+    );
   }
 
   function supportsWatchdogPatrol() {
@@ -70014,6 +70066,9 @@
   // ==================== Prompt Mounts Phase 1 UI (tsk-100) ====================
   const PROMPT_MOUNT_MAX_BYTES = 32 * 1024;
   const PROMPT_MOUNT_WARN_TOKENS = 4000;
+  const PROMPT_MOUNT_MAX_MODELS = 32;
+  const PROMPT_MOUNT_MAX_MODEL_LEN = 120;
+  const PROMPT_MOUNT_CTRL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
   const PROMPT_MOUNT_TARGETS = Object.freeze(['coordinator', 'worktree', 'readonly', 'review']);
   const PROMPT_MOUNT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
   const PROMPT_MOUNT_RESERVED_ID_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -70034,6 +70089,9 @@
   let promptMountsSearchQuery = '';
   let promptMountsRoleFilter = 'all';
   let promptMountsRenderKey = '';
+  let promptMountsEditingModelsKey = '';
+  let promptMountsEditingModelsDraft = '';
+  let promptMountsEditingModelsErr = '';
   let dispatchPromptsExpanded = false;
   let dispatchPromptOverrides = null;
   let promptMountsEventsBound = false;
@@ -70067,6 +70125,44 @@
     const cjkCount = cjkMatches ? cjkMatches.length : 0;
     const otherLen = Math.max(0, s.length - cjkCount);
     return Math.max(1, Math.ceil(cjkCount * 0.7 + otherLen / 4));
+  }
+
+  function parsePromptModelsInput(rawText, t = L()) {
+    const src = String(rawText ?? '');
+    if (PROMPT_MOUNT_CTRL_RE.test(src)) {
+      return { ok: false, models: [], error: t.pmErrModelsControl };
+    }
+    const parts = src.split(/[,，;；\r\n]+/);
+    const out = [];
+    const seen = new Set();
+    for (const part of parts) {
+      const clean = part.trim();
+      if (!clean) continue;
+      if (clean.length > PROMPT_MOUNT_MAX_MODEL_LEN) {
+        return {
+          ok: false,
+          models: [],
+          error: t.pmErrModelsTooLong(PROMPT_MOUNT_MAX_MODEL_LEN),
+        };
+      }
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(clean);
+        if (out.length > PROMPT_MOUNT_MAX_MODELS) {
+          return {
+            ok: false,
+            models: [],
+            error: t.pmErrModelsTooMany(PROMPT_MOUNT_MAX_MODELS),
+          };
+        }
+      }
+    }
+    return { ok: true, models: out, error: '' };
+  }
+
+  function formatPromptModelsInput(models) {
+    return Array.isArray(models) && models.length > 0 ? models.join(', ') : '';
   }
 
   function validatePromptIdClient(rawId) {
@@ -70174,6 +70270,7 @@
         item.description || '',
         item.filePath || '',
         ...(Array.isArray(item.tags) ? item.tags : []),
+        ...(Array.isArray(item.models) ? item.models : []),
       ]
         .join(' ')
         .toLowerCase();
@@ -70191,6 +70288,9 @@
     }
     if (Object.prototype.hasOwnProperty.call(patch, 'targets')) {
       out.targets = patch.targets;
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'models')) {
+      out.models = patch.models;
     }
     return out;
   }
@@ -70235,6 +70335,7 @@
         title: item.title || item.id,
         tokens: Math.max(0, Number(item.tokens) || 0),
         fileStatus: item.fileStatus || 'ok',
+        models: Array.isArray(item.models) ? item.models : [],
         broken,
         isDefault,
         isSelected,
@@ -70313,6 +70414,9 @@
     promptMountsSearchQuery = '';
     promptMountsRoleFilter = 'all';
     promptMountsRenderKey = '';
+    promptMountsEditingModelsKey = '';
+    promptMountsEditingModelsDraft = '';
+    promptMountsEditingModelsErr = '';
     dispatchPromptsExpanded = false;
     dispatchPromptOverrides = null;
     if (resetSubtab) promptMountsSubtab = 'memory';
@@ -70533,7 +70637,10 @@
     const isEnabled = Boolean(item.enabled);
     const isGlobal = item.scope === 'global';
     const hasProjOverride =
-      isGlobal && (item.projectOverrideEnabled !== null || item.projectOverrideTargets !== null);
+      isGlobal &&
+      (item.projectOverrideEnabled !== null ||
+        item.projectOverrideTargets !== null ||
+        (item.projectOverrideModels !== undefined && item.projectOverrideModels !== null));
     const tokNum = Math.max(0, Number(item.tokens) || 0);
     const showZeroTok = !isEnabled || isBroken || isShadowed;
     const tokText = showZeroTok ? t.pmZeroTok : t.pmTokEstimate(tokNum);
@@ -70541,6 +70648,14 @@
       item.sourceType === 'file' ? t.pmSourceFile(item.filePath || '') : t.pmSourceInline;
     const sourceTitle = item.sourceType === 'file' ? item.resolvedFilePath || item.filePath || '' : t.pmSourceInline;
     const effTargets = Array.isArray(item.targets) ? item.targets : [];
+    const effModels = Array.isArray(item.models) ? item.models : [];
+    const hasModelFilterCap =
+      typeof supportsPromptMountsModelFilter === 'function'
+        ? supportsPromptMountsModelFilter()
+        : true;
+    const isEditingModels =
+      typeof promptMountsEditingModelsKey !== 'undefined' &&
+      promptMountsEditingModelsKey === busyKey;
 
     const cls = [
       'pt-pm-card',
@@ -70568,6 +70683,20 @@
     } else if (isGlobal) {
       pills.push(`<span class="pt-pm-mini-pill">${esc(t.pmInheritGlobalBadge)}</span>`);
     }
+    if (effModels.length > 0) {
+      const mLabel = t.pmModelsBadge(effModels);
+      pills.push(
+        `<span class="pt-pm-mini-pill is-accent pt-pm-models-pill" title="${esc(mLabel)}">${esc(mLabel)}</span>`,
+      );
+    } else if (
+      hasProjOverride &&
+      Array.isArray(item.projectOverrideModels) &&
+      item.projectOverrideModels.length === 0
+    ) {
+      pills.push(
+        `<span class="pt-pm-mini-pill pt-pm-models-pill">${esc(t.pmModelsAllOverrideBadge)}</span>`,
+      );
+    }
 
     const tagsHtml =
       Array.isArray(item.tags) && item.tags.length > 0
@@ -70578,6 +70707,24 @@
       const active = effTargets.includes(role);
       return `<button type="button" class="pt-pm-role-pill${active ? ' is-active' : ''}" data-pm-action="toggle-role" data-pm-scope="${esc(item.scope)}" data-pm-id="${esc(item.id)}" data-pm-role="${esc(role)}" aria-pressed="${active ? 'true' : 'false'}" ${isBusy || isShadowed ? 'disabled' : ''}>${esc(getPromptRoleLabel(role, t))}</button>`;
     }).join('');
+
+    const editModelsBtnHtml =
+      hasModelFilterCap && !isShadowed
+        ? `<button type="button" class="row-act pt-pm-edit-models-btn" data-pm-action="edit-models" data-pm-scope="${esc(item.scope)}" data-pm-id="${esc(item.id)}" aria-expanded="${isEditingModels ? 'true' : 'false'}" ${isBusy ? 'disabled' : ''}>${esc(t.pmEditModelsBtn)}</button>`
+        : '';
+
+    const inlineModelsHtml = isEditingModels
+      ? `<div class="pt-pm-inline-models-editor" data-pm-inline-editor="${esc(busyKey)}">
+          <textarea class="pt-pm-inline-models-input mono" data-pm-inline-models-input="1" rows="2" spellcheck="false" placeholder="${esc(t.pmFieldModelsPh)}" ${isBusy ? 'disabled' : ''}>${esc(promptMountsEditingModelsDraft)}</textarea>
+          <div class="pt-pm-inline-models-hint">${esc(t.pmFieldModelsHint)}</div>
+          <div class="pt-pm-inline-models-err" ${promptMountsEditingModelsErr ? '' : 'hidden'}>${esc(promptMountsEditingModelsErr || '')}</div>
+          <div class="pt-pm-inline-models-actions">
+            <button type="button" class="btn-solid btn-xs" data-pm-action="save-models" data-pm-scope="${esc(item.scope)}" data-pm-id="${esc(item.id)}" ${isBusy ? 'disabled' : ''}>${esc(t.pmSaveModelsBtn)}</button>
+            ${isGlobal && item.projectOverrideModels !== undefined && item.projectOverrideModels !== null ? `<button type="button" class="row-act" data-pm-action="reset-models" data-pm-scope="${esc(item.scope)}" data-pm-id="${esc(item.id)}" ${isBusy ? 'disabled' : ''}>${esc(t.pmResetModelsBtn)}</button>` : ''}
+            <button type="button" class="row-act" data-pm-action="cancel-models" data-pm-scope="${esc(item.scope)}" data-pm-id="${esc(item.id)}" ${isBusy ? 'disabled' : ''}>${esc(t.pmCancelModelsBtn)}</button>
+          </div>
+        </div>`
+      : '';
 
     const resetInheritBtnHtml =
       hasProjOverride && !isShadowed
@@ -70600,7 +70747,8 @@
         <div class="pt-pm-meta-row">${pills.join('')}</div>
         ${item.description ? `<div class="pt-pm-desc">${esc(item.description)}</div>` : ''}
         ${tagsHtml}
-        <div class="pt-pm-roles-row">${rolePillsHtml}${resetInheritBtnHtml}</div>
+        <div class="pt-pm-roles-row">${rolePillsHtml}${editModelsBtnHtml}${resetInheritBtnHtml}</div>
+        ${inlineModelsHtml}
       </div>
     </div>`;
   }
@@ -70705,6 +70853,8 @@
       promptMountsSearchQuery,
       promptMountsRoleFilter,
       promptMountsUnmountAllBusy,
+      typeof promptMountsEditingModelsKey !== 'undefined' ? promptMountsEditingModelsKey : '',
+      typeof promptMountsEditingModelsErr !== 'undefined' ? promptMountsEditingModelsErr : '',
       [...promptMountsBusyKeys],
       promptMountsList.map((p) => [
         p.scope,
@@ -70719,7 +70869,10 @@
         p.shadowedByProject,
         p.projectOverrideEnabled,
         p.projectOverrideTargets,
+        p.projectOverrideModels,
         p.targets,
+        p.models,
+        p.defaultModels,
         p.tags,
       ]),
     ]);
@@ -70789,12 +70942,14 @@
       if (successToast) {
         flashToast(successToast, 'ok', 2400);
       }
+      return true;
     } catch (err) {
-      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return false;
       if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
         markStaleBackendMismatch(err.code || 'route_not_found');
       }
       flashToast(err?.message || L().pmErrToggleFailed, 'err', 4000);
+      return false;
     } finally {
       promptMountsBusyKeys.delete(busyKey);
       renderPromptMountsPane({ force: true });
@@ -70943,12 +71098,17 @@
                 : '';
         const scopeText = row.scope === 'global' ? t.pmScopeGlobal : t.pmScopeProject;
         const tokText = row.broken ? t.pmZeroTok : t.pmTokEstimate(row.tokens);
+        const modelPillHtml =
+          Array.isArray(row.models) && row.models.length > 0
+            ? `<span class="pt-pm-mini-pill is-accent pt-pm-models-pill" title="${esc(t.pmModelsBadge(row.models))}">${esc(t.pmModelsBadge(row.models))}</span>`
+            : '';
         return `<label class="dispatch-prompt-row${row.broken ? ' is-broken' : ''}">
           <input type="checkbox" data-dispatch-pm-id="${esc(row.id)}" ${row.isSelected ? 'checked' : ''} ${row.broken ? 'disabled' : ''}>
           <span class="dispatch-prompt-row-main">
             <span class="dispatch-prompt-row-title">${esc(row.title)}</span>
             <span class="pt-pm-mini-pill">${esc(scopeText)}</span>
             <span class="pt-pm-mini-pill ${row.broken ? 'is-zero' : 'is-tok'} tabular">${esc(tokText)}</span>
+            ${modelPillHtml}
             ${tagLabel ? `<span class="pt-pm-mini-pill ${tagCls}">${esc(tagLabel)}</span>` : ''}
           </span>
         </label>`;
@@ -71018,6 +71178,7 @@
       'pt-pm-tgt-worktree',
       'pt-pm-tgt-readonly',
       'pt-pm-tgt-review',
+      'pt-pm-models',
       'pt-pm-enable-now',
     ]) {
       const el = document.getElementById(id);
@@ -71101,6 +71262,9 @@
     setTxt('lbl-pt-pm-tgt-worktree', t.pmRoleWorktree);
     setTxt('lbl-pt-pm-tgt-readonly', t.pmRoleReadonly);
     setTxt('lbl-pt-pm-tgt-review', t.pmRoleReview);
+    setTxt('lbl-pt-pm-models', t.pmFieldModels);
+    setPh('pt-pm-models', t.pmFieldModelsPh);
+    setTxt('lbl-pt-pm-models-hint', t.pmFieldModelsHint);
     const isGlobalEdit = Boolean(ctx.isEdit && ctx.promptScope === 'global');
     setTxt('lbl-pt-pm-enable-now', isGlobalEdit ? t.pmFieldEnableGlobalDefault : t.pmFieldEnableNow);
     syncPromptMountModalMetrics();
@@ -71191,6 +71355,20 @@
       if (cEl) cEl.checked = targets.includes(tgt);
     }
     const isGlobalEdit = isEdit && prompt.scope === 'global';
+    const modelsEl = document.getElementById('pt-pm-models');
+    if (modelsEl) {
+      const initialModels = isEdit
+        ? isGlobalEdit && Array.isArray(prompt.globalModels)
+          ? prompt.globalModels
+          : Array.isArray(prompt.defaultModels)
+            ? prompt.defaultModels
+            : []
+        : [];
+      modelsEl.value =
+        typeof formatPromptModelsInput === 'function'
+          ? formatPromptModelsInput(initialModels)
+          : initialModels.join(', ');
+    }
     const enableRow = document.getElementById('pt-pm-enable-row');
     if (enableRow) enableRow.hidden = isEdit && !isGlobalEdit;
     const enableNow = document.getElementById('pt-pm-enable-now');
@@ -71271,6 +71449,19 @@
       const cEl = document.getElementById(`pt-pm-tgt-${tgt}`);
       if (cEl && cEl.checked) defaultTargets.push(tgt);
     }
+    const modelsRaw = String(document.getElementById('pt-pm-models')?.value || '');
+    const modelsCheck =
+      typeof parsePromptModelsInput === 'function'
+        ? parsePromptModelsInput(modelsRaw, t)
+        : { ok: true, models: [], error: '' };
+    if (!modelsCheck.ok) {
+      return {
+        ok: false,
+        error: modelsCheck.error,
+        focusId: 'pt-pm-models',
+      };
+    }
+    const defaultModels = modelsCheck.models;
     if (sourceType === 'file') {
       if (!filePath) {
         return { ok: false, error: t.pmErrFilePathRequired, focusId: 'pt-pm-file-path' };
@@ -71302,7 +71493,9 @@
         filePath: sourceType === 'file' ? filePath : '',
         content: sourceType === 'inline' ? content : '',
         defaultTargets,
+        defaultModels,
         ...(!isEdit || isGlobalEdit ? { enabled: enableChecked } : {}),
+        ...(isGlobalEdit ? { models: defaultModels } : {}),
       },
       isEdit,
     };
@@ -71366,6 +71559,20 @@
 
     const contentEl = document.getElementById('pm-content');
     if (contentEl) {
+      contentEl.addEventListener('input', (ev) => {
+        const inlineIn = ev.target?.closest?.('[data-pm-inline-models-input]');
+        if (!inlineIn) return;
+        promptMountsEditingModelsDraft = String(inlineIn.value || '');
+        if (promptMountsEditingModelsErr) {
+          promptMountsEditingModelsErr = '';
+          const editor = inlineIn.closest?.('[data-pm-inline-editor]');
+          const errEl = editor?.querySelector?.('.pt-pm-inline-models-err');
+          if (errEl) {
+            errEl.hidden = true;
+            errEl.textContent = '';
+          }
+        }
+      });
       contentEl.addEventListener('click', (ev) => {
         const actBtn = ev.target?.closest?.('[data-pm-action]');
         if (!actBtn || actBtn.disabled) return;
@@ -71374,6 +71581,7 @@
         const pScope = String(actBtn.dataset?.pmScope || 'project');
         const item = promptMountsList.find((p) => p && p.id === pId && p.scope === pScope);
         if (!item) return;
+        const busyKey = `${item.scope}:${item.id}`;
         const t = L();
         if (action === 'toggle-enabled') {
           const nextEnabled = !item.enabled;
@@ -71388,9 +71596,60 @@
             ? curTargets.filter((r) => r !== role)
             : [...curTargets, role];
           togglePromptMountField(item, { targets: nextTargets });
+        } else if (action === 'edit-models') {
+          if (promptMountsEditingModelsKey === busyKey) {
+            promptMountsEditingModelsKey = '';
+            promptMountsEditingModelsDraft = '';
+            promptMountsEditingModelsErr = '';
+          } else {
+            promptMountsEditingModelsKey = busyKey;
+            promptMountsEditingModelsDraft = formatPromptModelsInput(item.models);
+            promptMountsEditingModelsErr = '';
+          }
+          renderPromptMountsPane({ force: true });
+        } else if (action === 'cancel-models') {
+          promptMountsEditingModelsKey = '';
+          promptMountsEditingModelsDraft = '';
+          promptMountsEditingModelsErr = '';
+          renderPromptMountsPane({ force: true });
+        } else if (action === 'save-models') {
+          const check = parsePromptModelsInput(promptMountsEditingModelsDraft, t);
+          if (!check.ok) {
+            promptMountsEditingModelsErr = check.error;
+            renderPromptMountsPane({ force: true });
+            return;
+          }
+          togglePromptMountField(item, { models: check.models }, {
+            successToast: t.pmModelsUpdatedToast(item.title || item.id),
+          }).then((ok) => {
+            if (ok && promptMountsEditingModelsKey === busyKey) {
+              promptMountsEditingModelsKey = '';
+              promptMountsEditingModelsDraft = '';
+              promptMountsEditingModelsErr = '';
+              renderPromptMountsPane({ force: true });
+            }
+          });
+        } else if (action === 'reset-models') {
+          togglePromptMountField(item, { models: null }, {
+            successToast: t.pmModelsResetToast,
+          }).then((ok) => {
+            if (ok && promptMountsEditingModelsKey === busyKey) {
+              promptMountsEditingModelsKey = '';
+              promptMountsEditingModelsDraft = '';
+              promptMountsEditingModelsErr = '';
+              renderPromptMountsPane({ force: true });
+            }
+          });
         } else if (action === 'reset-inherit') {
-          togglePromptMountField(item, { enabled: null, targets: null }, {
+          togglePromptMountField(item, { enabled: null, targets: null, models: null }, {
             successToast: t.pmResetInheritToast,
+          }).then((ok) => {
+            if (ok && promptMountsEditingModelsKey === busyKey) {
+              promptMountsEditingModelsKey = '';
+              promptMountsEditingModelsDraft = '';
+              promptMountsEditingModelsErr = '';
+              renderPromptMountsPane({ force: true });
+            }
           });
         } else if (action === 'edit') {
           openPromptMountEditModal({ prompt: item, triggerBtn: actBtn });

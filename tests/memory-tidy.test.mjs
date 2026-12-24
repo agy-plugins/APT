@@ -537,7 +537,7 @@ function createMemoryTidyUiHarness({ mockPost = async () => ({ ok: true, action:
     scopeEpoch: 1,
     activeModalCtx: null,
     API_READ_TIMEOUT_MS: 8000,
-    EXPECTED_SERVER_API_REVISION: 49,
+    EXPECTED_SERVER_API_REVISION: 50,
     LEGACY_TOPIC_ID_RE: /^legacy(?:-[a-z0-9]+)*$/i,
     currentTab: 'library',
     syncHostConversationScope: async () => {},
@@ -992,8 +992,8 @@ test('POST /api/memory_tidy HTTP contract: strict POST-only, rev 48, 59 caps, er
   assert.equal(okJson.queued, true);
   assert.equal(okJson.coordinatorId, 'coord-http-1');
   assert.equal(okJson.topicCount, 1);
-  assert.equal(okJson.serverInfo.apiRevision, 49);
-  assert.equal(okJson.serverInfo.capabilities.length, 60);
+  assert.equal(okJson.serverInfo.apiRevision, 50);
+  assert.equal(okJson.serverInfo.capabilities.length, 61);
   assert.ok(okJson.serverInfo.capabilities.includes('memory_tidy'));
 
   // Static check: EXPLICIT_API_ROUTE_META, no registerDualApi, drift watch count unchanged (63)
@@ -1371,7 +1371,7 @@ test('R1-P1-2 safeReadJson treats structured business 404 JSON as http_error wit
               statusCode: 404,
               errorCode: 'topic_not_found',
               error: 'Topic "missing" does not exist in this project scope.',
-              serverInfo: { apiRevision: 49 },
+              serverInfo: { apiRevision: 50 },
             }),
         },
         { url: '/api/memory_tidy' },

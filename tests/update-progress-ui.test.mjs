@@ -401,8 +401,8 @@ test('M2 UI static invariants: theme.css 19 infinite / 0 transition:all / 0 bare
 
   const appSrc = fs.readFileSync(APP_JS_PATH, 'utf8');
   const mainSrc = fs.readFileSync(MAIN_MJS_PATH, 'utf8');
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 49;/);
-  assert.match(mainSrc, /const SERVER_API_REVISION = 49;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 50;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 50;/);
   assert.equal(/\bgetApi\s*\(/.test(appSrc), false, 'app.js must never call undefined getApi()');
   assert.equal(appSrc.includes('\u00b7'), false);
   assert.equal(html.includes('\u00b7'), false);

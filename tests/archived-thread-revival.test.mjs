@@ -531,12 +531,12 @@ test('Issue #86 static contracts & hygiene: API rev 38, 48 capabilities (thread_
   const txSrc = readFileSync(join(REPO_ROOT, 'lib/transcript.mjs'), 'utf8');
   const selfSrc = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*49\s*;/);
-  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*49\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*50\s*;/);
+  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*50\s*;/);
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES must exist in sidecars/threads/main.mjs');
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 60, `Expected 55 SERVER_CAPABILITIES, got ${caps.length}`);
+  assert.equal(caps.length, 61, `Expected 55 SERVER_CAPABILITIES, got ${caps.length}`);
   assert.ok(caps.includes("'thread_unarchive'"), 'SERVER_CAPABILITIES must include thread_unarchive');
 
   // Drift files & DB schema & Directive invariants preserved
@@ -1381,7 +1381,7 @@ test('Phase 2 Sidecar POST-only /api/thread_unarchive: strict POST (GET 405, _ge
   // Boot meta & headers verify rev 39 / 50 capabilities
   const page = await sidecar.request('/');
   assert.equal(page.status, 200);
-  assert.equal(page.headers.get('x-pt-api-revision'), '49');
+  assert.equal(page.headers.get('x-pt-api-revision'), '50');
 
   // Strict POST-only: GET returns 405, _get returns 404
   const getMethodRes = await sidecar.request('/api/thread_unarchive');
@@ -1428,7 +1428,7 @@ test('Phase 2 Sidecar POST-only /api/thread_unarchive: strict POST (GET 405, _ge
   assert.equal(restoreOk.json.archived, false);
   assert.equal(restoreOk.json.unarchived, true);
   assert.equal(restoreOk.json.lsSynced, false, 'Manual unarchive must report lsSynced=false when LS fails');
-  assert.equal(restoreOk.json.serverInfo.apiRevision, 49);
+  assert.equal(restoreOk.json.serverInfo.apiRevision, 50);
   assert.equal(restoreOk.json.serverInfo.capabilities.includes('thread_unarchive'), true);
   assert.ok(ls.updateCalls.some((c) => c.conversationId === thrConv && c.annotations?.archived === false));
 

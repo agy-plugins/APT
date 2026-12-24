@@ -984,8 +984,8 @@ test('Static gate: 3-locale I18N symmetry, CSS 19 infinite / 0 transition:all / 
   new vm.Script(app, { filename: 'sidecars/threads/app.js' });
 
   // Backend SERVER_API_REVISION and EXPECTED_SERVER_API_REVISION aligned to 40
-  assert.match(main, /const SERVER_API_REVISION = 49;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 49;/);
+  assert.match(main, /const SERVER_API_REVISION = 50;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 50;/);
 
   // I18N 1:1 symmetry across en / zh-CN / zh-TW
   const i18nSlice = sliceBetween(app, 'const I18N = {', '\n  let curLocale =');

@@ -860,8 +860,8 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   assert.equal(getSettingsHttp.json.ok, true);
   assert.equal(getSettingsHttp.json.effective.dossierAutoRefresh.mode, 'milestone');
   assert.equal(getSettingsHttp.json.settings.dossierAutoRefresh.mode, 'complete_only');
-  assert.equal(getSettingsHttp.json.serverInfo.apiRevision, 49);
-  assert.equal(getSettingsHttp.json.serverInfo.capabilities.length, 60);
+  assert.equal(getSettingsHttp.json.serverInfo.apiRevision, 50);
+  assert.equal(getSettingsHttp.json.serverInfo.capabilities.length, 61);
 
   const effDirect = await getEffectiveSettings({ workspacePath: repoA });
   assert.equal(effDirect.dossierAutoRefresh.mode, 'milestone');

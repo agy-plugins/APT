@@ -921,9 +921,10 @@ test('Sidecar API: /api/prompts CRUD, tri-state overrides, unmountAll, POST-only
   assert.ok(factory);
 
   // Verify revision & capability
-  assert.equal(mainMod.SERVER_API_REVISION, 49);
+  assert.equal(mainMod.SERVER_API_REVISION, 50);
   assert.ok(mainMod.SERVER_CAPABILITIES.includes('prompt_mounts'));
-  assert.equal(mainMod.SERVER_CAPABILITIES.length, 60);
+  assert.ok(mainMod.SERVER_CAPABILITIES.includes('prompt_mounts_model_filter'));
+  assert.equal(mainMod.SERVER_CAPABILITIES.length, 61);
 
   // Strictly POST-only: no GET or _get aliases
   for (const writePath of ['/api/prompts/save', '/api/prompts/toggle', '/api/prompts/delete']) {
@@ -975,7 +976,7 @@ test('Sidecar API: /api/prompts CRUD, tri-state overrides, unmountAll, POST-only
   assert.equal(saveGlobal.status, 200);
   assert.equal(saveGlobal.json.ok, true);
   assert.equal(saveGlobal.json.action, 'prompts_save');
-  assert.equal(saveGlobal.json.serverInfo.apiRevision, 49);
+  assert.equal(saveGlobal.json.serverInfo.apiRevision, 50);
   assert.equal(saveGlobal.json.summary.coordinatorCount, 1);
 
   // Project B inherits global-core
@@ -1437,4 +1438,647 @@ test('R1 P1-4, P1-5, P2-2 & P2-3: Win32 case-insensitive projects key + reset cl
   });
   assert.equal(fastAfterDel.totalCount, 0);
   assert.deepEqual(fastAfterDel.workerCounts, { worktree: 0, readonly: 0, review: 0 });
+});
+
+test('tsk-101 lib/prompts.mjs: model wildcard matching, fail-closed, ReDoS immunity, validation, 3-layer inheritance, and target AND composition', async (t) => {
+  const fx = setupIsolatedFixture(t, 'apt-pm-model-core-');
+  const prompts = await import(PROMPTS_URL);
+
+  // Empty patterns match everything (including unknown model)
+  assert.equal(prompts.matchesModelPatterns(null, []), true);
+  assert.equal(prompts.matchesModelPatterns({}, []), true);
+  assert.equal(prompts.matchesModelPatterns({ model: 'auto' }, []), true);
+
+  // Non-empty patterns fail-closed on missing / auto / unspecified / inherit model
+  for (const emptyCtx of [
+    null,
+    undefined,
+    '',
+    {},
+    { model: '' },
+    { model: 'auto' },
+    { model: 'inherit' },
+    { model: 'MODEL_UNSPECIFIED' },
+    { modelDisplayName: 'auto' },
+  ]) {
+    assert.equal(
+      prompts.matchesModelPatterns(emptyCtx, ['gemini*']),
+      false,
+      `Expected fail-closed false for ${JSON.stringify(emptyCtx)}`,
+    );
+  }
+
+  // Case-insensitive *, ?, multi-shape ModelContext, -tiered-, display name slugification
+  assert.equal(prompts.matchesModelPatterns({ model: 'gemini-4-neon-high' }, ['Gemini*Neon*']), true);
+  assert.equal(prompts.matchesModelPatterns({ model: 'gemini-4-neon-high' }, ['gemini-4-neon-????']), true);
+  assert.equal(prompts.matchesModelPatterns({ model: 'gemini-4-neon-high' }, ['gemini-4-neon-???']), false);
+  assert.equal(prompts.matchesModelPatterns({ resolvedModel: 'gemini-4-neon-tiered-high' }, ['gemini-4-neon-high']), true);
+  assert.equal(prompts.matchesModelPatterns({ modelEnum: 'MODEL_PLACEHOLDER_M12' }, ['*placeholder_m12']), true);
+  assert.equal(prompts.matchesModelPatterns({ modelDisplayName: 'Gemini 4 Neon (High)' }, ['gemini-4-neon*']), true);
+  assert.equal(prompts.matchesModelPatterns({ modelDisplayName: 'Gemini 4 Helium (XHigh)' }, ['gemini*neon*']), false);
+  assert.equal(prompts.matchesModelPatterns({ model: 'sonnet[1m]' }, ['*[1m]']), true);
+  assert.equal(prompts.matchesModelPatterns('claude-opus-4-6', ['gemini*', 'claude*opus*']), true);
+
+  // ReDoS immunity: pathological star pattern on long non-matching string completes quickly
+  const t0 = Date.now();
+  assert.equal(
+    prompts.matchesModelPatterns({ model: 'a'.repeat(500) }, [`${'a*'.repeat(30)}b`]),
+    false,
+  );
+  assert.ok(Date.now() - t0 < 200, 'Wildcard match must not suffer exponential ReDoS backtracking');
+
+  // Strict validation of models / defaultModels
+  for (const bad of [
+    'gemini*',
+    123,
+    {},
+    null,
+    [''],
+    ['   '],
+    ['gemini\nneon'],
+    ['gemini\0neon'],
+    ['a'.repeat(121)],
+    Array.from({ length: 33 }, (_, i) => `m-${i}`),
+  ]) {
+    assert.throws(
+      () => prompts.normalizePromptModels(bad, { strict: true, allowNull: false }),
+      (err) => err?.statusCode === 400,
+      `Expected reject for bad models ${JSON.stringify(bad)}`,
+    );
+  }
+  assert.deepEqual(
+    prompts.normalizePromptModels(['  Gemini*  ', 'gemini*', 'claude*'], { strict: true }),
+    ['Gemini*', 'claude*'],
+  );
+  assert.equal(prompts.normalizePromptModels(null, { strict: true, allowNull: true }), null);
+
+  // Legacy doc without defaultModels parses as []
+  const legacyParsed = prompts.parsePromptDocument(
+    '<!-- pt:prompt:meta {"title":"Legacy","sourceType":"inline","defaultTargets":["coordinator"]} -->\nLegacy body.\n',
+    'legacy-doc',
+  );
+  assert.deepEqual(legacyParsed.defaultModels, []);
+
+  // Three-layer inheritance: defaultModels -> global.models -> project.models (including [] override and null inherit)
+  prompts.savePromptDocument({
+    scope: 'global',
+    stateDir: fx.stateDir,
+    id: 'neon-guide',
+    title: 'Neon Guide',
+    sourceType: 'inline',
+    content: 'Use neon tips.',
+    defaultTargets: ['coordinator', 'worktree'],
+    defaultModels: ['gemini*neon*'],
+  });
+  prompts.savePromptDocument({
+    scope: 'global',
+    stateDir: fx.stateDir,
+    id: 'all-guide',
+    title: 'All Guide',
+    sourceType: 'inline',
+    content: 'Always active.',
+    defaultTargets: ['coordinator', 'worktree'],
+    defaultModels: [],
+  });
+
+  // 1) Relies on doc defaultModels only (settings has NO models field)
+  const settingsDefault = { promptMounts: { global: { 'neon-guide': { enabled: true }, 'all-guide': { enabled: true } }, projects: {} } };
+  assert.equal(
+    prompts.hasModelConstrainedPromptMountsForScope(settingsDefault, fx.repoA, 'coordinator'),
+    false,
+    'pure settings-only call stays O(1) false when constraints live only in doc header',
+  );
+  assert.equal(
+    prompts.hasModelConstrainedPromptMountsForScope(settingsDefault, fx.repoA, 'coordinator', {
+      stateDir: fx.stateDir,
+      workspacePath: fx.repoA,
+    }),
+    true,
+    'doc-aware check detects defaultModels constraints',
+  );
+  assert.deepEqual(
+    prompts.resolveEffectivePromptsForTarget({
+      stateDir: fx.stateDir,
+      workspacePath: fx.repoA,
+      scopeKey: fx.repoA,
+      settings: settingsDefault,
+      target: 'coordinator',
+      modelContext: { modelDisplayName: 'Gemini 4 Neon (High)' },
+    }).activeIds,
+    ['all-guide', 'neon-guide'],
+  );
+  assert.deepEqual(
+    prompts.resolveEffectivePromptsForTarget({
+      stateDir: fx.stateDir,
+      workspacePath: fx.repoA,
+      scopeKey: fx.repoA,
+      settings: settingsDefault,
+      target: 'coordinator',
+      modelContext: { modelDisplayName: 'Gemini 4 Helium (XHigh)' },
+    }).activeIds,
+    ['all-guide'],
+  );
+  // Unknown model -> fail-closed (only unconstrained all-guide matches)
+  assert.deepEqual(
+    prompts.resolveEffectivePromptsForTarget({
+      stateDir: fx.stateDir,
+      workspacePath: fx.repoA,
+      scopeKey: fx.repoA,
+      settings: settingsDefault,
+      target: 'coordinator',
+      modelContext: { model: 'auto' },
+    }).activeIds,
+    ['all-guide'],
+  );
+  // Target AND model composition: readonly does not match neon-guide even on Neon model
+  assert.deepEqual(
+    prompts.resolveEffectivePromptsForTarget({
+      stateDir: fx.stateDir,
+      workspacePath: fx.repoA,
+      scopeKey: fx.repoA,
+      settings: settingsDefault,
+      target: 'readonly',
+      modelContext: { model: 'gemini-4-neon-high' },
+    }).activeIds,
+    [],
+  );
+  // Explicit overrideIds bypasses model filter
+  assert.deepEqual(
+    prompts.resolveEffectivePromptsForTarget({
+      stateDir: fx.stateDir,
+      workspacePath: fx.repoA,
+      scopeKey: fx.repoA,
+      settings: settingsDefault,
+      target: 'readonly',
+      modelContext: { model: 'claude-opus-4-6' },
+      overrideIds: ['neon-guide'],
+    }).activeIds,
+    ['neon-guide'],
+  );
+
+  // 2) Global settings override defaultModels
+  const settingsGlobal = {
+    promptMounts: prompts.mergePromptMountsPatch(settingsDefault.promptMounts, {
+      global: { 'neon-guide': { models: ['claude*'] } },
+    }),
+  };
+  assert.equal(prompts.hasModelConstrainedPromptMountsForScope(settingsGlobal, fx.repoA, 'coordinator'), true);
+  assert.deepEqual(
+    prompts.resolveEffectivePromptsForTarget({
+      stateDir: fx.stateDir,
+      workspacePath: fx.repoA,
+      scopeKey: fx.repoA,
+      settings: settingsGlobal,
+      target: 'worktree',
+      modelContext: { model: 'gemini-4-neon-high' },
+    }).activeIds,
+    ['all-guide'],
+  );
+  assert.deepEqual(
+    prompts.resolveEffectivePromptsForTarget({
+      stateDir: fx.stateDir,
+      workspacePath: fx.repoA,
+      scopeKey: fx.repoA,
+      settings: settingsGlobal,
+      target: 'worktree',
+      modelContext: { model: 'claude-sonnet-4-6' },
+    }).activeIds,
+    ['all-guide', 'neon-guide'],
+  );
+
+  // 3) Project override [] means match ALL models; null restores global inheritance
+  const settingsProjAll = {
+    promptMounts: prompts.mergePromptMountsPatch(settingsGlobal.promptMounts, {
+      projects: { [fx.repoA]: { 'neon-guide': { models: [] } } },
+    }),
+  };
+  assert.deepEqual(
+    prompts.resolveEffectivePromptsForTarget({
+      stateDir: fx.stateDir,
+      workspacePath: fx.repoA,
+      scopeKey: fx.repoA,
+      settings: settingsProjAll,
+      target: 'worktree',
+      modelContext: { model: 'gpt-5.4' },
+    }).activeIds,
+    ['all-guide', 'neon-guide'],
+  );
+  const settingsProjInherit = {
+    promptMounts: prompts.mergePromptMountsPatch(settingsProjAll.promptMounts, {
+      projects: { [fx.repoA]: { 'neon-guide': { models: null } } },
+    }),
+  };
+  assert.equal(settingsProjInherit.promptMounts.projects[fx.repoA], undefined);
+  assert.deepEqual(
+    prompts.resolveEffectivePromptsForTarget({
+      stateDir: fx.stateDir,
+      workspacePath: fx.repoA,
+      scopeKey: fx.repoA,
+      settings: settingsProjInherit,
+      target: 'worktree',
+      modelContext: { model: 'gpt-5.4' },
+    }).activeIds,
+    ['all-guide'],
+  );
+
+  // Reject global models: null
+  const badGlobalNull = prompts.validatePromptMountsPatchInput(
+    { global: { 'neon-guide': { models: null } } },
+    { isProjectOverride: false },
+  );
+  assert.equal(badGlobalNull.ok, false);
+});
+
+test('tsk-101 hook-handler.mjs: PreInvocation model resolution (stdin, auto->transcript, USER_SETTINGS_CHANGE switch clearing stale slug, labels, fingerprint diff)', async (t) => {
+  const fx = setupIsolatedFixture(t, 'apt-pm-model-hook-');
+  const dbMod = await import(DB_URL);
+  const prompts = await import(PROMPTS_URL);
+  const store = await import(STORE_URL);
+
+  const coordConvId = 'coord-model-hook-1';
+  const scopeKey = store.normalizeKey(fx.repoA);
+  const db = dbMod.openStoreDb(fx.stateDir);
+  dbMod.upsertCoordinator(db, scopeKey, {
+    key: scopeKey,
+    conversationId: coordConvId,
+    workspacePath: fx.repoA,
+    repoRoot: fx.repoA,
+    title: '[Coordinator] Model Hook Test',
+    directiveVersion: 28,
+    lastStepCount: 1,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+  dbMod.closeStoreDb(fx.stateDir);
+
+  // Global prompt constrained via doc defaultModels only (no models in settings)
+  prompts.savePromptDocument({
+    scope: 'global',
+    stateDir: fx.stateDir,
+    id: 'neon-only',
+    title: 'Neon Only',
+    sourceType: 'inline',
+    content: 'Neon instructions active.',
+    defaultTargets: ['coordinator'],
+    defaultModels: ['gemini*neon*', 'MODEL_PLACEHOLDER_NEON'],
+  });
+  prompts.savePromptDocument({
+    scope: 'global',
+    stateDir: fx.stateDir,
+    id: 'opus-only',
+    title: 'Opus Only',
+    sourceType: 'inline',
+    content: 'Opus instructions active.',
+    defaultTargets: ['coordinator'],
+    defaultModels: ['claude*opus*'],
+  });
+  store.saveSettings({
+    labels: { MODEL_PLACEHOLDER_NEON: 'Gemini 4 Neon (High)' },
+    promptMounts: {
+      global: {
+        'neon-only': { enabled: true },
+        'opus-only': { enabled: true },
+      },
+    },
+  });
+
+  // 1. Stdin modelName matches neon-only
+  const r1 = runHook(
+    'PreInvocation',
+    {
+      conversationId: coordConvId,
+      workspacePaths: [fx.repoA],
+      initialNumSteps: 2,
+      modelName: 'gemini-4-neon-high',
+    },
+    fx.childEnv,
+  );
+  const msg1 = (r1.injectSteps || []).map((s) => s.systemMessage?.systemMessage || '').join('\n');
+  assert.match(msg1, /Neon instructions active\./);
+  assert.ok(!msg1.includes('Opus instructions active.'));
+
+  // 2. Same model next turn -> silent (0 Token)
+  const r2 = runHook(
+    'PreInvocation',
+    {
+      conversationId: coordConvId,
+      workspacePaths: [fx.repoA],
+      initialNumSteps: 3,
+      modelName: 'gemini-4-neon-high',
+    },
+    fx.childEnv,
+  );
+  assert.equal(r2.injectSteps, undefined);
+
+  // 3. Stdin modelName="auto" falls back to transcript.jsonl where USER_SETTINGS_CHANGE switched AFTER stale neon PLANNER_RESPONSE
+  const txPath = join(fx.root, 'coord-model-hook-1.jsonl');
+  writeFileSync(
+    txPath,
+    [
+      JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-low', content: 'old step' }),
+      JSON.stringify({
+        type: 'USER_INPUT',
+        content:
+          '<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from Gemini 4 Neon (Low) to Claude Opus 4.6 (Thinking). No need to comment.\n</USER_SETTINGS_CHANGE>',
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const r3 = runHook(
+    'PreInvocation',
+    {
+      conversationId: coordConvId,
+      workspacePaths: [fx.repoA],
+      initialNumSteps: 4,
+      modelName: 'auto',
+      transcriptPath: txPath,
+    },
+    fx.childEnv,
+  );
+  const msg3 = (r3.injectSteps || []).map((s) => s.systemMessage?.systemMessage || '').join('\n');
+  assert.match(msg3, /Detached: Neon Only\./);
+  assert.match(msg3, /Opus instructions active\./);
+  assert.ok(!msg3.includes('Neon instructions active.'));
+
+  // 4. Switch to unknown model (offline LS + no transcript + empty modelName) -> fail-closed detaches Opus Only
+  const emptyTx = join(fx.root, 'empty.jsonl');
+  writeFileSync(emptyTx, '', 'utf8');
+  const r4 = runHook(
+    'PreInvocation',
+    {
+      conversationId: coordConvId,
+      workspacePaths: [fx.repoA],
+      initialNumSteps: 5,
+      modelName: 'auto',
+      transcriptPath: emptyTx,
+    },
+    fx.childEnv,
+  );
+  const msg4 = (r4.injectSteps || []).map((s) => s.systemMessage?.systemMessage || '').join('\n');
+  assert.match(msg4, /Detached: Opus Only\./);
+  assert.ok(!msg4.includes('Opus instructions active.'));
+
+  // 5. Switch via lastUserInput USER_SETTINGS_CHANGE (before transcript flush) to Gemini 4 Neon (High) re-injects Neon Only
+  const r5 = runHook(
+    'PreInvocation',
+    {
+      conversationId: coordConvId,
+      workspacePaths: [fx.repoA],
+      initialNumSteps: 6,
+      transcriptPath: emptyTx,
+      lastUserInput:
+        '<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to Gemini 4 Neon (High).\n</USER_SETTINGS_CHANGE>\n<USER_REQUEST>go</USER_REQUEST>',
+    },
+    fx.childEnv,
+  );
+  const msg5 = (r5.injectSteps || []).map((s) => s.systemMessage?.systemMessage || '').join('\n');
+  assert.match(msg5, /Neon instructions active\./);
+  assert.ok(!msg5.includes('Opus instructions active.'));
+});
+
+test('tsk-101 Worker dispatch & Phase 2 async fallback recompute mounted prompts per hop model (and respect explicit promptIds)', async (t) => {
+  const fx = setupIsolatedFixture(t, 'apt-pm-model-worker-');
+  const prompts = await import(PROMPTS_URL);
+  const store = await import(STORE_URL);
+  const dbMod = await import(DB_URL);
+
+  const scopeKey = store.normalizeKey(fx.repoA);
+  const coordConvId = 'coord-fb-model-1';
+  const db = dbMod.openStoreDb(fx.stateDir);
+  dbMod.upsertCoordinator(db, scopeKey, {
+    key: scopeKey,
+    conversationId: coordConvId,
+    workspacePath: fx.repoA,
+    repoRoot: fx.repoA,
+    title: '[Coordinator] Fallback Prompt Test',
+    directiveVersion: 28,
+    lastStepCount: 1,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+  dbMod.closeStoreDb(fx.stateDir);
+
+  prompts.savePromptDocument({
+    scope: 'project',
+    stateDir: fx.stateDir,
+    workspacePath: fx.repoA,
+    id: 'for-claude',
+    title: 'For Claude',
+    sourceType: 'inline',
+    content: 'CLAUDE_ONLY_RULE',
+    defaultTargets: ['readonly'],
+    defaultModels: ['claude*', 'sonnet*'],
+  });
+  prompts.savePromptDocument({
+    scope: 'project',
+    stateDir: fx.stateDir,
+    workspacePath: fx.repoA,
+    id: 'for-codex',
+    title: 'For Codex',
+    sourceType: 'inline',
+    content: 'CODEX_ONLY_RULE',
+    defaultTargets: ['readonly'],
+    defaultModels: ['gpt-*'],
+  });
+  store.saveSettings({
+    scope: 'global',
+    defaultEngines: { readonly: 'claude' },
+    claude: { modeModels: { readonly: { model: 'sonnet' } } },
+    codex: { modeModels: { readonly: { model: 'gpt-5.4' } } },
+    fallbacks: {
+      modes: { readonly: { engine: 'codex', model: 'gpt-5.4' } },
+      global: { engine: '', model: '' },
+    },
+    promptMounts: {
+      projects: {
+        [scopeKey]: {
+          'for-claude': { enabled: true },
+          'for-codex': { enabled: true },
+        },
+      },
+    },
+  });
+
+  // 1. Implicit (no promptIds): hop 1 Claude gets CLAUDE_ONLY_RULE, async fallback hop 2 Codex gets CODEX_ONLY_RULE
+  const capturedPrompts = [];
+  const makeClaudeMock = (found = true) => ({
+    resolveClaudeExecutable: () => ({
+      found,
+      binaryPath: found ? '/mock/claude' : '',
+      source: 'configured',
+      spawnTarget: found ? { command: '/mock/claude', prefixArgs: [], resolvedType: 'native' } : null,
+    }),
+    spawnClaudeTurn: ({ promptText }) => {
+      capturedPrompts.push({ engine: 'claude', prompt: promptText });
+      return { pid: 41001, sessionId: 'sess-cl-1', stop() {} };
+    },
+    isPidAlive: () => false,
+    killClaudeProcessTree: async () => {},
+  });
+  const fakeClaudeDeps = makeClaudeMock(true);
+  const fakeCodexDeps = {
+    resolveCodexExecutable: () => ({
+      found: true,
+      binaryPath: '/mock/codex',
+      source: 'configured',
+      spawnTarget: { command: '/mock/codex', prefixArgs: [], resolvedType: 'native' },
+    }),
+    spawnCodexTurn: ({ promptText }) => {
+      capturedPrompts.push({ engine: 'codex', prompt: promptText });
+      return { pid: 42001, threadId: 'cx-1', stop() {} };
+    },
+    isPidAlive: () => false,
+    killCodexProcessTree: async () => {},
+  };
+
+  // Phase 1 sync fallback (Claude executable missing -> switches to Codex and recomputes prompts)
+  const syncFbDispatched = await store.dispatchThread({
+    workspacePath: fx.repoA,
+    coordinatorId: coordConvId,
+    title: 'Phase 1 sync fallback routing',
+    taskPrompt: 'Check files.',
+    threadType: 'readonly',
+    createWorktree: false,
+    claudeDeps: makeClaudeMock(false),
+    codexDeps: fakeCodexDeps,
+  });
+  assert.equal(syncFbDispatched.engine, 'codex');
+  assert.deepEqual(syncFbDispatched.mountedPromptIds, ['for-codex']);
+  assert.match(capturedPrompts[0].prompt, /CODEX_ONLY_RULE/);
+  assert.ok(!capturedPrompts[0].prompt.includes('CLAUDE_ONLY_RULE'));
+
+  // Phase 2 async fallback (Claude starts with CLAUDE_ONLY_RULE -> fails with 429 -> Codex gets CODEX_ONLY_RULE)
+  capturedPrompts.length = 0;
+  const dispatched = await store.dispatchThread({
+    workspacePath: fx.repoA,
+    coordinatorId: coordConvId,
+    title: 'Inspect model routing',
+    taskPrompt: 'Check files.',
+    threadType: 'readonly',
+    createWorktree: false,
+    claudeDeps: fakeClaudeDeps,
+    codexDeps: fakeCodexDeps,
+  });
+  assert.equal(dispatched.engine, 'claude');
+  assert.deepEqual(dispatched.mountedPromptIds, ['for-claude']);
+  assert.equal(capturedPrompts.length, 1);
+  assert.match(capturedPrompts[0].prompt, /CLAUDE_ONLY_RULE/);
+  assert.ok(!capturedPrompts[0].prompt.includes('CODEX_ONLY_RULE'));
+
+  // Trigger Phase 2 async fallback to Codex (gpt-5.4)
+  const fbRes = await store.maybeExecuteAsyncFirstTurnFallback({
+    threadId: dispatched.threadId,
+    errorMessage: '429 rate limit exceeded',
+    claudeDeps: fakeClaudeDeps,
+    codexDeps: fakeCodexDeps,
+  });
+  assert.equal(fbRes.triggered, true, `Expected fallback trigger, got ${JSON.stringify(fbRes)}`);
+  assert.equal(capturedPrompts.length, 2);
+  assert.match(capturedPrompts[1].prompt, /CODEX_ONLY_RULE/);
+  assert.ok(!capturedPrompts[1].prompt.includes('CLAUDE_ONLY_RULE'));
+  const dbAfterFb = dbMod.openStoreDb(fx.stateDir);
+  const tAfterFb = dbMod.queryThreadById(dbAfterFb, dispatched.threadId);
+  dbMod.closeStoreDb(fx.stateDir);
+  assert.deepEqual(tAfterFb.mountedPromptIds, ['for-codex']);
+
+  // 2. Explicit promptIds override is preserved across fallback hops regardless of model pattern
+  capturedPrompts.length = 0;
+  const dispatchedExp = await store.dispatchThread({
+    workspacePath: fx.repoA,
+    coordinatorId: coordConvId,
+    title: 'Explicit override',
+    taskPrompt: 'Check files explicitly.',
+    threadType: 'readonly',
+    createWorktree: false,
+    promptIds: ['for-claude'],
+    claudeDeps: fakeClaudeDeps,
+    codexDeps: fakeCodexDeps,
+  });
+  assert.deepEqual(dispatchedExp.mountedPromptIds, ['for-claude']);
+  const fbExp = await store.maybeExecuteAsyncFirstTurnFallback({
+    threadId: dispatchedExp.threadId,
+    errorMessage: '429 rate limit exceeded',
+    claudeDeps: fakeClaudeDeps,
+    codexDeps: fakeCodexDeps,
+  });
+  assert.equal(fbExp.triggered, true);
+  assert.match(capturedPrompts[1].prompt, /CLAUDE_ONLY_RULE/);
+  assert.ok(!capturedPrompts[1].prompt.includes('CODEX_ONLY_RULE'));
+  const dbAfterExp = dbMod.openStoreDb(fx.stateDir);
+  const tAfterExp = dbMod.queryThreadById(dbAfterExp, dispatchedExp.threadId);
+  dbMod.closeStoreDb(fx.stateDir);
+  assert.deepEqual(tAfterExp.mountedPromptIds, ['for-claude']);
+});
+
+test('tsk-101 Sidecar API: defaultModels and models CRUD, [] match-all override, null inherit restore, and validation', async (t) => {
+  const fx = setupIsolatedFixture(t, 'apt-pm-model-api-');
+  const mainMod = await import(MAIN_URL);
+  const app = createMockApp();
+  mainMod.registerThreadsRoutes(app, {
+    pluginRoot: REPO_ROOT,
+    disableLegacyGetWriteFallback: true,
+    forceSnapshotOnlyState: true,
+    backgroundSideEffects: false,
+    autoStartLoops: false,
+  });
+
+  const saved = await app.call('POST', '/api/prompts/save', {
+    workspacePath: fx.repoA,
+    scope: 'global',
+    id: 'model-api-p',
+    title: 'Model API Prompt',
+    sourceType: 'inline',
+    content: 'Scoped to Neon.',
+    defaultTargets: ['coordinator'],
+    defaultModels: ['  gemini*neon*  ', 'GEMINI*NEON*'],
+    enabled: true,
+  });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.json.prompt.defaultModels, ['gemini*neon*']);
+  assert.deepEqual(saved.json.prompt.models, ['gemini*neon*']);
+  assert.equal(saved.json.prompt.projectOverrideModels, null);
+
+  // Project A overrides models to [] (match all)
+  const overrideAll = await app.call('POST', '/api/prompts/toggle', {
+    workspacePath: fx.repoA,
+    scope: 'project',
+    id: 'model-api-p',
+    models: [],
+  });
+  assert.equal(overrideAll.status, 200);
+  const pA = overrideAll.json.prompts.find((p) => p.id === 'model-api-p');
+  assert.deepEqual(pA.models, []);
+  assert.deepEqual(pA.projectOverrideModels, []);
+
+  // Project B still sees global defaultModels
+  const listB = await app.call('GET', '/api/prompts', { workspacePath: fx.repoB });
+  assert.deepEqual(listB.json.prompts.find((p) => p.id === 'model-api-p').models, ['gemini*neon*']);
+
+  // Project A resets models: null -> restores inheritance
+  const resetA = await app.call('POST', '/api/prompts/toggle', {
+    workspacePath: fx.repoA,
+    scope: 'project',
+    id: 'model-api-p',
+    models: null,
+  });
+  assert.equal(resetA.status, 200);
+  const pAReset = resetA.json.prompts.find((p) => p.id === 'model-api-p');
+  assert.deepEqual(pAReset.models, ['gemini*neon*']);
+  assert.equal(pAReset.projectOverrideModels, null);
+
+  // Global null rejected, invalid pattern rejected
+  const badGlobal = await app.call('POST', '/api/prompts/toggle', {
+    workspacePath: fx.repoA,
+    scope: 'global',
+    id: 'model-api-p',
+    models: null,
+  });
+  assert.equal(badGlobal.status, 400);
+  const badCtrl = await app.call('POST', '/api/prompts/toggle', {
+    workspacePath: fx.repoA,
+    scope: 'project',
+    id: 'model-api-p',
+    models: ['bad\npattern'],
+  });
+  assert.equal(badCtrl.status, 400);
 });

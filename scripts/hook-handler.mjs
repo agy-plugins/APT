@@ -26,10 +26,11 @@ import {
   upsertCoordinator,
   upsertRetiredCoordinatorNotice,
 } from '../lib/db.mjs';
-import { getAppDataDir, getStateDir, resolveLsEndpoint } from '../lib/ls-client.mjs';
+import { getAppDataDir, getStateDir, getThreadGeneratorModel, resolveLsEndpoint } from '../lib/ls-client.mjs';
 import { readMigrationMarker } from '../lib/migration.mjs';
 import {
   formatCoordinatorMountedPromptsMessage,
+  hasModelConstrainedPromptMountsForScope,
   hasPotentialPromptMountsForScope,
   resolveEffectivePromptsForTarget,
 } from '../lib/prompts.mjs';
@@ -62,6 +63,8 @@ import {
   getCodexEventsPath,
 } from '../lib/engines/codex-events.mjs';
 import {
+  extractLatestModelSignalFromSteps,
+  extractLatestTranscriptModelSignal,
   extractThreadCompletion,
   getTranscriptPath,
   peekLiveActivity,
@@ -73,6 +76,158 @@ import {
 } from '../lib/watchdog.mjs';
 
 const DIRECTIVE_VERSION = 28;
+
+const HOOK_NON_CONCRETE_MODEL_RE = /^(?:auto|none|unspecified|inherit|default|model_unspecified)$/i;
+const HOOK_LS_MODEL_TIMEOUT_MS = 800;
+
+function cleanHookModelToken(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s || HOOK_NON_CONCRETE_MODEL_RE.test(s)) return '';
+  return s;
+}
+
+function enrichHookModelContextWithLabels(baseCtx = {}, settingsLabels = {}) {
+  const model = cleanHookModelToken(baseCtx.model);
+  const resolvedModel = cleanHookModelToken(baseCtx.resolvedModel);
+  const modelEnum = cleanHookModelToken(baseCtx.modelEnum);
+  let modelDisplayName = cleanHookModelToken(baseCtx.modelDisplayName);
+  const labels =
+    settingsLabels && typeof settingsLabels === 'object' && !Array.isArray(settingsLabels)
+      ? settingsLabels
+      : {};
+  let nextModel = model;
+  let nextResolved = resolvedModel;
+  let nextEnum = modelEnum;
+
+  if (!modelDisplayName) {
+    const labelHit =
+      (nextEnum && labels[nextEnum]) ||
+      (nextResolved && labels[nextResolved]) ||
+      (nextModel && labels[nextModel]) ||
+      '';
+    if (typeof labelHit === 'string') {
+      modelDisplayName = cleanHookModelToken(labelHit);
+    }
+  }
+  if (modelDisplayName && !nextModel && !nextResolved && !nextEnum) {
+    const needle = modelDisplayName.toLowerCase();
+    for (const [key, val] of Object.entries(labels)) {
+      if (typeof val !== 'string') continue;
+      if (val.trim().toLowerCase() !== needle) continue;
+      const cleanKey = cleanHookModelToken(key);
+      if (!cleanKey) continue;
+      if (/^MODEL_/i.test(cleanKey)) {
+        nextEnum = cleanKey;
+      } else {
+        nextResolved = cleanKey;
+      }
+      nextModel = cleanKey;
+      break;
+    }
+  } else if (modelDisplayName && !nextEnum) {
+    const needle = modelDisplayName.toLowerCase();
+    for (const [key, val] of Object.entries(labels)) {
+      if (typeof val !== 'string') continue;
+      if (val.trim().toLowerCase() !== needle) continue;
+      const cleanKey = cleanHookModelToken(key);
+      if (cleanKey && /^MODEL_/i.test(cleanKey)) {
+        nextEnum = cleanKey;
+        break;
+      }
+    }
+  }
+
+  return {
+    model: nextModel,
+    resolvedModel: nextResolved,
+    modelEnum: nextEnum,
+    modelDisplayName,
+  };
+}
+
+function hasAnyHookModelToken(ctx) {
+  return Boolean(ctx && (ctx.model || ctx.resolvedModel || ctx.modelEnum || ctx.modelDisplayName));
+}
+
+async function resolveHookModelContext(input, convId, settings = {}) {
+  const labels = settings?.labels || {};
+
+  // 1. Explicit hook stdin payload model fields (ignore empty / "auto")
+  const rawPayloadModel = cleanHookModelToken(input?.modelName || input?.model);
+  const rawPayloadResolved = cleanHookModelToken(input?.resolvedModel);
+  const rawPayloadEnum = cleanHookModelToken(input?.modelEnum);
+  const rawPayloadDisplay = cleanHookModelToken(input?.modelDisplayName);
+  if (rawPayloadModel || rawPayloadResolved || rawPayloadEnum || rawPayloadDisplay) {
+    const isEnum = rawPayloadModel && /^MODEL_/i.test(rawPayloadModel);
+    return enrichHookModelContextWithLabels(
+      {
+        model: rawPayloadModel || rawPayloadResolved || rawPayloadEnum,
+        resolvedModel: rawPayloadResolved || (!isEnum ? rawPayloadModel : ''),
+        modelEnum: rawPayloadEnum || (isEnum ? rawPayloadModel : ''),
+        modelDisplayName: rawPayloadDisplay,
+      },
+      labels,
+    );
+  }
+
+  // 2. Fresh <USER_SETTINGS_CHANGE> inside current turn input (before transcript flush)
+  if (typeof input?.lastUserInput === 'string' && input.lastUserInput.includes('USER_SETTINGS_CHANGE')) {
+    const inputSig = extractLatestModelSignalFromSteps([
+      { type: 'USER_INPUT', content: input.lastUserInput },
+    ]);
+    if (inputSig.displayName || inputSig.modelSlug || inputSig.modelEnum) {
+      return enrichHookModelContextWithLabels(
+        {
+          model: inputSig.modelSlug || inputSig.modelEnum || '',
+          resolvedModel: inputSig.modelSlug || '',
+          modelEnum: inputSig.modelEnum || '',
+          modelDisplayName: inputSig.displayName || '',
+        },
+        labels,
+      );
+    }
+  }
+
+  // 3. Tail scan current session transcript.jsonl (latest USER_SETTINGS_CHANGE / PLANNER_RESPONSE)
+  const txSig = extractLatestTranscriptModelSignal(convId, input?.transcriptPath || '');
+  if (txSig.displayName || txSig.modelSlug || txSig.modelEnum) {
+    return enrichHookModelContextWithLabels(
+      {
+        model: txSig.modelSlug || txSig.modelEnum || '',
+        resolvedModel: txSig.modelSlug || '',
+        modelEnum: txSig.modelEnum || '',
+        modelDisplayName: txSig.displayName || '',
+      },
+      labels,
+    );
+  }
+
+  // 4. Short-timeout (<= 800ms) LS RPC fallback (silent degrade on failure)
+  if (convId) {
+    try {
+      const genRes = await getThreadGeneratorModel(convId, HOOK_LS_MODEL_TIMEOUT_MS);
+      if (genRes?.ok && genRes.info) {
+        const info = genRes.info;
+        const lsCtx = enrichHookModelContextWithLabels(
+          {
+            model: info.responseModel || info.modelEnum || '',
+            resolvedModel: info.responseModel || '',
+            modelEnum: info.modelEnum || '',
+            modelDisplayName: info.displayName || '',
+          },
+          labels,
+        );
+        if (hasAnyHookModelToken(lsCtx)) {
+          return lsCtx;
+        }
+      }
+    } catch {
+      // Silent degrade: never block PreInvocation when LS is unavailable
+    }
+  }
+
+  return { model: '', resolvedModel: '', modelEnum: '', modelDisplayName: '' };
+}
 
 function extractAnyEngineCompletion(thread, convId, transcriptPath = '', opts = {}) {
   const eng = getThreadEngineType(thread || convId);
@@ -1558,12 +1713,28 @@ async function main() {
           'coordinator',
         );
         if (hasPotential || prevMountHash) {
+          const mountWorkspacePath = coord.repoRoot || coord.workspacePath || '';
+          const needsModelContext =
+            hasPotential &&
+            hasModelConstrainedPromptMountsForScope(
+              currentSettings,
+              coord.key || '',
+              'coordinator',
+              {
+                stateDir: getStateDir(),
+                workspacePath: mountWorkspacePath,
+              },
+            );
+          const modelContext = needsModelContext
+            ? await resolveHookModelContext(input, convId, currentSettings)
+            : undefined;
           const resolvedMounts = resolveEffectivePromptsForTarget({
             stateDir: getStateDir(),
-            workspacePath: coord.repoRoot || coord.workspacePath || '',
+            workspacePath: mountWorkspacePath,
             scopeKey: coord.key || '',
             settings: currentSettings,
             target: 'coordinator',
+            modelContext,
           });
           const nextHash = resolvedMounts.activeHash || '';
           const shouldReinject = Boolean(

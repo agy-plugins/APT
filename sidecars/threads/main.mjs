@@ -144,7 +144,7 @@ function resolvePluginRoot() {
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
-const SERVER_API_REVISION = 49;
+const SERVER_API_REVISION = 50;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -206,6 +206,7 @@ const SERVER_CAPABILITIES = [
   'detached_bundle_update',
   'controlled_sidecar_restart',
   'prompt_mounts',
+  'prompt_mounts_model_filter',
 ];
 
 export { SERVER_API_REVISION, SERVER_CAPABILITIES };

@@ -27054,6 +27054,61 @@ button.pt-gantt-src-tag.is-clickable:hover {
   max-width: 210px;
   font-family: var(--pt-mono);
 }
+.pt-pm-models-pill {
+  max-width: 230px;
+  font-family: var(--pt-mono);
+}
+.pt-pm-inline-models-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 3px;
+  padding: 7px 8px;
+  border-radius: var(--pt-r-sm);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-bg);
+}
+.pt-pm-inline-models-input,
+.pt-pm-models-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--pt-line);
+  border-radius: var(--pt-r-sm);
+  background: var(--pt-bg);
+  color: var(--pt-fg);
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 5px 7px;
+  resize: vertical;
+  min-height: 44px;
+}
+.pt-pm-inline-models-input:focus,
+.pt-pm-models-input:focus {
+  outline: none;
+  border-color: var(--pt-accent);
+}
+.pt-pm-inline-models-hint {
+  font-size: 10px;
+  color: var(--pt-dim);
+  line-height: 1.35;
+}
+.pt-pm-inline-models-err {
+  font-size: 10.5px;
+  color: var(--pt-warn);
+  line-height: 1.35;
+}
+.pt-pm-inline-models-err[hidden] {
+  display: none;
+}
+.pt-pm-inline-models-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.pt-pm-edit-models-btn {
+  font-size: 10.5px;
+}
 .pt-pm-desc {
   font-size: 11px;
   color: var(--pt-sub);
@@ -27371,7 +27426,8 @@ button.pt-gantt-src-tag.is-clickable:hover {
 :root[data-theme="light"] .pt-pm-budget-warn,
 :root[data-theme="light"] .pt-pm-budget-chip.is-warn,
 :root[data-theme="light"] .pt-pm-mini-pill.is-warn,
-:root[data-theme="light"] .pt-pm-size-warn {
+:root[data-theme="light"] .pt-pm-size-warn,
+:root[data-theme="light"] .pt-pm-inline-models-err {
   color: #854d0e;
 }
 :root[data-theme="light"] .pt-pm-mini-pill.is-ok {
@@ -27411,7 +27467,8 @@ button.pt-gantt-src-tag.is-clickable:hover {
 
 /* Narrow sidebar (360px-420px) compaction */
 @media (max-width: 420px) {
-  .pt-pm-source-pill {
+  .pt-pm-source-pill,
+  .pt-pm-models-pill {
     max-width: 165px;
   }
   .pt-pm-modal-grid {
@@ -27437,7 +27494,8 @@ button.pt-gantt-src-tag.is-clickable:hover {
   .pt-pm-card-top {
     flex-wrap: wrap;
   }
-  .pt-pm-source-pill {
+  .pt-pm-source-pill,
+  .pt-pm-models-pill {
     max-width: 138px;
   }
   .pt-pm-reset-inherit {

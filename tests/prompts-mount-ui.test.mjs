@@ -245,7 +245,7 @@ function extractI18nObject(appSrc) {
   throw new Error('Unclosed I18N object');
 }
 
-function createPromptUiSandbox(appSrc, { capabilities = ['prompt_mounts'] } = {}) {
+function createPromptUiSandbox(appSrc, { capabilities = ['prompt_mounts', 'prompt_mounts_model_filter'] } = {}) {
   const els = new Map();
   const ids = [
     'library-subtabs',
@@ -367,8 +367,11 @@ function createPromptUiSandbox(appSrc, { capabilities = ['prompt_mounts'] } = {}
 
   const fnNames = [
     'supportsPromptMounts',
+    'supportsPromptMountsModelFilter',
     'utf8ByteLengthClient',
     'estimatePromptTokensClient',
+    'parsePromptModelsInput',
+    'formatPromptModelsInput',
     'validatePromptIdClient',
     'computePromptMountsSummaryClient',
     'getEffectivePromptMountsSummary',
@@ -396,6 +399,9 @@ function createPromptUiSandbox(appSrc, { capabilities = ['prompt_mounts'] } = {}
   const headerDecls = `
     const PROMPT_MOUNT_MAX_BYTES = 32 * 1024;
     const PROMPT_MOUNT_WARN_TOKENS = 4000;
+    const PROMPT_MOUNT_MAX_MODELS = 32;
+    const PROMPT_MOUNT_MAX_MODEL_LEN = 120;
+    const PROMPT_MOUNT_CTRL_RE = /[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/;
     const PROMPT_MOUNT_TARGETS = Object.freeze(['coordinator', 'worktree', 'readonly', 'review']);
     const PROMPT_MOUNT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
     const PROMPT_MOUNT_RESERVED_ID_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -415,6 +421,9 @@ function createPromptUiSandbox(appSrc, { capabilities = ['prompt_mounts'] } = {}
     var promptMountsSearchQuery = '';
     var promptMountsRoleFilter = 'all';
     var promptMountsRenderKey = '';
+    var promptMountsEditingModelsKey = '';
+    var promptMountsEditingModelsDraft = '';
+    var promptMountsEditingModelsErr = '';
     var dispatchPromptsExpanded = false;
     var dispatchPromptOverrides = null;
   `;
@@ -701,6 +710,9 @@ test('index.html exposes required Prompt Mounts DOM anchors and app.js dispatche
     'pt-pm-content',
     'pt-pm-metrics',
     'pt-pm-size-warn',
+    'pt-pm-models',
+    'lbl-pt-pm-models',
+    'lbl-pt-pm-models-hint',
   ]) {
     assert.ok(html.includes(`id="${id}"`), `Missing DOM element #${id} in index.html`);
   }
@@ -739,10 +751,14 @@ test('modal create/edit validation, source switch, size limit warning, and local
     'pt-pm-content',
     'pt-pm-metrics',
     'pt-pm-size-warn',
+    'pt-pm-models',
+    'lbl-pt-pm-models',
+    'lbl-pt-pm-models-hint',
     'pt-pm-tgt-coordinator',
     'pt-pm-tgt-worktree',
     'pt-pm-tgt-readonly',
     'pt-pm-tgt-review',
+    'pt-pm-models',
     'pt-pm-enable-row',
     'pt-pm-enable-now',
     'lbl-pt-pm-id',
@@ -760,6 +776,8 @@ test('modal create/edit validation, source switch, size limit warning, and local
     'lbl-pt-pm-tgt-worktree',
     'lbl-pt-pm-tgt-readonly',
     'lbl-pt-pm-tgt-review',
+    'lbl-pt-pm-models',
+    'lbl-pt-pm-models-hint',
     'lbl-pt-pm-enable-now',
   ]) {
     els.set(id, makeMiniEl(id));
@@ -785,7 +803,7 @@ test('modal create/edit validation, source switch, size limit warning, and local
       return i18n[sb.curLocale] || i18n.en;
     },
     esc: (s) => String(s ?? ''),
-    serverCapabilities: new Set(['prompt_mounts']),
+    serverCapabilities: new Set(['prompt_mounts', 'prompt_mounts_model_filter']),
     activeModalCtx: null,
     elModalTitle: els.get('pt-modal-title'),
     elModalThread: els.get('pt-modal-thread'),
@@ -807,6 +825,9 @@ test('modal create/edit validation, source switch, size limit warning, and local
   };
   const code = [
     `const PROMPT_MOUNT_MAX_BYTES = 32 * 1024;
+     const PROMPT_MOUNT_MAX_MODELS = 32;
+     const PROMPT_MOUNT_MAX_MODEL_LEN = 120;
+     const PROMPT_MOUNT_CTRL_RE = /[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/;
      const PROMPT_MOUNT_TARGETS = Object.freeze(['coordinator', 'worktree', 'readonly', 'review']);
      const PROMPT_MOUNT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
      const PROMPT_MOUNT_RESERVED_ID_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -814,8 +835,11 @@ test('modal create/edit validation, source switch, size limit warning, and local
      const PROMPT_MOUNT_CJK_RE = /[\\u3000-\\u303f\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]/g;`,
     ...[
       'supportsPromptMounts',
+      'supportsPromptMountsModelFilter',
       'utf8ByteLengthClient',
       'estimatePromptTokensClient',
+      'parsePromptModelsInput',
+      'formatPromptModelsInput',
       'validatePromptIdClient',
       'syncPromptMountModalSourceUi',
       'syncPromptMountModalMetrics',
@@ -944,5 +968,107 @@ test('R1 P1-2 / P2-1 / P2-3: SSH preview invalidation, conversation reset, draft
   assert.equal(
     els.get('lbl-dispatch-prompts-summary').textContent,
     sandbox.L().pmDispatchBarLabel(0, 0),
+  );
+});
+
+test('tsk-101 UI: model-filter I18N parity, card badges, inline editor, modal defaultModels validation, and theme.css invariants', () => {
+  const appSrc = readLf(APP_JS_PATH);
+  const cssSrc = readLf(CSS_PATH);
+  const i18n = extractI18nObject(appSrc);
+
+  // Trilingual parity for all new pm*Models* keys
+  for (const key of [
+    'pmFieldModels',
+    'pmFieldModelsPh',
+    'pmFieldModelsHint',
+    'pmModelsBadge',
+    'pmModelsAllOverrideBadge',
+    'pmEditModelsBtn',
+    'pmSaveModelsBtn',
+    'pmCancelModelsBtn',
+    'pmResetModelsBtn',
+    'pmModelsUpdatedToast',
+    'pmModelsResetToast',
+    'pmErrModelsTooMany',
+    'pmErrModelsTooLong',
+    'pmErrModelsControl',
+  ]) {
+    assert.ok(key in i18n.en, `Missing en.${key}`);
+    assert.ok(key in i18n['zh-CN'], `Missing zh-CN.${key}`);
+    assert.ok(key in i18n['zh-TW'], `Missing zh-TW.${key}`);
+  }
+
+  // Zero U+00B7, zero transition: all, exact 19 infinite animation declarations
+  assert.equal(appSrc.includes(MIDDLE_DOT), false, 'app.js must contain zero U+00B7');
+  assert.equal(cssSrc.includes(MIDDLE_DOT), false, 'theme.css must contain zero U+00B7');
+  assert.equal(/transition\s*:\s*all\b/i.test(cssSrc), false, 'theme.css must forbid transition: all');
+  const infiniteDecls = cssSrc.match(/animation\s*:[^;]*\binfinite\b/gi) || [];
+  assert.equal(infiniteDecls.length, 19, `Expected exact 19 infinite animations, got ${infiniteDecls.length}`);
+
+  // Card rendering: constrained badge, project override [] all-models badge, and inline editor toggle
+  const { sandbox } = createPromptUiSandbox(appSrc);
+  const constrainedCard = sandbox.renderPromptMountCardHtml(
+    {
+      id: 'neon-doc',
+      scope: 'global',
+      title: 'Neon Guide',
+      enabled: true,
+      fileStatus: 'ok',
+      tokens: 150,
+      targets: ['coordinator'],
+      models: ['gemini*neon*', 'gemini-4-neon*'],
+      defaultModels: ['gemini*neon*'],
+      globalModels: ['gemini*neon*'],
+      projectOverrideEnabled: null,
+      projectOverrideTargets: null,
+      projectOverrideModels: null,
+    },
+    sandbox.L(),
+  );
+  assert.match(constrainedCard, /pt-pm-models-pill/);
+  assert.match(constrainedCard, /gemini\*neon\*/);
+  assert.match(constrainedCard, /data-pm-action="edit-models"/);
+
+  const overrideAllCard = sandbox.renderPromptMountCardHtml(
+    {
+      id: 'neon-doc',
+      scope: 'global',
+      title: 'Neon Guide',
+      enabled: true,
+      fileStatus: 'ok',
+      tokens: 150,
+      targets: ['coordinator'],
+      models: [],
+      defaultModels: ['gemini*neon*'],
+      globalModels: ['gemini*neon*'],
+      projectOverrideEnabled: null,
+      projectOverrideTargets: null,
+      projectOverrideModels: [],
+    },
+    sandbox.L(),
+  );
+  assert.match(overrideAllCard, /模型: 全部（覆写）/);
+  assert.match(overrideAllCard, /data-pm-action="reset-inherit"/);
+
+  // parsePromptModelsInput validation & dedup
+  const sb2 = {
+    L: () => i18n.en,
+  };
+  vm.runInNewContext(
+    `const PROMPT_MOUNT_MAX_MODELS = 32;
+     const PROMPT_MOUNT_MAX_MODEL_LEN = 120;
+     const PROMPT_MOUNT_CTRL_RE = /[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/;
+     ${extractBalancedFn(appSrc, 'parsePromptModelsInput')}
+     ${extractBalancedFn(appSrc, 'formatPromptModelsInput')}`,
+    sb2,
+  );
+  const parsed = sb2.parsePromptModelsInput('gemini*neon*,\nGEMINI*NEON*; claude-opus-4-6， gpt-5*');
+  assert.equal(parsed.ok, true);
+  assert.deepEqual([...parsed.models], ['gemini*neon*', 'claude-opus-4-6', 'gpt-5*']);
+  assert.equal(sb2.parsePromptModelsInput('a'.repeat(121)).ok, false);
+  assert.equal(sb2.parsePromptModelsInput('bad\x00pat').ok, false);
+  assert.equal(
+    sb2.parsePromptModelsInput(Array.from({ length: 33 }, (_, i) => `m-${i}`).join(',')).ok,
+    false,
   );
 });

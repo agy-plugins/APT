@@ -1100,16 +1100,16 @@ test('Static hygiene: rev 41, 51 capabilities, 41 drift files, trilingual I18N, 
   const tasksSrc = readStrictLf(TASKS_MJS_PATH);
   const storeSrc = readStrictLf(STORE_MJS_PATH);
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 49;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 49;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 50;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 50;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 60);
+  assert.equal(caps.length, 61);
   assert.ok(caps.includes("'task_todos_workbench'"));
   assert.ok(caps.includes("'remote_access_client_diagnostics'"));
   assert.ok(caps.includes("'update_dismiss_and_fallback'"));
-  assert.equal(caps[caps.length - 1], "'prompt_mounts'");
+  assert.equal(caps[caps.length - 1], "'prompt_mounts_model_filter'");
 
   assert.equal(mainSrc.includes("registerDualApi('/api/task_todos_action'"), false);
   assert.equal(mainSrc.includes("registerDualApi('/api/task_dossier_action'"), false);
@@ -1621,8 +1621,8 @@ test('HTTP E2E: GET /api/task_todos & POST-only /api/task_todos_action (405/404/
   // 3. GET /api/task_todos returns rev 41 + 51 caps + 2 sources
   const getTodos = await sidecar.request(`/api/task_todos?${qs}`);
   assert.equal(getTodos.status, 200);
-  assert.equal(getTodos.json.serverInfo.apiRevision, 49);
-  assert.equal(getTodos.json.serverInfo.capabilities.length, 60);
+  assert.equal(getTodos.json.serverInfo.apiRevision, 50);
+  assert.equal(getTodos.json.serverInfo.capabilities.length, 61);
   assert.equal(getTodos.json.sources.length, 2);
   const taskSrc = getTodos.json.sources.find((s) => s.kind === 'task');
   const docSrc = getTodos.json.sources.find((s) => s.kind === 'checklist_doc');
