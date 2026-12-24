@@ -587,7 +587,7 @@ test('lib/skills.mjs: syncSkillsToWorktree copies new uncommitted skills, preser
     stdio: 'ignore',
   });
 
-  // Uncommitted new skills in main repo
+  // Uncommitted new skills in main repo (.agents, .claude, .codex)
   writeSkillMd(
     join(fx.repoA, '.agents', 'skills'),
     'new-agent-skill',
@@ -597,6 +597,11 @@ test('lib/skills.mjs: syncSkillsToWorktree copies new uncommitted skills, preser
     join(fx.repoA, '.claude', 'skills'),
     'new-claude-skill',
     '---\nname: new-claude-skill\ndescription: New Claude skill\n---\nCLAUDE_MAIN\n',
+  );
+  writeSkillMd(
+    join(fx.repoA, '.codex', 'skills'),
+    'new-codex-skill',
+    '---\nname: new-codex-skill\ndescription: New Codex skill\n---\nCODEX_MAIN\n',
   );
 
   // Existing skill in BOTH main and worktree where worktree is NEWER
@@ -620,6 +625,19 @@ test('lib/skills.mjs: syncSkillsToWorktree copies new uncommitted skills, preser
   writeSkillMd(join(fx.root, 'outside-sync-skill'), 'sub', 'secret');
   const linked = tryLinkDir(outsideDir, join(fx.repoA, '.agents', 'skills', 'escape-sync'));
 
+  // Dangling symlink in destination worktree pointing to a NON-EXISTENT external directory
+  const danglingSrcSkill = writeSkillMd(
+    join(fx.repoA, '.agents', 'skills'),
+    'dangling-target',
+    '---\nname: dangling-target\ndescription: Should not write outside worktree\n---\nSHOULD_NOT_ESCAPE\n',
+  );
+  assert.ok(existsSync(danglingSrcSkill));
+  const nonexistentExternalTarget = join(fx.root, 'must-never-be-created');
+  const danglingLinked = tryLinkDir(
+    nonexistentExternalTarget,
+    join(wtDir, '.agents', 'skills', 'dangling-target'),
+  );
+
   const stats = skillsMod.syncSkillsToWorktree({
     repoRoot: fx.repoA,
     worktreePath: wtDir,
@@ -627,18 +645,33 @@ test('lib/skills.mjs: syncSkillsToWorktree copies new uncommitted skills, preser
 
   assert.equal(existsSync(join(wtDir, '.agents', 'skills', 'new-agent-skill', 'SKILL.md')), true);
   assert.equal(existsSync(join(wtDir, '.claude', 'skills', 'new-claude-skill', 'SKILL.md')), true);
+  assert.equal(existsSync(join(wtDir, '.codex', 'skills', 'new-codex-skill', 'SKILL.md')), true);
   assert.ok(readFileSync(wtNewerPath, 'utf8').includes('NEW_WORKTREE'), 'newer worktree edit must NOT be overwritten');
-  assert.ok(stats.syncedFiles >= 2);
+  assert.ok(stats.syncedFiles >= 3);
   assert.equal(stats.skippedExisting, 1);
   if (linked) {
     assert.equal(existsSync(join(wtDir, '.agents', 'skills', 'escape-sync')), false);
     assert.ok(stats.skippedLinks >= 1);
   }
+  if (danglingLinked) {
+    assert.equal(
+      existsSync(nonexistentExternalTarget),
+      false,
+      'dangling symlink in destination worktree must NEVER create directories or write files outside worktree',
+    );
+  }
 
-  // Only newly copied relative paths are excluded, so git status in worktree stays clean
-  const wtStatus = execFileSync('git', ['status', '--porcelain'], { cwd: wtDir, encoding: 'utf8' });
-  assert.equal(wtStatus.includes('new-agent-skill'), false);
-  assert.equal(wtStatus.includes('new-claude-skill'), false);
+  // P1-2: Shared $GIT_COMMON_DIR/info/exclude must NOT hide uncommitted skills from main repo git status
+  const excludePath = join(fx.repoA, '.git', 'info', 'exclude');
+  const excludeText = existsSync(excludePath) ? readFileSync(excludePath, 'utf8') : '';
+  assert.equal(excludeText.includes('.agents/skills'), false, 'must NOT write .agents/skills to shared info/exclude');
+  assert.equal(excludeText.includes('.claude/skills'), false, 'must NOT write .claude/skills to shared info/exclude');
+  assert.equal(excludeText.includes('.codex/skills'), false, 'must NOT write .codex/skills to shared info/exclude');
+
+  const mainStatus = execFileSync('git', ['status', '-uall', '--porcelain'], { cwd: fx.repoA, encoding: 'utf8' });
+  assert.ok(mainStatus.includes('.agents/skills/new-agent-skill/SKILL.md'), 'main repo git status must keep new .agents skill');
+  assert.ok(mainStatus.includes('.claude/skills/new-claude-skill/SKILL.md'), 'main repo git status must keep new .claude skill');
+  assert.ok(mainStatus.includes('.codex/skills/new-codex-skill/SKILL.md'), 'main repo git status must keep new .codex skill');
 });
 
 test('dispatch bridge: validateSkillRefsInput, resolveAuthorizedSkillsForDispatch, and buildDispatchHopPrompt modes', async (t) => {
@@ -905,4 +938,206 @@ test('Sidecar UI contracts: 3 library subtabs (no 5th top tab), I18N 1:1:1 symme
   assert.equal(els.get('lbl-library-subtab-skills').textContent, '技能');
   assert.equal(ctx.getFilteredSkillsList(ctx.skillsPanelList, 'global', 'ego').length, 1);
   assert.equal(ctx.getFilteredSkillsList(ctx.skillsPanelList, 'project', 'ego').length, 0);
+});
+
+test('Review thr-1260 P0/P1 regressions: remote gateway 403 block (control + readonly), UNC/device/TOCTOU guards, AGY sync timing, and frontend races/getDispatchEngine', async () => {
+  // P0: Remote gateway blocks /api/skills and /api/skills/content for BOTH control and readonly tokens
+  const gatewayMod = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'remote', 'gateway.mjs')).href);
+  for (const route of ['/api/skills', '/api/skills/content']) {
+    assert.equal(gatewayMod.REMOTE_BLOCKED_ROUTES.has(route), true, `REMOTE_BLOCKED_ROUTES must block ${route}`);
+    assert.equal(
+      gatewayMod.READONLY_ALLOWED_APT_GET_PATHS.has(route),
+      false,
+      `READONLY_ALLOWED_APT_GET_PATHS must NOT allow ${route}`,
+    );
+  }
+  const gwSrc = readLf(join(REPO_ROOT, 'lib', 'remote', 'gateway.mjs'));
+  assert.match(gwSrc, /isRemoteBlockedRoutePath/);
+
+  // Verify live gateway HTTP block returns 403 for both control & readonly roles
+  const { createRemoteGateway } = gatewayMod;
+  const fxRoot = makeTestTempDir('apt-skills-gw-');
+  try {
+    const authStateDir = join(fxRoot, 'state');
+    mkdirSync(authStateDir, { recursive: true });
+    const prevGemini = process.env.ANTIGRAVITY_GEMINI_DIR;
+    const prevAppData = process.env.ANTIGRAVITY_APP_DATA_DIR;
+    const prevForbid = process.env.APT_FORBID_DEFAULT_HOST_STATE_DIR;
+    process.env.ANTIGRAVITY_GEMINI_DIR = join(fxRoot, 'gemini');
+    process.env.ANTIGRAVITY_APP_DATA_DIR = join(fxRoot, 'appdata');
+    process.env.APT_FORBID_DEFAULT_HOST_STATE_DIR = '1';
+    mkdirSync(process.env.ANTIGRAVITY_GEMINI_DIR, { recursive: true });
+    mkdirSync(process.env.ANTIGRAVITY_APP_DATA_DIR, { recursive: true });
+    try {
+      const gw = createRemoteGateway({
+        stateDir: authStateDir,
+        pluginRoot: REPO_ROOT,
+        host: '127.0.0.1',
+        port: 0,
+        allowInsecureLoopbackHttp: true,
+      });
+      const addr = await gw.start();
+      try {
+        const pairCtrl = gw.authStore.createPairingSession({
+          hostName: 'LocalHost',
+          origin: addr.origin,
+          apiRev: 51,
+          role: 'control',
+        });
+        const ctrlRedeem = gw.authStore.redeemPairing({
+          pairToken: pairCtrl.pairToken,
+          deviceName: 'Control Device',
+        });
+        const pairRo = gw.authStore.createPairingSession({
+          hostName: 'LocalHost',
+          origin: addr.origin,
+          apiRev: 51,
+          role: 'readonly',
+        });
+        const roRedeem = gw.authStore.redeemPairing({
+          pairToken: pairRo.pairToken,
+          deviceName: 'Readonly Device',
+        });
+        for (const roleTok of [ctrlRedeem.token, roRedeem.token]) {
+          for (const reqPath of ['/api/skills', '/api/skills/content?id=abc']) {
+            const res = await fetch(`${addr.origin}${reqPath}`, {
+              headers: { Authorization: `Bearer ${roleTok}` },
+            });
+            assert.equal(res.status, 403, `Expected 403 on ${reqPath}`);
+          }
+        }
+      } finally {
+        await gw.stop();
+      }
+    } finally {
+      if (prevGemini === undefined) delete process.env.ANTIGRAVITY_GEMINI_DIR;
+      else process.env.ANTIGRAVITY_GEMINI_DIR = prevGemini;
+      if (prevAppData === undefined) delete process.env.ANTIGRAVITY_APP_DATA_DIR;
+      else process.env.ANTIGRAVITY_APP_DATA_DIR = prevAppData;
+      if (prevForbid === undefined) delete process.env.APT_FORBID_DEFAULT_HOST_STATE_DIR;
+      else process.env.APT_FORBID_DEFAULT_HOST_STATE_DIR = prevForbid;
+    }
+  } finally {
+    removeTestTempDir(fxRoot);
+  }
+
+  // P1-3: UNC / Windows device paths rejected, O_NOFOLLOW + fstatSync(dev/ino), strict !allowedParentReal fail-closed
+  const skillsMod = await import(SKILLS_URL);
+  for (const badPath of [
+    '\\\\?\\C:\\repo\\SKILL.md',
+    '\\\\.\\pipe\\skill',
+    '\\\\server\\share\\SKILL.md',
+    '//server/share/SKILL.md',
+    'file://server/share/SKILL.md',
+  ]) {
+    assert.throws(
+      () => skillsMod.validateSkillRefsInput([badPath], { fieldName: 'skillPaths' }),
+      (e) => e?.statusCode === 400 && e?.code === 'invalid_skill_path',
+      `Expected reject for UNC/device path ${badPath}`,
+    );
+  }
+  const skillsSrc = readLf(join(REPO_ROOT, 'lib', 'skills.mjs'));
+  assert.match(skillsSrc, /O_NOFOLLOW/);
+  assert.match(skillsSrc, /fstatSync\(fd\)/);
+  assert.match(skillsSrc, /st\.dev\s*!==\s*expectedLstat\.dev\s*\|\|\s*st\.ino\s*!==\s*expectedLstat\.ino/);
+  assert.match(skillsSrc, /err\?\.code === 'ELOOP'/);
+  assert.match(skillsSrc, /!allowExternalLinkDir && \(!allowedParentReal \|\| !isPathWithin\(rootReal, allowedParentReal\)\)/);
+  assert.equal(skillsSrc.includes('ensureGitExcludeSync'), false, 'lib/skills.mjs must never write shared info/exclude');
+
+  // P1-4: AGY dispatch runs syncRulesIntoWorktree BEFORE createConversation / sendUserCascadeMessage
+  const storeSrc = readLf(join(REPO_ROOT, 'lib', 'store.mjs'));
+  const agyBranchIdx = storeSrc.indexOf('const canSendInitialWithCustomAgentSpec =');
+  assert.ok(agyBranchIdx > 0);
+  const agySyncIdx = storeSrc.indexOf('syncRulesIntoWorktree({', agyBranchIdx);
+  const agyCreateIdx = storeSrc.indexOf('createWorkerConversationWithFallback({', agyBranchIdx);
+  const agySendIdx = storeSrc.indexOf('sendUserCascadeMessage(spawnedId', agyBranchIdx);
+  assert.ok(agySyncIdx > agyBranchIdx && agySyncIdx < agyCreateIdx && agyCreateIdx < agySendIdx, 'AGY syncRulesIntoWorktree must run BEFORE createConversation/sendUserCascadeMessage');
+
+  // P1-5: Scope reset hooks & frontend VM regression tests (stale preview finally + getDispatchEngine)
+  const appJs = readLf(APP_JS_PATH);
+  const fnResetWs = extractBalancedFn(appJs, 'resetScopeOnWorkspaceChange');
+  const fnResetConv = extractBalancedFn(appJs, 'resetScopeOnConversationChange');
+  assert.ok(fnResetWs.includes('resetSkillsPanelState()'), 'resetScopeOnWorkspaceChange must reset skills state');
+  assert.ok(fnResetConv.includes('resetSkillsPanelState()'), 'resetScopeOnConversationChange must reset skills state');
+  assert.match(appJs, /window\.sidecar\.onWorkspaceChange\(\(next\)\s*=>\s*\{[\s\S]{0,800}promptMountsSubtab === 'skills'[\s\S]{0,200}loadSkillsCatalog\(\{ force: true \}\)/);
+
+  const fnLoadPreview = extractBalancedFn(appJs, 'loadSkillPreviewContent');
+  const fnResetSkills = extractBalancedFn(appJs, 'resetSkillsPanelState');
+  const fnSyncDispatch = extractBalancedFn(appJs, 'syncDispatchSkillsUi');
+  const i18n = extractI18nObject(appJs);
+  let resolveSlowPreview;
+  const slowPreviewPromise = new Promise((r) => { resolveSlowPreview = r; });
+  const dispatchBodyEl = { hidden: false, innerHTML: '' };
+  const dispatchWrapEl = { hidden: false };
+  const dispatchToggleEl = { setAttribute() {} };
+  const dispatchSummaryEl = { textContent: '' };
+  const dispatchResetEl = { hidden: false, textContent: '' };
+  let renderCalls = 0;
+  const vmEls = new Map([
+    ['dispatch-skills-wrap', dispatchWrapEl],
+    ['btn-dispatch-skills-toggle', dispatchToggleEl],
+    ['lbl-dispatch-skills-summary', dispatchSummaryEl],
+    ['btn-dispatch-skills-reset', dispatchResetEl],
+    ['dispatch-skills-body', dispatchBodyEl],
+  ]);
+  const vmCtx = vm.createContext({
+    document: { getElementById: (id) => vmEls.get(id) || null },
+    L: () => i18n['zh-CN'],
+    esc: (s) => String(s ?? ''),
+    URLSearchParams,
+    API_READ_TIMEOUT_MS: 5000,
+    scopeEpoch: 1,
+    lastSnap: { scopeKey: 'proj-a' },
+    activeScopeKey: 'proj-a',
+    dispatchEngineOverride: '',
+    getDispatchEngine: () => 'claude',
+    getDispatchThreadMode: () => 'readonly',
+    supportsSkillsPanel: () => true,
+    getDispatchSelectedSkillIds: () => [],
+    buildScopePayload: (o) => ({ ...o }),
+    fetchJsonWithTimeout: () => slowPreviewPromise,
+    syncLibrarySubtabsUi: () => {},
+    syncDispatchSkillsUi: () => {},
+    renderSkillsPane: () => { renderCalls += 1; },
+    skillsPanelList: [{ id: 'sk-1', name: 'demo', sourceLabel: '.agents/skills', summaryTokens: 5, fullTokens: 50 }],
+    skillsPanelSummary: null,
+    skillsPanelLoading: false,
+    skillsPanelLoaded: true,
+    skillsPanelScopeKey: 'proj-a',
+    skillsPanelError: '',
+    skillsPanelReqSeq: 1,
+    skillsPanelAbortCtrl: null,
+    skillsPanelSearchQuery: '',
+    skillsPanelScopeFilter: 'all',
+    skillsPanelRenderKey: '',
+    skillsPanelExpandedIds: new Set(['sk-1']),
+    skillsPanelPreviewCache: new Map(),
+    skillsPanelPreviewLoading: new Set(),
+    skillsPanelPreviewErrors: new Map(),
+    skillsPanelPreviewSeqs: new Map(),
+    skillsPanelPreviewEpoch: 0,
+    dispatchSkillsExpanded: true,
+    dispatchSelectedSkillIds: new Set(['sk-1']),
+  });
+  vm.runInContext(`${fnLoadPreview}\n${fnResetSkills}\n${fnSyncDispatch}\n`, vmCtx);
+
+  // Check getDispatchEngine() drives Claude readonly hint even when dispatchEngineOverride === ''
+  vmCtx.syncDispatchSkillsUi({ loadIfNeeded: false });
+  assert.ok(dispatchBodyEl.innerHTML.includes('--setting-sources user'), 'must show Claude readonly hint when default engine is claude');
+
+  // Start slow preview on epoch 1, reset state (switching to epoch 2) and start new loading state
+  const pendingPrev = vmCtx.loadSkillPreviewContent('sk-1');
+  assert.equal(vmCtx.skillsPanelPreviewLoading.has('sk-1'), true);
+  vmCtx.scopeEpoch = 2;
+  vmCtx.resetSkillsPanelState();
+  assert.equal(vmCtx.skillsPanelList.length, 0);
+  assert.equal(vmCtx.dispatchSelectedSkillIds.size, 0);
+  // Simulate a NEW request in epoch 2 already loading the same skill ID
+  vmCtx.skillsPanelPreviewLoading.add('sk-1');
+  const rendersBeforeStaleSettle = renderCalls;
+  resolveSlowPreview({ data: { ok: true, content: 'STALE_BODY', byteSize: 10 } });
+  await pendingPrev;
+  assert.equal(vmCtx.skillsPanelPreviewLoading.has('sk-1'), true, 'stale preview finally must NOT clear new epoch loading state');
+  assert.equal(vmCtx.skillsPanelPreviewCache.has('sk-1'), false, 'stale preview must NOT pollute cache');
+  assert.equal(renderCalls, rendersBeforeStaleSettle, 'stale preview finally must NOT trigger extra render');
 });
