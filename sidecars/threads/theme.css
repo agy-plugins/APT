@@ -26764,6 +26764,9 @@ button.pt-gantt-src-tag.is-clickable:hover {
   background: var(--pt-warn-soft);
   color: var(--pt-warn);
 }
+.pt-pm-budget-chip[hidden] {
+  display: none;
+}
 .pt-pm-budget-actions {
   display: flex;
   flex-wrap: wrap;

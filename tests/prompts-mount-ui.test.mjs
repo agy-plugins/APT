@@ -258,6 +258,7 @@ function createPromptUiSandbox(appSrc, { capabilities = ['prompt_mounts', 'promp
     'library-memory-pane',
     'prompt-mounts-pane',
     'pm-budget-mounted',
+    'pm-budget-peak',
     'pm-budget-coord',
     'pm-budget-worker',
     'pm-budget-progressbar',
@@ -373,6 +374,15 @@ function createPromptUiSandbox(appSrc, { capabilities = ['prompt_mounts', 'promp
     'parsePromptModelsInput',
     'formatPromptModelsInput',
     'validatePromptIdClient',
+    'wildcardMatchPromptModel',
+    'extractPromptModelCandidatesClient',
+    'buildPromptModelProbeFromPatternClient',
+    'normalizeKnownPromptModelProfileClient',
+    'collectKnownPromptModelCandidates',
+    'buildPromptEvalModelProfilesClient',
+    'matchesPromptModelProfileClient',
+    'computeSingleRoleModelPeakClient',
+    'normalizePromptItemModelsClient',
     'computePromptMountsSummaryClient',
     'getEffectivePromptMountsSummary',
     'filterPromptMountsList',
@@ -401,6 +411,10 @@ function createPromptUiSandbox(appSrc, { capabilities = ['prompt_mounts', 'promp
     const PROMPT_MOUNT_WARN_TOKENS = 4000;
     const PROMPT_MOUNT_MAX_MODELS = 32;
     const PROMPT_MOUNT_MAX_MODEL_LEN = 120;
+    const PROMPT_MOUNT_EVAL_KNOWN_CAP = 256;
+    const PROMPT_MOUNT_EVAL_PROBE_CAP = 256;
+    const PROMPT_MOUNT_NON_CONCRETE_RE =
+      /^(?:auto|none|unspecified|inherit|default|model_unspecified|__follow_global__|__inherit__|__custom__)$/i;
     const PROMPT_MOUNT_CTRL_RE = /[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]/;
     const PROMPT_MOUNT_TARGETS = Object.freeze(['coordinator', 'worktree', 'readonly', 'review']);
     const PROMPT_MOUNT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -694,6 +708,7 @@ test('index.html exposes required Prompt Mounts DOM anchors and app.js dispatche
     'library-memory-pane',
     'prompt-mounts-pane',
     'pm-budget-bar',
+    'pm-budget-peak',
     'btn-pm-unmount-all',
     'btn-pm-new',
     'pm-search-input',
@@ -1071,4 +1086,195 @@ test('tsk-101 UI: model-filter I18N parity, card badges, inline editor, modal de
     sb2.parsePromptModelsInput(Array.from({ length: 33 }, (_, i) => `m-${i}`).join(',')).ok,
     false,
   );
+});
+
+test('thr-1254 effective single-turn peak estimation, alert gating, split UI display, and dispatch drawer behavior', () => {
+  const appSrc = readLf(APP_JS_PATH);
+  const { sandbox, els } = createPromptUiSandbox(appSrc);
+
+  // 1) Unconstrained prompts summing > 4000 tok -> triggers alert, peak chip stays hidden
+  sandbox.curLocale = 'zh-CN';
+  sandbox.promptMountsLoaded = true;
+  sandbox.promptMountsScopeKey = 'scope-a';
+  sandbox.selectableModels = [];
+  sandbox.promptMountsList = [
+    { id: 'base-1', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: [] },
+    { id: 'base-2', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: [] },
+  ];
+  sandbox.renderPromptMountsPane({ force: true });
+  assert.equal(els.get('pm-budget-peak').hidden, true);
+  assert.equal(els.get('pm-budget-warn').hidden, false);
+  assert.equal(els.get('pm-budget-warn').textContent, sandbox.L().pmBudgetWarn(4000));
+  assert.equal(els.get('pm-budget-coord').classList.contains('is-warn'), true);
+  assert.equal(els.get('pm-budget-progress-fill').classList.contains('is-warn'), true);
+  assert.equal(els.get('pm-budget-progress-fill').style.width, '100%');
+
+  // 2) 7 mutually exclusive model rules (each 3000 tok = 21000 raw sum) -> peak 3000, NO alert!
+  const sevenExclusive = [
+    { id: 'm-neon', scope: 'project', title: 'Neon', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*neon*'] },
+    { id: 'm-carbon', scope: 'project', title: 'Carbon', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*carbon*'] },
+    { id: 'm-argon', scope: 'project', title: 'Argon', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*argon*'] },
+    { id: 'm-hydrogen', scope: 'project', title: 'Hydrogen', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*hydrogen*'] },
+    { id: 'm-gemma4', scope: 'project', title: 'Gemma 4', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*gemma*4*'] },
+    { id: 'm-gem31', scope: 'project', title: 'Gemini 3.1 Pro', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*gemini*3.1*pro*'] },
+    { id: 'm-gemchat', scope: 'project', title: 'Gemini Chat', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*gemini*chat*'] },
+  ];
+  const realisticCatalog = [
+    { id: 'gemini-4-neon-high', modelEnum: 'MODEL_PLACEHOLDER_M12', label: 'Gemini 4 Neon (High)' },
+    { id: 'gemini-4-carbon-high', label: 'Gemini 4 Carbon (High)' },
+    { id: 'gemini-4-argon-high', label: 'Gemini 4 Argon (High)' },
+    { id: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)' },
+    { id: 'gemma-4', label: 'Gemma 4' },
+    { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro' },
+    { id: 'gemini-chat', label: 'Gemini Chat' },
+  ];
+
+  // Without catalog (probes only)
+  const probeOnlySum = sandbox.computePromptMountsSummaryClient(sevenExclusive, []);
+  assert.equal(probeOnlySum.enabledCount, 7);
+  assert.equal(probeOnlySum.totalEnabledTokens, 21000);
+  assert.equal(probeOnlySum.coordinatorTokens, 3000);
+  assert.equal(probeOnlySum.coordinatorTotalTokens, 21000);
+  assert.equal(probeOnlySum.workerTokens.worktree, 3000);
+  assert.equal(probeOnlySum.workerTotalTokens.worktree, 21000);
+  assert.equal(probeOnlySum.maxWorkerTokens, 3000);
+  assert.equal(probeOnlySum.effectivePeakTokens, 3000);
+  assert.equal(probeOnlySum.hasModelSplit, true);
+  assert.equal(probeOnlySum.hasRoleSplit, false);
+  assert.equal(probeOnlySum.hasEffectiveSplit, true);
+
+  // With realistic catalog -> still 3000 tok peak, NO alert!
+  sandbox.selectableModels = realisticCatalog;
+  sandbox.promptMountsList = sevenExclusive;
+  sandbox.renderPromptMountsPane({ force: true });
+  sandbox.syncLibraryPromptsTabBadge(sandbox.lastSnap);
+  assert.equal(els.get('pm-budget-warn').hidden, true);
+  assert.equal(els.get('pm-budget-coord').classList.contains('is-warn'), false);
+  assert.equal(els.get('pm-budget-worker').classList.contains('is-warn'), false);
+  assert.equal(els.get('pm-budget-peak').hidden, false);
+  assert.equal(els.get('pm-budget-peak').textContent, '单次峰值 ~3000 tok');
+  assert.equal(els.get('pm-budget-peak').classList.contains('is-warn'), false);
+  assert.match(els.get('pm-budget-peak').title, /共启用 7 条.*合计 ~21000 tok/);
+  assert.match(els.get('badge-prompts').title, /单次峰值 ~3000 tok.*全部合计 ~21000 tok/);
+  assert.equal(els.get('pm-budget-progress-fill').style.width, '75%');
+  assert.equal(els.get('pm-budget-progressbar').getAttribute('aria-valuenow'), '3000');
+
+  // Switch locale to en -> Peak ~3000 tok
+  sandbox.curLocale = 'en';
+  sandbox.renderPromptMountsPane({ force: true });
+  assert.equal(els.get('pm-budget-peak').textContent, 'Peak ~3000 tok');
+  assert.match(els.get('pm-budget-peak').title, /7 enabled.*~21000 tok raw sum/);
+  sandbox.curLocale = 'zh-CN';
+
+  // Dispatch drawer: inherited mode shows single-turn peak; explicit override shows raw sum
+  sandbox.dispatchThreadMode = 'worktree';
+  sandbox.dispatchPromptOverrides = null;
+  sandbox.syncDispatchPromptsUi({ loadIfNeeded: false });
+  assert.equal(els.get('lbl-dispatch-prompts-summary').textContent, '挂载提示词 (已选 7 | 单次峰值 ~3000 tok)');
+  assert.match(els.get('lbl-dispatch-prompts-summary').title, /合计 ~21000 tok/);
+  // Explicit override sends promptIds (bypasses model filter on backend) -> show raw sum of selected
+  sandbox.dispatchPromptOverrides = new Map([['m-neon', true], ['m-carbon', false]]);
+  sandbox.syncDispatchPromptsUi({ loadIfNeeded: false });
+  assert.equal(els.get('lbl-dispatch-prompts-summary').textContent, '挂载提示词 (已选 6 | ~18000 tok)');
+  sandbox.dispatchPromptOverrides = null;
+
+  // Fallback summary before /api/prompts loads also displays peak when workerTotalTokens > workerTokens
+  sandbox.promptMountsLoaded = false;
+  sandbox.lastSnap.promptMountsSummary = {
+    totalCount: 7,
+    enabledCount: 7,
+    coordinatorCount: 7,
+    coordinatorTokens: 3000,
+    coordinatorTotalTokens: 21000,
+    workerCounts: { worktree: 7, readonly: 0, review: 0 },
+    workerTokens: { worktree: 3000, readonly: 0, review: 0 },
+    workerTotalTokens: { worktree: 21000, readonly: 0, review: 0 },
+    maxWorkerTokens: 3000,
+    effectivePeakTokens: 3000,
+    totalEnabledTokens: 21000,
+  };
+  sandbox.syncDispatchPromptsUi({ loadIfNeeded: false });
+  assert.equal(els.get('lbl-dispatch-prompts-summary').textContent, '挂载提示词 (已选 7 | 单次峰值 ~3000 tok)');
+  sandbox.promptMountsLoaded = true;
+
+  // 3) Overlapping model rules:
+  // 3a) *gemini* (2500) + *neon* (2500) with realistic catalog -> 5000 on Gemini 4 Neon (High), triggers alert!
+  sandbox.promptMountsList = [
+    { id: 'ov-gem', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: ['*gemini*'] },
+    { id: 'ov-neon', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: ['*neon*'] },
+  ];
+  sandbox.renderPromptMountsPane({ force: true });
+  const ovSum = sandbox.computePromptMountsSummaryClient(sandbox.promptMountsList, realisticCatalog);
+  assert.equal(ovSum.coordinatorTokens, 5000);
+  assert.equal(ovSum.effectivePeakTokens, 5000);
+  assert.equal(ovSum.peakModel, 'Gemini 4 Neon (High)');
+  assert.equal(ovSum.hasEffectiveSplit, false);
+  assert.equal(els.get('pm-budget-warn').hidden, false);
+  assert.equal(els.get('pm-budget-peak').hidden, true);
+  assert.equal(els.get('pm-budget-coord').classList.contains('is-warn'), true);
+
+  // 3b) *gemini* (2500) + *gemini*neon* (2500) with EMPTY catalog -> probe gemini-neon hits 5000!
+  const probeOvSum = sandbox.computePromptMountsSummaryClient(
+    [
+      { id: 'ov-a', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: ['*gemini*'] },
+      { id: 'ov-b', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: ['*gemini*neon*'] },
+    ],
+    [],
+  );
+  assert.equal(probeOvSum.coordinatorTokens, 5000);
+  assert.equal(probeOvSum.effectivePeakTokens, 5000);
+  assert.equal(probeOvSum.peakModel, 'gemini-neon');
+
+  // 3c) Baseline (2000) + exclusive *neon* (2500) / *carbon* (1000) -> 4500 peak, triggers alert & shows peak chip
+  const basePlusModel = sandbox.computePromptMountsSummaryClient(
+    [
+      { id: 'b', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 2000, targets: ['coordinator'], models: [] },
+      { id: 'n', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: ['*neon*'] },
+      { id: 'c', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 1000, targets: ['coordinator'], models: ['*carbon*'] },
+    ],
+    realisticCatalog,
+  );
+  assert.equal(basePlusModel.totalEnabledTokens, 5500);
+  assert.equal(basePlusModel.effectivePeakTokens, 4500);
+  assert.equal(basePlusModel.hasModelSplit, true);
+  assert.equal(basePlusModel.hasEffectiveSplit, true);
+
+  // 3d) Same model identity alias overlap (modelEnum + *neon*) -> 5000!
+  const aliasOv = sandbox.computePromptMountsSummaryClient(
+    [
+      { id: 'enum-rule', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: ['MODEL_PLACEHOLDER_M12'] },
+      { id: 'name-rule', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: ['*neon*'] },
+    ],
+    realisticCatalog,
+  );
+  assert.equal(aliasOv.effectivePeakTokens, 5000);
+  assert.equal(aliasOv.peakModel, 'Gemini 4 Neon (High)');
+
+  // 4) Mutually exclusive roles (coordinator 3000 + review 3000) -> peak 3000, NO alert, shows peak chip!
+  sandbox.promptMountsList = [
+    { id: 'r-coord', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator'], models: [] },
+    { id: 'r-review', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['review'], models: [] },
+  ];
+  sandbox.renderPromptMountsPane({ force: true });
+  const roleSplitSum = sandbox.computePromptMountsSummaryClient(sandbox.promptMountsList, []);
+  assert.equal(roleSplitSum.coordinatorTokens, 3000);
+  assert.equal(roleSplitSum.workerTokens.review, 3000);
+  assert.equal(roleSplitSum.maxWorkerTokens, 3000);
+  assert.equal(roleSplitSum.effectivePeakTokens, 3000);
+  assert.equal(roleSplitSum.totalEnabledTokens, 6000);
+  assert.equal(roleSplitSum.hasModelSplit, false);
+  assert.equal(roleSplitSum.hasRoleSplit, true);
+  assert.equal(roleSplitSum.hasEffectiveSplit, true);
+  assert.equal(els.get('pm-budget-warn').hidden, true);
+  assert.equal(els.get('pm-budget-peak').hidden, false);
+  assert.equal(els.get('pm-budget-peak').textContent, '单次峰值 ~3000 tok');
+
+  // 5) Shared prompt across two roles is NOT double-counted in totalEnabledTokens
+  const sharedSum = sandbox.computePromptMountsSummaryClient(
+    [{ id: 'shared', scope: 'project', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: [] }],
+    [],
+  );
+  assert.equal(sharedSum.totalEnabledTokens, 3000);
+  assert.equal(sharedSum.effectivePeakTokens, 3000);
+  assert.equal(sharedSum.hasEffectiveSplit, false);
 });

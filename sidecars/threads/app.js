@@ -978,13 +978,22 @@
       libSubtabPrompts: 'Prompt Mounts',
       libPromptsBadgeTip: (count, coordTok, workerTok) =>
         `${count} external prompt mount${count === 1 ? '' : 's'} active (Coordinator ~${coordTok} tok | Worker max ~${workerTok} tok)`,
+      libPromptsBadgePeakTip: (count, peakTok, coordTok, workerTok, rawTotalTok) =>
+        `${count} external prompt mount${count === 1 ? '' : 's'} active (Peak ~${peakTok} tok | Coordinator ~${coordTok} tok | Worker max ~${workerTok ?? 0} tok${rawTotalTok !== undefined && rawTotalTok !== '' ? ` | Raw sum ~${rawTotalTok} tok` : ''})`,
       pmMountedCount: (enabled, total) => `Mounted ${enabled} / ${total}`,
+      pmPeakTokens: (tok) => `Peak ~${tok} tok`,
+      pmPeakTokensTip: (peakTok, enabledCount, rawTotalTok, peakModel) =>
+        `Single-turn effective peak ~${peakTok} tok after model/role routing (${enabledCount} enabled, ~${rawTotalTok} tok raw sum${peakModel ? `, peak model: ${peakModel}` : ''})`,
       pmCoordTokens: (tok) => `Coordinator ~${tok} tok`,
+      pmCoordPeakTip: (peakTok, count, rawTotalTok) =>
+        `Coordinator single-turn peak ~${peakTok} tok (${count} matching prompt${count === 1 ? '' : 's'}, ~${rawTotalTok} tok raw sum)`,
       pmWorkerMaxTokens: (tok) => `Worker max ~${tok} tok`,
       pmWorkerTokensTip: (wt, ro, rv) =>
         `Default worker tokens: Worktree ~${wt} | Read-only ~${ro} | Review ~${rv}`,
+      pmWorkerTokensPeakTip: (wt, ro, rv, wtRaw, roRaw, rvRaw) =>
+        `Single-turn worker peaks: Worktree ~${wt}${wtRaw !== undefined && Number(wtRaw) > Number(wt) ? ` (raw ~${wtRaw})` : ''} | Read-only ~${ro}${roRaw !== undefined && Number(roRaw) > Number(ro) ? ` (raw ~${roRaw})` : ''} | Review ~${rv}${rvRaw !== undefined && Number(rvRaw) > Number(rv) ? ` (raw ~${rvRaw})` : ''}`,
       pmBudgetWarn: (threshold) =>
-        `Context overhead exceeds ~${threshold} tok. Consider unmounting unused prompts or narrowing roles.`,
+        `Single-turn effective peak exceeds ~${threshold} tok. Consider unmounting unused prompts or narrowing roles/models.`,
       pmUnmountAllBtn: 'Unmount All (0 Token)',
       pmUnmountAllBusy: 'Unmounting…',
       pmUnmountAllDoneToast: 'Unmounted all prompts for this project (0 Token)',
@@ -1090,6 +1099,10 @@
         enabled ? `Mounted "${title}"` : `Unmounted "${title}" (0 tok)`,
       pmDispatchBarLabel: (selected, tok) =>
         `Mounted Prompts (${selected} selected | ~${tok} tok)`,
+      pmDispatchBarPeakLabel: (selected, peakTok) =>
+        `Mounted Prompts (${selected} selected | Peak ~${peakTok} tok)`,
+      pmDispatchBarPeakTip: (selected, peakTok, rawTotalTok, peakModel) =>
+        `${selected} prompts selected for this role; single-turn peak ~${peakTok} tok (~${rawTotalTok} tok raw sum${peakModel ? `, peak model: ${peakModel}` : ''}).`,
       pmDispatchOverrideBadge: 'One-off override',
       pmDispatchResetBtn: 'Use defaults',
       pmDispatchEmpty: 'No mounted prompts configured. Manage them in Library > Prompt Mounts.',
@@ -3933,13 +3946,22 @@
       libSubtabPrompts: '提示词挂载',
       libPromptsBadgeTip: (count, coordTok, workerTok) =>
         `已挂载 ${count} 条外部提示词（总控 ~${coordTok} tok | 线程上限 ~${workerTok} tok）`,
+      libPromptsBadgePeakTip: (count, peakTok, coordTok, workerTok, rawTotalTok) =>
+        `已挂载 ${count} 条外部提示词（单次峰值 ~${peakTok} tok | 总控 ~${coordTok} tok | 线程上限 ~${workerTok ?? 0} tok${rawTotalTok !== undefined && rawTotalTok !== '' ? ` | 全部合计 ~${rawTotalTok} tok` : ''}）`,
       pmMountedCount: (enabled, total) => `已挂载 ${enabled} / ${total} 条`,
+      pmPeakTokens: (tok) => `单次峰值 ~${tok} tok`,
+      pmPeakTokensTip: (peakTok, enabledCount, rawTotalTok, peakModel) =>
+        `按模型/角色分流后的单次注入峰值 ~${peakTok} tok（共启用 ${enabledCount} 条，合计 ~${rawTotalTok} tok${peakModel ? `，峰值模型: ${peakModel}` : ''}）`,
       pmCoordTokens: (tok) => `总控 ~${tok} tok`,
+      pmCoordPeakTip: (peakTok, count, rawTotalTok) =>
+        `总控单次峰值 ~${peakTok} tok（匹配总控的 ${count} 条合计 ~${rawTotalTok} tok）`,
       pmWorkerMaxTokens: (tok) => `线程上限 ~${tok} tok`,
       pmWorkerTokensTip: (wt, ro, rv) =>
         `线程默认预计: 开发 ~${wt} tok | 只读 ~${ro} tok | 评审 ~${rv} tok`,
+      pmWorkerTokensPeakTip: (wt, ro, rv, wtRaw, roRaw, rvRaw) =>
+        `线程单次峰值: 开发 ~${wt} tok${wtRaw !== undefined && Number(wtRaw) > Number(wt) ? `（合计 ~${wtRaw}）` : ''} | 只读 ~${ro} tok${roRaw !== undefined && Number(roRaw) > Number(ro) ? `（合计 ~${roRaw}）` : ''} | 评审 ~${rv} tok${rvRaw !== undefined && Number(rvRaw) > Number(rv) ? `（合计 ~${rvRaw}）` : ''}`,
       pmBudgetWarn: (threshold) =>
-        `当前挂载开销超过 ~${threshold} tok，建议卸载暂不需要的提示词或缩小生效角色。`,
+        `单次生效峰值超过 ~${threshold} tok，建议卸载暂不需要的提示词或缩小生效角色/模型。`,
       pmUnmountAllBtn: '全部卸载 (0 Token)',
       pmUnmountAllBusy: '卸载中…',
       pmUnmountAllDoneToast: '已卸载当前项目全部提示词 (0 Token)',
@@ -4045,6 +4067,10 @@
         enabled ? `已挂载「${title}」` : `已卸载「${title}」(0 tok)`,
       pmDispatchBarLabel: (selected, tok) =>
         `挂载提示词 (已选 ${selected} | ~${tok} tok)`,
+      pmDispatchBarPeakLabel: (selected, peakTok) =>
+        `挂载提示词 (已选 ${selected} | 单次峰值 ~${peakTok} tok)`,
+      pmDispatchBarPeakTip: (selected, peakTok, rawTotalTok, peakModel) =>
+        `当前角色共启用 ${selected} 条；按模型规则分流后的单次峰值约 ~${peakTok} tok（合计 ~${rawTotalTok} tok${peakModel ? `，峰值模型: ${peakModel}` : ''}）。`,
       pmDispatchOverrideBadge: '本次临时覆盖',
       pmDispatchResetBtn: '恢复默认',
       pmDispatchEmpty: '暂无可挂载提示词，可前往「知识库 > 提示词挂载」添加。',
@@ -6833,13 +6859,22 @@
       libSubtabPrompts: '提示詞掛載',
       libPromptsBadgeTip: (count, coordTok, workerTok) =>
         `已掛載 ${count} 條外部提示詞（總控 ~${coordTok} tok | 執行緒上限 ~${workerTok} tok）`,
+      libPromptsBadgePeakTip: (count, peakTok, coordTok, workerTok, rawTotalTok) =>
+        `已掛載 ${count} 條外部提示詞（單次峰值 ~${peakTok} tok | 總控 ~${coordTok} tok | 執行緒上限 ~${workerTok ?? 0} tok${rawTotalTok !== undefined && rawTotalTok !== '' ? ` | 全部合計 ~${rawTotalTok} tok` : ''}）`,
       pmMountedCount: (enabled, total) => `已掛載 ${enabled} / ${total} 條`,
+      pmPeakTokens: (tok) => `單次峰值 ~${tok} tok`,
+      pmPeakTokensTip: (peakTok, enabledCount, rawTotalTok, peakModel) =>
+        `依模型/角色分流後的單次注入峰值 ~${peakTok} tok（共啟用 ${enabledCount} 條，合計 ~${rawTotalTok} tok${peakModel ? `，峰值模型: ${peakModel}` : ''}）`,
       pmCoordTokens: (tok) => `總控 ~${tok} tok`,
+      pmCoordPeakTip: (peakTok, count, rawTotalTok) =>
+        `總控單次峰值 ~${peakTok} tok（符合總控的 ${count} 條合計 ~${rawTotalTok} tok）`,
       pmWorkerMaxTokens: (tok) => `執行緒上限 ~${tok} tok`,
       pmWorkerTokensTip: (wt, ro, rv) =>
         `執行緒預設預計: 開發 ~${wt} tok | 唯讀 ~${ro} tok | 評審 ~${rv} tok`,
+      pmWorkerTokensPeakTip: (wt, ro, rv, wtRaw, roRaw, rvRaw) =>
+        `執行緒單次峰值: 開發 ~${wt} tok${wtRaw !== undefined && Number(wtRaw) > Number(wt) ? `（合計 ~${wtRaw}）` : ''} | 唯讀 ~${ro} tok${roRaw !== undefined && Number(roRaw) > Number(ro) ? `（合計 ~${roRaw}）` : ''} | 評審 ~${rv} tok${rvRaw !== undefined && Number(rvRaw) > Number(rv) ? `（合計 ~${rvRaw}）` : ''}`,
       pmBudgetWarn: (threshold) =>
-        `目前掛載開銷超過 ~${threshold} tok，建議卸載暫不需要的提示詞或縮小生效角色。`,
+        `單次生效峰值超過 ~${threshold} tok，建議卸載暫不需要的提示詞或縮小生效角色/模型。`,
       pmUnmountAllBtn: '全部卸載 (0 Token)',
       pmUnmountAllBusy: '卸載中…',
       pmUnmountAllDoneToast: '已卸載目前專案全部提示詞 (0 Token)',
@@ -6945,6 +6980,10 @@
         enabled ? `已掛載「${title}」` : `已卸載「${title}」(0 tok)`,
       pmDispatchBarLabel: (selected, tok) =>
         `掛載提示詞 (已選 ${selected} | ~${tok} tok)`,
+      pmDispatchBarPeakLabel: (selected, peakTok) =>
+        `掛載提示詞 (已選 ${selected} | 單次峰值 ~${peakTok} tok)`,
+      pmDispatchBarPeakTip: (selected, peakTok, rawTotalTok, peakModel) =>
+        `目前角色共啟用 ${selected} 條；依模型規則分流後的單次峰值約 ~${peakTok} tok（合計 ~${rawTotalTok} tok${peakModel ? `，峰值模型: ${peakModel}` : ''}）。`,
       pmDispatchOverrideBadge: '本次臨時覆蓋',
       pmDispatchResetBtn: '恢復預設',
       pmDispatchEmpty: '暫無可掛載提示詞，可前往「知識庫 > 提示詞掛載」新增。',
@@ -57144,6 +57183,17 @@
           } else if (typeof populateDispatchModelSelect === 'function') {
             populateDispatchModelSelect();
           }
+          if (typeof promptMountsLoaded !== 'undefined' && promptMountsLoaded) {
+            if (typeof syncLibraryPromptsTabBadge === 'function') {
+              syncLibraryPromptsTabBadge(typeof lastSnap !== 'undefined' ? lastSnap : null);
+            }
+            if (typeof renderPromptMountsPane === 'function') {
+              renderPromptMountsPane({ force: false });
+            }
+            if (typeof syncDispatchPromptsUi === 'function') {
+              syncDispatchPromptsUi({ loadIfNeeded: false });
+            }
+          }
           if (settingsScreenOpen) renderSettingsScreen(!settingsDirtyByUser);
         }
       } catch {
@@ -70068,6 +70118,10 @@
   const PROMPT_MOUNT_WARN_TOKENS = 4000;
   const PROMPT_MOUNT_MAX_MODELS = 32;
   const PROMPT_MOUNT_MAX_MODEL_LEN = 120;
+  const PROMPT_MOUNT_EVAL_KNOWN_CAP = 256;
+  const PROMPT_MOUNT_EVAL_PROBE_CAP = 256;
+  const PROMPT_MOUNT_NON_CONCRETE_RE =
+    /^(?:auto|none|unspecified|inherit|default|model_unspecified|__follow_global__|__inherit__|__custom__)$/i;
   const PROMPT_MOUNT_CTRL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
   const PROMPT_MOUNT_TARGETS = Object.freeze(['coordinator', 'worktree', 'readonly', 'review']);
   const PROMPT_MOUNT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -70180,34 +70234,420 @@
     return { ok: true, id, reason: '' };
   }
 
-  function computePromptMountsSummaryClient(list = []) {
+  function wildcardMatchPromptModel(text, pattern) {
+    const s = String(text ?? '').toLowerCase();
+    const p = String(pattern ?? '').toLowerCase();
+    let si = 0;
+    let pi = 0;
+    let starIdx = -1;
+    let matchIdx = 0;
+    while (si < s.length) {
+      if (pi < p.length && (p[pi] === '?' || p[pi] === s[si])) {
+        si += 1;
+        pi += 1;
+      } else if (pi < p.length && p[pi] === '*') {
+        starIdx = pi;
+        matchIdx = si;
+        pi += 1;
+      } else if (starIdx !== -1) {
+        pi = starIdx + 1;
+        matchIdx += 1;
+        si = matchIdx;
+      } else {
+        return false;
+      }
+    }
+    while (pi < p.length && p[pi] === '*') {
+      pi += 1;
+    }
+    return pi === p.length;
+  }
+
+  function extractPromptModelCandidatesClient(modelContext) {
+    const rawValues = [];
+    const nonConcreteRe =
+      typeof PROMPT_MOUNT_NON_CONCRETE_RE !== 'undefined'
+        ? PROMPT_MOUNT_NON_CONCRETE_RE
+        : /^(?:auto|none|unspecified|inherit|default|model_unspecified|__follow_global__|__inherit__|__custom__)$/i;
+    if (typeof modelContext === 'string') {
+      rawValues.push(modelContext);
+    } else if (modelContext && typeof modelContext === 'object' && !Array.isArray(modelContext)) {
+      for (const key of [
+        'model',
+        'resolvedModel',
+        'modelEnum',
+        'modelDisplayName',
+        'displayName',
+        'modelSlug',
+        'modelName',
+        'label',
+      ]) {
+        if (typeof modelContext[key] === 'string') {
+          rawValues.push(modelContext[key]);
+        }
+      }
+    }
+    const seen = new Set();
+    const addCandidate = (val) => {
+      const clean = String(val ?? '').trim().toLowerCase();
+      if (!clean || nonConcreteRe.test(clean)) return;
+      if (!seen.has(clean)) seen.add(clean);
+      const untiered = clean.replace(/-tiered-/g, '-');
+      if (untiered && untiered !== clean && !seen.has(untiered)) {
+        seen.add(untiered);
+      }
+      const slugified = clean
+        .replace(/[()]+/g, ' ')
+        .replace(/\s+/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '');
+      if (slugified && slugified !== clean && !nonConcreteRe.test(slugified) && !seen.has(slugified)) {
+        seen.add(slugified);
+      }
+      const untieredSlug = slugified.replace(/-tiered-/g, '-');
+      if (untieredSlug && untieredSlug !== slugified && !seen.has(untieredSlug)) {
+        seen.add(untieredSlug);
+      }
+    };
+    for (const raw of rawValues) {
+      addCandidate(raw);
+    }
+    return [...seen];
+  }
+
+  function buildPromptModelProbeFromPatternClient(rawPattern) {
+    const clean = String(rawPattern ?? '').trim().toLowerCase();
+    if (!clean) return '';
+    let probe = clean.replace(/\?/g, 'x');
+    probe = probe.replace(/^\*+/, '').replace(/\*+$/, '');
+    if (!probe) return 'model';
+    probe = probe.replace(/([-_./\s])\*+/g, '$1').replace(/\*+([-_./\s])/g, '$1');
+    probe = probe.replace(/\*+/g, '-');
+    return probe || 'model';
+  }
+
+  function normalizeKnownPromptModelProfileClient(entry) {
+    const nonConcreteRe =
+      typeof PROMPT_MOUNT_NON_CONCRETE_RE !== 'undefined'
+        ? PROMPT_MOUNT_NON_CONCRETE_RE
+        : /^(?:auto|none|unspecified|inherit|default|model_unspecified|__follow_global__|__inherit__|__custom__)$/i;
+    if (typeof entry === 'string') {
+      const label = entry.trim();
+      if (!label || nonConcreteRe.test(label)) return null;
+      const aliases = extractPromptModelCandidatesClient(label);
+      if (aliases.length === 0) return null;
+      return {
+        key: [...aliases].sort().join('\x00'),
+        label,
+        aliases,
+        isProbe: false,
+      };
+    }
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    const ctx = {
+      model: typeof entry.model === 'string' && entry.model.trim()
+        ? entry.model
+        : typeof entry.modelId === 'string' && entry.modelId.trim()
+          ? entry.modelId
+          : typeof entry.id === 'string'
+            ? entry.id
+            : '',
+      modelSlug: typeof entry.modelSlug === 'string' && entry.modelSlug.trim()
+        ? entry.modelSlug
+        : typeof entry.slug === 'string'
+          ? entry.slug
+          : '',
+      resolvedModel: typeof entry.resolvedModel === 'string' ? entry.resolvedModel : '',
+      modelEnum: typeof entry.modelEnum === 'string' && entry.modelEnum.trim()
+        ? entry.modelEnum
+        : typeof entry.modelOrAlias?.model === 'string'
+          ? entry.modelOrAlias.model
+          : '',
+      modelDisplayName: typeof entry.modelDisplayName === 'string' ? entry.modelDisplayName : '',
+      displayName: typeof entry.displayName === 'string' ? entry.displayName : '',
+      label: typeof entry.label === 'string' ? entry.label : '',
+      modelName: typeof entry.modelName === 'string' ? entry.modelName : '',
+    };
+    const aliases = extractPromptModelCandidatesClient(ctx);
+    if (aliases.length === 0) return null;
+    const label = String(
+      ctx.label ||
+        ctx.displayName ||
+        ctx.modelDisplayName ||
+        ctx.modelSlug ||
+        ctx.model ||
+        ctx.resolvedModel ||
+        ctx.modelEnum ||
+        aliases[0],
+    ).trim();
+    return {
+      key: [...aliases].sort().join('\x00'),
+      label: label || aliases[0],
+      aliases,
+      isProbe: false,
+    };
+  }
+
+  function collectKnownPromptModelCandidates() {
+    const out = [];
+    if (typeof selectableModels !== 'undefined' && Array.isArray(selectableModels)) {
+      for (const m of selectableModels) out.push(m);
+    }
+    if (typeof getCodexCatalogModelsList === 'function') {
+      const codexList = getCodexCatalogModelsList();
+      if (Array.isArray(codexList)) {
+        for (const m of codexList) out.push(m);
+      }
+    }
+    if (typeof getClaudeCatalogModelsList === 'function') {
+      const claudeList = getClaudeCatalogModelsList();
+      if (Array.isArray(claudeList)) {
+        for (const m of claudeList) out.push(m);
+      }
+    }
+    if (typeof loadedSettingsData !== 'undefined' && loadedSettingsData) {
+      const coordModel =
+        loadedSettingsData.coordinatorModel ||
+        loadedSettingsData.effective?.coordinatorModel ||
+        '';
+      const coordDisplay =
+        loadedSettingsData.coordinatorModelDisplayName ||
+        loadedSettingsData.effective?.coordinatorModelDisplayName ||
+        '';
+      if (coordModel || coordDisplay) {
+        out.push({ model: coordModel, modelDisplayName: coordDisplay });
+      }
+    }
+    if (typeof lastSnap !== 'undefined' && lastSnap && typeof lastSnap === 'object') {
+      if (lastSnap.coordinator && typeof lastSnap.coordinator === 'object') {
+        out.push(lastSnap.coordinator);
+      }
+      if (Array.isArray(lastSnap.threads)) {
+        for (const th of lastSnap.threads) {
+          if (th && typeof th === 'object') out.push(th);
+        }
+      }
+    }
+    return out;
+  }
+
+  function buildPromptEvalModelProfilesClient(constrainedItems = [], knownModels = []) {
+    const knownCap =
+      typeof PROMPT_MOUNT_EVAL_KNOWN_CAP === 'number' ? PROMPT_MOUNT_EVAL_KNOWN_CAP : 256;
+    const probeCap =
+      typeof PROMPT_MOUNT_EVAL_PROBE_CAP === 'number' ? PROMPT_MOUNT_EVAL_PROBE_CAP : 256;
+    const knownProfiles = [];
+    const probeProfiles = [];
+    const seenKeys = new Set();
+
+    for (const entry of Array.isArray(knownModels) ? knownModels : []) {
+      if (knownProfiles.length >= knownCap) break;
+      const profile = normalizeKnownPromptModelProfileClient(entry);
+      if (!profile || seenKeys.has(profile.key)) continue;
+      seenKeys.add(profile.key);
+      knownProfiles.push(profile);
+    }
+
+    for (const item of Array.isArray(constrainedItems) ? constrainedItems : []) {
+      const models = Array.isArray(item?.models) ? item.models : [];
+      for (const pattern of models) {
+        if (probeProfiles.length >= probeCap) break;
+        const probe = buildPromptModelProbeFromPatternClient(pattern);
+        if (!probe) continue;
+        const aliases = extractPromptModelCandidatesClient(probe);
+        if (aliases.length === 0) continue;
+        const key = [...aliases].sort().join('\x00');
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        probeProfiles.push({
+          key,
+          label: probe,
+          aliases,
+          isProbe: true,
+        });
+      }
+      if (probeProfiles.length >= probeCap) break;
+    }
+
+    return [...knownProfiles, ...probeProfiles];
+  }
+
+  function matchesPromptModelProfileClient(aliases, patterns) {
+    for (const pattern of patterns) {
+      for (const alias of aliases) {
+        if (wildcardMatchPromptModel(alias, pattern)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function computeSingleRoleModelPeakClient(baseTokens, constrainedItems, profiles) {
+    let best = baseTokens;
+    let bestModel = '';
+    let bestIsKnown = false;
+    if (!Array.isArray(constrainedItems) || constrainedItems.length === 0) {
+      return { peakTokens: best, peakModel: '' };
+    }
+    for (const profile of profiles) {
+      let extra = 0;
+      for (const item of constrainedItems) {
+        if (matchesPromptModelProfileClient(profile.aliases, item.models)) {
+          extra += item.tokens;
+        }
+      }
+      const total = baseTokens + extra;
+      if (
+        total > best ||
+        (total === best && extra > 0 && bestModel && !bestIsKnown && !profile.isProbe)
+      ) {
+        best = total;
+        bestModel = extra > 0 ? profile.label : '';
+        bestIsKnown = !profile.isProbe;
+      }
+    }
+    return { peakTokens: best, peakModel: bestModel };
+  }
+
+  function normalizePromptItemModelsClient(rawModels) {
+    if (!Array.isArray(rawModels)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const item of rawModels) {
+      if (typeof item !== 'string') continue;
+      const clean = item.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(clean);
+      }
+    }
+    return out;
+  }
+
+  function computePromptMountsSummaryClient(list = [], knownModels = undefined) {
     let totalCount = 0;
     let enabledCount = 0;
     let coordinatorCount = 0;
-    let coordinatorTokens = 0;
-    const workerTokens = { worktree: 0, readonly: 0, review: 0 };
+    let totalEnabledTokens = 0;
+    const workerCounts = { worktree: 0, readonly: 0, review: 0 };
+    const rawTotals = { coordinator: 0, worktree: 0, readonly: 0, review: 0 };
+    const baseByRole = { coordinator: 0, worktree: 0, readonly: 0, review: 0 };
+    const constrainedByRole = { coordinator: [], worktree: [], readonly: [], review: [] };
+    const allConstrained = [];
+    const validTargets =
+      typeof PROMPT_MOUNT_TARGETS !== 'undefined' && Array.isArray(PROMPT_MOUNT_TARGETS)
+        ? PROMPT_MOUNT_TARGETS
+        : ['coordinator', 'worktree', 'readonly', 'review'];
+
     for (const item of Array.isArray(list) ? list : []) {
       if (!item || item.shadowedByProject) continue;
       totalCount += 1;
       if (!item.enabled || item.fileStatus !== 'ok') continue;
       enabledCount += 1;
       const tok = Math.max(0, Number(item.tokens) || 0);
+      totalEnabledTokens += tok;
       const targets = Array.isArray(item.targets) ? item.targets : [];
+      const models = normalizePromptItemModelsClient(item.models);
+      const entry = models.length > 0 ? { tokens: tok, models } : null;
+      if (entry && targets.some((role) => validTargets.includes(role))) {
+        allConstrained.push(entry);
+      }
       if (targets.includes('coordinator')) {
         coordinatorCount += 1;
-        coordinatorTokens += tok;
+        rawTotals.coordinator += tok;
+        if (entry) constrainedByRole.coordinator.push(entry);
+        else baseByRole.coordinator += tok;
       }
-      if (targets.includes('worktree')) workerTokens.worktree += tok;
-      if (targets.includes('readonly')) workerTokens.readonly += tok;
-      if (targets.includes('review')) workerTokens.review += tok;
+      if (targets.includes('worktree')) {
+        workerCounts.worktree += 1;
+        rawTotals.worktree += tok;
+        if (entry) constrainedByRole.worktree.push(entry);
+        else baseByRole.worktree += tok;
+      }
+      if (targets.includes('readonly')) {
+        workerCounts.readonly += 1;
+        rawTotals.readonly += tok;
+        if (entry) constrainedByRole.readonly.push(entry);
+        else baseByRole.readonly += tok;
+      }
+      if (targets.includes('review')) {
+        workerCounts.review += 1;
+        rawTotals.review += tok;
+        if (entry) constrainedByRole.review.push(entry);
+        else baseByRole.review += tok;
+      }
     }
+
+    const effKnownModels =
+      knownModels !== undefined
+        ? knownModels
+        : typeof collectKnownPromptModelCandidates === 'function'
+          ? collectKnownPromptModelCandidates()
+          : [];
+    const profiles =
+      allConstrained.length > 0 && typeof buildPromptEvalModelProfilesClient === 'function'
+        ? buildPromptEvalModelProfilesClient(allConstrained, effKnownModels)
+        : [];
+
+    const rolePeaks = {};
+    const rolePeakModels = {};
+    for (const role of validTargets) {
+      const res =
+        constrainedByRole[role].length > 0 && typeof computeSingleRoleModelPeakClient === 'function'
+          ? computeSingleRoleModelPeakClient(baseByRole[role], constrainedByRole[role], profiles)
+          : { peakTokens: rawTotals[role], peakModel: '' };
+      rolePeaks[role] = res.peakTokens;
+      rolePeakModels[role] = res.peakModel;
+    }
+
+    const coordinatorTokens = rolePeaks.coordinator;
+    const workerTokens = {
+      worktree: rolePeaks.worktree,
+      readonly: rolePeaks.readonly,
+      review: rolePeaks.review,
+    };
+    const workerTotalTokens = {
+      worktree: rawTotals.worktree,
+      readonly: rawTotals.readonly,
+      review: rawTotals.review,
+    };
+    const maxWorkerTokens = Math.max(workerTokens.worktree, workerTokens.readonly, workerTokens.review);
+    const effectivePeakTokens = Math.max(coordinatorTokens, maxWorkerTokens);
+    const peakRole =
+      effectivePeakTokens > 0
+        ? validTargets.find((r) => rolePeaks[r] === effectivePeakTokens) || ''
+        : '';
+    const peakModel = peakRole ? rolePeakModels[peakRole] || '' : '';
+    const maxRoleRawTotal = Math.max(
+      rawTotals.coordinator,
+      rawTotals.worktree,
+      rawTotals.readonly,
+      rawTotals.review,
+    );
+    const hasModelSplit = validTargets.some((r) => rolePeaks[r] < rawTotals[r]);
+    const hasRoleSplit = enabledCount > 0 && maxRoleRawTotal < totalEnabledTokens;
+    const hasEffectiveSplit = effectivePeakTokens < totalEnabledTokens;
+
     return {
       totalCount,
       enabledCount,
       coordinatorCount,
       coordinatorTokens,
+      coordinatorTotalTokens: rawTotals.coordinator,
+      workerCounts,
       workerTokens,
-      maxWorkerTokens: Math.max(workerTokens.worktree, workerTokens.readonly, workerTokens.review),
+      workerTotalTokens,
+      maxWorkerTokens,
+      effectivePeakTokens,
+      peakRole,
+      peakModel,
+      totalEnabledTokens,
+      hasModelSplit,
+      hasRoleSplit,
+      hasEffectiveSplit,
     };
   }
 
@@ -70218,13 +70658,20 @@
         (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
         '',
     ).trim();
-    if (
+    const scopeMatches =
       typeof promptMountsLoaded !== 'undefined' &&
       promptMountsLoaded &&
-      typeof promptMountsBudget !== 'undefined' &&
-      promptMountsBudget &&
-      (!curScope || !promptMountsScopeKey || promptMountsScopeKey === curScope)
+      (!curScope || !promptMountsScopeKey || promptMountsScopeKey === curScope);
+    if (
+      scopeMatches &&
+      typeof promptMountsList !== 'undefined' &&
+      Array.isArray(promptMountsList) &&
+      promptMountsList.length > 0 &&
+      typeof computePromptMountsSummaryClient === 'function'
     ) {
+      return computePromptMountsSummaryClient(promptMountsList);
+    }
+    if (scopeMatches && typeof promptMountsBudget !== 'undefined' && promptMountsBudget) {
       return promptMountsBudget;
     }
     const snapSummary =
@@ -70245,9 +70692,18 @@
       enabledCount: 0,
       coordinatorCount: 0,
       coordinatorTokens: 0,
+      coordinatorTotalTokens: 0,
       workerCounts: { worktree: 0, readonly: 0, review: 0 },
       workerTokens: { worktree: 0, readonly: 0, review: 0 },
+      workerTotalTokens: { worktree: 0, readonly: 0, review: 0 },
       maxWorkerTokens: 0,
+      effectivePeakTokens: 0,
+      peakRole: '',
+      peakModel: '',
+      totalEnabledTokens: 0,
+      hasModelSplit: false,
+      hasRoleSplit: false,
+      hasEffectiveSplit: false,
     };
   }
 
@@ -70295,12 +70751,14 @@
     return out;
   }
 
-  function computeDispatchPromptPlan(list = [], mode = 'worktree', overridesMap = null) {
+  function computeDispatchPromptPlan(list = [], mode = 'worktree', overridesMap = null, knownModels = undefined) {
     const cleanMode = mode === 'review' || mode === 'readonly' ? mode : 'worktree';
     const hasMap = overridesMap && typeof overridesMap.has === 'function';
     const rows = [];
     const defaultIds = [];
     const selectedIds = [];
+    let selectedBaseTokens = 0;
+    const selectedConstrained = [];
     let totalTokens = 0;
     let addedCount = 0;
     let skippedCount = 0;
@@ -70309,6 +70767,12 @@
       if (!item || !item.id || item.shadowedByProject) continue;
       const broken = item.fileStatus !== 'ok';
       const targets = Array.isArray(item.targets) ? item.targets : [];
+      const models =
+        typeof normalizePromptItemModelsClient === 'function'
+          ? normalizePromptItemModelsClient(item.models)
+          : Array.isArray(item.models)
+            ? item.models.filter((m) => typeof m === 'string' && m.trim()).map((m) => m.trim())
+            : [];
       const isDefault = Boolean(!broken && item.enabled && targets.includes(cleanMode));
       if (isDefault) defaultIds.push(item.id);
       const hasExplicit = Boolean(!broken && hasMap && overridesMap.has(item.id));
@@ -70325,17 +70789,20 @@
         tag = 'skipped';
         skippedCount += 1;
       }
+      const tok = Math.max(0, Number(item.tokens) || 0);
       if (isSelected) {
         selectedIds.push(item.id);
-        totalTokens += Math.max(0, Number(item.tokens) || 0);
+        totalTokens += tok;
+        if (models.length > 0) selectedConstrained.push({ tokens: tok, models });
+        else selectedBaseTokens += tok;
       }
       rows.push({
         id: item.id,
         scope: item.scope === 'global' ? 'global' : 'project',
         title: item.title || item.id,
-        tokens: Math.max(0, Number(item.tokens) || 0),
+        tokens: tok,
         fileStatus: item.fileStatus || 'ok',
-        models: Array.isArray(item.models) ? item.models : [],
+        models,
         broken,
         isDefault,
         isSelected,
@@ -70349,11 +70816,39 @@
       defaultSorted.length !== selectedSorted.length ||
       defaultSorted.some((id, idx) => id !== selectedSorted[idx]);
 
+    let peakTokens = totalTokens;
+    let peakModel = '';
+    if (!hasOverride && selectedConstrained.length > 0) {
+      const effKnownModels =
+        knownModels !== undefined
+          ? knownModels
+          : typeof collectKnownPromptModelCandidates === 'function'
+            ? collectKnownPromptModelCandidates()
+            : [];
+      if (
+        typeof buildPromptEvalModelProfilesClient === 'function' &&
+        typeof computeSingleRoleModelPeakClient === 'function'
+      ) {
+        const profiles = buildPromptEvalModelProfilesClient(selectedConstrained, effKnownModels);
+        const peakRes = computeSingleRoleModelPeakClient(
+          selectedBaseTokens,
+          selectedConstrained,
+          profiles,
+        );
+        peakTokens = peakRes.peakTokens;
+        peakModel = peakRes.peakModel;
+      }
+    }
+    const hasModelSplit = !hasOverride && peakTokens < totalTokens;
+
     return {
       rows,
       defaultIds: defaultSorted,
       selectedIds: selectedSorted,
       totalTokens,
+      peakTokens,
+      peakModel,
+      hasModelSplit,
       hasOverride,
       addedCount,
       skippedCount,
@@ -70452,21 +70947,32 @@
     const enabledCount = Math.max(0, Number(summary?.enabledCount) || 0);
     const coordTok = Math.max(0, Number(summary?.coordinatorTokens) || 0);
     const workerTok = Math.max(0, Number(summary?.maxWorkerTokens) || 0);
+    const peakTok = Number.isFinite(Number(summary?.effectivePeakTokens))
+      ? Math.max(0, Number(summary.effectivePeakTokens))
+      : Math.max(coordTok, workerTok);
+    const rawTotalTok = Number.isFinite(Number(summary?.totalEnabledTokens))
+      ? Math.max(0, Number(summary.totalEnabledTokens))
+      : null;
+    const hasEffectiveSplit = Boolean(rawTotalTok !== null && rawTotalTok > peakTok);
     const t = L();
+    const badgeTip =
+      hasEffectiveSplit && typeof t.libPromptsBadgePeakTip === 'function'
+        ? t.libPromptsBadgePeakTip(enabledCount, peakTok, coordTok, workerTok, rawTotalTok)
+        : t.libPromptsBadgeTip(enabledCount, coordTok, workerTok);
 
     const badgeEl = document.getElementById('badge-prompts');
     if (badgeEl) {
       const show = supported && enabledCount > 0;
       badgeEl.hidden = !show;
       badgeEl.textContent = show ? String(enabledCount) : '';
-      badgeEl.title = show ? t.libPromptsBadgeTip(enabledCount, coordTok, workerTok) : '';
+      badgeEl.title = show ? badgeTip : '';
     }
     const subCntEl = document.getElementById('cnt-library-subtab-prompts');
     if (subCntEl) {
       const showSubCnt = supported && enabledCount > 0;
       subCntEl.hidden = !showSubCnt;
       subCntEl.textContent = showSubCnt ? String(enabledCount) : '0';
-      subCntEl.title = showSubCnt ? t.libPromptsBadgeTip(enabledCount, coordTok, workerTok) : '';
+      subCntEl.title = showSubCnt ? badgeTip : '';
     }
   }
 
@@ -70523,7 +71029,9 @@
     if (Array.isArray(data.prompts)) {
       promptMountsList = data.prompts;
     }
-    if (data.summary && typeof data.summary === 'object') {
+    if (Array.isArray(data.prompts) && (data.prompts.length > 0 || !data.summary)) {
+      promptMountsBudget = computePromptMountsSummaryClient(promptMountsList);
+    } else if (data.summary && typeof data.summary === 'object') {
       promptMountsBudget = data.summary;
     } else {
       promptMountsBudget = computePromptMountsSummaryClient(promptMountsList);
@@ -70535,14 +71043,34 @@
     promptMountsError = '';
     if (typeof lastSnap !== 'undefined' && lastSnap && promptMountsBudget) {
       if (!lastSnap.scopeKey || !promptMountsScopeKey || lastSnap.scopeKey === promptMountsScopeKey) {
+        const effCoordTok = Number(promptMountsBudget.coordinatorTokens) || 0;
+        const effWorkerTokens = promptMountsBudget.workerTokens || { worktree: 0, readonly: 0, review: 0 };
+        const effMaxWorkerTok = Number(promptMountsBudget.maxWorkerTokens) || 0;
+        const effPeakTok = Number.isFinite(Number(promptMountsBudget.effectivePeakTokens))
+          ? Math.max(0, Number(promptMountsBudget.effectivePeakTokens))
+          : Math.max(effCoordTok, effMaxWorkerTok);
+        const effTotalEnabled = Number.isFinite(Number(promptMountsBudget.totalEnabledTokens))
+          ? Math.max(0, Number(promptMountsBudget.totalEnabledTokens))
+          : effPeakTok;
         lastSnap.promptMountsSummary = {
           totalCount: Number(promptMountsBudget.totalCount) || 0,
           enabledCount: Number(promptMountsBudget.enabledCount) || 0,
           coordinatorCount: Number(promptMountsBudget.coordinatorCount) || 0,
-          coordinatorTokens: Number(promptMountsBudget.coordinatorTokens) || 0,
+          coordinatorTokens: effCoordTok,
+          coordinatorTotalTokens: Number.isFinite(Number(promptMountsBudget.coordinatorTotalTokens))
+            ? Math.max(0, Number(promptMountsBudget.coordinatorTotalTokens))
+            : effCoordTok,
           workerCounts: promptMountsBudget.workerCounts || { worktree: 0, readonly: 0, review: 0 },
-          workerTokens: promptMountsBudget.workerTokens || { worktree: 0, readonly: 0, review: 0 },
-          maxWorkerTokens: Number(promptMountsBudget.maxWorkerTokens) || 0,
+          workerTokens: effWorkerTokens,
+          workerTotalTokens: promptMountsBudget.workerTotalTokens || { ...effWorkerTokens },
+          maxWorkerTokens: effMaxWorkerTok,
+          effectivePeakTokens: effPeakTok,
+          peakRole: typeof promptMountsBudget.peakRole === 'string' ? promptMountsBudget.peakRole : '',
+          peakModel: typeof promptMountsBudget.peakModel === 'string' ? promptMountsBudget.peakModel : '',
+          totalEnabledTokens: effTotalEnabled,
+          hasModelSplit: Boolean(promptMountsBudget.hasModelSplit),
+          hasRoleSplit: Boolean(promptMountsBudget.hasRoleSplit),
+          hasEffectiveSplit: Boolean(promptMountsBudget.hasEffectiveSplit),
         };
       }
     }
@@ -70764,26 +71292,65 @@
     const summary = getEffectivePromptMountsSummary(typeof lastSnap !== 'undefined' ? lastSnap : null);
     const totalCount = Math.max(0, Number(summary?.totalCount) || 0);
     const enabledCount = Math.max(0, Number(summary?.enabledCount) || 0);
+    const coordCount = Math.max(0, Number(summary?.coordinatorCount) || 0);
     const coordTok = Math.max(0, Number(summary?.coordinatorTokens) || 0);
+    const coordRawTok = Number.isFinite(Number(summary?.coordinatorTotalTokens))
+      ? Math.max(0, Number(summary.coordinatorTotalTokens))
+      : coordTok;
     const maxWorkerTok = Math.max(0, Number(summary?.maxWorkerTokens) || 0);
     const wtTok = Math.max(0, Number(summary?.workerTokens?.worktree) || 0);
     const roTok = Math.max(0, Number(summary?.workerTokens?.readonly) || 0);
     const rvTok = Math.max(0, Number(summary?.workerTokens?.review) || 0);
-    const peakTok = Math.max(coordTok, maxWorkerTok);
-    const overWarn = coordTok > PROMPT_MOUNT_WARN_TOKENS || maxWorkerTok > PROMPT_MOUNT_WARN_TOKENS;
+    const wtRawTok = Number.isFinite(Number(summary?.workerTotalTokens?.worktree))
+      ? Math.max(0, Number(summary.workerTotalTokens.worktree))
+      : wtTok;
+    const roRawTok = Number.isFinite(Number(summary?.workerTotalTokens?.readonly))
+      ? Math.max(0, Number(summary.workerTotalTokens.readonly))
+      : roTok;
+    const rvRawTok = Number.isFinite(Number(summary?.workerTotalTokens?.review))
+      ? Math.max(0, Number(summary.workerTotalTokens.review))
+      : rvTok;
+    const hasWorkerModelSplit = wtRawTok > wtTok || roRawTok > roTok || rvRawTok > rvTok;
+    const peakTok = Number.isFinite(Number(summary?.effectivePeakTokens))
+      ? Math.max(0, Number(summary.effectivePeakTokens))
+      : Math.max(coordTok, maxWorkerTok);
+    const rawTotalTok = Number.isFinite(Number(summary?.totalEnabledTokens))
+      ? Math.max(0, Number(summary.totalEnabledTokens))
+      : null;
+    const hasEffectiveSplit = Boolean(rawTotalTok !== null && rawTotalTok > peakTok);
+    const peakModel = typeof summary?.peakModel === 'string' ? summary.peakModel : '';
+    const overWarn = peakTok > PROMPT_MOUNT_WARN_TOKENS;
     const pct = Math.min(100, Math.round((peakTok / PROMPT_MOUNT_WARN_TOKENS) * 100));
 
     const mountedEl = document.getElementById('pm-budget-mounted');
     if (mountedEl) mountedEl.textContent = t.pmMountedCount(enabledCount, totalCount);
+    const peakEl = document.getElementById('pm-budget-peak');
+    if (peakEl) {
+      peakEl.hidden = !hasEffectiveSplit;
+      peakEl.textContent =
+        hasEffectiveSplit && typeof t.pmPeakTokens === 'function' ? t.pmPeakTokens(peakTok) : '';
+      peakEl.title =
+        hasEffectiveSplit && typeof t.pmPeakTokensTip === 'function'
+          ? t.pmPeakTokensTip(peakTok, enabledCount, rawTotalTok, peakModel)
+          : '';
+      peakEl.classList?.toggle?.('is-warn', overWarn);
+    }
     const coordEl = document.getElementById('pm-budget-coord');
     if (coordEl) {
       coordEl.textContent = t.pmCoordTokens(coordTok);
+      coordEl.title =
+        coordRawTok > coordTok && typeof t.pmCoordPeakTip === 'function'
+          ? t.pmCoordPeakTip(coordTok, coordCount, coordRawTok)
+          : '';
       coordEl.classList?.toggle?.('is-warn', coordTok > PROMPT_MOUNT_WARN_TOKENS);
     }
     const workerEl = document.getElementById('pm-budget-worker');
     if (workerEl) {
       workerEl.textContent = t.pmWorkerMaxTokens(maxWorkerTok);
-      workerEl.title = t.pmWorkerTokensTip(wtTok, roTok, rvTok);
+      workerEl.title =
+        hasWorkerModelSplit && typeof t.pmWorkerTokensPeakTip === 'function'
+          ? t.pmWorkerTokensPeakTip(wtTok, roTok, rvTok, wtRawTok, roRawTok, rvRawTok)
+          : t.pmWorkerTokensTip(wtTok, roTok, rvTok);
       workerEl.classList?.toggle?.('is-warn', maxWorkerTok > PROMPT_MOUNT_WARN_TOKENS);
     }
     const barTrack = document.getElementById('pm-budget-progressbar');
@@ -71028,16 +71595,32 @@
         typeof summaryFallback.workerTokens === 'object' &&
         Object.prototype.hasOwnProperty.call(summaryFallback.workerTokens, mode),
     );
+    const hasPerModeTotalTokens = Boolean(
+      summaryFallback &&
+        summaryFallback.workerTotalTokens &&
+        typeof summaryFallback.workerTotalTokens === 'object' &&
+        Object.prototype.hasOwnProperty.call(summaryFallback.workerTotalTokens, mode),
+    );
     const displayCount = cacheValid
       ? plan.selectedIds.length
       : hasPerModeCounts
         ? Math.max(0, Number(summaryFallback.workerCounts[mode]) || 0)
         : Math.max(0, Number(summaryFallback?.enabledCount) || 0);
     const displayTok = cacheValid
-      ? plan.totalTokens
+      ? !plan.hasOverride && plan.hasModelSplit
+        ? plan.peakTokens
+        : plan.totalTokens
       : hasPerModeTokens
         ? Math.max(0, Number(summaryFallback.workerTokens[mode]) || 0)
         : Math.max(0, Number(summaryFallback?.maxWorkerTokens) || 0);
+    const fallbackRawTok = hasPerModeTotalTokens
+      ? Math.max(0, Number(summaryFallback.workerTotalTokens[mode]) || 0)
+      : displayTok;
+    const showDispatchPeak = cacheValid
+      ? Boolean(!plan.hasOverride && plan.hasModelSplit && plan.peakTokens < plan.totalTokens)
+      : Boolean(hasPerModeTotalTokens && fallbackRawTok > displayTok);
+    const dispatchRawTok = cacheValid ? plan.totalTokens : fallbackRawTok;
+    const dispatchPeakModel = cacheValid ? plan.peakModel || '' : '';
 
     const toggleBtn = document.getElementById('btn-dispatch-prompts-toggle');
     if (toggleBtn) {
@@ -71045,7 +71628,14 @@
     }
     const summaryEl = document.getElementById('lbl-dispatch-prompts-summary');
     if (summaryEl) {
-      summaryEl.textContent = t.pmDispatchBarLabel(displayCount, displayTok);
+      summaryEl.textContent =
+        showDispatchPeak && typeof t.pmDispatchBarPeakLabel === 'function'
+          ? t.pmDispatchBarPeakLabel(displayCount, displayTok)
+          : t.pmDispatchBarLabel(displayCount, displayTok);
+      summaryEl.title =
+        showDispatchPeak && typeof t.pmDispatchBarPeakTip === 'function'
+          ? t.pmDispatchBarPeakTip(displayCount, displayTok, dispatchRawTok, dispatchPeakModel)
+          : '';
     }
     const overrideBadge = document.getElementById('badge-dispatch-prompts-override');
     if (overrideBadge) {

@@ -2097,3 +2097,134 @@ test('tsk-101 Sidecar API: defaultModels and models CRUD, [] match-all override,
   });
   assert.equal(badCtrl.status, 400);
 });
+
+test('thr-1254 lib/prompts.mjs: wildcard probe normalization and effective single-turn peak summary', async (t) => {
+  const fx = setupIsolatedFixture(t, 'apt-pm-peak-');
+  const prompts = await import(PROMPTS_URL);
+  const store = await import(STORE_URL);
+
+  // 1) Probe normalization edge cases
+  assert.equal(prompts.buildPromptModelProbeFromPattern('*gemma*4*'), 'gemma-4');
+  assert.equal(prompts.buildPromptModelProbeFromPattern('*argon*'), 'argon');
+  assert.equal(prompts.buildPromptModelProbeFromPattern('*gemini*neon*'), 'gemini-neon');
+  assert.equal(prompts.buildPromptModelProbeFromPattern('*gemini*3.1*pro*'), 'gemini-3.1-pro');
+  assert.equal(prompts.buildPromptModelProbeFromPattern('*gemini*chat*'), 'gemini-chat');
+  assert.equal(prompts.buildPromptModelProbeFromPattern('*gemini-*neon*'), 'gemini-neon');
+  assert.equal(prompts.buildPromptModelProbeFromPattern('gemini-4-*'), 'gemini-4-');
+  assert.equal(prompts.buildPromptModelProbeFromPattern('gemini-4-neon-???'), 'gemini-4-neon-xxx');
+  assert.equal(prompts.buildPromptModelProbeFromPattern('*'), 'model');
+  assert.equal(prompts.buildPromptModelProbeFromPattern(''), '');
+
+  // 2) Unconstrained prompts summing > 4000 tok
+  const unconstSum = prompts.computePromptMountsSummary([
+    { id: 'u1', enabled: true, fileStatus: 'ok', tokens: 2600, targets: ['coordinator'], models: [] },
+    { id: 'u2', enabled: true, fileStatus: 'ok', tokens: 2200, targets: ['coordinator'], models: [] },
+  ]);
+  assert.equal(unconstSum.effectivePeakTokens, 4800);
+  assert.equal(unconstSum.coordinatorTokens, 4800);
+  assert.equal(unconstSum.coordinatorTotalTokens, 4800);
+  assert.equal(unconstSum.totalEnabledTokens, 4800);
+  assert.equal(unconstSum.hasModelSplit, false);
+  assert.equal(unconstSum.hasRoleSplit, false);
+  assert.equal(unconstSum.hasEffectiveSplit, false);
+
+  // 3) 7 mutually exclusive model rules (each 3000 tok -> raw sum 21000, peak 3000)
+  const sevenExclusive = [
+    { id: 'm1', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*neon*'] },
+    { id: 'm2', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*carbon*'] },
+    { id: 'm3', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*argon*'] },
+    { id: 'm4', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*hydrogen*'] },
+    { id: 'm5', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*gemma*4*'] },
+    { id: 'm6', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*gemini*3.1*pro*'] },
+    { id: 'm7', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator', 'worktree'], models: ['*gemini*chat*'] },
+  ];
+  const exclNoCatalog = prompts.computePromptMountsSummary(sevenExclusive);
+  assert.equal(exclNoCatalog.effectivePeakTokens, 3000);
+  assert.equal(exclNoCatalog.coordinatorTokens, 3000);
+  assert.equal(exclNoCatalog.coordinatorTotalTokens, 21000);
+  assert.equal(exclNoCatalog.workerTokens.worktree, 3000);
+  assert.equal(exclNoCatalog.workerTotalTokens.worktree, 21000);
+  assert.equal(exclNoCatalog.maxWorkerTokens, 3000);
+  assert.equal(exclNoCatalog.totalEnabledTokens, 21000);
+  assert.equal(exclNoCatalog.hasModelSplit, true);
+  assert.equal(exclNoCatalog.hasRoleSplit, false);
+  assert.equal(exclNoCatalog.hasEffectiveSplit, true);
+
+  // 4) Overlapping rules: *gemini* + *gemini*neon* (probe-only) AND *gemini* + *neon* (knownModels)
+  const overlapProbe = prompts.computePromptMountsSummary([
+    { id: 'g', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: ['*gemini*'] },
+    { id: 'gn', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: ['*gemini*neon*'] },
+  ]);
+  assert.equal(overlapProbe.effectivePeakTokens, 5000);
+  assert.equal(overlapProbe.peakModel, 'gemini-neon');
+
+  const knownCatalog = [
+    { id: 'gemini-4-neon-high', modelEnum: 'MODEL_PLACEHOLDER_M12', label: 'Gemini 4 Neon (High)' },
+    { id: 'gemini-4-carbon-high', label: 'Gemini 4 Carbon (High)' },
+  ];
+  const overlapCatalog = prompts.computePromptMountsSummary(
+    [
+      { id: 'g', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: ['*gemini*'] },
+      { id: 'n', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['coordinator'], models: ['*neon*'] },
+    ],
+    { knownModels: knownCatalog },
+  );
+  assert.equal(overlapCatalog.effectivePeakTokens, 5000);
+  assert.equal(overlapCatalog.peakModel, 'Gemini 4 Neon (High)');
+
+  // 5) Pure wildcard '*' stacks with specific model rule
+  const wildcardStack = prompts.computePromptMountsSummary([
+    { id: 'all', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['review'], models: ['*'] },
+    { id: 'arg', enabled: true, fileStatus: 'ok', tokens: 2500, targets: ['review'], models: ['*argon*'] },
+  ]);
+  assert.equal(wildcardStack.workerTokens.review, 5000);
+  assert.equal(wildcardStack.effectivePeakTokens, 5000);
+  assert.equal(wildcardStack.peakRole, 'review');
+
+  // 6) Mutually exclusive roles -> peak 3000, hasRoleSplit true
+  const roleSplit = prompts.computePromptMountsSummary([
+    { id: 'rc', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['coordinator'], models: [] },
+    { id: 'rr', enabled: true, fileStatus: 'ok', tokens: 3000, targets: ['review'], models: [] },
+  ]);
+  assert.equal(roleSplit.effectivePeakTokens, 3000);
+  assert.equal(roleSplit.totalEnabledTokens, 6000);
+  assert.equal(roleSplit.hasModelSplit, false);
+  assert.equal(roleSplit.hasRoleSplit, true);
+  assert.equal(roleSplit.hasEffectiveSplit, true);
+
+  // 7) Integration with buildPromptMountsSummaryFast & knownModels
+  const bodyA = 'x'.repeat(10000); // ~2500 tok (+1 with trailing newline from stored .md)
+  const scopeA = fx.repoA;
+  const savedGem = await store.savePromptForScope({
+    workspacePath: fx.repoA,
+    scope: 'project',
+    id: 'p-gem',
+    sourceType: 'inline',
+    content: bodyA,
+    defaultTargets: ['coordinator'],
+    defaultModels: ['*gemini*'],
+    enabled: true,
+  });
+  const savedNeon = await store.savePromptForScope({
+    workspacePath: fx.repoA,
+    scope: 'project',
+    id: 'p-neon',
+    sourceType: 'inline',
+    content: bodyA,
+    defaultTargets: ['coordinator'],
+    defaultModels: ['*neon*'],
+    enabled: true,
+  });
+  const expectedOverlap = savedGem.prompt.tokens + savedNeon.prompt.tokens;
+  const settings = store.loadSettings();
+  const fastWithCatalog = prompts.buildPromptMountsSummaryFast({
+    stateDir: fx.stateDir,
+    workspacePath: fx.repoA,
+    scopeKey: scopeA,
+    settings,
+    knownModels: knownCatalog,
+  });
+  assert.equal(fastWithCatalog.effectivePeakTokens, expectedOverlap);
+  assert.equal(fastWithCatalog.peakModel, 'Gemini 4 Neon (High)');
+  assert.ok(fastWithCatalog.effectivePeakTokens > 4000);
+});
