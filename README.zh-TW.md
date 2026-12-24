@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.1.0-38BDF8?style=flat-square" alt="Version v3.1.0" />
+    <img src="https://img.shields.io/badge/version-v3.2.0--rc.1-38BDF8?style=flat-square" alt="Version v3.2.0-rc.1" />
     <img src="https://img.shields.io/badge/dependencies-零依賴%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依賴" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -82,7 +82,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 <details>
 <summary><strong>底層技術參考與協議契約（開發者參考）</strong></summary>
 
-### MCP 總控工具（`apt_coordinator`，9 個）
+### MCP 總控工具（`apt_coordinator`，10 個）
 
 | 工具名 | 作用說明 |
 | --- | --- |
@@ -95,16 +95,18 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 | `update_project_memory` | 維護雙層共享記憶：薄索引（`.agents/rules/project-memory.md`，`<= 60` 行）與按需專題（`.agents/memory/<topic>.md`），自動同步活躍 Worktree。 |
 | `manage_decisions` | 登記、列出、解決或忽略置頂於看板的 **待決策** 卡片，支援快捷按鈕與自訂指令直接回覆（`custom_reply`）。 |
 | `manage_tasks` | 建立、更新、關聯執行緒、完成與封存依專案隔離的總控任務（`tsk-NNN`），並維護任務檔案與關聯文件。 |
+| `manage_task_todos` | 對任務檔案 Markdown 待辦執行行級 CRUD（`list` / `insert` / `update` / `delete` / `batch`），依穩定鍵精確尋址。 |
 
 ### 核心協議、能力矩陣與安全邊界
 
-- **協議與持久化**：基於 `v20` 生命週期鉤子（`PreInvocation` / `PreToolUse` / `Stop`）與原生 `node:sqlite` WAL（`apt.db`），實行跨專案 Fail-Closed `thr-NNN` / `tsk-NNN` 隔離、13 項 `uiPrefs` 跨重啟 SSR 首幀持久化（`ui_prefs_persistence`）、雙層記憶智慧拆分及 `v1.x -> v2.0.0` 跨程序原子遷移與雙裝衝突守衛（`lib/migration.mjs`、`lib/install-guard.mjs`）。
-- **工作台與 API 契約（`API rev 45` / `55` 項能力）**：`sidecars/threads/main.mjs` 暴露 `55` 項 `SERVER_CAPABILITIES`，核心涵蓋總控任務與標籤（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、任務檔案與 Diff 審閱（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、聚合待辦工作台（`task_todos_workbench`）、工作執行緒互動與封存喚回（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、語言與模型兜底（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`）及外部引擎與 SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`、`remote_access_gateway`、`remote_access_tailscale_serve`、`remote_access_streaming_and_attachments`、`remote_access_client_diagnostics`）。
+- **協議與持久化**：基於 `v20` 生命週期鉤子（`PreInvocation` / `PreToolUse` / `Stop`，`DIRECTIVE_VERSION = 28`）與原生 `node:sqlite` WAL（`apt.db`），實行跨專案 Fail-Closed `thr-NNN` / `tsk-NNN` 隔離、14 項 `uiPrefs` 跨重啟 SSR 首幀持久化（`ui_prefs_persistence`）、雙層記憶智慧拆分與一鍵 AI 整理（`memory_tidy`）及 `v1.x -> v2.0.0` 跨程序原子遷移與雙裝衝突守衛（`lib/migration.mjs`、`lib/install-guard.mjs`）。
+- **工作台與 API 契約（`API rev 50` / `61` 項能力）**：`sidecars/threads/main.mjs` 暴露 `61` 項 `SERVER_CAPABILITIES`，核心涵蓋總控任務與標籤（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、任務檔案與 Diff 審閱（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、聚合待辦工作台（`task_todos_workbench`）、工作執行緒互動與封存喚回（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、語言、記憶整理、提示詞掛載、更新器與模型兜底（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`、`memory_tidy`、`update_dismiss_and_fallback`、`detached_bundle_update`、`controlled_sidecar_restart`、`prompt_mounts`、`prompt_mounts_model_filter`）及外部引擎與 SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`、`remote_access_gateway`、`remote_access_tailscale_serve`、`remote_access_streaming_and_attachments`、`remote_access_client_diagnostics`）。
 - **多引擎、OpenSSH 三模式與外部工作階段**：支援 **Antigravity**（`update_steps` 與自動喚回）、**Codex CLI** 與 **Claude Code**，統一「外部工作階段」中心（`#73`，`external_sessions_hub` / `claude-external-sessions.mjs`）唯讀探索並軟封存本機 `~/.codex/sessions` 與 `~/.claude/projects`。Claude OpenSSH（`claude-ssh.mjs`）提供 `stdin_review` 無磁碟打包（`claude-ssh-packer.mjs`，後續追問自動重打包 `reviewContext` 並嚴格依主機 `per-host` 序列執行）、`remote_mirror` 增量隔離鏡像（`claude-ssh-mirror.mjs`，支援層 A `mirrorExcludePatterns` + `.aptmirrorignore` 過濾、層 B `secretScanExemptPaths` 豁免、`mirrorContentSecretScanMode` 掃描開關與受控寫回流）及 `remote_workspace` 路徑對映。
-- **漂移監控與熱重載**：`lib/version-drift.mjs` 監控 `55` 個核心模組檔案，支援跨程序 MCP 執行快照比對、熱重啟待重載提醒及應用內 MCP 一鍵熱重載（`hot_reload_mcp`）。
+- **漂移監控與熱重載**：`lib/version-drift.mjs` 監控 `64` 個核心模組檔案，支援跨程序 MCP 執行快照比對、熱重啟待重載提醒及應用內 MCP 一鍵熱重載（`hot_reload_mcp`）。
 
 ### 3.x 與早期版本演進
 
+- **v3.2.0-rc.1**（`dev` 先行版）：新增外部提示詞掛載、模型萬用字元比對與依模型 / 角色單次生效峰值 Token 估算（`tsk-100`、`prompt_mounts`、`prompt_mounts_model_filter`）、知識庫薄索引與專題一鍵 AI 整理（`tsk-099`、`memory_tidy`、`DIRECTIVE_VERSION = 28`）、更新器代理適配與 403/429 回退 / 忽略策略 / 離線 `.bundle.gz` 獨立更新 Worker 及受控 Sidecar 重啟（`tsk-096`）、`manage_task_todos` MCP 工具（增至 10 工具）與檔案結構化 Delta 合併（`#97`）、伴侶軌道跨區域連動（`tsk-094`）、甘特左欄拖曳調寬與 14 項 `uiPrefs`（`tsk-095`）、Windows `atomic-fs` 寫入重試加固、iOS APTRemote 窄螢幕修正，以及 `API rev 50`（`61` 項能力 / `64` 個漂移監控檔案）。
 - **v3.1.0**：新增內建可選遠端存取模組（`#95`：零預設開銷按需懶載入 `lib/remote/*`、Tailscale Serve 安全自動託管、12 MB 附件、Fail-Closed 206 即時串流、非同步分層 gzip、`sinceStamp` 99.86% 省流、端側去識別診斷日誌上報與原生 iOS 26 Liquid Glass 用戶端）、聚合「待辦」工作台（`#94`：清單 / 甘特雙檢視與外置 `.md` 清單雙向無損同步）、多專案並發防假未綁定與 13 鍵 `uiPrefs` 跨重啟 SSR 持久化（`#93`）、View D 衝突行級 Diff、分模式與全域兜底模型回退（`#92`）、並發與記憶體效能最佳化（`#90`/`#91`）、`API rev 45`（`55` 項能力 / `55` 項漂移監控檔案）及 10 語種 README 與 20 張工作流 SVG 重構。
 - **v3.0.0**：統一全盤視覺風格與卡片樣式，提供響應式 C+D 主從工作台（窄螢幕泳道 / 寬螢幕雙欄）及任務檔案版面配置對齊。
 - **v2.x & v1.x**：確立 `v20` 協議、9 工具 `apt_coordinator`、SQLite WAL `apt.db`、雙層記憶、Codex / Claude 多引擎與 SSH 傳輸，以及 `v1.x -> v2.0.0` 無損遷移（舊狀態目錄唯讀保留）。
@@ -136,7 +138,7 @@ apt/
 │   └── workflow-*.svg                      # 全 10 語種 20 張深淺色自適應工作流配圖
 ├── rules/AGENTS.md                         # Coordinator 與 Worktree 隔離規則
 ├── skills/coord/SKILL.md                   # /coord 技能工作流指引
-├── mcp/server.mjs                          # Stdio MCP Server（apt_coordinator、9 工具）
+├── mcp/server.mjs                          # Stdio MCP Server（apt_coordinator、10 工具）
 ├── scripts/
 │   ├── hook-handler.mjs                    # 完成擷取、原子去重與 v20 指令續期
 │   └── run-hook.{sh,cmd}                   # 跨平台生命週期鉤子封裝指令碼
@@ -165,16 +167,20 @@ apt/
 │   ├── store.mjs                           # 專案隔離註冊表、thr-NNN、待決策與偏好持久化
 │   ├── tasks.mjs                           # 總控任務（tsk-NNN）、檔案與待辦工作台同步
 │   ├── transcript.mjs                      # 工作階段日誌解析、LRU 快取與時長遙測
+│   ├── prompts.mjs                         # 外部提示詞掛載、模型比對與單次峰值 Token 預算
+│   ├── release-bundle.mjs                  # 離線 .bundle.gz 打包與校驗
+│   ├── task-todos.mjs                      # 統一 Markdown 待辦行級 CRUD 與穩定鍵尋址
 │   ├── updater.mjs                         # 雙渠道版本檢查、熱重載與快進更新器
-│   ├── version-drift.mjs                   # 55 檔案啟動指紋與跨程序漂移偵測器
+│   ├── update-worker.mjs                   # 獨立程序離線更新 Worker
+│   ├── version-drift.mjs                   # 64 檔案啟動指紋與跨程序漂移偵測器
 │   └── watchdog.mjs                        # 依專案獨立非阻塞背景看門狗巡檢
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 設定
 │   ├── package.json
-│   ├── main.mjs                            # 本機 API 服務（rev 45、55 項能力）
+│   ├── main.mjs                            # 本機 API 服務（rev 50、61 項能力）
 │   ├── index.html                          # APT 看板、任務檔案、待辦工作台與設定頁
 │   ├── theme.css                           # 獨立 --pt-* 樣式表（深淺色主題）
-│   ├── app.js                              # 即時輪詢、13 項 uiPrefs、三引擎與互動狀態
+│   ├── app.js                              # 即時輪詢、14 項 uiPrefs、三引擎與互動狀態
 │   └── remote/                             # 零內嵌指令碼配對頁、遠端殼與橋接墊片
 ├── ios/APTRemote/                          # 原生 SwiftUI iOS 26 Liquid Glass 用戶端
 └── tests/*.test.mjs                        # 零依賴 Node.js 自動化測試套件

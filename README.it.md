@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.1.0-38BDF8?style=flat-square" alt="Version v3.1.0" />
+    <img src="https://img.shields.io/badge/version-v3.2.0--rc.1-38BDF8?style=flat-square" alt="Version v3.2.0-rc.1" />
     <img src="https://img.shields.io/badge/dependencies-zero%20(Node.js%20ESM)-34D399?style=flat-square" alt="Zero dipendenze" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -82,7 +82,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 <details>
 <summary><strong>Riferimento Tecnico e Contratti di Protocollo (Guida Sviluppatore)</strong></summary>
 
-### Strumenti MCP del Coordinator (`apt_coordinator`, 9 Strumenti)
+### Strumenti MCP del Coordinator (`apt_coordinator`, 10 Strumenti)
 
 | Strumento | Scopo |
 | --- | --- |
@@ -95,16 +95,18 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 | `update_project_memory` | Gestisce la memoria a due livelli (`.agents/rules/project-memory.md` `<= 60` righe e `.agents/memory/<topic>.md`), sincronizzando automaticamente i Worktree attivi. |
 | `manage_decisions` | Registra, elenca, risolve o nasconde **Decisioni in Sospeso** fissate in bacheca con pulsanti rapidi e risposte libere (`custom_reply`). |
 | `manage_tasks` | Crea, aggiorna, collega thread, completa e archivia attività isolate del progetto (`tsk-NNN`), mantenendo Dossier e documenti collegati. |
+| `manage_task_todos` | Esegue CRUD per riga (`list` / `insert` / `update` / `delete` / `batch`) sulle attività Markdown del dossier con chiavi stabili. |
 
 ### Protocollo Centrale, Matrice Capacità e Sicurezza
 
-- **Protocollo e Persistenza**: Basato su hook `v20` (`PreInvocation` / `PreToolUse` / `Stop`) e `node:sqlite` WAL nativo (`apt.db`), applica isolamento Fail-Closed `thr-NNN` / `tsk-NNN`, persistenza SSR delle 13 preferenze `uiPrefs` tra riavvii (`ui_prefs_persistence`), suddivisione IA della memoria, migrazione atomica `v1.x -> v2.0.0` e guardia contro doppia installazione (`lib/migration.mjs`, `lib/install-guard.mjs`).
-- **Area di Lavoro e Contratto API (`API rev 45` / `55` Capacità)**: `sidecars/threads/main.mjs` espone `55` `SERVER_CAPABILITIES`, coprendo attività ed etichette (`#39`, `coordinator_tasks`, `coordinator_task_labels`, `coordinator_task_archive_threads`), Dossier e approvazione Diff (`coordinator_task_dossier`, `task_dossier_background_refresh`, `task_dossier_todo_edit`, `task_dossier_todo_advance`, `task_dossier_todo_reorder`, `task_dossier_review_approval`), area aggregata Todos (`task_todos_workbench`), controlli thread e riattivazione automatica (`#40`, `#86`, `thread_context_detail`, `thread_message_quotes`, `thread_attachments`, `thread_worktree_merge_request`, `thread_unarchive`), lingua e fallback (`ui_language_setting`, `model_fallback_settings`, `hot_reload_mcp`), oltre a motori esterni e SSH (`claude_engine`, `claude_ssh_transport`, `claude_ssh_remote_mirror`, `claude_ssh_mirror_filters`, `claude_ssh_mirror_content_scan_toggle`, `claude_ssh_remote_mirror_write`, `external_sessions_hub`, `remote_access_gateway`, `remote_access_tailscale_serve`, `remote_access_streaming_and_attachments`, `remote_access_client_diagnostics`).
+- **Protocollo e Persistenza**: Basato su hook `v20` (`PreInvocation` / `PreToolUse` / `Stop`, `DIRECTIVE_VERSION = 28`) e `node:sqlite` WAL nativo (`apt.db`), applica isolamento Fail-Closed `thr-NNN` / `tsk-NNN`, persistenza SSR delle 14 preferenze `uiPrefs` tra riavvii (`ui_prefs_persistence`), suddivisione IA e riordino con un clic della memoria (`memory_tidy`), migrazione atomica `v1.x -> v2.0.0` e guardia contro doppia installazione (`lib/migration.mjs`, `lib/install-guard.mjs`).
+- **Area di Lavoro e Contratto API (`API rev 50` / `61` Capacità)**: `sidecars/threads/main.mjs` espone `61` `SERVER_CAPABILITIES`, coprendo attività ed etichette (`#39`, `coordinator_tasks`, `coordinator_task_labels`, `coordinator_task_archive_threads`), Dossier e approvazione Diff (`coordinator_task_dossier`, `task_dossier_background_refresh`, `task_dossier_todo_edit`, `task_dossier_todo_advance`, `task_dossier_todo_reorder`, `task_dossier_review_approval`), area aggregata Todos (`task_todos_workbench`), controlli thread e riattivazione automatica (`#40`, `#86`, `thread_context_detail`, `thread_message_quotes`, `thread_attachments`, `thread_worktree_merge_request`, `thread_unarchive`), lingua, riordino memoria, prompt esterni, aggiornamento e fallback (`ui_language_setting`, `model_fallback_settings`, `hot_reload_mcp`, `memory_tidy`, `update_dismiss_and_fallback`, `detached_bundle_update`, `controlled_sidecar_restart`, `prompt_mounts`, `prompt_mounts_model_filter`), oltre a motori esterni e SSH (`claude_engine`, `claude_ssh_transport`, `claude_ssh_remote_mirror`, `claude_ssh_mirror_filters`, `claude_ssh_mirror_content_scan_toggle`, `claude_ssh_remote_mirror_write`, `external_sessions_hub`, `remote_access_gateway`, `remote_access_tailscale_serve`, `remote_access_streaming_and_attachments`, `remote_access_client_diagnostics`).
 - **Multi-Motore, OpenSSH Tri-Modalità e Sessioni Esterne**: Esegue **Antigravity** (`update_steps` e riattivazione), **Codex CLI** e **Claude Code**, unificando **Sessioni Esterne** (`#73`, `external_sessions_hub` / `claude-external-sessions.mjs`) per la scoperta locale in sola lettura e soft-archive di `~/.codex/sessions` e `~/.claude/projects`. Claude OpenSSH (`claude-ssh.mjs`) offre impacchettamento senza disco `stdin_review` (`claude-ssh-packer.mjs` con re-impacchettamento `reviewContext` nei turni successivi e serializzazione per host), snapshot incrementali `remote_mirror` (`claude-ssh-mirror.mjs` con filtri Livello A `mirrorExcludePatterns` + `.aptmirrorignore`, esenzioni Livello B `secretScanExemptPaths`, interruttore `mirrorContentSecretScanMode` e pullback controllato) e mappatura `remote_workspace`.
-- **Monitoraggio Deriva e Ricaricamento a Caldo**: `lib/version-drift.mjs` monitora `55` file principali per confrontare snapshot MCP tra processi, mantenere avvisi di ricarica e ricaricare MCP in-app (`hot_reload_mcp`).
+- **Monitoraggio Deriva e Ricaricamento a Caldo**: `lib/version-drift.mjs` monitora `64` file principali per confrontare snapshot MCP tra processi, mantenere avvisi di ricarica e ricaricare MCP in-app (`hot_reload_mcp`).
 
 ### Evoluzione 3.x e Storico
 
+- **v3.2.0-rc.1** (pre-release `dev`): montaggio di prompt esterni con filtro per modello e stima del picco effettivo di Token per turno tra modelli e ruoli (`tsk-100`, `prompt_mounts`, `prompt_mounts_model_filter`), riordino IA con un clic dell'indice snello e degli argomenti di memoria (`tsk-099`, `memory_tidy`, `DIRECTIVE_VERSION = 28`), updater con adattatore proxy, fallback 403/429, policy di esclusione, worker offline `.bundle.gz` e riavvio controllato del Sidecar (`tsk-096`), strumento MCP `manage_task_todos` (10 strumenti) e merge strutturato Delta Rebase-on-Latest (`#97`), sincronia della traccia companion (`tsk-094`), ridimensionamento colonna sinistra Gantt e 14 `uiPrefs` (`tsk-095`), rafforzamento `atomic-fs` su Windows, correzioni layout stretto iOS APTRemote e `API rev 50` (`61` capacità / `64` file monitorati).
 - **v3.1.0**: Modulo opzionale integrato di Accesso Remoto (`#95`: sovraccarico nullo di default, caricamento differito `lib/remote/*`, auto-hosting sicuro Tailscale Serve, allegati da 12 MB, streaming 206 Fail-Closed, gzip asincrono a soglie, riduzione traffico del 99.86% con `sinceStamp`, invio log diagnostici anonimizzati e client nativo iOS 26 Liquid Glass), area aggregata Todos (`#94`: viste Lista / Gantt e sincronia bidirezionale senza perdite con checklist `.md` esterne), avvio multi-progetto senza falsi stati non associati e persistenza SSR di 13 `uiPrefs` (`#93`), Diff riga per riga nei conflitti View D, fallback modello per modalità e globale (`#92`), ottimizzazione concorrenza e memoria (`#90`/`#91`), `API rev 45` (`55` capacità / `55` file monitorati) e rinnovo dei 10 README con 20 SVG di flusso.
 - **v3.0.0**: Stile visivo unificato per pannello e schede, area adattiva C+D (corsie strette / doppio pannello largo) e allineamento del layout del Dossier.
 - **v2.x & v1.x**: Protocollo `v20`, `apt_coordinator` a 9 strumenti, SQLite WAL `apt.db`, memoria a livelli, supporto Codex / Claude e trasporto SSH, oltre a migrazione senza perdite `v1.x -> v2.0.0` (directory legacy mantenuta in sola lettura).
@@ -136,7 +138,7 @@ apt/
 │   └── workflow-*.svg                      # 20 SVG chiaro/scuro adattivi in tutte le 10 lingue
 ├── rules/AGENTS.md                         # Regole persistenti Coordinator e Worktree
 ├── skills/coord/SKILL.md                   # Istruzioni della skill /coord
-├── mcp/server.mjs                          # Server MCP Stdio (apt_coordinator, 9 strumenti)
+├── mcp/server.mjs                          # Server MCP Stdio (apt_coordinator, 10 strumenti)
 ├── scripts/
 │   ├── hook-handler.mjs                    # Estrazione al completamento, deduplica e sincronia v20
 │   └── run-hook.{sh,cmd}                   # Wrapper multipiattaforma per gli hook
@@ -165,16 +167,20 @@ apt/
 │   ├── store.mjs                           # Registro isolato, thr-NNN, decisioni e uiPrefs
 │   ├── tasks.mjs                           # Attività (tsk-NNN), dossier e sincronia Todos
 │   ├── transcript.mjs                      # Parser cronologia, cache LRU e durata
+│   ├── prompts.mjs                         # Prompt esterni, filtri modello e picco Token
+│   ├── release-bundle.mjs                  # Impacchettatore e verificatore offline .bundle.gz
+│   ├── task-todos.mjs                      # CRUD unificato per riga Markdown con chiavi stabili
 │   ├── updater.mjs                         # Verifica dual-channel, hot reload e aggiornamento
-│   ├── version-drift.mjs                   # Monitoraggio 55 file e deriva tra processi
+│   ├── update-worker.mjs                   # Worker isolato di aggiornamento offline
+│   ├── version-drift.mjs                   # Monitoraggio 64 file e deriva tra processi
 │   └── watchdog.mjs                        # Pattuglia in background per progetto
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Manifesto Auxiliary Pane Sidecar
 │   ├── package.json
-│   ├── main.mjs                            # Server API locale (rev 45, 55 capacità)
+│   ├── main.mjs                            # Server API locale (rev 50, 61 capacità)
 │   ├── index.html                          # Bacheca APT, dossier, area Todos e impostazioni
 │   ├── theme.css                           # Token di stile --pt-* (temi chiaro e scuro)
-│   ├── app.js                              # Polling dal vivo, 13 uiPrefs, 3 motori e stato UI
+│   ├── app.js                              # Polling dal vivo, 14 uiPrefs, 3 motori e stato UI
 │   └── remote/                             # Pairing, shell e preload shim senza script inline
 ├── ios/APTRemote/                          # Client nativo SwiftUI iOS 26 Liquid Glass
 └── tests/*.test.mjs                        # Suite di test Node.js a zero dipendenze

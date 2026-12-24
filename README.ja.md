@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.1.0-38BDF8?style=flat-square" alt="Version v3.1.0" />
+    <img src="https://img.shields.io/badge/version-v3.2.0--rc.1-38BDF8?style=flat-square" alt="Version v3.2.0-rc.1" />
     <img src="https://img.shields.io/badge/dependencies-ゼロ依存%20(Node.js%20ESM)-34D399?style=flat-square" alt="ゼロ依存" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -82,7 +82,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 <details>
 <summary><strong>技術リファレンス＆プロトコル契約（開発者向け）</strong></summary>
 
-### MCP Coordinator ツール（`apt_coordinator`、9 ツール）
+### MCP Coordinator ツール（`apt_coordinator`、10 ツール）
 
 | ツール名 | 役割 |
 | --- | --- |
@@ -95,16 +95,18 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 | `update_project_memory` | 2 層共有メモリ（`.agents/rules/project-memory.md` `<= 60` 行と `.agents/memory/<topic>.md`）を読み書き・削除し、稼働中 Worktree へ自動同期します。 |
 | `manage_decisions` | ボード上部に固定される **保留中の決定** の登録、一覧、解決、非表示を行い、クイックボタンと自由返信（`custom_reply`）に対応します。 |
 | `manage_tasks` | プロジェクト分離された Coordinator タスク（`tsk-NNN`）の作成、更新、スレッド紐付け、完了、アーカイブ、タスク記録および関連ドキュメントを管理します。 |
+| `manage_task_todos` | タスク記録の Markdown Todo に対し、安定キー指定で行単位 CRUD（`list` / `insert` / `update` / `delete` / `batch`）を実行します。 |
 
 ### コアプロトコル、機能マトリクス＆セキュリティ境界
 
-- **プロトコルと永続化**：`v20` ライフサイクルフック（`PreInvocation` / `PreToolUse` / `Stop`）およびネイティブ `node:sqlite` WAL（`apt.db`）を基盤に、Fail-Closed の `thr-NNN` / `tsk-NNN` プロジェクト分離、13 項目 `uiPrefs` の再起動跨ぎ SSR 永続化（`ui_prefs_persistence`）、AI トピック分割、`v1.x -> v2.0.0` プロセス間ロスレス原子移行と二重導入ガード（`lib/migration.mjs`、`lib/install-guard.mjs`）を実施します。
-- **ワークベンチと API 契約（`API rev 45` / `55` 機能）**：`sidecars/threads/main.mjs` が `55` 個の `SERVER_CAPABILITIES` を公開し、タスク＆ラベル（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、タスク記録＆Diff 承認（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、統合 Todo ワークベンチ（`task_todos_workbench`）、スレッド操作＆自動復帰（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、UI 言語＆フォールバック（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`）、外部エンジン＆SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`、`remote_access_gateway`、`remote_access_tailscale_serve`、`remote_access_streaming_and_attachments`、`remote_access_client_diagnostics`）を網羅します。
+- **プロトコルと永続化**：`v20` ライフサイクルフック（`PreInvocation` / `PreToolUse` / `Stop`、`DIRECTIVE_VERSION = 28`）およびネイティブ `node:sqlite` WAL（`apt.db`）を基盤に、Fail-Closed の `thr-NNN` / `tsk-NNN` プロジェクト分離、14 項目 `uiPrefs` の再起動跨ぎ SSR 永続化（`ui_prefs_persistence`）、AI トピック分割とワンクリック整理（`memory_tidy`）、`v1.x -> v2.0.0` プロセス間ロスレス原子移行と二重導入ガード（`lib/migration.mjs`、`lib/install-guard.mjs`）を実施します。
+- **ワークベンチと API 契約（`API rev 50` / `61` 機能）**：`sidecars/threads/main.mjs` が `61` 個の `SERVER_CAPABILITIES` を公開し、タスク＆ラベル（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、タスク記録＆Diff 承認（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、統合 Todo ワークベンチ（`task_todos_workbench`）、スレッド操作＆自動復帰（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、UI 言語、メモリ整理、プロンプトマウント、更新機能、フォールバック（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`、`memory_tidy`、`update_dismiss_and_fallback`、`detached_bundle_update`、`controlled_sidecar_restart`、`prompt_mounts`、`prompt_mounts_model_filter`）、外部エンジン＆SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`、`remote_access_gateway`、`remote_access_tailscale_serve`、`remote_access_streaming_and_attachments`、`remote_access_client_diagnostics`）を網羅します。
 - **マルチエンジン、3 モード OpenSSH＆外部セッション**：**Antigravity**（`update_steps` と自動復帰）、**Codex CLI**、**Claude Code** を統合実行し、**外部セッション**ハブ（`#73`、`external_sessions_hub` / `claude-external-sessions.mjs`）でローカル `~/.codex/sessions` と `~/.claude/projects` を安全に読み取り専用プレビュー・ソフトアーカイブします。Claude OpenSSH（`claude-ssh.mjs`）はディスクレス `stdin_review` パッキング（`claude-ssh-packer.mjs`、後続ターンでの `reviewContext` 再パックとホスト単位 per-host 直列化）、増分 `remote_mirror` スナップショット（`claude-ssh-mirror.mjs`、Layer A `mirrorExcludePatterns` + `.aptmirrorignore`、Layer B `secretScanExemptPaths`、`mirrorContentSecretScanMode` 切替、制御された書き戻し）、および `remote_workspace` パスマッピングを提供します。
-- **ドリフト監視とホットリロード**：`lib/version-drift.mjs` が `55` 個のコアモジュールを監視し、プロセス間 MCP スナップショット比較、再起動待ちリロード通知、アプリ内 MCP ホットリロード（`hot_reload_mcp`）を実行します。
+- **ドリフト監視とホットリロード**：`lib/version-drift.mjs` が `64` 個のコアモジュールを監視し、プロセス間 MCP スナップショット比較、再起動待ちリロード通知、アプリ内 MCP ホットリロード（`hot_reload_mcp`）を実行します。
 
 ### 3.x および旧バージョンの歩み
 
+- **v3.2.0-rc.1**（`dev` 先行版）：外部プロンプトマウント、モデルパターン一致、モデル／ロール別の単一ターン有効ピーク Token 推定（`tsk-100`、`prompt_mounts`、`prompt_mounts_model_filter`）、2 層知識ベース索引とトピックのワンクリック AI 整理（`tsk-099`、`memory_tidy`、`DIRECTIVE_VERSION = 28`）、プロキシ対応と 403/429 フォールバック／非表示ポリシー／オフライン `.bundle.gz` 分離更新 Worker／制御付き Sidecar 再起動（`tsk-096`）、`manage_task_todos` MCP ツール（10 ツールへ拡張）と構造化 Delta マージ（`#97`）、コンパニオントラックの横断連動（`tsk-094`）、ガント左列幅ドラッグ調整と 14 種 `uiPrefs`（`tsk-095`）、Windows `atomic-fs` 強化、iOS APTRemote 狭幅レイアウト修正、および `API rev 50`（`61` 機能／`64` 監視対象ファイル）を収録。
 - **v3.1.0**：内蔵オプションのリモートアクセス機能（`#95`：既定負荷ゼロの遅延読込 `lib/remote/*`、Tailscale Serve 安全自動ホスト、12 MB 添付、Fail-Closed 206 ストリーミング、非同期階層 gzip、`sinceStamp` による通信量 99.86% 削減、クライアント側匿名化診断ログ送信、ネイティブ iOS 26 Liquid Glass クライアント）、統合 Todo ワークベンチ（`#94`：リスト／ガント 2 ビューおよび外部 `.md` チェックリスト双方向ロスレス同期）、複数プロジェクト並列起動時の偽未バインド防止と 13 キー `uiPrefs` SSR 永続化（`#93`）、View D 競合行単位 Diff、モード別および全体モデルフォールバック（`#92`）、並列処理とメモリ性能の最適化（`#90`／`#91`）、`API rev 45`（`55` 機能／`55` 監視対象ファイル）、ならびに 10 言語 README と 20 枚のワークフロー SVG 刷新を収録。
 - **v3.0.0**：ボード全体の見た目とカードスタイルを統一し、レスポンシブ C+D ワークベンチ（狭幅スイムレーン／広幅 2 カラム）およびタスク記録ページのレイアウト整列を実装。
 - **v2.x & v1.x**：`v20` プロトコル、9 ツール `apt_coordinator`、SQLite WAL `apt.db`、2 層メモリ、Codex / Claude マルチエンジンと SSH 転送、および `v1.x -> v2.0.0` 無損失移行（旧状態ディレクトリは読み取り専用保持）を確立。
@@ -136,7 +138,7 @@ apt/
 │   └── workflow-*.svg                      # 全 10 言語 20 枚のライト/ダーク対応ワークフロー SVG
 ├── rules/AGENTS.md                         # 常駐 Coordinator & Worktree 分離ルール
 ├── skills/coord/SKILL.md                   # /coord スキルガイド
-├── mcp/server.mjs                          # Stdio MCP サーバー（apt_coordinator、9 ツール）
+├── mcp/server.mjs                          # Stdio MCP サーバー（apt_coordinator、10 ツール）
 ├── scripts/
 │   ├── hook-handler.mjs                    # 完了抽出、重複排除、v20 同期
 │   └── run-hook.{sh,cmd}                   # クロスプラットフォームフックラッパー
@@ -165,16 +167,20 @@ apt/
 │   ├── store.mjs                           # プロジェクト別レジストリ、thr-NNN、決定＆設定保存
 │   ├── tasks.mjs                           # タスク（tsk-NNN）、タスク記録＆Todo 同期
 │   ├── transcript.mjs                      # トランスクリプト解析、LRU キャッシュ＆実行時間計測
+│   ├── prompts.mjs                         # 外部プロンプトマウント、モデル一致、ピーク Token 推定
+│   ├── release-bundle.mjs                  # オフライン .bundle.gz パッケージ生成と検証
+│   ├── task-todos.mjs                      # 統一 Markdown Todo 行単位 CRUD と安定キー指定
 │   ├── updater.mjs                         # デュアルチャンネル更新、ホットリロード＆アップデーター
-│   ├── version-drift.mjs                   # 55 ファイル指紋＆プロセス間ドリフト監視
+│   ├── update-worker.mjs                   # 分離プロセス更新 Worker
+│   ├── version-drift.mjs                   # 64 ファイル指紋＆プロセス間ドリフト監視
 │   └── watchdog.mjs                        # プロジェクト単位の非ブロッキング監視パトロール
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 構成
 │   ├── package.json
-│   ├── main.mjs                            # ローカル API サーバー（rev 45、55 機能）
+│   ├── main.mjs                            # ローカル API サーバー（rev 50、61 機能）
 │   ├── index.html                          # APT ボード、タスク記録、Todo ワークベンチ＆設定 UI
 │   ├── theme.css                           # --pt-* スコープデザインシステム（ライト＆ダーク）
-│   ├── app.js                              # ライブポーリング、13 種 uiPrefs、3 エンジン状態管理
+│   ├── app.js                              # ライブポーリング、14 種 uiPrefs、3 エンジン状態管理
 │   └── remote/                             # インラインスクリプト排除のペアリング、シェルとシム
 ├── ios/APTRemote/                          # ネイティブ SwiftUI iOS 26 Liquid Glass クライアント
 └── tests/*.test.mjs                        # ゼロ依存 Node.js 自動テストスイート

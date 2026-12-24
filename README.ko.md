@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.1.0-38BDF8?style=flat-square" alt="Version v3.1.0" />
+    <img src="https://img.shields.io/badge/version-v3.2.0--rc.1-38BDF8?style=flat-square" alt="Version v3.2.0-rc.1" />
     <img src="https://img.shields.io/badge/dependencies-무의존%20(Node.js%20ESM)-34D399?style=flat-square" alt="무의존" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -82,7 +82,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 <details>
 <summary><strong>기술 레퍼런스 및 프로토콜 계약 (개발자 가이드)</strong></summary>
 
-### MCP Coordinator 도구 (`apt_coordinator`, 9종)
+### MCP Coordinator 도구 (`apt_coordinator`, 10종)
 
 | 도구명 | 역할 |
 | --- | --- |
@@ -95,16 +95,18 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 | `update_project_memory` | 2계층 공유 메모리(`.agents/rules/project-memory.md` `<= 60`줄, `.agents/memory/<topic>.md`)를 관리하고 활성 Worktree 에 자동 동기화합니다. |
 | `manage_decisions` | 보드 상단에 고정되는 **대기 중인 결정** 을 등록, 조회, 해결, 해제하며 빠른 버튼과 직접 지시(`custom_reply`)를 지원합니다. |
 | `manage_tasks` | 프로젝트별 Coordinator 작업(`tsk-NNN`) 생성, 수정, 스레드 연결, 완료, 보관 및 작업 기록과 연결 문서를 관리합니다. |
+| `manage_task_todos` | 안정 키를 사용해 작업 기록 Markdown 할 일 항목에 행 단위 CRUD(`list` / `insert` / `update` / `delete` / `batch`)를 수행합니다. |
 
 ### 핵심 프로토콜, 기능 매트릭스 및 보안 경계
 
-- **프로토콜 및 영속화**: `v20` 수명 주기 훅(`PreInvocation` / `PreToolUse` / `Stop`)과 네이티브 `node:sqlite` WAL(`apt.db`)을 기반으로 Fail-Closed `thr-NNN` / `tsk-NNN` 격리, 13종 `uiPrefs` 재시작 유지 SSR 영속화(`ui_prefs_persistence`), AI 토픽 분할, `v1.x -> v2.0.0` 프로세스 간 원자적 무손실 마이그레이션 및 이중 설치 가드(`lib/migration.mjs`, `lib/install-guard.mjs`)를 수행합니다.
-- **워크벤치 및 API 계약 (`API rev 45` / `55`개 기능)**: `sidecars/threads/main.mjs` 가 `55`개 `SERVER_CAPABILITIES` 를 노출하며 작업/라벨(`#39`, `coordinator_tasks`, `coordinator_task_labels`, `coordinator_task_archive_threads`), 작업 기록/Diff 승인(`coordinator_task_dossier`, `task_dossier_background_refresh`, `task_dossier_todo_edit`, `task_dossier_todo_advance`, `task_dossier_todo_reorder`, `task_dossier_review_approval`), 통합 할 일 워크벤치(`task_todos_workbench`), 스레드 제어/자동 복귀(`#40`, `#86`, `thread_context_detail`, `thread_message_quotes`, `thread_attachments`, `thread_worktree_merge_request`, `thread_unarchive`), UI 언어/폴백(`ui_language_setting`, `model_fallback_settings`, `hot_reload_mcp`), 외부 엔진/SSH(`claude_engine`, `claude_ssh_transport`, `claude_ssh_remote_mirror`, `claude_ssh_mirror_filters`, `claude_ssh_mirror_content_scan_toggle`, `claude_ssh_remote_mirror_write`, `external_sessions_hub`, `remote_access_gateway`, `remote_access_tailscale_serve`, `remote_access_streaming_and_attachments`, `remote_access_client_diagnostics`)를 포괄합니다.
+- **프로토콜 및 영속화**: `v20` 수명 주기 훅(`PreInvocation` / `PreToolUse` / `Stop`, `DIRECTIVE_VERSION = 28`)과 네이티브 `node:sqlite` WAL(`apt.db`)을 기반으로 Fail-Closed `thr-NNN` / `tsk-NNN` 격리, 14종 `uiPrefs` 재시작 유지 SSR 영속화(`ui_prefs_persistence`), AI 토픽 분할 및 원클릭 정리(`memory_tidy`), `v1.x -> v2.0.0` 프로세스 간 원자적 무손실 마이그레이션 및 이중 설치 가드(`lib/migration.mjs`, `lib/install-guard.mjs`)를 수행합니다.
+- **워크벤치 및 API 계약 (`API rev 50` / `61`개 기능)**: `sidecars/threads/main.mjs` 가 `61`개 `SERVER_CAPABILITIES` 를 노출하며 작업/라벨(`#39`, `coordinator_tasks`, `coordinator_task_labels`, `coordinator_task_archive_threads`), 작업 기록/Diff 승인(`coordinator_task_dossier`, `task_dossier_background_refresh`, `task_dossier_todo_edit`, `task_dossier_todo_advance`, `task_dossier_todo_reorder`, `task_dossier_review_approval`), 통합 할 일 워크벤치(`task_todos_workbench`), 스레드 제어/자동 복귀(`#40`, `#86`, `thread_context_detail`, `thread_message_quotes`, `thread_attachments`, `thread_worktree_merge_request`, `thread_unarchive`), UI 언어/메모리 정리/프롬프트 마운트/업데이터/폴백(`ui_language_setting`, `model_fallback_settings`, `hot_reload_mcp`, `memory_tidy`, `update_dismiss_and_fallback`, `detached_bundle_update`, `controlled_sidecar_restart`, `prompt_mounts`, `prompt_mounts_model_filter`), 외부 엔진/SSH(`claude_engine`, `claude_ssh_transport`, `claude_ssh_remote_mirror`, `claude_ssh_mirror_filters`, `claude_ssh_mirror_content_scan_toggle`, `claude_ssh_remote_mirror_write`, `external_sessions_hub`, `remote_access_gateway`, `remote_access_tailscale_serve`, `remote_access_streaming_and_attachments`, `remote_access_client_diagnostics`)를 포괄합니다.
 - **멀티 엔진, 3모드 OpenSSH 및 외부 세션**: **Antigravity**(`update_steps` 및 자동 복귀), **Codex CLI**, **Claude Code** 를 통합 실행하며 **외부 세션** 허브(`#73`, `external_sessions_hub` / `claude-external-sessions.mjs`)로 로컬 `~/.codex/sessions` 및 `~/.claude/projects` 를 읽기 전용 탐색 및 소프트 보관합니다. Claude OpenSSH(`claude-ssh.mjs`)는 무디스크 `stdin_review` 패킹(`claude-ssh-packer.mjs`, 후속 턴 `reviewContext` 재패킹 및 호스트별 per-host 직렬화), 증분 `remote_mirror` 스냅샷(`claude-ssh-mirror.mjs`, Layer A `mirrorExcludePatterns` + `.aptmirrorignore`, Layer B `secretScanExemptPaths`, `mirrorContentSecretScanMode` 전환, 제어된 쓰기 풀백) 및 `remote_workspace` 경로 매핑을 제공합니다.
-- **드리프트 감시 및 핫 리로드**: `lib/version-drift.mjs` 가 `55`개 핵심 모듈을 감시해 프로세스 간 MCP 스냅샷 대조, 재시작 지속 리로드 알림 및 앱 내 MCP 핫 리로드(`hot_reload_mcp`)를 지원합니다.
+- **드리프트 감시 및 핫 리로드**: `lib/version-drift.mjs` 가 `64`개 핵심 모듈을 감시해 프로세스 간 MCP 스냅샷 대조, 재시작 지속 리로드 알림 및 앱 내 MCP 핫 리로드(`hot_reload_mcp`)를 지원합니다.
 
 ### 3.x 및 이전 버전 타임라인
 
+- **v3.2.0-rc.1** (`dev` 프리릴리스): 외부 프롬프트 마운트, 모델 패턴 매칭 및 모델/역할별 단일 턴 유효 피크 Token 추정(`tsk-100`, `prompt_mounts`, `prompt_mounts_model_filter`), 2계층 지식 베이스 인덱스 및 토픽 원클릭 AI 정리(`tsk-099`, `memory_tidy`, `DIRECTIVE_VERSION = 28`), 프록시 어댑터와 403/429 폴백 / 숨김 정책 / 오프라인 `.bundle.gz` 분리 업데이트 Worker 및 제어된 Sidecar 재시작(`tsk-096`), `manage_task_todos` MCP 도구(10종) 및 구조화 Delta 병합(`#97`), 컴패니언 트랙 연동(`tsk-094`), 간트 좌측 열 너비 드래그 조정 및 14종 `uiPrefs`(`tsk-095`), Windows `atomic-fs` 강화, iOS APTRemote 좁은 화면 수정, `API rev 50`(`61`개 기능 / `64`개 드리프트 감시 파일) 반영.
 - **v3.1.0**: 내장 선택형 원격 접속 모듈(`#95`: 기본 부하 제로 지연 로딩 `lib/remote/*`, Tailscale Serve 안전 자동 호스팅, 12 MB 첨부, Fail-Closed 206 스트리밍, 비동기 계층 gzip, `sinceStamp` 99.86% 트래픽 절감, 클라이언트 비식별 진단 로그 업로드 및 네이티브 iOS 26 Liquid Glass 클라이언트), 통합 할 일 워크벤치(`#94`: 목록 / 간트 듀얼 뷰 및 외부 `.md` 체크리스트 양방향 무손실 동기화), 다중 프로젝트 동시 초기 구동 시 거짓 미바인딩 방지 및 13종 `uiPrefs` SSR 영속화(`#93`), View D 충돌 줄 단위 Diff, 모드별 및 전역 모델 폴백(`#92`), 동시성 및 메모리 성능 최적화(`#90`/`#91`), `API rev 45`(`55`개 기능 / `55`개 드리프트 감시 파일), 10개 언어 README 및 20종 워크플로 SVG 개편 반영.
 - **v3.0.0**: 보드 전반의 시각 스타일과 카드 구성을 통일하고, 반응형 C+D 워크벤치(좁은 레인 / 넓은 분할 뷰) 및 작업 기록 화면 레이아웃 정렬을 적용.
 - **v2.x & v1.x**: `v20` 프로토콜, 9도구 `apt_coordinator`, SQLite WAL `apt.db`, 계층형 메모리, Codex / Claude 멀티 엔진 및 SSH 전송, `v1.x -> v2.0.0` 무손실 마이그레이션(구 상태 디렉토리 읽기 전용 보존) 정립.
@@ -136,7 +138,7 @@ apt/
 │   └── workflow-*.svg                      # 전체 10개 언어 20종 라이트/다크 워크플로 SVG
 ├── rules/AGENTS.md                         # Coordinator 및 Worktree 격리 규칙
 ├── skills/coord/SKILL.md                   # /coord 스킬 안내
-├── mcp/server.mjs                          # Stdio MCP 서버 (apt_coordinator, 9도구)
+├── mcp/server.mjs                          # Stdio MCP 서버 (apt_coordinator, 10도구)
 ├── scripts/
 │   ├── hook-handler.mjs                    # 완료 추출, 중복 방지, v20 동기화
 │   └── run-hook.{sh,cmd}                   # 크로스 플랫폼 훅 래퍼
@@ -165,16 +167,20 @@ apt/
 │   ├── store.mjs                           # 프로젝트 격리 레지스트리, thr-NNN, 결정 및 설정
 │   ├── tasks.mjs                           # 작업(tsk-NNN), 작업 기록 및 할 일 동기화
 │   ├── transcript.mjs                      # 대화 로그 파서, LRU 캐시 및 실행 시간 텔레메트리
+│   ├── prompts.mjs                         # 외부 프롬프트 마운트, 모델 필터 및 피크 Token 추정
+│   ├── release-bundle.mjs                  # 오프라인 .bundle.gz 패키징 및 검증
+│   ├── task-todos.mjs                      # 통합 Markdown 할 일 행 단위 CRUD 및 안정 키 지정
 │   ├── updater.mjs                         # 듀얼 채널 업데이트, 핫 리로드 및 업데이터
-│   ├── version-drift.mjs                   # 55개 파일 지문 및 프로세스 간 드리프트 감시
+│   ├── update-worker.mjs                   # 분리 프로세스 업데이트 Worker
+│   ├── version-drift.mjs                   # 64개 파일 지문 및 프로세스 간 드리프트 감시
 │   └── watchdog.mjs                        # 프로젝트별 비차단 백그라운드 감시 루프
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 설정
 │   ├── package.json
-│   ├── main.mjs                            # 로컬 API 서버 (rev 45, 55개 기능)
+│   ├── main.mjs                            # 로컬 API 서버 (rev 50, 61개 기능)
 │   ├── index.html                          # APT 보드, 작업 기록, 할 일 워크벤치 및 설정 UI
 │   ├── theme.css                           # --pt-* 스코프 디자인 시스템 (라이트/다크)
-│   ├── app.js                              # 실시간 폴링, 13종 uiPrefs, 3엔진 및 상태 관리
+│   ├── app.js                              # 실시간 폴링, 14종 uiPrefs, 3엔진 및 상태 관리
 │   └── remote/                             # 인라인 스크립트 없는 페어링, 원격 셸 및 브리지 심
 ├── ios/APTRemote/                          # 네이티브 SwiftUI iOS 26 Liquid Glass 클라이언트
 └── tests/*.test.mjs                        # 무의존 Node.js 테스트 스위트

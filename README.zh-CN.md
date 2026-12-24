@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.1.0-38BDF8?style=flat-square" alt="Version v3.1.0" />
+    <img src="https://img.shields.io/badge/version-v3.2.0--rc.1-38BDF8?style=flat-square" alt="Version v3.2.0-rc.1" />
     <img src="https://img.shields.io/badge/dependencies-零依赖%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依赖" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -82,7 +82,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 <details>
 <summary><strong>底层技术参考与协议契约（开发者参考）</strong></summary>
 
-### MCP 总控工具（`apt_coordinator`，9 个）
+### MCP 总控工具（`apt_coordinator`，10 个）
 
 | 工具名 | 作用说明 |
 | --- | --- |
@@ -95,16 +95,18 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 | `update_project_memory` | 维护双层共享记忆：薄索引（`.agents/rules/project-memory.md`，`<= 60` 行）与按需专题（`.agents/memory/<topic>.md`），自动同步活跃 Worktree。 |
 | `manage_decisions` | 登记、列出、解决或忽略置顶于看板的 **待决策** 卡片，支持快捷按钮与自定义指令直接回复（`custom_reply`）。 |
 | `manage_tasks` | 创建、更新、关联线程、完成与归档按项目隔离的总控任务（`tsk-NNN`），并维护任务档案与关联文档。 |
+| `manage_task_todos` | 对任务档案 Markdown 待办执行行级 CRUD（`list` / `insert` / `update` / `delete` / `batch`），按稳定键精确寻址。 |
 
 ### 核心协议、能力矩阵与安全边界
 
-- **协议与持久化**：基于 `v20` 生命周期钩子（`PreInvocation` / `PreToolUse` / `Stop`）与原生 `node:sqlite` WAL（`apt.db`），实行跨项目 Fail-Closed `thr-NNN` / `tsk-NNN` 隔离、13 项 `uiPrefs` 跨重启 SSR 首帧持久化（`ui_prefs_persistence`）、双层记忆智能拆分及 `v1.x -> v2.0.0` 跨进程原子迁移与双装冲突守卫（`lib/migration.mjs`、`lib/install-guard.mjs`）。
-- **工作台与 API 契约（`API rev 45` / `55` 项能力）**：`sidecars/threads/main.mjs` 暴露 `55` 项 `SERVER_CAPABILITIES`，核心涵盖总控任务与标签（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、任务档案与 Diff 审阅（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、聚合待办工作台（`task_todos_workbench`）、工作线程交互与归档唤回（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、语言与模型兜底（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`）及外部引擎与 SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`、`remote_access_gateway`、`remote_access_tailscale_serve`、`remote_access_streaming_and_attachments`、`remote_access_client_diagnostics`）。
+- **协议与持久化**：基于 `v20` 生命周期钩子（`PreInvocation` / `PreToolUse` / `Stop`，`DIRECTIVE_VERSION = 28`）与原生 `node:sqlite` WAL（`apt.db`），实行跨项目 Fail-Closed `thr-NNN` / `tsk-NNN` 隔离、14 项 `uiPrefs` 跨重启 SSR 首帧持久化（`ui_prefs_persistence`）、双层记忆智能拆分与一键 AI 整理（`memory_tidy`）及 `v1.x -> v2.0.0` 跨进程原子迁移与双装冲突守卫（`lib/migration.mjs`、`lib/install-guard.mjs`）。
+- **工作台与 API 契约（`API rev 50` / `61` 项能力）**：`sidecars/threads/main.mjs` 暴露 `61` 项 `SERVER_CAPABILITIES`，核心涵盖总控任务与标签（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、任务档案与 Diff 审阅（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、聚合待办工作台（`task_todos_workbench`）、工作线程交互与归档唤回（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、语言、记忆整理、提示词挂载、更新器与模型兜底（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`、`memory_tidy`、`update_dismiss_and_fallback`、`detached_bundle_update`、`controlled_sidecar_restart`、`prompt_mounts`、`prompt_mounts_model_filter`）及外部引擎与 SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`、`remote_access_gateway`、`remote_access_tailscale_serve`、`remote_access_streaming_and_attachments`、`remote_access_client_diagnostics`）。
 - **多引擎、OpenSSH 三模式与外部会话**：支持 **Antigravity**（`update_steps` 与自动唤回）、**Codex CLI** 与 **Claude Code**，统一「外部会话」中心（`#73`，`external_sessions_hub` / `claude-external-sessions.mjs`）只读发现并软归档本地 `~/.codex/sessions` 与 `~/.claude/projects`。Claude OpenSSH（`claude-ssh.mjs`）提供 `stdin_review` 无盘打包（`claude-ssh-packer.mjs`，后续追问自动重打包 `reviewContext` 并严格按主机串行）、`remote_mirror` 增量隔离镜像（`claude-ssh-mirror.mjs`，支持层 A `mirrorExcludePatterns` + `.aptmirrorignore` 过滤、层 B `secretScanExemptPaths` 豁免、`mirrorContentSecretScanMode` 扫描开关与受控写回流）及 `remote_workspace` 路径映射。
-- **漂移监控与热重载**：`lib/version-drift.mjs` 监控 `55` 个核心模块文件，支持跨进程 MCP 运行快照对比、热重启待重载提醒及应用内 MCP 一键热重载（`hot_reload_mcp`）。
+- **漂移监控与热重载**：`lib/version-drift.mjs` 监控 `64` 个核心模块文件，支持跨进程 MCP 运行快照对比、热重启待重载提醒及应用内 MCP 一键热重载（`hot_reload_mcp`）。
 
 ### 3.x 与早期版本演进
 
+- **v3.2.0-rc.1**（`dev` 先行版）：新增外部提示词挂载、模型通配匹配与按模型 / 角色单次生效峰值 Token 估算（`tsk-100`、`prompt_mounts`、`prompt_mounts_model_filter`）、知识库薄索引与专题一键 AI 整理（`tsk-099`、`memory_tidy`、`DIRECTIVE_VERSION = 28`）、更新器代理适配与 403/429 回退 / 忽略策略 / 离线 `.bundle.gz` 独立更新 Worker 及受控 Sidecar 重启（`tsk-096`）、`manage_task_todos` MCP 工具（增至 10 工具）与档案结构化 Delta 合并（`#97`）、伴侣轨道跨区域联动（`tsk-094`）、甘特左栏拖拽调宽与 14 项 `uiPrefs`（`tsk-095`）、Windows `atomic-fs` 写入重试加固、iOS APTRemote 窄屏修复，以及 `API rev 50`（`61` 项能力 / `64` 个漂移监控文件）。
 - **v3.1.0**：新增内置可选远程访问模块（`#95`：零默认开销按需懒加载 `lib/remote/*`、Tailscale Serve 安全自动托管、12 MB 附件、Fail-Closed 206 实时串流、异步分层 gzip、`sinceStamp` 99.86% 省流、端侧脱敏诊断日志上报与原生 iOS 26 Liquid Glass 客户端）、聚合「待办」工作台（`#94`：清单 / 甘特双视图与外置 `.md` 清单双向无损同步）、多项目并发防假未绑定与 13 键 `uiPrefs` 跨重启 SSR 持久化（`#93`）、View D 冲突行级 Diff、分模式与全局兜底模型回退（`#92`）、并发与内存性能优化（`#90`/`#91`）、`API rev 45`（`55` 项能力 / `55` 项漂移监控文件）及 10 语种 README 与 20 张工作流 SVG 重构。
 - **v3.0.0**：统一全盘视觉风格与卡片样式，提供响应式 C+D 主从工作台（窄屏泳道 / 宽屏双栏）及任务档案布局对齐。
 - **v2.x & v1.x**：确立 `v20` 协议、9 工具 `apt_coordinator`、SQLite WAL `apt.db`、双层记忆、Codex / Claude 多引擎与 SSH 传输，以及 `v1.x -> v2.0.0` 无损迁移（旧状态目录只读保留）。
@@ -136,7 +138,7 @@ apt/
 │   └── workflow-*.svg                      # 全 10 语种 20 张深浅色自适应工作流配图
 ├── rules/AGENTS.md                         # Coordinator 与 Worktree 隔离规则
 ├── skills/coord/SKILL.md                   # /coord 技能工作流指引
-├── mcp/server.mjs                          # Stdio MCP Server（apt_coordinator、9 工具）
+├── mcp/server.mjs                          # Stdio MCP Server（apt_coordinator、10 工具）
 ├── scripts/
 │   ├── hook-handler.mjs                    # 完成提取、原子去重与 v20 指令续期
 │   └── run-hook.{sh,cmd}                   # 跨平台生命周期钩子封装脚本
@@ -165,16 +167,20 @@ apt/
 │   ├── store.mjs                           # 工程隔离注册表、thr-NNN、待决策与偏好持久化
 │   ├── tasks.mjs                           # 总控任务（tsk-NNN）、档案与待办工作台同步
 │   ├── transcript.mjs                      # 会话日志解析、LRU 缓存与时长遥测
+│   ├── prompts.mjs                         # 外部提示词挂载、模型通配与单次峰值 Token 预算
+│   ├── release-bundle.mjs                  # 离线 .bundle.gz 打包与校验
+│   ├── task-todos.mjs                      # 统一 Markdown 待办行级 CRUD 与稳定键寻址
 │   ├── updater.mjs                         # 双渠道版本检查、热重载与快进更新器
-│   ├── version-drift.mjs                   # 55 文件启动指纹与跨进程漂移检测器
+│   ├── update-worker.mjs                   # 独立进程离线更新 Worker
+│   ├── version-drift.mjs                   # 64 文件启动指纹与跨进程漂移检测器
 │   └── watchdog.mjs                        # 按项目独立非阻塞后台看门狗巡检
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 配置
 │   ├── package.json
-│   ├── main.mjs                            # 本地 API 服务（rev 45、55 项能力）
+│   ├── main.mjs                            # 本地 API 服务（rev 50、61 项能力）
 │   ├── index.html                          # APT 看板、任务档案、待办工作台与设置页
 │   ├── theme.css                           # 独立 --pt-* 样式表（深浅色主题）
-│   ├── app.js                              # 实时轮询、13 项 uiPrefs、三引擎与交互状态
+│   ├── app.js                              # 实时轮询、14 项 uiPrefs、三引擎与交互状态
 │   └── remote/                             # 零内联脚本配对页、远程壳与桥接垫片
 ├── ios/APTRemote/                          # 原生 SwiftUI iOS 26 Liquid Glass 客户端
 └── tests/*.test.mjs                        # 零依赖 Node.js 自动化测试套件
