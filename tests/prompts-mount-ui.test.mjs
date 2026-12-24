@@ -854,9 +854,9 @@ test('modal create/edit validation, source switch, size limit warning, and local
   assert.deepEqual([...okDraft.payload.tags], ['style', 'security']);
   assert.equal(okDraft.payload.enabled, true);
 
-  // Edit mode locks id/scope and omits enabled; locale sync updates labels when not busy
+  // Edit mode for project prompt locks id/scope and omits enabled; locale sync updates labels when not busy
   sb.openPromptMountEditModal({
-    prompt: { id: 'g-rule', scope: 'global', sourceType: 'inline', title: 'Old', content: 'hi', defaultTargets: ['review'] },
+    prompt: { id: 'p-rule', scope: 'project', sourceType: 'inline', title: 'Old', content: 'hi', defaultTargets: ['review'] },
   });
   assert.equal(els.get('pt-pm-id').disabled, true);
   assert.equal(els.get('pt-pm-scope').disabled, true);
@@ -866,8 +866,83 @@ test('modal create/edit validation, source switch, size limit warning, and local
   assert.equal('enabled' in editDraft.payload, false);
   assert.deepEqual([...editDraft.payload.defaultTargets], ['review']);
 
+  // R1 P2-3: Edit mode for global prompt exposes global default mount toggle bound to prompt.globalEnabled
+  sb.openPromptMountEditModal({
+    prompt: {
+      id: 'g-rule',
+      scope: 'global',
+      sourceType: 'inline',
+      title: 'Global Rule',
+      content: 'hi',
+      globalEnabled: false,
+      defaultTargets: ['review'],
+    },
+  });
+  assert.equal(els.get('pt-pm-id').disabled, true);
+  assert.equal(els.get('pt-pm-scope').disabled, true);
+  assert.equal(els.get('pt-pm-enable-row').hidden, false);
+  assert.equal(els.get('pt-pm-enable-now').checked, false);
+  assert.equal(els.get('lbl-pt-pm-enable-now').textContent, sb.L().pmFieldEnableGlobalDefault);
+  els.get('pt-pm-enable-now').checked = true;
+  const globalEditDraft = sb.readAndValidatePromptMountModalDraft();
+  assert.equal(globalEditDraft.ok, true);
+  assert.equal(globalEditDraft.payload.enabled, true);
+
   sb.curLocale = 'en';
   sb.syncPromptMountModalLocale();
   assert.equal(els.get('pt-modal-title').textContent, 'Edit Prompt Mount');
   assert.equal(els.get('pt-modal-confirm').textContent, 'Save Changes');
+  assert.equal(els.get('lbl-pt-pm-enable-now').textContent, sb.I18N.en.pmFieldEnableGlobalDefault);
+});
+
+test('R1 P1-2 / P2-1 / P2-3: SSH preview invalidation, conversation reset, draft guard, and per-mode fallback summary', () => {
+  const appSrc = readLf(APP_JS_PATH);
+
+  // P1-2: runDispatchClaudeSshPreview passes threadType, createWorktree, and optional promptIds
+  const runPreviewFn = extractBalancedFn(appSrc, 'runDispatchClaudeSshPreview');
+  assert.match(runPreviewFn, /threadType/);
+  assert.match(runPreviewFn, /createWorktree/);
+  assert.match(runPreviewFn, /promptOverrideInfo\.hasOverride \? \{ promptIds: promptOverrideInfo\.promptIds \} : \{\}/);
+
+  // P1-2: applyPromptMountsResponse and resetDispatchPromptOverrides invalidate SSH preview
+  const applyFn = extractBalancedFn(appSrc, 'applyPromptMountsResponse');
+  assert.match(applyFn, /invalidateDispatchClaudeSshPreview/);
+  const resetOvFn = extractBalancedFn(appSrc, 'resetDispatchPromptOverrides');
+  assert.match(resetOvFn, /invalidateDispatchClaudeSshPreview/);
+
+  // P2-1: resetScopeOnConversationChange calls resetPromptMountsState({ closeModal: true })
+  const convResetFn = extractBalancedFn(appSrc, 'resetScopeOnConversationChange');
+  assert.match(convResetFn, /resetPromptMountsState\(\{ closeModal: true \}\)/);
+
+  // P2-1: hasUnsavedPanelDrafts protects dirty prompt_mount_edit modal and ignores clean open modal
+  const draftSb = { activeModalCtx: { mode: 'prompt_mount_edit', dirty: false } };
+  vm.runInNewContext(extractBalancedFn(appSrc, 'hasUnsavedPanelDrafts'), draftSb);
+  assert.equal(draftSb.hasUnsavedPanelDrafts(), false);
+  draftSb.activeModalCtx.dirty = true;
+  assert.equal(draftSb.hasUnsavedPanelDrafts(), true);
+
+  // P2-3: dispatch drawer uses per-mode workerCounts/workerTokens before /api/prompts finishes loading
+  const { sandbox, els } = createPromptUiSandbox(appSrc);
+  sandbox.promptMountsLoaded = false;
+  sandbox.dispatchThreadMode = 'review';
+  sandbox.lastSnap.promptMountsSummary = {
+    totalCount: 4,
+    enabledCount: 3,
+    coordinatorCount: 2,
+    coordinatorTokens: 800,
+    workerCounts: { worktree: 1, readonly: 0, review: 2 },
+    workerTokens: { worktree: 120, readonly: 0, review: 450 },
+    maxWorkerTokens: 450,
+  };
+  sandbox.syncDispatchPromptsUi({ loadIfNeeded: false });
+  assert.equal(
+    els.get('lbl-dispatch-prompts-summary').textContent,
+    sandbox.L().pmDispatchBarLabel(2, 450),
+  );
+  sandbox.dispatchThreadMode = 'readonly';
+  sandbox.syncDispatchPromptsUi({ loadIfNeeded: false });
+  assert.equal(
+    els.get('lbl-dispatch-prompts-summary').textContent,
+    sandbox.L().pmDispatchBarLabel(0, 0),
+  );
 });

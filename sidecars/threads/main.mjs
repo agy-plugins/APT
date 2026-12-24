@@ -2796,6 +2796,9 @@ function findForbiddenGetSettingsField(data = {}) {
   if (hasForbiddenGetSshFieldInput(data, 'remoteAccess')) {
     return 'remoteAccess';
   }
+  if (hasForbiddenGetSshFieldInput(data, 'promptMounts')) {
+    return 'promptMounts';
+  }
   return '';
 }
 

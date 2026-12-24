@@ -1053,6 +1053,7 @@
       pmFieldContentPh: 'Write concise prompt instructions…',
       pmFieldTargets: 'Default active roles',
       pmFieldEnableNow: 'Mount immediately after saving',
+      pmFieldEnableGlobalDefault: 'Enable globally by default (all projects)',
       pmMetrics: (bytes, maxBytes, tok) =>
         `${bytes} / ${maxBytes} B | ~${tok} tok`,
       pmSizeWarn: (bytes, maxBytes) =>
@@ -3992,6 +3993,7 @@
       pmFieldContentPh: '输入需要按需挂载的提示词正文…',
       pmFieldTargets: '默认生效角色',
       pmFieldEnableNow: '保存后立即启用',
+      pmFieldEnableGlobalDefault: '全局默认挂载（对未覆写项目生效）',
       pmMetrics: (bytes, maxBytes, tok) =>
         `${bytes} / ${maxBytes} B | ~${tok} tok`,
       pmSizeWarn: (bytes, maxBytes) =>
@@ -6876,6 +6878,7 @@
       pmFieldContentPh: '輸入需要按需掛載的提示詞內文…',
       pmFieldTargets: '預設生效角色',
       pmFieldEnableNow: '儲存後立即啟用',
+      pmFieldEnableGlobalDefault: '全域預設掛載（對未覆寫專案生效）',
       pmMetrics: (bytes, maxBytes, tok) =>
         `${bytes} / ${maxBytes} B | ~${tok} tok`,
       pmSizeWarn: (bytes, maxBytes) =>
@@ -12325,6 +12328,9 @@
         }
         if (typeof clearTodoPrefilledDispatchDraft === 'function') {
           clearTodoPrefilledDispatchDraft();
+        }
+        if (typeof resetPromptMountsState === 'function') {
+          resetPromptMountsState({ closeModal: true });
         }
         const shouldRenderBootingReset = Boolean(typeof lastSnap === 'undefined' || !lastSnap);
         if (shouldRenderBootingReset) {
@@ -52960,10 +52966,32 @@
       if (isStale()) return;
       const taskPrompt = String(document.getElementById('f-prompt')?.value || '').trim();
       const reviewContext = readDispatchReviewContext();
+      const threadType =
+        typeof getDispatchThreadMode === 'function' ? getDispatchThreadMode() : 'review';
+      const createWorktree = threadType === 'worktree' && lastHasGitRepo !== false;
+      const promptOverrideInfo =
+        typeof supportsPromptMounts === 'function' &&
+        supportsPromptMounts() &&
+        typeof getDispatchPromptOverridePayload === 'function'
+          ? getDispatchPromptOverridePayload(
+              typeof promptMountsList !== 'undefined' ? promptMountsList : [],
+              threadType,
+              typeof dispatchPromptOverrides !== 'undefined' ? dispatchPromptOverrides : null,
+            )
+          : { hasOverride: false };
       const res = await postApi(
         '/api/claude_ssh_preview',
         '',
-        buildScopePayload({ taskPrompt, reviewContext }, { stripUnmatchedHostConv: true }),
+        buildScopePayload(
+          {
+            taskPrompt,
+            reviewContext,
+            threadType,
+            createWorktree,
+            ...(promptOverrideInfo.hasOverride ? { promptIds: promptOverrideInfo.promptIds } : {}),
+          },
+          { stripUnmatchedHostConv: true },
+        ),
         { timeoutMs: API_READ_TIMEOUT_MS, allowGetFallback: false, expectServerInfo: true },
       );
       if (isStale()) return;
@@ -70121,6 +70149,7 @@
       enabledCount: 0,
       coordinatorCount: 0,
       coordinatorTokens: 0,
+      workerCounts: { worktree: 0, readonly: 0, review: 0 },
       workerTokens: { worktree: 0, readonly: 0, review: 0 },
       maxWorkerTokens: 0,
     };
@@ -70407,9 +70436,14 @@
           enabledCount: Number(promptMountsBudget.enabledCount) || 0,
           coordinatorCount: Number(promptMountsBudget.coordinatorCount) || 0,
           coordinatorTokens: Number(promptMountsBudget.coordinatorTokens) || 0,
+          workerCounts: promptMountsBudget.workerCounts || { worktree: 0, readonly: 0, review: 0 },
+          workerTokens: promptMountsBudget.workerTokens || { worktree: 0, readonly: 0, review: 0 },
           maxWorkerTokens: Number(promptMountsBudget.maxWorkerTokens) || 0,
         };
       }
+    }
+    if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+      invalidateDispatchClaudeSshPreview({ render: false });
     }
     if (typeof lastBoardHeaderKey !== 'undefined') lastBoardHeaderKey = '';
     syncLibraryPromptsTabBadge(typeof lastSnap !== 'undefined' ? lastSnap : null);
@@ -70827,12 +70861,28 @@
     const modeLabel = getPromptRoleLabel(mode, t);
     const plan = computeDispatchPromptPlan(promptMountsList, mode, dispatchPromptOverrides);
     const summaryFallback = !cacheValid ? getEffectivePromptMountsSummary(typeof lastSnap !== 'undefined' ? lastSnap : null) : null;
+    const hasPerModeCounts = Boolean(
+      summaryFallback &&
+        summaryFallback.workerCounts &&
+        typeof summaryFallback.workerCounts === 'object' &&
+        Object.prototype.hasOwnProperty.call(summaryFallback.workerCounts, mode),
+    );
+    const hasPerModeTokens = Boolean(
+      summaryFallback &&
+        summaryFallback.workerTokens &&
+        typeof summaryFallback.workerTokens === 'object' &&
+        Object.prototype.hasOwnProperty.call(summaryFallback.workerTokens, mode),
+    );
     const displayCount = cacheValid
       ? plan.selectedIds.length
-      : Math.max(0, Number(summaryFallback?.enabledCount) || 0);
+      : hasPerModeCounts
+        ? Math.max(0, Number(summaryFallback.workerCounts[mode]) || 0)
+        : Math.max(0, Number(summaryFallback?.enabledCount) || 0);
     const displayTok = cacheValid
       ? plan.totalTokens
-      : Math.max(0, Number(summaryFallback?.maxWorkerTokens) || 0);
+      : hasPerModeTokens
+        ? Math.max(0, Number(summaryFallback.workerTokens[mode]) || 0)
+        : Math.max(0, Number(summaryFallback?.maxWorkerTokens) || 0);
 
     const toggleBtn = document.getElementById('btn-dispatch-prompts-toggle');
     if (toggleBtn) {
@@ -70909,6 +70959,9 @@
 
   function resetDispatchPromptOverrides() {
     dispatchPromptOverrides = null;
+    if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+      invalidateDispatchClaudeSshPreview({ render: true });
+    }
     syncDispatchPromptsUi({ loadIfNeeded: false });
   }
 
@@ -71048,7 +71101,8 @@
     setTxt('lbl-pt-pm-tgt-worktree', t.pmRoleWorktree);
     setTxt('lbl-pt-pm-tgt-readonly', t.pmRoleReadonly);
     setTxt('lbl-pt-pm-tgt-review', t.pmRoleReview);
-    setTxt('lbl-pt-pm-enable-now', t.pmFieldEnableNow);
+    const isGlobalEdit = Boolean(ctx.isEdit && ctx.promptScope === 'global');
+    setTxt('lbl-pt-pm-enable-now', isGlobalEdit ? t.pmFieldEnableGlobalDefault : t.pmFieldEnableNow);
     syncPromptMountModalMetrics();
     if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
   }
@@ -71092,6 +71146,7 @@
           : 'en',
       triggerBtn,
       busy: false,
+      dirty: false,
       onDone: null,
     };
     const dialogEl = document.getElementById('pt-modal');
@@ -71135,10 +71190,11 @@
       const cEl = document.getElementById(`pt-pm-tgt-${tgt}`);
       if (cEl) cEl.checked = targets.includes(tgt);
     }
+    const isGlobalEdit = isEdit && prompt.scope === 'global';
     const enableRow = document.getElementById('pt-pm-enable-row');
-    if (enableRow) enableRow.hidden = isEdit;
+    if (enableRow) enableRow.hidden = isEdit && !isGlobalEdit;
     const enableNow = document.getElementById('pt-pm-enable-now');
-    if (enableNow) enableNow.checked = true;
+    if (enableNow) enableNow.checked = isGlobalEdit ? Boolean(prompt.globalEnabled) : true;
 
     renderPromptMountModalLabels();
     syncPromptMountModalSourceUi(sourceType);
@@ -71232,7 +71288,8 @@
         };
       }
     }
-    const enableNow = !isEdit && Boolean(document.getElementById('pt-pm-enable-now')?.checked);
+    const isGlobalEdit = isEdit && scope === 'global';
+    const enableChecked = Boolean(document.getElementById('pt-pm-enable-now')?.checked);
     return {
       ok: true,
       payload: {
@@ -71245,7 +71302,7 @@
         filePath: sourceType === 'file' ? filePath : '',
         content: sourceType === 'inline' ? content : '',
         defaultTargets,
-        ...(!isEdit ? { enabled: enableNow } : {}),
+        ...(!isEdit || isGlobalEdit ? { enabled: enableChecked } : {}),
       },
       isEdit,
     };
@@ -71363,6 +71420,16 @@
     if (modalContentEl) {
       modalContentEl.addEventListener('input', () => syncPromptMountModalMetrics());
     }
+    const modalPromptBox = document.getElementById('pt-modal-prompt-box');
+    if (modalPromptBox) {
+      const markPromptModalDirty = () => {
+        if (activeModalCtx && activeModalCtx.mode === 'prompt_mount_edit' && !activeModalCtx.busy) {
+          activeModalCtx.dirty = true;
+        }
+      };
+      modalPromptBox.addEventListener('input', markPromptModalDirty);
+      modalPromptBox.addEventListener('change', markPromptModalDirty);
+    }
 
     const dispatchToggle = document.getElementById('btn-dispatch-prompts-toggle');
     if (dispatchToggle) {
@@ -71399,6 +71466,9 @@
           dispatchPromptOverrides.delete(pId);
         } else {
           dispatchPromptOverrides.set(pId, checked);
+        }
+        if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+          invalidateDispatchClaudeSshPreview({ render: true });
         }
         syncDispatchPromptsUi({ loadIfNeeded: false });
       });
@@ -86054,6 +86124,14 @@
       return true;
     }
     if (typeof remoteAccessDirtyByUser !== 'undefined' && remoteAccessDirtyByUser) {
+      return true;
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx &&
+      activeModalCtx.mode === 'prompt_mount_edit' &&
+      activeModalCtx.dirty
+    ) {
       return true;
     }
 
