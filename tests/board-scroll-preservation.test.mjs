@@ -875,6 +875,7 @@ function attachRealisticBoardLayout(doc, { overviewTopHeightFn = null } = {}) {
       if (
         node.id === 'threads-pane' ||
         node.id === 'library-pane' ||
+        node.id === 'library-memory-pane' ||
         node.id === 'archived-pane' ||
         node.id === 'threads-cards' ||
         node.id === 'o2-threads-section' ||
@@ -884,7 +885,8 @@ function attachRealisticBoardLayout(doc, { overviewTopHeightFn = null } = {}) {
         node.id === 'coord-tasks-arch-sec-body' ||
         node.id === 'mem-topics-section' ||
         node.id === 'mem-topics-list' ||
-        (node.parentNode?.id === 'library-pane' && Boolean(node.querySelector('#lib-wt-list')))
+        ((node.parentNode?.id === 'library-pane' || node.parentNode?.id === 'library-memory-pane') &&
+          Boolean(node.querySelector('#lib-wt-list')))
       ) {
         let y = startY;
         for (const ch of node.children) {
