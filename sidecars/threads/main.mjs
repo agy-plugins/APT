@@ -74,6 +74,8 @@ import {
   getExternalSessionDetailAsync,
   getMirrorPullbackDetail,
   getPromptsForScope,
+  getSkillContentForScope,
+  getSkillsForScope,
   getTaskDossierForScope,
   getTaskTodosForScope,
   computeScopeTodoSummaryFast,
@@ -131,6 +133,7 @@ import {
   unarchiveThread,
   updateProjectMemory,
   validatePromptIdsInput,
+  validateSkillRefsInput,
 } from '../../lib/store.mjs';
 
 const THIS_FILE = fileURLToPath(import.meta.url);
@@ -144,7 +147,7 @@ function resolvePluginRoot() {
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
-const SERVER_API_REVISION = 50;
+const SERVER_API_REVISION = 51;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -207,6 +210,7 @@ const SERVER_CAPABILITIES = [
   'controlled_sidecar_restart',
   'prompt_mounts',
   'prompt_mounts_model_filter',
+  'skills_panel',
 ];
 
 export { SERVER_API_REVISION, SERVER_CAPABILITIES };
@@ -250,6 +254,8 @@ const EXPLICIT_API_ROUTE_META = Object.freeze({
   'GET /api/memory': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/memory_tidy': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'GET /api/prompts': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/skills': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'GET /api/skills/content': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/prompts/save': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/prompts/toggle': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/prompts/delete': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
@@ -1776,6 +1782,31 @@ async function handleDispatch(data = {}) {
       }
       parsedPromptIds = validatePromptIdsInput(rawIds, { fieldName: 'promptIds' });
     }
+    const parseJsonStringArrayField = (rawVal, fieldName) => {
+      if (rawVal === undefined || rawVal === '') return undefined;
+      let val = rawVal;
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        if (trimmed.startsWith('[')) {
+          try {
+            val = JSON.parse(trimmed);
+          } catch {
+            const err = new Error(`Invalid JSON in \`${fieldName}\`.`);
+            err.code = 'invalid_request';
+            err.statusCode = 400;
+            throw err;
+          }
+        } else {
+          const err = new Error(`Invalid \`${fieldName}\`: expected an array of strings.`);
+          err.code = 'invalid_request';
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+      return validateSkillRefsInput(val, { fieldName });
+    };
+    const parsedSkillIds = parseJsonStringArrayField(data.skillIds, 'skillIds');
+    const parsedSkillPaths = parseJsonStringArrayField(data.skillPaths, 'skillPaths');
     const thread = await dispatchThread({
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || data.scopeKey || '',
@@ -1803,6 +1834,8 @@ async function handleDispatch(data = {}) {
         : {}),
       ...(parsedReviewContext !== undefined ? { reviewContext: parsedReviewContext } : {}),
       ...(parsedPromptIds !== undefined ? { promptIds: parsedPromptIds } : {}),
+      ...(parsedSkillIds !== undefined ? { skillIds: parsedSkillIds } : {}),
+      ...(parsedSkillPaths !== undefined ? { skillPaths: parsedSkillPaths } : {}),
       ...(hasExplicitCreateWt ? { createWorktree: explicitCreateWt } : {}),
     });
     return { ok: true, locale: resolveAppLocale(), thread, serverInfo: buildServerInfo() };
@@ -2398,6 +2431,58 @@ async function handleDeletePrompt(data = {}) {
   }
 }
 app.api('/api/prompts/delete', handleDeletePrompt, 'POST');
+
+function buildSkillApiErrorResponse(action, err) {
+  const explicitStatus = Number(err?.statusCode);
+  const statusCode =
+    Number.isInteger(explicitStatus) && explicitStatus >= 400 && explicitStatus <= 599
+      ? explicitStatus
+      : inferPromptApiStatusCode(err);
+  const errorCode = String(err?.code || '').trim() || inferTaskErrorCode(err);
+  return buildJsonStatusResponse(
+    {
+      ok: false,
+      action,
+      statusCode,
+      errorCode,
+      error: err?.message || 'Skill query failed.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    },
+    statusCode,
+  );
+}
+
+async function handleGetSkills(data = {}) {
+  try {
+    const res = await getSkillsForScope({
+      ...data,
+      forceRefresh: parseBool(data.refresh || data.forceRefresh, false),
+    });
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return buildSkillApiErrorResponse('skills_list', err);
+  }
+}
+app.api('/api/skills', handleGetSkills, 'GET');
+
+async function handleGetSkillContent(data = {}) {
+  try {
+    const res = await getSkillContentForScope(data);
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return buildSkillApiErrorResponse('skill_content', err);
+  }
+}
+app.api('/api/skills/content', handleGetSkillContent, 'GET');
 
 function buildSettingsScopeOpts(data = {}) {
   return {

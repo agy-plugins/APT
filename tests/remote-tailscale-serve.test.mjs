@@ -1152,17 +1152,17 @@ test('Frontend UI VM & static hygiene: Tailscale Serve Assistant, 3-locale symme
   const htmlSrc = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'index.html'), 'utf8');
   const cssSrc = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'theme.css'), 'utf8');
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 50;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 50;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 51;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 51;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 61);
+  assert.equal(capItems.length, 62);
   assert.ok(capItems.includes("'remote_access_tailscale_serve'"));
   assert.ok(capItems.includes("'remote_access_client_diagnostics'"));
   assert.ok(capItems.includes("'update_dismiss_and_fallback'"));
-  assert.equal(capItems[capItems.length - 1], "'prompt_mounts_model_filter'");
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 64);
+  assert.equal(capItems[capItems.length - 1], "'skills_panel'");
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 65);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/remote/tailscale-serve.mjs'));
 
   const strippedCss = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');

@@ -367,6 +367,16 @@
           </div>
           <div id="dispatch-prompts-body" class="dispatch-prompts-body" hidden></div>
         </div>
+        <div id="dispatch-skills-wrap" class="dispatch-prompts-wrap dispatch-skills-wrap" hidden>
+          <div class="dispatch-prompts-hdr-row">
+            <button type="button" id="btn-dispatch-skills-toggle" class="dispatch-prompts-toggle" aria-expanded="false" aria-controls="dispatch-skills-body">
+              <span class="sec-chev" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+              <span id="lbl-dispatch-skills-summary" class="dispatch-prompts-summary"></span>
+            </button>
+            <button type="button" id="btn-dispatch-skills-reset" class="row-act dispatch-prompts-reset-btn" hidden></button>
+          </div>
+          <div id="dispatch-skills-body" class="dispatch-prompts-body" hidden></div>
+        </div>
         <div class="field">
           <label id="lbl-f-prompt" for="f-prompt">Task instructions</label>
           <textarea id="f-prompt" rows="3"></textarea>
@@ -429,6 +439,10 @@
           <button type="button" role="tab" id="btn-library-subtab-prompts" class="archived-subtab-btn" data-library-subtab="prompts" aria-selected="false">
             <span id="lbl-library-subtab-prompts" class="archived-subtab-lbl">Prompt Mounts</span>
             <span id="cnt-library-subtab-prompts" class="archived-subtab-cnt tabular" hidden>0</span>
+          </button>
+          <button type="button" role="tab" id="btn-library-subtab-skills" class="archived-subtab-btn" data-library-subtab="skills" aria-selected="false" hidden>
+            <span id="lbl-library-subtab-skills" class="archived-subtab-lbl">Skills</span>
+            <span id="cnt-library-subtab-skills" class="archived-subtab-cnt tabular" hidden>0</span>
           </button>
         </div>
 
@@ -559,6 +573,35 @@
           </div>
 
           <div id="pm-content" class="pt-pm-content"></div>
+        </div>
+
+        <div id="skills-pane" class="pt-sk-pane" hidden>
+          <div id="sk-summary-bar" class="pt-sk-summary-bar">
+            <div class="pt-sk-summary-stats">
+              <span id="sk-summary-total" class="pt-sk-summary-count tabular"></span>
+              <span id="sk-summary-scopes" class="pt-sk-summary-chip tabular"></span>
+            </div>
+            <button type="button" id="btn-sk-refresh" class="btn-secondary btn-xs"></button>
+          </div>
+          <div id="sk-readonly-notice" class="pt-sk-readonly-notice"></div>
+          <div class="pt-sk-toolbar">
+            <div class="pt-arch-search-box pt-sk-search-box">
+              <svg class="ico ico-sm pt-arch-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+              <input id="sk-search-input" class="pt-arch-search-input" type="text" maxlength="160" autocomplete="off" spellcheck="false">
+              <button type="button" id="btn-sk-search-clear" class="pt-arch-search-clear" aria-label="Clear search" hidden>×</button>
+            </div>
+            <div id="sk-scope-filters" class="pt-sk-scope-filters" role="group">
+              <button type="button" class="pt-sk-filter-chip active" data-sk-scope="all" aria-pressed="true"></button>
+              <button type="button" class="pt-sk-filter-chip" data-sk-scope="project" aria-pressed="false"></button>
+              <button type="button" class="pt-sk-filter-chip" data-sk-scope="global" aria-pressed="false"></button>
+              <button type="button" class="pt-sk-filter-chip" data-sk-scope="builtin_plugin" aria-pressed="false"></button>
+            </div>
+          </div>
+          <div id="sk-err" class="pt-pm-err" hidden>
+            <span id="sk-err-text" class="pt-pm-err-text"></span>
+            <button type="button" id="btn-sk-retry" class="row-act"></button>
+          </div>
+          <div id="sk-content" class="pt-sk-content"></div>
         </div>
       </div>
 

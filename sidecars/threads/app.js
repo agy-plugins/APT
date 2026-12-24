@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 50;
+  const EXPECTED_SERVER_API_REVISION = 51;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -1113,6 +1113,58 @@
       pmDispatchTagBroken: 'Unavailable',
       pmDispatchHint: (modeLabel) =>
         `Overrides apply to this dispatch only (defaults follow ${modeLabel} role).`,
+      libSubtabSkills: 'Skills',
+      skSummaryTotal: (total, linkCount) =>
+        linkCount > 0 ? `${total} skills (${linkCount} linked)` : `${total} skills`,
+      skSummaryScopes: (proj, global, bp) =>
+        `Project ${proj} | Global ${global} | Built-in/Plugin ${bp}`,
+      skRefreshBtn: 'Refresh',
+      skSearchPh: 'Search skills by name, description, source, or path…',
+      skSearchClearAria: 'Clear skill search',
+      skFilterAll: 'All',
+      skFilterProject: 'Project',
+      skFilterGlobal: 'Global',
+      skFilterBuiltinPlugin: 'Built-in & Plugins',
+      skLoading: 'Scanning skills…',
+      skLoadErr: 'Failed to load skills',
+      skRetryBtn: 'Retry',
+      skEmptyTitle: 'No skills discovered',
+      skEmptyDesc:
+        'Add SKILL.md folders under .agents/skills/, .claude/skills/, ~/.agents/skills/, or installed plugins.',
+      skFilteredEmpty: 'No skills match the current search or scope filter.',
+      skScopeProject: 'Project',
+      skScopeGlobal: 'Global',
+      skScopeBuiltin: 'Built-in',
+      skScopePlugin: 'Plugin',
+      skLinkBadge: 'Link / Junction',
+      skTokensSummary: (sumTok, fullTok) => `~${sumTok} / ~${fullTok} tok`,
+      skTokensTip: (sumTok, fullTok, byteLabel) =>
+        `Metadata ~${sumTok} tok | Full SKILL.md ~${fullTok} tok (${byteLabel}, loaded on demand)`,
+      skEngineNative: 'Native',
+      skEngineNativeWtOnly: 'WT only',
+      skEngineBridge: 'Bridge',
+      skEngineTipNative: (engine) => `${engine}: natively discovered from this directory`,
+      skEngineTipNativeWtOnly: (engine) =>
+        `${engine}: native in Worktree mode; blocked in read-only/review by --setting-sources user`,
+      skEngineTipBridge: (engine, roBlocked) =>
+        `${engine}: not natively discovered here; attach via dispatch hint${roBlocked ? ' (read-only/review enforces --setting-sources user)' : ''}`,
+      skPreviewExpand: 'Preview',
+      skPreviewCollapse: 'Hide',
+      skPreviewLoading: 'Loading SKILL.md…',
+      skPreviewErr: 'Failed to load SKILL.md',
+      skPreviewEmpty: '(Empty SKILL.md)',
+      skNoDesc: 'No description in frontmatter.',
+      skReadonlyNotice:
+        'Read-only catalog: full SKILL.md bodies are fetched only when previewed. Claude read-only/review enforces --setting-sources user.',
+      skDispatchBarLabel: (count) =>
+        count > 0 ? `On-demand skills (${count} selected)` : 'On-demand skills (none)',
+      skDispatchResetBtn: 'Clear',
+      skDispatchEmpty: 'No skills discovered in this scope.',
+      skDispatchLoadErr: 'Failed to load skills',
+      skDispatchHint:
+        'Attaches lightweight SKILL.md path hints only (never injects full bodies into system prompts).',
+      skDispatchClaudeRoHint:
+        'Claude read-only/review enforces --setting-sources user: project-level skills are not auto-discovered and sandbox rules remain locked.',
       decisionAutoStallTitle: 'Thread appears stalled',
       decisionAutoStallSummary: (title, dur) => `${title} (stalled ~${dur})`,
       decisionAutoStallInspectBtn: 'Ask Coordinator to Inspect',
@@ -4081,6 +4133,58 @@
       pmDispatchTagBroken: '不可用',
       pmDispatchHint: (modeLabel) =>
         `仅对本次派发生效（默认继承「${modeLabel}」角色配置）。`,
+      libSubtabSkills: '技能',
+      skSummaryTotal: (total, linkCount) =>
+        linkCount > 0 ? `共 ${total} 个技能（${linkCount} 个软链/Junction）` : `共 ${total} 个技能`,
+      skSummaryScopes: (proj, global, bp) =>
+        `项目 ${proj} | 全局 ${global} | 内置与插件 ${bp}`,
+      skRefreshBtn: '刷新',
+      skSearchPh: '按名称、描述、来源或路径搜索技能…',
+      skSearchClearAria: '清空技能搜索',
+      skFilterAll: '全部',
+      skFilterProject: '项目',
+      skFilterGlobal: '全局',
+      skFilterBuiltinPlugin: '内置与插件',
+      skLoading: '正在扫描技能目录…',
+      skLoadErr: '加载技能列表失败',
+      skRetryBtn: '重试',
+      skEmptyTitle: '暂未发现技能',
+      skEmptyDesc:
+        '可在 .agents/skills/、.claude/skills/、~/.agents/skills/ 或已安装插件目录中放置 SKILL.md。',
+      skFilteredEmpty: '当前搜索或作用域筛选下没有匹配的技能。',
+      skScopeProject: '项目',
+      skScopeGlobal: '全局',
+      skScopeBuiltin: '内置',
+      skScopePlugin: '插件',
+      skLinkBadge: '软链 / Junction',
+      skTokensSummary: (sumTok, fullTok) => `~${sumTok} / ~${fullTok} tok`,
+      skTokensTip: (sumTok, fullTok, byteLabel) =>
+        `摘要 ~${sumTok} tok | 全文 ~${fullTok} tok（${byteLabel}，仅按需读取）`,
+      skEngineNative: '原生',
+      skEngineNativeWtOnly: '仅开发态',
+      skEngineBridge: '桥接',
+      skEngineTipNative: (engine) => `${engine}：原生自动发现此目录`,
+      skEngineTipNativeWtOnly: (engine) =>
+        `${engine}：开发 Worktree 态原生可见；只读/评审态受 --setting-sources user 硬锁屏蔽`,
+      skEngineTipBridge: (engine, roBlocked) =>
+        `${engine}：此目录非原生发现，需通过派发轻量路径指引桥接${roBlocked ? '（只读/评审态受 --setting-sources user 限制）' : ''}`,
+      skPreviewExpand: '预览正文',
+      skPreviewCollapse: '收起',
+      skPreviewLoading: '正在按需加载 SKILL.md…',
+      skPreviewErr: '加载 SKILL.md 失败',
+      skPreviewEmpty: '（SKILL.md 内容为空）',
+      skNoDesc: 'frontmatter 中未提供描述。',
+      skReadonlyNotice:
+        '只读全景视图：列表不预加载全文，仅点击预览时按需拉取单个 SKILL.md；Claude 只读/评审模式严格保持 --setting-sources user 硬锁。',
+      skDispatchBarLabel: (count) =>
+        count > 0 ? `按需关联技能（已选 ${count} 个）` : '按需关联技能（未选）',
+      skDispatchResetBtn: '清空',
+      skDispatchEmpty: '当前作用域下暂无可用技能。',
+      skDispatchLoadErr: '加载技能列表失败',
+      skDispatchHint:
+        '仅在首轮指令附加轻量 SKILL.md 路径指引，不将全文拼入系统提示词。',
+      skDispatchClaudeRoHint:
+        'Claude 只读/评审模式硬锁 --setting-sources user，不会原生发现项目级 Skill，沙箱限制保持不变。',
       decisionAutoStallTitle: '线程疑似停滞，待核查',
       decisionAutoStallSummary: (title, dur) => `${title}（已停滞约 ${dur}）`,
       decisionAutoStallInspectBtn: '唤醒总控核查',
@@ -6994,6 +7098,58 @@
       pmDispatchTagBroken: '不可用',
       pmDispatchHint: (modeLabel) =>
         `僅對本次派發有效（預設繼承「${modeLabel}」角色設定）。`,
+      libSubtabSkills: '技能',
+      skSummaryTotal: (total, linkCount) =>
+        linkCount > 0 ? `共 ${total} 個技能（${linkCount} 個軟鏈/Junction）` : `共 ${total} 個技能`,
+      skSummaryScopes: (proj, global, bp) =>
+        `專案 ${proj} | 全域 ${global} | 內建與外掛 ${bp}`,
+      skRefreshBtn: '重新整理',
+      skSearchPh: '依名稱、描述、來源或路徑搜尋技能…',
+      skSearchClearAria: '清空技能搜尋',
+      skFilterAll: '全部',
+      skFilterProject: '專案',
+      skFilterGlobal: '全域',
+      skFilterBuiltinPlugin: '內建與外掛',
+      skLoading: '正在掃描技能目錄…',
+      skLoadErr: '載入技能清單失敗',
+      skRetryBtn: '重試',
+      skEmptyTitle: '尚未發現技能',
+      skEmptyDesc:
+        '可在 .agents/skills/、.claude/skills/、~/.agents/skills/ 或已安裝外掛目錄中放置 SKILL.md。',
+      skFilteredEmpty: '目前搜尋或作用域篩選下沒有相符的技能。',
+      skScopeProject: '專案',
+      skScopeGlobal: '全域',
+      skScopeBuiltin: '內建',
+      skScopePlugin: '外掛',
+      skLinkBadge: '軟鏈 / Junction',
+      skTokensSummary: (sumTok, fullTok) => `~${sumTok} / ~${fullTok} tok`,
+      skTokensTip: (sumTok, fullTok, byteLabel) =>
+        `摘要 ~${sumTok} tok | 全文 ~${fullTok} tok（${byteLabel}，僅按需讀取）`,
+      skEngineNative: '原生',
+      skEngineNativeWtOnly: '僅開發態',
+      skEngineBridge: '橋接',
+      skEngineTipNative: (engine) => `${engine}：原生自動發現此目錄`,
+      skEngineTipNativeWtOnly: (engine) =>
+        `${engine}：開發 Worktree 態原生可見；唯讀/評審態受 --setting-sources user 硬鎖屏蔽`,
+      skEngineTipBridge: (engine, roBlocked) =>
+        `${engine}：此目錄非原生發現，需透過派發輕量路徑指引橋接${roBlocked ? '（唯讀/評審態受 --setting-sources user 限制）' : ''}`,
+      skPreviewExpand: '預覽內文',
+      skPreviewCollapse: '收合',
+      skPreviewLoading: '正在按需載入 SKILL.md…',
+      skPreviewErr: '載入 SKILL.md 失敗',
+      skPreviewEmpty: '（SKILL.md 內容為空）',
+      skNoDesc: 'frontmatter 中未提供描述。',
+      skReadonlyNotice:
+        '唯讀全景檢視：清單不預載全文，僅點擊預覽時按需拉取單一 SKILL.md；Claude 唯讀/評審模式嚴格維持 --setting-sources user 硬鎖。',
+      skDispatchBarLabel: (count) =>
+        count > 0 ? `按需關聯技能（已選 ${count} 個）` : '按需關聯技能（未選）',
+      skDispatchResetBtn: '清空',
+      skDispatchEmpty: '目前作用域下暫無可用技能。',
+      skDispatchLoadErr: '載入技能清單失敗',
+      skDispatchHint:
+        '僅在首輪指令附加輕量 SKILL.md 路徑指引，不將全文拼入系統提示詞。',
+      skDispatchClaudeRoHint:
+        'Claude 唯讀/評審模式硬鎖 --setting-sources user，不會原生發現專案級 Skill，沙箱限制保持不變。',
       decisionAutoStallTitle: '執行緒疑似停滯，待核查',
       decisionAutoStallSummary: (title, dur) => `${title}（已停滯約 ${dur}）`,
       decisionAutoStallInspectBtn: '喚醒總控核查',
@@ -13066,6 +13222,18 @@
     }
     if (typeof syncDispatchPromptsUi === 'function') {
       syncDispatchPromptsUi({ loadIfNeeded: false });
+    }
+    if (typeof syncDispatchSkillsUi === 'function') {
+      syncDispatchSkillsUi({ loadIfNeeded: false });
+    }
+    if (
+      typeof currentTab !== 'undefined' &&
+      currentTab === 'library' &&
+      typeof promptMountsSubtab !== 'undefined' &&
+      promptMountsSubtab === 'skills' &&
+      typeof renderSkillsPane === 'function'
+    ) {
+      renderSkillsPane({ force: true });
     }
     if (
       typeof currentTab !== 'undefined' &&
@@ -31733,6 +31901,10 @@
     );
   }
 
+  function supportsSkillsPanel() {
+    return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('skills_panel');
+  }
+
   function supportsWatchdogPatrol() {
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('watchdog_patrol');
   }
@@ -33434,6 +33606,7 @@
     const prevLegacySplitCap = supportsLegacyTopicSplit();
     const prevMemoryTidyCap = typeof supportsMemoryTidy === 'function' && supportsMemoryTidy();
     const prevPromptMountsCap = typeof supportsPromptMounts === 'function' && supportsPromptMounts();
+    const prevSkillsPanelCap = typeof supportsSkillsPanel === 'function' && supportsSkillsPanel();
     const prevWatchdogCap = supportsWatchdogPatrol();
     const prevCancelCap = supportsThreadCancel();
     const prevThreadUnarchiveCap =
@@ -34030,8 +34203,13 @@
     }
     const nextPromptMountsCap =
       typeof supportsPromptMounts === 'function' && supportsPromptMounts();
-    if (nextPromptMountsCap !== prevPromptMountsCap) {
-      if (!nextPromptMountsCap && typeof promptMountsSubtab !== 'undefined') {
+    const nextSkillsPanelCap =
+      typeof supportsSkillsPanel === 'function' && supportsSkillsPanel();
+    if (nextPromptMountsCap !== prevPromptMountsCap || nextSkillsPanelCap !== prevSkillsPanelCap) {
+      if (!nextPromptMountsCap && typeof promptMountsSubtab !== 'undefined' && promptMountsSubtab === 'prompts') {
+        promptMountsSubtab = 'memory';
+      }
+      if (!nextSkillsPanelCap && typeof promptMountsSubtab !== 'undefined' && promptMountsSubtab === 'skills') {
         promptMountsSubtab = 'memory';
       }
       if (typeof syncLibrarySubtabsUi === 'function') {
@@ -34039,6 +34217,9 @@
       }
       if (typeof syncDispatchPromptsUi === 'function') {
         syncDispatchPromptsUi({ loadIfNeeded: false });
+      }
+      if (typeof syncDispatchSkillsUi === 'function') {
+        syncDispatchSkillsUi({ loadIfNeeded: false });
       }
       if (typeof lastBoardHeaderKey !== 'undefined') lastBoardHeaderKey = '';
       if (
@@ -34050,6 +34231,16 @@
         typeof loadPromptMounts === 'function'
       ) {
         loadPromptMounts({ force: true });
+      }
+      if (
+        nextSkillsPanelCap &&
+        typeof currentTab !== 'undefined' &&
+        currentTab === 'library' &&
+        typeof promptMountsSubtab !== 'undefined' &&
+        promptMountsSubtab === 'skills' &&
+        typeof loadSkillsCatalog === 'function'
+      ) {
+        loadSkillsCatalog({ force: true });
       }
     }
     if (nextTodoWorkbenchCap !== prevTodoWorkbenchCap) {
@@ -53592,6 +53783,9 @@
     if (typeof syncDispatchPromptsUi === 'function') {
       syncDispatchPromptsUi({ loadIfNeeded: false });
     }
+    if (typeof syncDispatchSkillsUi === 'function') {
+      syncDispatchSkillsUi({ loadIfNeeded: false });
+    }
   }
 
   function setDispatchEngine(nextEngine) {
@@ -53601,6 +53795,9 @@
       invalidateDispatchClaudeSshPreview({ render: false });
     }
     populateDispatchModelSelect();
+    if (typeof syncDispatchSkillsUi === 'function') {
+      syncDispatchSkillsUi({ loadIfNeeded: false });
+    }
     if (dispatchEngineOverride === 'codex' && typeof loadCodexProbe === 'function') {
       loadCodexProbe(false);
     } else if (
@@ -70978,48 +71175,77 @@
 
   function syncLibrarySubtabsUi(snap = null) {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
-    const supported = typeof supportsPromptMounts === 'function' && supportsPromptMounts();
+    const pmSupported = typeof supportsPromptMounts === 'function' && supportsPromptMounts();
+    const skSupported = typeof supportsSkillsPanel === 'function' && supportsSkillsPanel();
+    const anySubtab = pmSupported || skSupported;
     const t = L();
-    if (!supported && promptMountsSubtab !== 'memory') {
+    if (!pmSupported && promptMountsSubtab === 'prompts') {
+      promptMountsSubtab = 'memory';
+    }
+    if (!skSupported && promptMountsSubtab === 'skills') {
       promptMountsSubtab = 'memory';
     }
     const subtabsEl = document.getElementById('library-subtabs');
     if (subtabsEl) {
-      subtabsEl.hidden = !supported;
+      subtabsEl.hidden = !anySubtab;
     }
     const lblMem = document.getElementById('lbl-library-subtab-memory');
     if (lblMem) lblMem.textContent = t.libSubtabMemory;
     const lblPm = document.getElementById('lbl-library-subtab-prompts');
     if (lblPm) lblPm.textContent = t.libSubtabPrompts;
+    const lblSk = document.getElementById('lbl-library-subtab-skills');
+    if (lblSk) lblSk.textContent = t.libSubtabSkills;
 
     const btnMem = document.getElementById('btn-library-subtab-memory');
     const btnPm = document.getElementById('btn-library-subtab-prompts');
-    const inPrompts = supported && promptMountsSubtab === 'prompts';
+    const btnSk = document.getElementById('btn-library-subtab-skills');
+    const inPrompts = pmSupported && promptMountsSubtab === 'prompts';
+    const inSkills = skSupported && promptMountsSubtab === 'skills';
+    const inMemory = !inPrompts && !inSkills;
     if (btnMem) {
-      btnMem.classList.toggle('active', !inPrompts);
-      btnMem.setAttribute?.('aria-selected', inPrompts ? 'false' : 'true');
+      btnMem.classList.toggle('active', inMemory);
+      btnMem.setAttribute?.('aria-selected', inMemory ? 'true' : 'false');
     }
     if (btnPm) {
+      btnPm.hidden = !pmSupported;
       btnPm.classList.toggle('active', inPrompts);
       btnPm.setAttribute?.('aria-selected', inPrompts ? 'true' : 'false');
     }
+    if (btnSk) {
+      btnSk.hidden = !skSupported;
+      btnSk.classList.toggle('active', inSkills);
+      btnSk.setAttribute?.('aria-selected', inSkills ? 'true' : 'false');
+    }
     const memPane = document.getElementById('library-memory-pane');
-    if (memPane) memPane.hidden = inPrompts;
+    if (memPane) memPane.hidden = !inMemory;
     const pmPane = document.getElementById('prompt-mounts-pane');
     if (pmPane) pmPane.hidden = !inPrompts;
+    const skPane = document.getElementById('skills-pane');
+    if (skPane) skPane.hidden = !inSkills;
 
     syncLibraryPromptsTabBadge(snap);
+    if (typeof syncLibrarySkillsSubtabBadge === 'function') {
+      syncLibrarySkillsSubtabBadge();
+    }
   }
 
   function setLibrarySubtab(nextSubtab, { load = true } = {}) {
-    const supported = typeof supportsPromptMounts === 'function' && supportsPromptMounts();
-    const target = supported && nextSubtab === 'prompts' ? 'prompts' : 'memory';
+    const pmSupported = typeof supportsPromptMounts === 'function' && supportsPromptMounts();
+    const skSupported = typeof supportsSkillsPanel === 'function' && supportsSkillsPanel();
+    let target = 'memory';
+    if (pmSupported && nextSubtab === 'prompts') target = 'prompts';
+    else if (skSupported && nextSubtab === 'skills') target = 'skills';
     promptMountsSubtab = target;
     syncLibrarySubtabsUi(typeof lastSnap !== 'undefined' ? lastSnap : null);
     if (target === 'prompts') {
       renderPromptMountsPane({ force: true });
       if (load) {
         loadPromptMounts({ force: !promptMountsLoaded });
+      }
+    } else if (target === 'skills' && typeof renderSkillsPane === 'function') {
+      renderSkillsPane({ force: true });
+      if (load && typeof loadSkillsCatalog === 'function') {
+        loadSkillsCatalog({ force: !skillsPanelLoaded });
       }
     }
   }
@@ -72103,6 +72329,10 @@
     if (btnSubPm) {
       btnSubPm.addEventListener('click', () => setLibrarySubtab('prompts'));
     }
+    const btnSubSk = document.getElementById('btn-library-subtab-skills');
+    if (btnSubSk) {
+      btnSubSk.addEventListener('click', () => setLibrarySubtab('skills'));
+    }
 
     const btnUnmountAll = document.getElementById('btn-pm-unmount-all');
     if (btnUnmountAll) {
@@ -72644,6 +72874,9 @@
           if (typeof resetPromptMountsState === 'function') {
             resetPromptMountsState({ closeModal: true });
           }
+          if (typeof resetSkillsPanelState === 'function') {
+            resetSkillsPanelState();
+          }
         } else if (convChanged) {
           clearToast({ target: 'board', onlyTone: 'err' });
         }
@@ -72659,6 +72892,13 @@
               typeof loadPromptMounts === 'function'
             ) {
               loadPromptMounts({ force: true });
+            }
+            if (
+              typeof promptMountsSubtab !== 'undefined' &&
+              promptMountsSubtab === 'skills' &&
+              typeof loadSkillsCatalog === 'function'
+            ) {
+              loadSkillsCatalog({ force: true });
             }
           }
         }
@@ -73279,6 +73519,9 @@
       if (typeof syncDispatchPromptsUi === 'function') {
         syncDispatchPromptsUi({ loadIfNeeded: true });
       }
+      if (typeof syncDispatchSkillsUi === 'function') {
+        syncDispatchSkillsUi({ loadIfNeeded: true });
+      }
       document.getElementById('f-title').focus();
     } else {
       if (typeof clearTodoPrefilledDispatchDraft === 'function') {
@@ -73288,6 +73531,13 @@
       if (typeof dispatchPromptOverrides !== 'undefined') dispatchPromptOverrides = null;
       if (typeof syncDispatchPromptsUi === 'function') {
         syncDispatchPromptsUi({ loadIfNeeded: false });
+      }
+      if (typeof dispatchSkillsExpanded !== 'undefined') dispatchSkillsExpanded = false;
+      if (typeof dispatchSelectedSkillIds !== 'undefined' && dispatchSelectedSkillIds?.clear) {
+        dispatchSelectedSkillIds.clear();
+      }
+      if (typeof syncDispatchSkillsUi === 'function') {
+        syncDispatchSkillsUi({ loadIfNeeded: false });
       }
       if (typeof invalidateDispatchClaudeSshPreview === 'function') {
         invalidateDispatchClaudeSshPreview({ render: false });
@@ -77970,6 +78220,15 @@
       ) {
         loadPromptMounts({ force: !promptMountsLoaded });
       }
+      if (
+        typeof promptMountsSubtab !== 'undefined' &&
+        promptMountsSubtab === 'skills' &&
+        typeof supportsSkillsPanel === 'function' &&
+        supportsSkillsPanel() &&
+        typeof loadSkillsCatalog === 'function'
+      ) {
+        loadSkillsCatalog({ force: !skillsPanelLoaded });
+      }
       loadMemory();
       refreshBoard(true);
     } else if (currentTab === 'archived') {
@@ -80619,6 +80878,12 @@
               typeof dispatchPromptOverrides !== 'undefined' ? dispatchPromptOverrides : null,
             )
           : { hasOverride: false };
+      const selectedSkillIdsPayload =
+        typeof supportsSkillsPanel === 'function' &&
+        supportsSkillsPanel() &&
+        typeof getDispatchSelectedSkillIds === 'function'
+          ? getDispatchSelectedSkillIds()
+          : [];
       const res = await postApi(
         '/api/dispatch',
         '',
@@ -80633,6 +80898,7 @@
           ...(selectedTaskId ? { taskId: selectedTaskId } : {}),
           ...(dispatchReviewContext ? { reviewContext: dispatchReviewContext } : {}),
           ...(promptOverrideInfo.hasOverride ? { promptIds: promptOverrideInfo.promptIds } : {}),
+          ...(selectedSkillIdsPayload.length > 0 ? { skillIds: selectedSkillIdsPayload } : {}),
           engine,
           threadType,
           createWorktree,
@@ -80687,6 +80953,10 @@
         dispatchEngineOverride = '';
         if (typeof dispatchPromptsExpanded !== 'undefined') dispatchPromptsExpanded = false;
         if (typeof dispatchPromptOverrides !== 'undefined') dispatchPromptOverrides = null;
+        if (typeof dispatchSkillsExpanded !== 'undefined') dispatchSkillsExpanded = false;
+        if (typeof dispatchSelectedSkillIds !== 'undefined' && dispatchSelectedSkillIds?.clear) {
+          dispatchSelectedSkillIds.clear();
+        }
         resetDispatchModelSelect();
         setDrawerOpen(false);
         if (typeof dispatchModelSelectDirty !== 'undefined') {
@@ -80786,6 +81056,580 @@
   if (typeof bindPromptMountsEventHandlers === 'function') {
     bindPromptMountsEventHandlers();
   }
+
+  /* ==================== tsk-102: Skills Panorama Subtab & Dispatch Skill Picker ==================== */
+  let skillsPanelList = [];
+  let skillsPanelSummary = null;
+  let skillsPanelLoading = false;
+  let skillsPanelLoaded = false;
+  let skillsPanelScopeKey = '';
+  let skillsPanelError = '';
+  let skillsPanelReqSeq = 0;
+  let skillsPanelAbortCtrl = null;
+  let skillsPanelSearchQuery = '';
+  let skillsPanelScopeFilter = 'all';
+  let skillsPanelRenderKey = '';
+  let skillsPanelExpandedIds = new Set();
+  let skillsPanelPreviewCache = new Map();
+  let skillsPanelPreviewLoading = new Set();
+  let skillsPanelPreviewErrors = new Map();
+  let skillsPanelEventsBound = false;
+  let dispatchSkillsExpanded = false;
+  let dispatchSelectedSkillIds = new Set();
+
+  function formatSkillBytes(bytes) {
+    const n = Math.max(0, Number(bytes) || 0);
+    if (n < 1024) return `${n} B`;
+    return `${(n / 1024).toFixed(n >= 10240 ? 0 : 1)} KB`;
+  }
+
+  function resetSkillsPanelState() {
+    if (skillsPanelAbortCtrl) {
+      try {
+        skillsPanelAbortCtrl.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      skillsPanelAbortCtrl = null;
+    }
+    skillsPanelReqSeq += 1;
+    skillsPanelList = [];
+    skillsPanelSummary = null;
+    skillsPanelLoading = false;
+    skillsPanelLoaded = false;
+    skillsPanelScopeKey = '';
+    skillsPanelError = '';
+    skillsPanelSearchQuery = '';
+    skillsPanelScopeFilter = 'all';
+    skillsPanelRenderKey = '';
+    skillsPanelExpandedIds.clear();
+    skillsPanelPreviewCache.clear();
+    skillsPanelPreviewLoading.clear();
+    skillsPanelPreviewErrors.clear();
+    dispatchSkillsExpanded = false;
+    dispatchSelectedSkillIds.clear();
+    const searchIn = typeof document !== 'undefined' ? document.getElementById('sk-search-input') : null;
+    if (searchIn) searchIn.value = '';
+    const clearBtn = typeof document !== 'undefined' ? document.getElementById('btn-sk-search-clear') : null;
+    if (clearBtn) clearBtn.hidden = true;
+    if (typeof syncLibrarySubtabsUi === 'function') {
+      syncLibrarySubtabsUi(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    }
+    if (typeof syncDispatchSkillsUi === 'function') {
+      syncDispatchSkillsUi({ loadIfNeeded: false });
+    }
+  }
+
+  function syncLibrarySkillsSubtabBadge() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const supported = typeof supportsSkillsPanel === 'function' && supportsSkillsPanel();
+    const cntEl = document.getElementById('cnt-library-subtab-skills');
+    if (!cntEl) return;
+    const total = skillsPanelLoaded ? skillsPanelList.length : 0;
+    const show = supported && total > 0;
+    cntEl.hidden = !show;
+    cntEl.textContent = show ? String(total) : '0';
+  }
+
+  function getFilteredSkillsList(list = skillsPanelList, scopeFilter = skillsPanelScopeFilter, query = skillsPanelSearchQuery) {
+    const q = String(query || '').trim().toLowerCase();
+    return (Array.isArray(list) ? list : []).filter((item) => {
+      if (!item) return false;
+      if (scopeFilter && scopeFilter !== 'all') {
+        if (item.scopeGroup !== scopeFilter) return false;
+      }
+      if (!q) return true;
+      const hay = [
+        item.name,
+        item.dirName,
+        item.description,
+        item.sourceLabel,
+        item.displayPath,
+        item.pluginId,
+        item.pluginName,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  function getDispatchSelectedSkillIds() {
+    if (!skillsPanelLoaded || dispatchSelectedSkillIds.size === 0) return [];
+    const validIds = new Set(skillsPanelList.map((s) => s?.id).filter(Boolean));
+    return [...dispatchSelectedSkillIds].filter((id) => validIds.has(id));
+  }
+
+  function renderSkillEngineBadgeHtml(label, status, roBlocked, t) {
+    let cls = 'is-bridge';
+    let statusText = t.skEngineBridge;
+    let tip = t.skEngineTipBridge(label, roBlocked);
+    if (status === 'native') {
+      cls = 'is-native';
+      statusText = t.skEngineNative;
+      tip = t.skEngineTipNative(label);
+    } else if (status === 'native_wt_only') {
+      cls = 'is-wt-only';
+      statusText = t.skEngineNativeWtOnly;
+      tip = t.skEngineTipNativeWtOnly(label);
+    }
+    return `<span class="pt-sk-eng-badge ${cls}" title="${esc(tip)}">${esc(label)}: ${esc(statusText)}</span>`;
+  }
+
+  async function loadSkillsCatalog({ force = false, silent = false } = {}) {
+    if (typeof supportsSkillsPanel !== 'function' || !supportsSkillsPanel()) return;
+    if (skillsPanelLoading && !force) return;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const seq = ++skillsPanelReqSeq;
+    if (skillsPanelAbortCtrl) {
+      try {
+        skillsPanelAbortCtrl.abort();
+      } catch {
+        // Ignore abort errors
+      }
+    }
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    skillsPanelAbortCtrl = ctrl;
+    skillsPanelLoading = true;
+    skillsPanelError = '';
+    if (!silent) {
+      renderSkillsPane({ force: true });
+    }
+    try {
+      await syncHostConversationScope();
+      if (seq !== skillsPanelReqSeq || reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      const qs = new URLSearchParams(buildScopePayload({}, { stripUnmatchedHostConv: true }));
+      if (force) qs.set('refresh', '1');
+      const { data } = await fetchJsonWithTimeout(
+        `/api/skills?${qs}`,
+        { method: 'GET' },
+        { timeoutMs: API_READ_TIMEOUT_MS, ...(ctrl ? { signal: ctrl.signal } : {}) },
+      );
+      if (seq !== skillsPanelReqSeq || reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      inspectServerInfo(data);
+      if (data && data.ok) {
+        skillsPanelList = Array.isArray(data.skills) ? data.skills : [];
+        skillsPanelSummary = data.summary && typeof data.summary === 'object' ? data.summary : null;
+        skillsPanelScopeKey = String(data.scopeKey || '');
+        skillsPanelLoaded = true;
+        skillsPanelError = '';
+        if (force) {
+          skillsPanelPreviewCache.clear();
+          skillsPanelPreviewErrors.clear();
+        }
+        const validSet = new Set(skillsPanelList.map((s) => s?.id).filter(Boolean));
+        for (const id of [...dispatchSelectedSkillIds]) {
+          if (!validSet.has(id)) dispatchSelectedSkillIds.delete(id);
+        }
+        for (const id of [...skillsPanelExpandedIds]) {
+          if (!validSet.has(id)) skillsPanelExpandedIds.delete(id);
+        }
+      } else {
+        skillsPanelError = String(data?.error || L().skLoadErr);
+      }
+    } catch (err) {
+      if (seq !== skillsPanelReqSeq || reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return;
+      if (err?.name === 'AbortError') return;
+      skillsPanelError = String(err?.message || L().skLoadErr);
+    } finally {
+      if (seq === skillsPanelReqSeq) {
+        skillsPanelLoading = false;
+        skillsPanelAbortCtrl = null;
+      }
+      syncLibrarySkillsSubtabBadge();
+      if (typeof renderSkillsPane === 'function') {
+        renderSkillsPane({ force: true });
+      }
+      if (typeof syncDispatchSkillsUi === 'function') {
+        syncDispatchSkillsUi({ loadIfNeeded: false });
+      }
+    }
+  }
+
+  async function loadSkillPreviewContent(skillId) {
+    const id = String(skillId || '').trim();
+    if (!id || skillsPanelPreviewCache.has(id) || skillsPanelPreviewLoading.has(id)) return;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const curScope = skillsPanelScopeKey;
+    skillsPanelPreviewLoading.add(id);
+    skillsPanelPreviewErrors.delete(id);
+    renderSkillsPane({ force: true });
+    try {
+      const qs = new URLSearchParams(buildScopePayload({}, { stripUnmatchedHostConv: true }));
+      qs.set('id', id);
+      const { data } = await fetchJsonWithTimeout(
+        `/api/skills/content?${qs}`,
+        { method: 'GET' },
+        { timeoutMs: API_READ_TIMEOUT_MS },
+      );
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || curScope !== skillsPanelScopeKey) {
+        return;
+      }
+      if (data && data.ok) {
+        skillsPanelPreviewCache.set(id, {
+          content: String(data.content ?? ''),
+          byteSize: Number(data.byteSize) || 0,
+        });
+      } else {
+        skillsPanelPreviewErrors.set(id, String(data?.error || L().skPreviewErr));
+      }
+    } catch (err) {
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || curScope !== skillsPanelScopeKey) {
+        return;
+      }
+      skillsPanelPreviewErrors.set(id, String(err?.message || L().skPreviewErr));
+    } finally {
+      skillsPanelPreviewLoading.delete(id);
+      renderSkillsPane({ force: true });
+    }
+  }
+
+  function renderSkillsPane({ force = false } = {}) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const pane = document.getElementById('skills-pane');
+    if (!pane) return;
+    const supported = typeof supportsSkillsPanel === 'function' && supportsSkillsPanel();
+    const t = L();
+
+    const refreshBtn = document.getElementById('btn-sk-refresh');
+    if (refreshBtn) {
+      refreshBtn.textContent = t.skRefreshBtn;
+      refreshBtn.disabled = Boolean(skillsPanelLoading);
+    }
+    const roNotice = document.getElementById('sk-readonly-notice');
+    if (roNotice) roNotice.textContent = t.skReadonlyNotice;
+
+    const searchIn = document.getElementById('sk-search-input');
+    if (searchIn) searchIn.placeholder = t.skSearchPh;
+    const clearBtn = document.getElementById('btn-sk-search-clear');
+    if (clearBtn) {
+      clearBtn.hidden = !String(skillsPanelSearchQuery || '').length;
+      clearBtn.setAttribute?.('aria-label', t.skSearchClearAria);
+    }
+
+    const filterGroup = document.getElementById('sk-scope-filters');
+    if (filterGroup && typeof filterGroup.querySelectorAll === 'function') {
+      const labels = {
+        all: t.skFilterAll,
+        project: t.skFilterProject,
+        global: t.skFilterGlobal,
+        builtin_plugin: t.skFilterBuiltinPlugin,
+      };
+      for (const chip of [...filterGroup.querySelectorAll('[data-sk-scope]')]) {
+        const sc = String(chip.dataset?.skScope || 'all');
+        const active = sc === skillsPanelScopeFilter;
+        chip.textContent = labels[sc] || sc;
+        chip.classList.toggle('active', active);
+        chip.setAttribute?.('aria-pressed', active ? 'true' : 'false');
+      }
+    }
+
+    const totalEl = document.getElementById('sk-summary-total');
+    const scopesEl = document.getElementById('sk-summary-scopes');
+    const sum = skillsPanelSummary || {
+      totalCount: skillsPanelList.length,
+      linkCount: skillsPanelList.filter((s) => s?.isLink).length,
+      scopeCounts: {
+        project: skillsPanelList.filter((s) => s?.scopeGroup === 'project').length,
+        global: skillsPanelList.filter((s) => s?.scopeGroup === 'global').length,
+        builtin_plugin: skillsPanelList.filter((s) => s?.scopeGroup === 'builtin_plugin').length,
+      },
+    };
+    if (totalEl) totalEl.textContent = t.skSummaryTotal(sum.totalCount || 0, sum.linkCount || 0);
+    if (scopesEl) {
+      const sc = sum.scopeCounts || {};
+      scopesEl.textContent = t.skSummaryScopes(sc.project || 0, sc.global || 0, sc.builtin_plugin || 0);
+    }
+
+    const errBox = document.getElementById('sk-err');
+    const errText = document.getElementById('sk-err-text');
+    const retryBtn = document.getElementById('btn-sk-retry');
+    if (errBox) errBox.hidden = !skillsPanelError;
+    if (errText) errText.textContent = skillsPanelError || '';
+    if (retryBtn) retryBtn.textContent = t.skRetryBtn;
+
+    const content = document.getElementById('sk-content');
+    if (!content) return;
+    if (!supported) {
+      content.innerHTML = '';
+      return;
+    }
+
+    const filtered = getFilteredSkillsList(skillsPanelList, skillsPanelScopeFilter, skillsPanelSearchQuery);
+    const renderKey = JSON.stringify([
+      skillsPanelLoading ? 1 : 0,
+      skillsPanelLoaded ? 1 : 0,
+      skillsPanelScopeFilter,
+      skillsPanelSearchQuery,
+      typeof uiLocale !== 'undefined' ? uiLocale : '',
+      filtered.map((s) => `${s.id}:${s.updatedAtMs || 0}`),
+      [...skillsPanelExpandedIds].sort(),
+      [...skillsPanelPreviewLoading].sort(),
+      [...skillsPanelPreviewCache.keys()].sort(),
+      [...skillsPanelPreviewErrors.entries()].sort(),
+    ]);
+    if (!force && renderKey === skillsPanelRenderKey) return;
+    skillsPanelRenderKey = renderKey;
+
+    if (skillsPanelLoading && !skillsPanelLoaded) {
+      content.innerHTML = `<div class="pt-sk-empty">${esc(t.skLoading)}</div>`;
+      return;
+    }
+    if (skillsPanelList.length === 0) {
+      content.innerHTML = `<div class="pt-sk-empty"><div class="pt-sk-empty-title">${esc(t.skEmptyTitle)}</div><div>${esc(t.skEmptyDesc)}</div></div>`;
+      return;
+    }
+    if (filtered.length === 0) {
+      content.innerHTML = `<div class="pt-sk-empty">${esc(t.skFilteredEmpty)}</div>`;
+      return;
+    }
+
+    const scopeLabelFor = (s) => {
+      if (s.scope === 'project') return t.skScopeProject;
+      if (s.scope === 'global') return t.skScopeGlobal;
+      if (s.scope === 'plugin') return t.skScopePlugin;
+      return t.skScopeBuiltin;
+    };
+
+    const groups = [
+      { key: 'project', label: t.skFilterProject, items: filtered.filter((s) => s.scopeGroup === 'project') },
+      { key: 'global', label: t.skFilterGlobal, items: filtered.filter((s) => s.scopeGroup === 'global') },
+      {
+        key: 'builtin_plugin',
+        label: t.skFilterBuiltinPlugin,
+        items: filtered.filter((s) => s.scopeGroup === 'builtin_plugin'),
+      },
+    ].filter((g) => g.items.length > 0);
+
+    const html = groups
+      .map((g) => {
+        const cardsHtml = g.items
+          .map((s) => {
+            const expanded = skillsPanelExpandedIds.has(s.id);
+            const isPrevLoading = skillsPanelPreviewLoading.has(s.id);
+            const prevErr = skillsPanelPreviewErrors.get(s.id) || '';
+            const prevData = skillsPanelPreviewCache.get(s.id) || null;
+            const roBlocked = Boolean(s.engines?.claudeReadonlyBlocked);
+            const tokTip = t.skTokensTip(
+              s.summaryTokens || 0,
+              s.fullTokens || 0,
+              formatSkillBytes(s.byteSize || 0),
+            );
+            const previewInner = !expanded
+              ? ''
+              : isPrevLoading
+                ? `<div class="pt-sk-preview-note">${esc(t.skPreviewLoading)}</div>`
+                : prevErr
+                  ? `<div class="pt-sk-preview-note is-err">${esc(prevErr)}</div>`
+                  : prevData
+                    ? prevData.content
+                      ? `<pre class="pt-sk-preview-pre">${esc(prevData.content)}</pre>`
+                      : `<div class="pt-sk-preview-note">${esc(t.skPreviewEmpty)}</div>`
+                    : `<div class="pt-sk-preview-note">${esc(t.skPreviewLoading)}</div>`;
+
+            return `<article class="pt-sk-card" data-sk-card-id="${esc(s.id)}">
+              <div class="pt-sk-card-top">
+                <div class="pt-sk-card-ident">
+                  <span class="pt-sk-name">/${esc(s.name)}</span>
+                  <span class="pt-pm-mini-pill">${esc(scopeLabelFor(s))}</span>
+                  <span class="pt-pm-mini-pill">${esc(s.sourceLabel || s.scope)}</span>
+                  ${s.isLink ? `<span class="pt-pm-mini-pill is-accent">${esc(t.skLinkBadge)}</span>` : ''}
+                  <span class="pt-pm-mini-pill is-tok tabular" title="${esc(tokTip)}">${esc(t.skTokensSummary(s.summaryTokens || 0, s.fullTokens || 0))}</span>
+                </div>
+                <div class="pt-sk-card-actions">
+                  <button type="button" class="pt-sk-card-toggle" data-sk-preview-id="${esc(s.id)}" aria-expanded="${expanded ? 'true' : 'false'}">${esc(expanded ? t.skPreviewCollapse : t.skPreviewExpand)}</button>
+                </div>
+              </div>
+              <div class="pt-sk-desc${s.description ? '' : ' is-empty'}">${esc(s.description || t.skNoDesc)}</div>
+              <div class="pt-sk-meta-row">
+                <span class="pt-sk-path" title="${esc(s.displayPath || '')}">${esc(s.displayPath || '')}</span>
+                <div class="pt-sk-engines">
+                  ${renderSkillEngineBadgeHtml('AGY', s.engines?.antigravity, roBlocked, t)}
+                  ${renderSkillEngineBadgeHtml('Codex', s.engines?.codex, roBlocked, t)}
+                  ${renderSkillEngineBadgeHtml('Claude', s.engines?.claude, roBlocked, t)}
+                </div>
+              </div>
+              <div class="pt-sk-preview-box"${expanded ? '' : ' hidden'}>${previewInner}</div>
+            </article>`;
+          })
+          .join('');
+        return `<section class="pt-sk-group">
+          <div class="pt-sk-group-title"><span>${esc(g.label)}</span><span class="tabular">${g.items.length}</span></div>
+          ${cardsHtml}
+        </section>`;
+      })
+      .join('');
+    content.innerHTML = html;
+  }
+
+  function syncDispatchSkillsUi({ loadIfNeeded = false } = {}) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const wrap = document.getElementById('dispatch-skills-wrap');
+    if (!wrap) return;
+    const supported = typeof supportsSkillsPanel === 'function' && supportsSkillsPanel();
+    wrap.hidden = !supported;
+    if (!supported) {
+      dispatchSkillsExpanded = false;
+      dispatchSelectedSkillIds.clear();
+      return;
+    }
+
+    const curScope = String(
+      (typeof lastSnap !== 'undefined' && lastSnap?.scopeKey) ||
+        (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
+        '',
+    ).trim();
+    const cacheValid = Boolean(
+      skillsPanelLoaded && (!curScope || !skillsPanelScopeKey || skillsPanelScopeKey === curScope),
+    );
+    if (loadIfNeeded && !cacheValid && !skillsPanelLoading) {
+      loadSkillsCatalog({ force: false, silent: true });
+    }
+
+    const t = L();
+    const selectedIds = getDispatchSelectedSkillIds();
+    const toggleBtn = document.getElementById('btn-dispatch-skills-toggle');
+    if (toggleBtn) {
+      toggleBtn.setAttribute?.('aria-expanded', dispatchSkillsExpanded ? 'true' : 'false');
+    }
+    const summaryEl = document.getElementById('lbl-dispatch-skills-summary');
+    if (summaryEl) {
+      summaryEl.textContent = t.skDispatchBarLabel(selectedIds.length);
+    }
+    const resetBtn = document.getElementById('btn-dispatch-skills-reset');
+    if (resetBtn) {
+      resetBtn.hidden = selectedIds.length === 0;
+      resetBtn.textContent = t.skDispatchResetBtn;
+    }
+
+    const body = document.getElementById('dispatch-skills-body');
+    if (!body) return;
+    body.hidden = !dispatchSkillsExpanded;
+    if (!dispatchSkillsExpanded) return;
+
+    if (skillsPanelLoading && !cacheValid) {
+      body.innerHTML = `<div class="dispatch-prompts-hint">${esc(t.skLoading)}</div>`;
+      return;
+    }
+    if (skillsPanelError && !cacheValid) {
+      body.innerHTML = `<div class="dispatch-prompts-hint">${esc(t.skDispatchLoadErr)}: ${esc(skillsPanelError)}</div>`;
+      return;
+    }
+    if (skillsPanelList.length === 0) {
+      body.innerHTML = `<div class="dispatch-prompts-hint">${esc(t.skDispatchEmpty)}</div>`;
+      return;
+    }
+
+    const curMode = typeof getDispatchThreadMode === 'function' ? getDispatchThreadMode() : 'worktree';
+    const curEngine = typeof dispatchEngineOverride !== 'undefined' && dispatchEngineOverride
+      ? dispatchEngineOverride
+      : 'antigravity';
+    const showClaudeRoHint = curEngine === 'claude' && curMode !== 'worktree';
+
+    const rowsHtml = skillsPanelList
+      .map((s) => {
+        const checked = dispatchSelectedSkillIds.has(s.id);
+        return `<label class="dispatch-prompt-row">
+          <input type="checkbox" data-dispatch-sk-id="${esc(s.id)}" ${checked ? 'checked' : ''}>
+          <span class="dispatch-prompt-row-main">
+            <span class="dispatch-prompt-row-title">/${esc(s.name)}</span>
+            <span class="pt-pm-mini-pill">${esc(s.sourceLabel || s.scope)}</span>
+            ${s.isLink ? `<span class="pt-pm-mini-pill is-accent">${esc(t.skLinkBadge)}</span>` : ''}
+            <span class="pt-pm-mini-pill is-tok tabular">${esc(t.skTokensSummary(s.summaryTokens || 0, s.fullTokens || 0))}</span>
+          </span>
+        </label>`;
+      })
+      .join('');
+    body.innerHTML =
+      `<div class="dispatch-prompts-hint">${esc(t.skDispatchHint)}</div>` +
+      (showClaudeRoHint ? `<div class="dispatch-skills-ro-hint">${esc(t.skDispatchClaudeRoHint)}</div>` : '') +
+      rowsHtml;
+  }
+
+  function bindSkillsPanelEventHandlers() {
+    if (skillsPanelEventsBound || typeof document === 'undefined') return;
+    skillsPanelEventsBound = true;
+
+    const btnRefresh = document.getElementById('btn-sk-refresh');
+    if (btnRefresh) {
+      btnRefresh.addEventListener('click', () => loadSkillsCatalog({ force: true }));
+    }
+    const btnRetry = document.getElementById('btn-sk-retry');
+    if (btnRetry) {
+      btnRetry.addEventListener('click', () => loadSkillsCatalog({ force: true }));
+    }
+    const searchIn = document.getElementById('sk-search-input');
+    if (searchIn) {
+      searchIn.addEventListener('input', () => {
+        skillsPanelSearchQuery = String(searchIn.value || '');
+        renderSkillsPane({ force: false });
+      });
+    }
+    const clearBtn = document.getElementById('btn-sk-search-clear');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        skillsPanelSearchQuery = '';
+        if (searchIn) searchIn.value = '';
+        renderSkillsPane({ force: true });
+      });
+    }
+    const filterGroup = document.getElementById('sk-scope-filters');
+    if (filterGroup) {
+      filterGroup.addEventListener('click', (ev) => {
+        const chip = ev.target?.closest?.('[data-sk-scope]');
+        if (!chip) return;
+        const sc = String(chip.dataset?.skScope || 'all');
+        if (sc === skillsPanelScopeFilter) return;
+        skillsPanelScopeFilter = sc;
+        renderSkillsPane({ force: true });
+      });
+    }
+    const content = document.getElementById('sk-content');
+    if (content) {
+      content.addEventListener('click', (ev) => {
+        const btn = ev.target?.closest?.('[data-sk-preview-id]');
+        if (!btn) return;
+        const id = String(btn.dataset?.skPreviewId || '');
+        if (!id) return;
+        if (skillsPanelExpandedIds.has(id)) {
+          skillsPanelExpandedIds.delete(id);
+          renderSkillsPane({ force: true });
+        } else {
+          skillsPanelExpandedIds.add(id);
+          renderSkillsPane({ force: true });
+          loadSkillPreviewContent(id);
+        }
+      });
+    }
+    const dispatchToggle = document.getElementById('btn-dispatch-skills-toggle');
+    if (dispatchToggle) {
+      dispatchToggle.addEventListener('click', () => {
+        dispatchSkillsExpanded = !dispatchSkillsExpanded;
+        syncDispatchSkillsUi({ loadIfNeeded: dispatchSkillsExpanded });
+      });
+    }
+    const dispatchReset = document.getElementById('btn-dispatch-skills-reset');
+    if (dispatchReset) {
+      dispatchReset.addEventListener('click', () => {
+        dispatchSelectedSkillIds.clear();
+        syncDispatchSkillsUi({ loadIfNeeded: false });
+      });
+    }
+    const dispatchBody = document.getElementById('dispatch-skills-body');
+    if (dispatchBody) {
+      dispatchBody.addEventListener('change', (ev) => {
+        const chk = ev.target?.closest?.('[data-dispatch-sk-id]');
+        if (!chk || chk.disabled) return;
+        const sId = String(chk.dataset?.dispatchSkId || '');
+        if (!sId) return;
+        if (chk.checked) dispatchSelectedSkillIds.add(sId);
+        else dispatchSelectedSkillIds.delete(sId);
+        syncDispatchSkillsUi({ loadIfNeeded: false });
+      });
+    }
+  }
+  bindSkillsPanelEventHandlers();
 
   document.getElementById('btn-save-mem').addEventListener('click', async (ev) => {
     if (typeof memorySaveInFlight !== 'undefined' && memorySaveInFlight) return;
@@ -89033,6 +89877,13 @@
               ) {
                 loadPromptMounts({ force: true });
               }
+              if (
+                typeof promptMountsSubtab !== 'undefined' &&
+                promptMountsSubtab === 'skills' &&
+                typeof loadSkillsCatalog === 'function'
+              ) {
+                loadSkillsCatalog({ force: true });
+              }
             }
             if (typeof refreshBoard === 'function') {
               refreshBoard(true);
@@ -89167,6 +90018,14 @@
               typeof loadPromptMounts === 'function'
             ) {
               loadPromptMounts({ force: true });
+            }
+            if (
+              didResetMemoryScope &&
+              typeof promptMountsSubtab !== 'undefined' &&
+              promptMountsSubtab === 'skills' &&
+              typeof loadSkillsCatalog === 'function'
+            ) {
+              loadSkillsCatalog({ force: true });
             }
           }
           refreshBoard(true);
