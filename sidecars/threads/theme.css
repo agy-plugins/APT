@@ -12680,6 +12680,10 @@ a.btn-link-primary:hover {
   border-color: color-mix(in srgb, var(--pt-accent) 52%, var(--pt-line));
   background: color-mix(in srgb, var(--pt-accent) 11%, var(--pt-surface-1));
 }
+.pt-mem-tidy-option:has(input[type="radio"]:focus-visible) {
+  outline: 2px solid color-mix(in srgb, var(--pt-accent) 84%, var(--pt-fg));
+  outline-offset: 2px;
+}
 .pt-mem-tidy-option input[type="radio"] {
   margin: 2px 0 0;
   accent-color: var(--pt-accent);
@@ -12950,9 +12954,11 @@ button.row-act.act-mem-tidy:disabled {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 :root[data-theme="light"] .mem-size-pill.is-warn,
-:root[data-theme="light"] .mem-budget-warn,
 :root[data-theme="light"] .mem-dirty-pill {
   color: #92670a;
+}
+:root[data-theme="light"] .mem-budget-warn {
+  color: #854d0e;
 }
 :root[data-theme="light"] .mem-meta-col input,
 :root[data-theme="light"] .mem-meta-field input {
@@ -12960,14 +12966,14 @@ button.row-act.act-mem-tidy:disabled {
   border-color: var(--pt-line-strong);
 }
 :root[data-theme="light"] button.row-act.act-legacy-split {
-  color: var(--pt-accent);
+  color: #1d4ed8;
   border-color: color-mix(in srgb, var(--pt-accent) 44%, var(--pt-line));
-  background: color-mix(in srgb, var(--pt-accent) 10%, var(--pt-surface-1));
+  background: color-mix(in srgb, var(--pt-accent) 9%, #ffffff);
 }
 :root[data-theme="light"] button.row-act.act-legacy-split:hover:not(:disabled) {
-  background: var(--pt-accent-soft);
+  background: color-mix(in srgb, var(--pt-accent) 15%, #ffffff);
   border-color: color-mix(in srgb, var(--pt-accent) 62%, var(--pt-line-strong));
-  color: var(--pt-accent);
+  color: #1e40af;
 }
 :root[data-theme="light"] button.row-act.act-legacy-split:disabled {
   opacity: 0.52;
@@ -12976,14 +12982,14 @@ button.row-act.act-mem-tidy:disabled {
   background: var(--pt-surface-2);
 }
 :root[data-theme="light"] button.row-act.act-mem-tidy {
-  color: var(--pt-accent);
+  color: #1d4ed8;
   border-color: color-mix(in srgb, var(--pt-accent) 36%, var(--pt-line));
-  background: color-mix(in srgb, var(--pt-accent) 7%, #ffffff);
+  background: color-mix(in srgb, var(--pt-accent) 9%, #ffffff);
 }
 :root[data-theme="light"] button.row-act.act-mem-tidy:hover:not(:disabled) {
-  background: var(--pt-accent-soft);
+  background: color-mix(in srgb, var(--pt-accent) 15%, #ffffff);
   border-color: color-mix(in srgb, var(--pt-accent) 56%, var(--pt-line-strong));
-  color: var(--pt-accent);
+  color: #1e40af;
 }
 :root[data-theme="light"] button.row-act.act-mem-tidy:disabled {
   opacity: 0.52;
@@ -13000,8 +13006,12 @@ button.row-act.act-mem-tidy:disabled {
   border-color: var(--pt-line-strong);
 }
 :root[data-theme="light"] .pt-mem-tidy-option.is-selected {
-  border-color: color-mix(in srgb, var(--pt-accent) 48%, var(--pt-line));
+  border-color: color-mix(in srgb, var(--pt-accent) 76%, var(--pt-line-strong));
   background: color-mix(in srgb, var(--pt-accent) 8%, #ffffff);
+}
+:root[data-theme="light"] .pt-mem-tidy-option:has(input[type="radio"]:focus-visible) {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
 }
 :root[data-theme="light"] .pt-mem-tidy-note-field input {
   background: #ffffff;
@@ -13013,7 +13023,7 @@ button.row-act.act-mem-tidy:disabled {
   color: var(--pt-fg);
 }
 :root[data-theme="light"] .pt-mem-tidy-hint.is-warn {
-  color: #92670a;
+  color: #854d0e;
 }
 :root[data-status-tint="off"] .mem-budget-warn {
   background: var(--pt-surface-1);
@@ -13028,7 +13038,7 @@ button.row-act.act-mem-tidy:disabled {
 :root[data-status-tint="off"] .pt-mem-tidy-option.is-selected,
 :root[data-theme="light"][data-status-tint="off"] .pt-mem-tidy-option.is-selected {
   background: var(--pt-surface-2);
-  border-color: var(--pt-line-strong);
+  border-color: color-mix(in srgb, var(--pt-fg) 52%, var(--pt-bg));
 }
 :root[data-status-tint="off"] .pt-mem-tidy-hint.is-info,
 :root[data-theme="light"][data-status-tint="off"] .pt-mem-tidy-hint.is-info {
@@ -13047,10 +13057,21 @@ button.row-act.act-mem-tidy:disabled {
     grid-template-columns: 1fr;
   }
   .mem-budget-warn {
-    align-items: stretch;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .mem-budget-warn-text {
+    flex: none;
+    width: 100%;
   }
   .mem-budget-tidy-btn {
     align-self: flex-start;
+  }
+  .lib-card-foot > .btn-solid {
+    flex: 1 1 100%;
+  }
+  .lib-card-foot > .btn-secondary {
+    flex: 1 1 auto;
   }
 }
 @media (max-width: 340px) {
@@ -13073,7 +13094,8 @@ button.row-act.act-mem-tidy:disabled {
     gap: 6px;
   }
   .mem-tidy-open-btn {
-    flex: 1 1 auto;
+    padding: 4px 8px;
+    font-size: 11.5px;
   }
 }
 

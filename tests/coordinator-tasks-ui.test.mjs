@@ -681,8 +681,13 @@ function bootCoordinatorTasksSandbox({
     if (typeof onFetch === 'function') {
       const resPayload = await onFetch({ url: urlStr, method, body: parsedBody, fetchCalls });
       const rawJson = resPayload?.json ?? resPayload ?? {};
+      const isBareNotFound =
+        Number(resPayload?.status) === 404 && !rawJson?.errorCode && !rawJson?.action;
       const finalJson =
-        rawJson && typeof rawJson === 'object' && !('serverInfo' in rawJson)
+        rawJson &&
+        typeof rawJson === 'object' &&
+        !('serverInfo' in rawJson) &&
+        !isBareNotFound
           ? {
               ...rawJson,
               serverInfo: {

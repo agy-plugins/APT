@@ -2175,6 +2175,51 @@ async function handleMigrateMemory(data = {}) {
 }
 registerDualApi('/api/memory_migrate', handleMigrateMemory, { sideEffect: 'write' });
 
+function inferMemoryTidyErrorStatusCode(err) {
+  const explicit = Number(err?.statusCode);
+  if (Number.isInteger(explicit) && explicit >= 400 && explicit < 600) {
+    return explicit;
+  }
+  const code = String(err?.code || '').trim();
+  if (code === 'invalid_scope' || code === 'invalid_topic_id' || code === 'invalid_request') {
+    return 400;
+  }
+  if (
+    code === 'SYMLINK_ESCAPE' ||
+    code === 'forbidden_cross_project' ||
+    code === 'coordinator_retired' ||
+    code === 'worker_session_forbidden' ||
+    code === 'scope_required'
+  ) {
+    return 403;
+  }
+  if (code === 'topic_not_found') {
+    return 404;
+  }
+  if (
+    code === 'coordinator_required' ||
+    code === 'coordinator_changed' ||
+    code === 'TIDY_IN_PROGRESS' ||
+    code === 'TIDY_DUPLICATE_RECENT'
+  ) {
+    return 409;
+  }
+  if (code === 'TIDY_BUSY') {
+    return 429;
+  }
+  if (code === 'delivery_timeout' || err?.isTimeout) {
+    return 504;
+  }
+  const msg = String(err?.message || '');
+  if (/Cross-project access denied|has been retired|Worker Thread conversation|Unable to resolve project scope/i.test(msg)) {
+    return 403;
+  }
+  if (/No registered active Coordinator|Target coordinator changed|does not match the active Coordinator/i.test(msg)) {
+    return 409;
+  }
+  return 500;
+}
+
 async function handleTidyMemory(data = {}) {
   try {
     const res = await tidyProjectMemory({
@@ -2193,14 +2238,23 @@ async function handleTidyMemory(data = {}) {
       serverInfo: buildServerInfo(),
     };
   } catch (err) {
-    const statusCode = inferTaskErrorStatusCode(err);
+    const statusCode = inferMemoryTidyErrorStatusCode(err);
+    const errorCode =
+      String(err?.code || '').trim() ||
+      (statusCode === 409 && /No registered active Coordinator/i.test(String(err?.message || ''))
+        ? 'coordinator_required'
+        : statusCode === 409 && /changed|does not match/i.test(String(err?.message || ''))
+          ? 'coordinator_changed'
+          : statusCode === 504
+            ? 'delivery_timeout'
+            : 'memory_tidy_failed');
     return buildJsonStatusResponse(
       {
         ok: false,
         action: 'memory_tidy',
         statusCode,
         error: err?.message || 'Failed to queue memory tidy request.',
-        ...(err?.code ? { errorCode: err.code } : {}),
+        errorCode,
         locale: resolveAppLocale(),
         serverInfo: buildServerInfo(),
       },

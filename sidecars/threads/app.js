@@ -966,7 +966,7 @@
       memTidyBusyHint:
         'Coordinator is currently running. This tidy request will be queued and executed after the active turn finishes.',
       memTidyDirtyHint:
-        'Thin index editor has unsaved edits. Consider saving first so reloading after tidy does not overwrite your draft.',
+        'The knowledge editor has unsaved edits. Consider saving first so reloading after tidy does not overwrite your draft.',
       memTidyModalConfirm: 'Send Tidy Request',
       memTidyScopeLabelThin: 'thin index',
       memTidyScopeLabelAll: 'full knowledge base',
@@ -3795,7 +3795,7 @@
       memTidyBusyHint:
         '当前总控执行中，整理指令将自动进入总控队列并在当前轮次完成后执行。',
       memTidyDirtyHint:
-        '薄索引编辑器存在未保存修改，建议先保存，避免整理后重新读取覆盖草稿。',
+        '当前知识库编辑器存在未保存修改，建议先保存，避免整理后重新读取覆盖草稿。',
       memTidyModalConfirm: '发送整理指令',
       memTidyScopeLabelThin: '薄索引',
       memTidyScopeLabelAll: '全量知识库',
@@ -6569,7 +6569,7 @@
       memTidyBusyHint:
         '目前總控執行中，整理指令將自動進入總控佇列並在目前輪次完成後執行。',
       memTidyDirtyHint:
-        '薄索引編輯器存在未儲存修改，建議先儲存，避免整理後重新讀取覆蓋草稿。',
+        '目前知識庫編輯器存在未儲存修改，建議先儲存，避免整理後重新讀取覆蓋草稿。',
       memTidyModalConfirm: '傳送整理指令',
       memTidyScopeLabelThin: '薄索引',
       memTidyScopeLabelAll: '全量知識庫',
@@ -30919,6 +30919,34 @@
     const looksJsonBody = trimmed.startsWith('{') || trimmed.startsWith('[');
 
     if (!ok) {
+      if (looksJsonBody) {
+        try {
+          const parsedErr = JSON.parse(trimmed);
+          const serverMsg = String(parsedErr?.error || parsedErr?.message || '').trim();
+          const serverErrCode = String(parsedErr?.errorCode || '').trim();
+          const isStructuredBackendJson = Boolean(
+            parsedErr &&
+              typeof parsedErr === 'object' &&
+              !Array.isArray(parsedErr) &&
+              ((parsedErr.serverInfo && typeof parsedErr.serverInfo === 'object') ||
+                serverErrCode ||
+                String(parsedErr.action || '').trim()),
+          );
+          if (isStructuredBackendJson || (!looksNotFound && (serverMsg || serverErrCode))) {
+            throw createApiError(serverMsg || t.apiHttpErr(status || 500), {
+              code: 'http_error',
+              status,
+              url,
+              bodySnippet: trimmed.slice(0, 120),
+              errorCode: serverErrCode,
+              data: parsedErr && typeof parsedErr === 'object' ? parsedErr : null,
+              isBackendMismatch: false,
+            });
+          }
+        } catch (inner) {
+          if (inner?.code === 'http_error') throw inner;
+        }
+      }
       if (looksNotFound) {
         throw createApiError(t.sidecarMismatchErr, {
           code: 'sidecar_route_not_found',
@@ -30927,25 +30955,6 @@
           bodySnippet: trimmed.slice(0, 120),
           isBackendMismatch: true,
         });
-      }
-      if (looksJsonBody) {
-        try {
-          const parsedErr = JSON.parse(trimmed);
-          const serverMsg = String(parsedErr?.error || parsedErr?.message || '').trim();
-          const serverErrCode = String(parsedErr?.errorCode || '').trim();
-          if (serverMsg || serverErrCode) {
-            throw createApiError(serverMsg || t.apiHttpErr(status || 500), {
-              code: 'http_error',
-              status,
-              url,
-              bodySnippet: trimmed.slice(0, 120),
-              errorCode: serverErrCode,
-              data: parsedErr && typeof parsedErr === 'object' ? parsedErr : null,
-            });
-          }
-        } catch (inner) {
-          if (inner?.code === 'http_error') throw inner;
-        }
       }
       throw createApiError(t.apiHttpErr(status || 500), {
         code: 'http_error',
@@ -68694,10 +68703,41 @@
     const noteEl = getMemTidyDomNode('pt-mem-tidy-note');
     if (noteEl && (!noteEl.dataset || noteEl.dataset.tidyBound !== '1')) {
       if (noteEl.dataset) noteEl.dataset.tidyBound = '1';
+      let noteImeComposing = false;
+      noteEl.addEventListener?.('compositionstart', () => {
+        noteImeComposing = true;
+      });
+      noteEl.addEventListener?.('compositionend', () => {
+        noteImeComposing = false;
+      });
       noteEl.addEventListener?.('input', () => {
         const ctx = typeof activeModalCtx !== 'undefined' ? activeModalCtx : null;
         if (!ctx || ctx.mode !== 'memory_tidy') return;
         ctx.noteDraft = String(noteEl.value || '').slice(0, 400);
+      });
+      noteEl.addEventListener?.('keydown', (e) => {
+        if (
+          noteImeComposing ||
+          (typeof isImeComposing !== 'undefined' && isImeComposing) ||
+          (typeof memoryImeComposing !== 'undefined' && memoryImeComposing) ||
+          e?.isComposing ||
+          e?.keyCode === 229
+        ) {
+          return;
+        }
+        if (
+          e?.key === 'Enter' &&
+          !e?.shiftKey &&
+          typeof activeModalCtx !== 'undefined' &&
+          activeModalCtx?.mode === 'memory_tidy' &&
+          !activeModalCtx.busy
+        ) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          if (typeof elModalConfirm !== 'undefined' && elModalConfirm && !elModalConfirm.disabled) {
+            elModalConfirm.click?.();
+          }
+        }
       });
     }
   }
