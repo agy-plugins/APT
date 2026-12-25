@@ -1650,14 +1650,19 @@ test('Phase 2 Sidecar API & UI VM: POST-only routes, fail-closed scopes, import 
   const modalCancel = mkEl('cancel');
   const modalClose = mkEl('close');
 
+  const { relative: relPath } = await import('node:path');
+  const fnOpenDel = extractBalancedFn(appJs, 'openSkillDeleteModal');
   const vmCtx = vm.createContext({
     document: { getElementById: (id) => els.get(id) || null },
     L: () => i18n['zh-CN'],
     esc: (s) => String(s ?? ''),
     uiLocale: 'zh-CN',
+    curLocale: 'zh-CN',
+    I18N: i18n,
     supportsSkillsPanel: () => true,
     supportsSkillsManage: () => true,
     syncModalConfirmButton: () => {},
+    resetExtraModalBoxes: () => {},
     skillsPanelLoaded: true,
     skillsPanelLoading: false,
     skillsPanelSummary: null,
@@ -1688,17 +1693,14 @@ test('Phase 2 Sidecar API & UI VM: POST-only routes, fail-closed scopes, import 
     elModalWarn: modalWarn,
     elModalCancel: modalCancel,
     elModalClose: modalClose,
-    activeModalCtx: {
-      mode: 'skill_delete',
-      skillId: 'l1',
-      skillName: 'ego-browser',
-      skillScope: 'global',
-      skillDisplayPath: '~/.agents/skills/ego-browser/SKILL.md',
-      skillIsLink: true,
-    },
+    elModalErr: mkEl('err'),
+    elModalConfirm: mkEl('confirm'),
+    elModalBackdrop: mkEl('backdrop'),
+    activeModalCtx: null,
   });
+  void relPath;
   vm.runInContext(
-    `${fnFormatBytes}\n${fnEngineBadge}\n${fnFiltered}\n${fnSelected}\n${fnImportUi}\n${fnDelLabels}\n${fnRenderPane}\n`,
+    `${fnFormatBytes}\n${fnEngineBadge}\n${fnFiltered}\n${fnSelected}\n${fnImportUi}\n${fnDelLabels}\n${fnOpenDel}\n${fnRenderPane}\n`,
     vmCtx,
   );
 
@@ -1717,8 +1719,31 @@ test('Phase 2 Sidecar API & UI VM: POST-only routes, fail-closed scopes, import 
   assert.equal(modeEl.disabled, false);
   assert.equal(modeEl.options[1].disabled, false);
 
-  vmCtx.renderSkillDeleteModalLabels();
+  // P1-2: Directory symlink/Junction shows unlink-only warning; regular dir with file_symlink shows permanent delete warning!
+  vmCtx.openSkillDeleteModal({
+    id: 'l1',
+    name: 'ego-browser',
+    scope: 'global',
+    displayPath: '~/.agents/skills/ego-browser/SKILL.md',
+    canDelete: true,
+    isLink: true,
+    isDirLink: true,
+    linkKind: 'junction_or_dir',
+  });
   assert.match(modalWarn.textContent, /仅解除.*软链\/Junction 入口.*不会删除外部源目录/);
+
+  vmCtx.openSkillDeleteModal({
+    id: 'f1',
+    name: 'file-link-dir',
+    scope: 'global',
+    displayPath: '~/.agents/skills/file-link-dir/SKILL.md',
+    canDelete: true,
+    isLink: true,
+    isDirLink: false,
+    linkKind: 'file_symlink',
+  });
+  assert.match(modalWarn.textContent, /永久删除.*技能目录/);
+  assert.equal(modalWarn.textContent.includes('仅解除'), false, 'file_symlink inside regular dir must NOT claim unlink-only');
 
   // Verify renderSkillsPane shows manage buttons on project/global and readonly badge ONLY on plugin
   vmCtx.renderSkillsPane({ force: true });
@@ -1729,4 +1754,240 @@ test('Phase 2 Sidecar API & UI VM: POST-only routes, fail-closed scopes, import 
   assert.equal(contentEl.innerHTML.includes('data-sk-toggle-id="r1"'), false, 'readonly plugin must NOT render toggle button');
   assert.equal(contentEl.innerHTML.includes('data-sk-delete-id="r1"'), false, 'readonly plugin must NOT render delete button');
   assert.ok(contentEl.innerHTML.includes(i18n['zh-CN'].skReadonlyBadge));
+});
+
+test('Review thr-1264 P1/P2 regressions: symlinked repo ancestor (no false 403), project dir-link canManage=false, relative link toggle, 200-file SKILL.md priority & dstDirCreated guard, slash cache sync, and CJK/space dirName fallback', async (t) => {
+  const fx = setupIsolatedEnv(t, 'apt-skills-r1264-');
+  const skillsMod = await import(SKILLS_URL);
+  const slashMod = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'slash-commands.mjs')).href);
+  const { relative: relPath } = await import('node:path');
+  skillsMod.resetSkillsCatalogCache();
+  slashMod.resetSlashCatalogCache();
+
+  // P1-1: Simulate macOS /var -> /private/var or Windows 8.3 short path via symlinked parent alias to repoA
+  const aliasRepoParent = join(fx.root, 'repo-alias-link');
+  const aliasKind = tryLinkDir(fx.repoA, aliasRepoParent);
+  const repoViaAlias = aliasKind ? aliasRepoParent : fx.repoA;
+
+  const baseOptsAlias = {
+    scopeKey: fx.repoA,
+    baseDir: repoViaAlias,
+    repoRoot: repoViaAlias,
+    homeDir: fx.homeDir,
+    geminiDir: fx.geminiDir,
+    appDataDir: fx.appDataDir,
+    codexHomeDir: join(fx.homeDir, '.codex'),
+  };
+
+  // Seed a project skill and operate through alias path (must NOT throw false-positive 403!)
+  writeSkillMd(
+    join(fx.repoA, '.agents', 'skills'),
+    'alias-skill',
+    '---\nname: alias-skill\ndescription: Works via symlinked ancestor alias\n---\nALIAS_BODY\n',
+  );
+  // Warm slash catalog BEFORE mutations to verify P2-5 invalidation
+  const slashBefore = slashMod.discoverSlashCatalog({
+    workspacePath: fx.repoA,
+    geminiDir: fx.geminiDir,
+    appDataDir: fx.appDataDir,
+    homeDir: fx.homeDir,
+    forceRefresh: true,
+  });
+  assert.ok(slashBefore.skills.some((s) => s.name === 'alias-skill'));
+
+  const catAlias = skillsMod.discoverAllSkills({ ...baseOptsAlias, forceRefresh: true });
+  const aliasItem = catAlias.skills.find((s) => s.name === 'alias-skill');
+  assert.ok(aliasItem);
+  assert.equal(aliasItem.canManage, true);
+  assert.equal(aliasItem.canDelete, true);
+  assert.equal(aliasItem.isDirLink, false);
+
+  // Toggle disable via alias path -> must succeed & immediately evict from slash catalog without forceRefresh!
+  const disAlias = skillsMod.toggleSkillDisabledById({
+    ...baseOptsAlias,
+    id: aliasItem.id,
+    disabled: true,
+  });
+  assert.equal(disAlias.ok, true);
+  assert.equal(disAlias.skill.disabled, true);
+  const slashAfterDisable = slashMod.discoverSlashCatalog({
+    workspacePath: fx.repoA,
+    geminiDir: fx.geminiDir,
+    appDataDir: fx.appDataDir,
+    homeDir: fx.homeDir,
+    forceRefresh: false,
+  });
+  assert.equal(
+    slashAfterDisable.skills.some((s) => s.name === 'alias-skill'),
+    false,
+    'P2-5: slash catalog cache must be cleared on skill disable',
+  );
+
+  // Re-enable via alias path -> immediately reappears in slash catalog without forceRefresh!
+  const enAlias = skillsMod.toggleSkillDisabledById({
+    ...baseOptsAlias,
+    id: disAlias.skill.id,
+    disabled: false,
+  });
+  assert.equal(enAlias.ok, true);
+  assert.equal(enAlias.skill.disabled, false);
+  const slashAfterEnable = slashMod.discoverSlashCatalog({
+    workspacePath: fx.repoA,
+    geminiDir: fx.geminiDir,
+    appDataDir: fx.appDataDir,
+    homeDir: fx.homeDir,
+    forceRefresh: false,
+  });
+  assert.equal(
+    slashAfterEnable.skills.some((s) => s.name === 'alias-skill'),
+    true,
+    'P2-5: slash catalog cache must be cleared on skill enable',
+  );
+
+  // P1-3b: Internal project-level directory symlink must expose canManage=false & canDelete=false
+  const internalTarget = join(fx.repoA, 'docs', 'shared-skill');
+  writeSkillMd(
+    join(fx.repoA, 'docs'),
+    'shared-skill',
+    '---\nname: shared-skill\ndescription: Internal project dir symlink target\n---\nINTERNAL\n',
+  );
+  const internalLinkKind = tryLinkDir(internalTarget, join(fx.repoA, '.agents', 'skills', 'internal-link-skill'));
+  if (internalLinkKind) {
+    const catInt = skillsMod.discoverAllSkills({ ...baseOptsAlias, forceRefresh: true });
+    const intItem = catInt.skills.find((s) => s.dirName === 'internal-link-skill');
+    assert.ok(intItem, 'internal in-repo symlink should still be discovered');
+    assert.equal(intItem.isDirLink, true);
+    assert.equal(intItem.canManage, false, 'project dir symlink must report canManage=false');
+    assert.equal(intItem.canDelete, false, 'project dir symlink must report canDelete=false');
+    assert.throws(
+      () => skillsMod.toggleSkillDisabledById({ ...baseOptsAlias, id: intItem.id, disabled: true }),
+      (e) => e?.statusCode === 403 && e?.code === 'forbidden_path',
+    );
+    assert.throws(
+      () => skillsMod.deleteSkillById({ ...baseOptsAlias, id: intItem.id }),
+      (e) => e?.statusCode === 403 && e?.code === 'forbidden_path',
+    );
+  }
+
+  // P1-3a: Global relative directory symlink survives move into/out of .disabled (when OS allows relative dir symlinks)
+  const relExtTarget = join(fx.root, 'rel-ext-skill');
+  writeSkillMd(
+    fx.root,
+    'rel-ext-skill',
+    '---\nname: rel-ext-skill\ndescription: Relative symlink skill\n---\nREL_BODY\n',
+  );
+  const globalAgentsRoot = join(fx.homeDir, '.agents', 'skills');
+  mkdirSync(globalAgentsRoot, { recursive: true });
+  const relLinkPath = join(globalAgentsRoot, 'rel-linked');
+  let relCreated = false;
+  try {
+    symlinkSync(relPath(globalAgentsRoot, relExtTarget), relLinkPath, 'dir');
+    relCreated = true;
+  } catch {
+    relCreated = false;
+  }
+  if (relCreated) {
+    const catRel = skillsMod.discoverAllSkills({ ...baseOptsAlias, forceRefresh: true });
+    const relItem = catRel.skills.find((s) => s.dirName === 'rel-linked');
+    assert.ok(relItem && relItem.isDirLink && relItem.canManage);
+    const relDis = skillsMod.toggleSkillDisabledById({ ...baseOptsAlias, id: relItem.id, disabled: true });
+    assert.equal(relDis.skill.disabled, true);
+    assert.equal(
+      existsSync(join(globalAgentsRoot, '.disabled', 'rel-linked', 'SKILL.md')),
+      true,
+      'P1-3a: relative symlink inside .disabled must remain valid and resolve SKILL.md',
+    );
+    const relEn = skillsMod.toggleSkillDisabledById({ ...baseOptsAlias, id: relDis.skill.id, disabled: false });
+    assert.equal(relEn.skill.disabled, false);
+    assert.equal(existsSync(join(relLinkPath, 'SKILL.md')), true);
+  }
+
+  // P1-4a: Source directory with 205 files alphabetically before SKILL.md MUST still copy SKILL.md!
+  const manySrcDir = join(fx.root, 'many-files-skill');
+  mkdirSync(manySrcDir, { recursive: true });
+  for (let i = 1; i <= 205; i += 1) {
+    writeFileSync(join(manySrcDir, `aaa-${String(i).padStart(3, '0')}.txt`), `f${i}\n`, 'utf8');
+  }
+  writeFileSync(
+    join(manySrcDir, 'SKILL.md'),
+    '---\nname: many-files-skill\ndescription: Over 200 files test\n---\nMANY_OK\n',
+    'utf8',
+  );
+  const manyRes = skillsMod.importSkillFromSource({
+    ...baseOptsAlias,
+    sourcePath: manySrcDir,
+    scope: 'project',
+    mode: 'copy',
+  });
+  assert.equal(manyRes.ok, true);
+  assert.ok(manyRes.skill, 'imported skill must be discoverable even with >200 files');
+  assert.equal(manyRes.stats.copiedFiles, 200);
+  assert.equal(
+    existsSync(join(fx.repoA, '.agents', 'skills', 'many-files-skill', 'SKILL.md')),
+    true,
+    'P1-4a: SKILL.md must be prioritized inside the 200-file copy quota',
+  );
+  // P2-5: Slash catalog immediately sees newly imported skill without forceRefresh
+  const slashAfterImport = slashMod.discoverSlashCatalog({
+    workspacePath: fx.repoA,
+    geminiDir: fx.geminiDir,
+    appDataDir: fx.appDataDir,
+    homeDir: fx.homeDir,
+    forceRefresh: false,
+  });
+  assert.equal(
+    slashAfterImport.skills.some((s) => s.name === 'many-files-skill'),
+    true,
+    'P2-5: slash catalog cache must be cleared on skill import',
+  );
+
+  // P2-5: Slash catalog immediately drops deleted skill without forceRefresh
+  const delMany = skillsMod.deleteSkillById({ ...baseOptsAlias, id: manyRes.skill.id });
+  assert.equal(delMany.ok, true);
+  const slashAfterDelete = slashMod.discoverSlashCatalog({
+    workspacePath: fx.repoA,
+    geminiDir: fx.geminiDir,
+    appDataDir: fx.appDataDir,
+    homeDir: fx.homeDir,
+    forceRefresh: false,
+  });
+  assert.equal(
+    slashAfterDelete.skills.some((s) => s.name === 'many-files-skill'),
+    false,
+    'P2-5: slash catalog cache must be cleared on skill delete',
+  );
+
+  // P1-4b: Static verification of dstDirCreated rollback guard & EEXIST -> 409
+  const skillsSrc = readLf(join(REPO_ROOT, 'lib', 'skills.mjs'));
+  assert.match(skillsSrc, /let dstDirCreated = false;[\s\S]{0,120}mkdirSync\(dstPath\);\s*dstDirCreated = true;/);
+  assert.match(skillsSrc, /if \(dstDirCreated\)/);
+
+  // P2-6: Source folder name with Chinese & spaces falls back to valid frontmatter name when dirName omitted
+  const zhSrcDir = join(fx.root, '我的测试 技能');
+  writeSkillMd(
+    fx.root,
+    '我的测试 技能',
+    '---\nname: zh-space-skill\ndescription: CJK and space folder fallback test\n---\nZH_SPACE_OK\n',
+  );
+  const zhRes = skillsMod.importSkillFromSource({
+    ...baseOptsAlias,
+    sourcePath: zhSrcDir,
+    scope: 'project',
+    mode: 'copy',
+  });
+  assert.equal(zhRes.ok, true);
+  assert.equal(zhRes.dirName, 'zh-space-skill');
+  assert.ok(existsSync(join(fx.repoA, '.agents', 'skills', 'zh-space-skill', 'SKILL.md')));
+  // Explicit invalid dirName must STILL fail with 400 invalid_dir_name
+  assert.throws(
+    () =>
+      skillsMod.importSkillFromSource({
+        ...baseOptsAlias,
+        sourcePath: zhSrcDir,
+        scope: 'project',
+        mode: 'copy',
+        dirName: '非法 目录',
+      }),
+    (e) => e?.statusCode === 400 && e?.code === 'invalid_dir_name',
+  );
 });

@@ -81587,7 +81587,7 @@
     }
     if (elModalWarn) {
       elModalWarn.hidden = false;
-      elModalWarn.textContent = ctx.skillIsLink
+      elModalWarn.textContent = ctx.skillIsDirLink
         ? t.skModalDeleteWarnLink(ctx.skillName || ctx.skillId, scopeLabel)
         : t.skModalDeleteWarnDir(ctx.skillName || ctx.skillId, scopeLabel);
     }
@@ -81632,6 +81632,11 @@
       skillName: String(skill.name || skill.dirName || skill.id),
       skillScope: skill.scope === 'global' ? 'global' : 'project',
       skillDisplayPath: String(skill.displayPath || ''),
+      skillIsDirLink: Boolean(
+        typeof skill.isDirLink === 'boolean'
+          ? skill.isDirLink
+          : skill.linkKind === 'junction_or_dir' || skill.linkKind === 'symlink',
+      ),
       skillIsLink: Boolean(skill.isLink),
       skillDisabled: Boolean(skill.disabled),
       renderedLocale:
