@@ -62,6 +62,7 @@ import {
   CODEX_LOGIN_COMMAND,
   createAndRebindCoordinator,
   deletePromptForScope,
+  deleteSkillForScope,
   dispatchThread,
   executeDecisionAction,
   executeMirrorPullbackAction,
@@ -76,6 +77,7 @@ import {
   getPromptsForScope,
   getSkillContentForScope,
   getSkillsForScope,
+  importSkillForScope,
   getTaskDossierForScope,
   getTaskTodosForScope,
   computeScopeTodoSummaryFast,
@@ -128,6 +130,7 @@ import {
   syncCompletionToCoordinator,
   syncThreads,
   togglePromptForScope,
+  toggleSkillForScope,
   unarchiveExternalCodexSessionsAsync,
   unarchiveExternalSessionsAsync,
   unarchiveThread,
@@ -147,7 +150,7 @@ function resolvePluginRoot() {
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
-const SERVER_API_REVISION = 51;
+const SERVER_API_REVISION = 52;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -211,6 +214,7 @@ const SERVER_CAPABILITIES = [
   'prompt_mounts',
   'prompt_mounts_model_filter',
   'skills_panel',
+  'skills_manage',
 ];
 
 export { SERVER_API_REVISION, SERVER_CAPABILITIES };
@@ -256,6 +260,9 @@ const EXPLICIT_API_ROUTE_META = Object.freeze({
   'GET /api/prompts': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'GET /api/skills': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
   'GET /api/skills/content': Object.freeze({ sideEffect: 'read', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/skills/toggle': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/skills/import': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
+  'POST /api/skills/delete': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/prompts/save': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/prompts/toggle': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
   'POST /api/prompts/delete': Object.freeze({ sideEffect: 'write', dualRegistered: false, legacyGetAlias: false }),
@@ -2483,6 +2490,48 @@ async function handleGetSkillContent(data = {}) {
   }
 }
 app.api('/api/skills/content', handleGetSkillContent, 'GET');
+
+async function handleToggleSkill(data = {}) {
+  try {
+    const res = await toggleSkillForScope(data);
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return buildSkillApiErrorResponse('skills_toggle', err);
+  }
+}
+app.api('/api/skills/toggle', handleToggleSkill, 'POST');
+
+async function handleImportSkill(data = {}) {
+  try {
+    const res = await importSkillForScope(data);
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return buildSkillApiErrorResponse('skills_import', err);
+  }
+}
+app.api('/api/skills/import', handleImportSkill, 'POST');
+
+async function handleDeleteSkill(data = {}) {
+  try {
+    const res = await deleteSkillForScope(data);
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return buildSkillApiErrorResponse('skills_delete', err);
+  }
+}
+app.api('/api/skills/delete', handleDeleteSkill, 'POST');
 
 function buildSettingsScopeOpts(data = {}) {
   return {

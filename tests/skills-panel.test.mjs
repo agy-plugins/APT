@@ -773,16 +773,17 @@ test('dispatch bridge: validateSkillRefsInput, resolveAuthorizedSkillsForDispatc
   assert.equal(mirrorPrompt.includes(fx.repoA), false);
 });
 
-test('Sidecar API: GET /api/skills, GET /api/skills/content, revision 51, capability skills_panel, and fail-closed scope', async (t) => {
+test('Sidecar API: GET /api/skills, GET /api/skills/content, revision 52, capabilities skills_panel & skills_manage, and fail-closed scope', async (t) => {
   const fx = setupIsolatedEnv(t, 'apt-skills-api-');
   const mainMod = await import(MAIN_URL);
   const driftMod = await import(DRIFT_URL);
   const skillsMod = await import(SKILLS_URL);
   skillsMod.resetSkillsCatalogCache();
 
-  assert.equal(mainMod.SERVER_API_REVISION, 51);
+  assert.equal(mainMod.SERVER_API_REVISION, 52);
   assert.ok(mainMod.SERVER_CAPABILITIES.includes('skills_panel'));
-  assert.equal(mainMod.SERVER_CAPABILITIES.length, 62);
+  assert.ok(mainMod.SERVER_CAPABILITIES.includes('skills_manage'));
+  assert.equal(mainMod.SERVER_CAPABILITIES.length, 63);
   assert.ok(driftMod.DEFAULT_DRIFT_WATCH_FILES.includes('lib/skills.mjs'));
   assert.equal(driftMod.DEFAULT_DRIFT_WATCH_FILES.length, 65);
 
@@ -812,7 +813,7 @@ test('Sidecar API: GET /api/skills, GET /api/skills/content, revision 51, capabi
   assert.equal(listRes.status, 200);
   assert.equal(listRes.json.ok, true);
   assert.equal(listRes.json.action, 'skills_list');
-  assert.equal(listRes.json.serverInfo.apiRevision, 51);
+  assert.equal(listRes.json.serverInfo.apiRevision, 52);
   assert.ok(listRes.json.skills.some((s) => s.name === 'api-skill-a'));
   assert.equal(listRes.json.skills.some((s) => s.name === 'api-skill-b'), false);
   assert.equal(JSON.stringify(listRes.json.skills).includes('API_SKILL_A_CONTENT'), false);
@@ -862,8 +863,8 @@ test('Sidecar UI contracts: 3 library subtabs (no 5th top tab), I18N 1:1:1 symme
   assert.ok(html.includes('id="dispatch-skills-wrap"'));
 
   // Revision parity
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*51\s*;/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*51\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*52\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*52\s*;/);
 
   // CSS invariants: zero transition: all, exactly 19 infinite animations
   assert.equal(/transition\s*:\s*all\b/i.test(css), false, 'theme.css must have zero transition: all');
@@ -941,9 +942,16 @@ test('Sidecar UI contracts: 3 library subtabs (no 5th top tab), I18N 1:1:1 symme
 });
 
 test('Review thr-1260 P0/P1 regressions: remote gateway 403 block (control + readonly), UNC/device/TOCTOU guards, AGY sync timing, and frontend races/getDispatchEngine', async () => {
-  // P0: Remote gateway blocks /api/skills and /api/skills/content for BOTH control and readonly tokens
+  // P0: Remote gateway blocks ALL /api/skills* routes for BOTH control and readonly tokens
   const gatewayMod = await import(pathToFileURL(join(REPO_ROOT, 'lib', 'remote', 'gateway.mjs')).href);
-  for (const route of ['/api/skills', '/api/skills/content']) {
+  const blockedSkillRoutes = [
+    '/api/skills',
+    '/api/skills/content',
+    '/api/skills/toggle',
+    '/api/skills/import',
+    '/api/skills/delete',
+  ];
+  for (const route of blockedSkillRoutes) {
     assert.equal(gatewayMod.REMOTE_BLOCKED_ROUTES.has(route), true, `REMOTE_BLOCKED_ROUTES must block ${route}`);
     assert.equal(
       gatewayMod.READONLY_ALLOWED_APT_GET_PATHS.has(route),
@@ -981,7 +989,7 @@ test('Review thr-1260 P0/P1 regressions: remote gateway 403 block (control + rea
         const pairCtrl = gw.authStore.createPairingSession({
           hostName: 'LocalHost',
           origin: addr.origin,
-          apiRev: 51,
+          apiRev: 52,
           role: 'control',
         });
         const ctrlRedeem = gw.authStore.redeemPairing({
@@ -991,7 +999,7 @@ test('Review thr-1260 P0/P1 regressions: remote gateway 403 block (control + rea
         const pairRo = gw.authStore.createPairingSession({
           hostName: 'LocalHost',
           origin: addr.origin,
-          apiRev: 51,
+          apiRev: 52,
           role: 'readonly',
         });
         const roRedeem = gw.authStore.redeemPairing({
@@ -1004,6 +1012,17 @@ test('Review thr-1260 P0/P1 regressions: remote gateway 403 block (control + rea
               headers: { Authorization: `Bearer ${roleTok}` },
             });
             assert.equal(res.status, 403, `Expected 403 on ${reqPath}`);
+          }
+          for (const postPath of ['/api/skills/toggle', '/api/skills/import', '/api/skills/delete']) {
+            const res = await fetch(`${addr.origin}${postPath}`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${roleTok}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ id: 'abc' }),
+            });
+            assert.equal(res.status, 403, `Expected 403 on POST ${postPath}`);
           }
         }
       } finally {
@@ -1140,4 +1159,574 @@ test('Review thr-1260 P0/P1 regressions: remote gateway 403 block (control + rea
   assert.equal(vmCtx.skillsPanelPreviewLoading.has('sk-1'), true, 'stale preview finally must NOT clear new epoch loading state');
   assert.equal(vmCtx.skillsPanelPreviewCache.has('sk-1'), false, 'stale preview must NOT pollute cache');
   assert.equal(renderCalls, rendersBeforeStaleSettle, 'stale preview finally must NOT trigger extra render');
+});
+
+test('Phase 2 lib/skills.mjs: .disabled lossless toggle, worktree sync skip, dispatch block, 409 conflict, and readonly 403', async (t) => {
+  const fx = setupIsolatedEnv(t, 'apt-skills-p2-toggle-');
+  const skillsMod = await import(SKILLS_URL);
+  skillsMod.resetSkillsCatalogCache();
+
+  // Project active skill
+  const projSkillMd = writeSkillMd(
+    join(fx.repoA, '.agents', 'skills'),
+    'toggle-proj',
+    '---\nname: toggle-proj\ndescription: Toggle test project skill\n---\nTOGGLE_PROJ_BODY\n',
+  );
+  // Global active skill
+  writeSkillMd(
+    join(fx.homeDir, '.agents', 'skills'),
+    'toggle-global',
+    '---\nname: toggle-global\ndescription: Toggle test global skill\n---\nTOGGLE_GLOBAL_BODY\n',
+  );
+  // Built-in & plugin skills (must be readonly!)
+  writeSkillMd(
+    join(fx.appDataDir, 'builtin', 'skills'),
+    'ro-builtin',
+    '---\nname: ro-builtin\ndescription: Built-in readonly skill\n---\nBUILTIN_BODY\n',
+  );
+  const pluginDir = join(fx.geminiDir, 'config', 'plugins', 'ro-plug');
+  mkdirSync(pluginDir, { recursive: true });
+  writeFileSync(join(pluginDir, 'plugin.json'), JSON.stringify({ name: 'ro-plug' }), 'utf8');
+  writeSkillMd(
+    join(pluginDir, 'skills'),
+    'ro-plug-skill',
+    '---\nname: ro-plug-skill\ndescription: Plugin readonly skill\n---\nPLUGIN_BODY\n',
+  );
+
+  // Conflict fixture: active AND .disabled with same dirName
+  writeSkillMd(
+    join(fx.repoA, '.agents', 'skills'),
+    'dup-skill',
+    '---\nname: dup-skill\ndescription: Active copy\n---\nACTIVE_DUP\n',
+  );
+  writeSkillMd(
+    join(fx.repoA, '.agents', 'skills', '.disabled'),
+    'dup-skill',
+    '---\nname: dup-skill\ndescription: Disabled copy\n---\nDISABLED_DUP\n',
+  );
+
+  // Symlinked .disabled inside project root must be ignored/rejected
+  const extDisabledTarget = join(fx.root, 'ext-disabled-trap');
+  writeSkillMd(extDisabledTarget, 'trap-skill', '---\nname: trap-skill\ndescription: trap\n---\n');
+  const claudeDisabledLink = tryLinkDir(extDisabledTarget, join(fx.repoA, '.claude', 'skills', '.disabled'));
+
+  const baseOpts = {
+    scopeKey: fx.repoA,
+    baseDir: fx.repoA,
+    repoRoot: fx.repoA,
+    homeDir: fx.homeDir,
+    geminiDir: fx.geminiDir,
+    appDataDir: fx.appDataDir,
+    codexHomeDir: join(fx.homeDir, '.codex'),
+  };
+
+  const cat0 = skillsMod.discoverAllSkills({ ...baseOpts, forceRefresh: true });
+  const projItem = cat0.skills.find((s) => s.name === 'toggle-proj');
+  const globalItem = cat0.skills.find((s) => s.name === 'toggle-global');
+  const builtinItem = cat0.skills.find((s) => s.name === 'ro-builtin');
+  const pluginItem = cat0.skills.find((s) => s.name === 'ro-plug-skill');
+  const dupActive = cat0.skills.find((s) => s.name === 'dup-skill' && !s.disabled);
+  const dupDisabled = cat0.skills.find((s) => s.name === 'dup-skill' && s.disabled);
+
+  assert.equal(projItem.canManage, true);
+  assert.equal(projItem.canDelete, true);
+  assert.equal(projItem.disabled, false);
+  assert.equal(globalItem.canManage, true);
+  assert.equal(globalItem.canDelete, true);
+  assert.equal(builtinItem.canManage, false);
+  assert.equal(builtinItem.canDelete, false);
+  assert.equal(pluginItem.canManage, false);
+  assert.equal(pluginItem.canDelete, false);
+  assert.ok(dupActive && dupDisabled, 'both active and .disabled entries with same dirName must be discovered');
+  assert.notEqual(dupActive.id, dupDisabled.id);
+  if (claudeDisabledLink) {
+    assert.equal(cat0.skills.some((s) => s.name === 'trap-skill'), false, 'symlinked .disabled must be rejected');
+  }
+  assert.equal(cat0.summary.disabledCount, 1);
+
+  // Readonly protection: builtin & plugin return 403 skill_readonly
+  for (const roItem of [builtinItem, pluginItem]) {
+    assert.throws(
+      () => skillsMod.toggleSkillDisabledById({ ...baseOpts, id: roItem.id, disabled: true }),
+      (e) => e?.statusCode === 403 && e?.code === 'skill_readonly',
+    );
+    assert.throws(
+      () => skillsMod.deleteSkillById({ ...baseOpts, id: roItem.id }),
+      (e) => e?.statusCode === 403 && e?.code === 'skill_readonly',
+    );
+  }
+
+  // Conflict protection: 409 skill_name_conflict
+  assert.throws(
+    () => skillsMod.toggleSkillDisabledById({ ...baseOpts, id: dupActive.id, disabled: true }),
+    (e) => e?.statusCode === 409 && e?.code === 'skill_name_conflict',
+  );
+  assert.throws(
+    () => skillsMod.toggleSkillDisabledById({ ...baseOpts, id: dupDisabled.id, disabled: false }),
+    (e) => e?.statusCode === 409 && e?.code === 'skill_name_conflict',
+  );
+
+  // Disable project skill -> moves into .disabled
+  const disRes = skillsMod.toggleSkillDisabledById({ ...baseOpts, id: projItem.id, disabled: true });
+  assert.equal(disRes.ok, true);
+  assert.equal(disRes.changed, true);
+  assert.equal(disRes.skill.disabled, true);
+  assert.equal(disRes.skill.relativePath, '');
+  assert.match(disRes.skill.displayPath, /\.agents\/skills\/\.disabled\/toggle-proj\/SKILL\.md$/);
+  assert.equal(existsSync(projSkillMd), false);
+  assert.equal(existsSync(join(fx.repoA, '.agents', 'skills', '.disabled', 'toggle-proj', 'SKILL.md')), true);
+
+  // Worktree sync MUST skip .disabled
+  const wtDir = join(fx.root, 'wt-disabled-check');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-p2-wt', wtDir], {
+    cwd: fx.repoA,
+    stdio: 'ignore',
+  });
+  skillsMod.syncSkillsToWorktree({ repoRoot: fx.repoA, worktreePath: wtDir });
+  assert.equal(existsSync(join(wtDir, '.agents', 'skills', 'toggle-proj')), false);
+  assert.equal(existsSync(join(wtDir, '.agents', 'skills', '.disabled')), false);
+  assert.equal(existsSync(join(wtDir, '.agents', 'skills', 'dup-skill', 'SKILL.md')), true);
+
+  // Dispatch guard MUST reject disabled skill
+  assert.throws(
+    () => skillsMod.resolveAuthorizedSkillsForDispatch({ ...baseOpts, skillIds: [disRes.skill.id] }),
+    (e) => e?.statusCode === 400 && e?.code === 'skill_disabled',
+  );
+
+  // Re-enable project skill -> restored verbatim!
+  const enRes = skillsMod.toggleSkillDisabledById({ ...baseOpts, id: disRes.skill.id, disabled: false });
+  assert.equal(enRes.ok, true);
+  assert.equal(enRes.changed, true);
+  assert.equal(enRes.skill.disabled, false);
+  assert.equal(existsSync(projSkillMd), true);
+  assert.ok(readFileSync(projSkillMd, 'utf8').includes('TOGGLE_PROJ_BODY'));
+
+  // Toggle global Junction if OS allows
+  const extGlobalTarget = join(fx.root, 'ext-global-toggle');
+  writeSkillMd(
+    join(fx.root),
+    'ext-global-toggle',
+    '---\nname: ext-global-toggle\ndescription: Global link toggle\n---\nGLOBAL_LINK_BODY\n',
+  );
+  const linkKind = tryLinkDir(extGlobalTarget, join(fx.homeDir, '.agents', 'skills', 'linked-toggle'));
+  if (linkKind) {
+    const catL = skillsMod.discoverAllSkills({ ...baseOpts, forceRefresh: true });
+    const lItem = catL.skills.find((s) => s.dirName === 'linked-toggle');
+    assert.ok(lItem && lItem.isLink && lItem.canManage);
+    const lDis = skillsMod.toggleSkillDisabledById({ ...baseOpts, id: lItem.id, disabled: true });
+    assert.equal(lDis.skill.disabled, true);
+    assert.equal(lDis.skill.isLink, true);
+    const lEn = skillsMod.toggleSkillDisabledById({ ...baseOpts, id: lDis.skill.id, disabled: false });
+    assert.equal(lEn.skill.disabled, false);
+    assert.equal(lEn.skill.isLink, true);
+    assert.ok(readFileSync(join(extGlobalTarget, 'SKILL.md'), 'utf8').includes('GLOBAL_LINK_BODY'));
+  }
+});
+
+test('Phase 2 lib/skills.mjs: external import (copy & global link/Junction), validation, conflict, and safe delete', async (t) => {
+  const fx = setupIsolatedEnv(t, 'apt-skills-p2-import-del-');
+  const skillsMod = await import(SKILLS_URL);
+  skillsMod.resetSkillsCatalogCache();
+
+  const baseOpts = {
+    scopeKey: fx.repoA,
+    baseDir: fx.repoA,
+    repoRoot: fx.repoA,
+    homeDir: fx.homeDir,
+    geminiDir: fx.geminiDir,
+    appDataDir: fx.appDataDir,
+    codexHomeDir: join(fx.homeDir, '.codex'),
+  };
+
+  // External valid skill package (with .git folder and an escaping inner symlink)
+  const srcCopyDir = join(fx.root, 'external-src-copy');
+  writeSkillMd(
+    fx.root,
+    'external-src-copy',
+    '---\nname: external-src-copy\ndescription: Imported via copy\n---\nCOPY_IMPORT_BODY\n',
+  );
+  mkdirSync(join(srcCopyDir, '.git'), { recursive: true });
+  writeFileSync(join(srcCopyDir, '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8');
+  writeFileSync(join(srcCopyDir, 'helper.txt'), 'HELPER_OK\n', 'utf8');
+  const outsideSecret = join(fx.root, 'outside-secret.txt');
+  writeFileSync(outsideSecret, 'TOP_SECRET', 'utf8');
+  const innerLinkKind = tryLinkFile(outsideSecret, join(srcCopyDir, 'evil-link.txt'));
+
+  // External invalid fixtures
+  const noMdDir = join(fx.root, 'no-md-dir');
+  mkdirSync(noMdDir, { recursive: true });
+  const badFmDir = join(fx.root, 'bad-fm-dir');
+  writeSkillMd(fx.root, 'bad-fm-dir', '# No YAML frontmatter\nJust text\n');
+  const symlinkMdDir = join(fx.root, 'symlink-md-dir');
+  mkdirSync(symlinkMdDir, { recursive: true });
+  const symlinkMdKind = tryLinkFile(join(srcCopyDir, 'SKILL.md'), join(symlinkMdDir, 'SKILL.md'));
+
+  // Reject invalid source paths & modes
+  assert.throws(
+    () => skillsMod.importSkillFromSource({ ...baseOpts, sourcePath: srcCopyDir, scope: 'project', mode: 'link' }),
+    (e) => e?.statusCode === 400 && e?.code === 'project_link_not_allowed',
+  );
+  for (const badPath of ['\\\\?\\C:\\bad', '\\\\server\\share\\skill', '//server/share/skill']) {
+    assert.throws(
+      () => skillsMod.importSkillFromSource({ ...baseOpts, sourcePath: badPath, scope: 'project', mode: 'copy' }),
+      (e) => e?.statusCode === 403 && e?.code === 'forbidden_path',
+    );
+  }
+  assert.throws(
+    () => skillsMod.importSkillFromSource({ ...baseOpts, sourcePath: './relative', scope: 'project', mode: 'copy' }),
+    (e) => e?.statusCode === 400 && e?.code === 'invalid_source_path',
+  );
+  assert.throws(
+    () => skillsMod.importSkillFromSource({ ...baseOpts, sourcePath: 'file:///C:/foo', scope: 'project', mode: 'copy' }),
+    (e) => e?.statusCode === 400 && e?.code === 'invalid_source_path',
+  );
+  assert.throws(
+    () => skillsMod.importSkillFromSource({ ...baseOpts, sourcePath: join(fx.root, 'missing-dir'), scope: 'project', mode: 'copy' }),
+    (e) => e?.statusCode === 404 && e?.code === 'source_not_found',
+  );
+  assert.throws(
+    () => skillsMod.importSkillFromSource({ ...baseOpts, sourcePath: noMdDir, scope: 'project', mode: 'copy' }),
+    (e) => e?.statusCode === 400 && e?.code === 'missing_skill_md',
+  );
+  assert.throws(
+    () => skillsMod.importSkillFromSource({ ...baseOpts, sourcePath: badFmDir, scope: 'project', mode: 'copy' }),
+    (e) => e?.statusCode === 400 && e?.code === 'invalid_skill_frontmatter',
+  );
+  if (symlinkMdKind) {
+    assert.throws(
+      () => skillsMod.importSkillFromSource({ ...baseOpts, sourcePath: symlinkMdDir, scope: 'project', mode: 'copy' }),
+      (e) => e?.statusCode === 403 && e?.code === 'forbidden_path',
+    );
+  }
+  for (const badName of ['.disabled', '../evil', 'a/b', 'CON', 'trail.']) {
+    assert.throws(
+      () => skillsMod.importSkillFromSource({ ...baseOpts, sourcePath: srcCopyDir, scope: 'project', mode: 'copy', dirName: badName }),
+      (e) => e?.statusCode === 400 && e?.code === 'invalid_dir_name',
+    );
+  }
+
+  // Successful project COPY import (skips .git and inner symlink)
+  const copyRes = skillsMod.importSkillFromSource({
+    ...baseOpts,
+    sourcePath: srcCopyDir,
+    scope: 'project',
+    mode: 'copy',
+    dirName: 'my-copied-skill',
+  });
+  assert.equal(copyRes.ok, true);
+  assert.equal(copyRes.action, 'skills_import');
+  assert.equal(copyRes.skill.scope, 'project');
+  assert.equal(copyRes.skill.dirName, 'my-copied-skill');
+  const copiedDir = join(fx.repoA, '.agents', 'skills', 'my-copied-skill');
+  assert.equal(existsSync(join(copiedDir, 'SKILL.md')), true);
+  assert.equal(existsSync(join(copiedDir, 'helper.txt')), true);
+  assert.equal(existsSync(join(copiedDir, '.git')), false, '.git must be skipped on copy import');
+  if (innerLinkKind) {
+    assert.equal(existsSync(join(copiedDir, 'evil-link.txt')), false, 'inner symlink must be skipped on copy import');
+  }
+
+  // Conflict when importing duplicate active dirName -> 409
+  assert.throws(
+    () => skillsMod.importSkillFromSource({ ...baseOpts, sourcePath: srcCopyDir, scope: 'project', mode: 'copy', dirName: 'my-copied-skill' }),
+    (e) => e?.statusCode === 409 && e?.code === 'skill_name_conflict',
+  );
+
+  // Disable copied skill and verify conflict against .disabled -> 409
+  const disCopied = skillsMod.toggleSkillDisabledById({ ...baseOpts, id: copyRes.skill.id, disabled: true });
+  assert.throws(
+    () => skillsMod.importSkillFromSource({ ...baseOpts, sourcePath: srcCopyDir, scope: 'project', mode: 'copy', dirName: 'my-copied-skill' }),
+    (e) => e?.statusCode === 409 && e?.code === 'skill_name_conflict',
+  );
+
+  // Safe DELETE of regular directory inside .disabled (cleans up empty .disabled)
+  const delCopyRes = skillsMod.deleteSkillById({ ...baseOpts, id: disCopied.skill.id });
+  assert.equal(delCopyRes.ok, true);
+  assert.equal(delCopyRes.action, 'skills_delete');
+  assert.equal(delCopyRes.deleted, true);
+  assert.equal(delCopyRes.unlinkedOnly, false);
+  assert.equal(existsSync(join(fx.repoA, '.agents', 'skills', '.disabled', 'my-copied-skill')), false);
+  assert.equal(existsSync(join(fx.repoA, '.agents', 'skills', '.disabled')), false);
+  assert.equal(existsSync(join(srcCopyDir, 'SKILL.md')), true, 'external source of copy must remain intact');
+
+  // Global LINK/Junction import + Safe DELETE (unlink only, external source 100% intact!)
+  const srcLinkDir = join(fx.root, 'external-src-link');
+  writeSkillMd(
+    fx.root,
+    'external-src-link',
+    '---\nname: external-src-link\ndescription: Imported via global Junction/link\n---\nLINK_IMPORT_BODY\n',
+  );
+  const keepSentinel = join(srcLinkDir, 'KEEP_ME.txt');
+  writeFileSync(keepSentinel, 'DO_NOT_DELETE_EXTERNAL_SOURCE\n', 'utf8');
+
+  let linkRes;
+  try {
+    linkRes = skillsMod.importSkillFromSource({
+      ...baseOpts,
+      sourcePath: srcLinkDir,
+      scope: 'global',
+      mode: 'link',
+      dirName: 'my-linked-global',
+    });
+  } catch (err) {
+    if (err?.code === 'skill_import_failed') {
+      t.skip('OS does not permit creating directory junctions or symlinks in this environment');
+      return;
+    }
+    throw err;
+  }
+  assert.equal(linkRes.ok, true);
+  assert.equal(linkRes.linked, true);
+  assert.equal(linkRes.skill.isLink, true);
+  assert.equal(linkRes.skill.scope, 'global');
+
+  // Self-loop guard: linking from inside ~/.agents/skills must be rejected
+  assert.throws(
+    () =>
+      skillsMod.importSkillFromSource({
+        ...baseOpts,
+        sourcePath: join(fx.homeDir, '.agents', 'skills', 'my-linked-global'),
+        scope: 'global',
+        mode: 'link',
+        dirName: 'loop-copy',
+      }),
+    (e) => e?.statusCode === 400 && e?.code === 'skill_loop_forbidden',
+  );
+  // Ancestor self-loop guard (even when the ancestor directory contains SKILL.md)
+  writeFileSync(join(fx.homeDir, '.agents', 'SKILL.md'), '---\nname: ancestor-loop\ndescription: trap\n---\n', 'utf8');
+  assert.throws(
+    () =>
+      skillsMod.importSkillFromSource({
+        ...baseOpts,
+        sourcePath: join(fx.homeDir, '.agents'),
+        scope: 'global',
+        mode: 'copy',
+        dirName: 'ancestor-loop',
+      }),
+    (e) => e?.statusCode === 400 && e?.code === 'skill_loop_forbidden',
+  );
+
+  // Delete Junction/symlink -> MUST ONLY UNLINK ENTRY; external source 100% intact!
+  const delLinkRes = skillsMod.deleteSkillById({ ...baseOpts, id: linkRes.skill.id });
+  assert.equal(delLinkRes.ok, true);
+  assert.equal(delLinkRes.deleted, true);
+  assert.equal(delLinkRes.unlinkedOnly, true);
+  assert.equal(existsSync(join(fx.homeDir, '.agents', 'skills', 'my-linked-global')), false);
+  assert.equal(existsSync(keepSentinel), true, 'CRITICAL: deleting Junction/symlink MUST NEVER delete external source files');
+  assert.equal(readFileSync(keepSentinel, 'utf8'), 'DO_NOT_DELETE_EXTERNAL_SOURCE\n');
+});
+
+test('Phase 2 Sidecar API & UI VM: POST-only routes, fail-closed scopes, import lock, readonly card, and delete modal link warning', async (t) => {
+  const fx = setupIsolatedEnv(t, 'apt-skills-p2-api-');
+  const mainMod = await import(MAIN_URL);
+  const skillsMod = await import(SKILLS_URL);
+  skillsMod.resetSkillsCatalogCache();
+
+  const extSrc = join(fx.root, 'api-import-src');
+  writeSkillMd(
+    fx.root,
+    'api-import-src',
+    '---\nname: api-import-src\ndescription: Imported via API\n---\nAPI_IMPORT_BODY\n',
+  );
+
+  const app = createMockApp();
+  mainMod.registerThreadsRoutes(app, {
+    pluginRoot: REPO_ROOT,
+    disableLegacyGetWriteFallback: true,
+    forceSnapshotOnlyState: true,
+    backgroundSideEffects: false,
+    autoStartLoops: false,
+  });
+
+  // Strict POST-only: GET must return 404
+  for (const route of ['/api/skills/toggle', '/api/skills/import', '/api/skills/delete']) {
+    const getRes = await app.call('GET', route, { workspacePath: fx.repoA });
+    assert.equal(getRes.status, 404, `${route} must NOT expose GET handler`);
+    const missingScope = await app.call('POST', route, {});
+    assert.equal(missingScope.status, 403, `${route} must fail-closed without scope`);
+  }
+
+  // POST import -> POST toggle disable -> cross-project 404 -> POST delete
+  const imp = await app.call('POST', '/api/skills/import', {
+    workspacePath: fx.repoA,
+    sourcePath: extSrc,
+    scope: 'project',
+    mode: 'copy',
+    dirName: 'api-imported',
+  });
+  assert.equal(imp.status, 200);
+  assert.equal(imp.json.ok, true);
+  assert.equal(imp.json.action, 'skills_import');
+  assert.equal(imp.json.serverInfo.apiRevision, 52);
+
+  const impId = imp.json.skill.id;
+  const crossToggle = await app.call('POST', '/api/skills/toggle', {
+    workspacePath: fx.repoB,
+    id: impId,
+    disabled: true,
+  });
+  assert.equal(crossToggle.status, 404);
+
+  const dis = await app.call('POST', '/api/skills/toggle', {
+    workspacePath: fx.repoA,
+    id: impId,
+    disabled: true,
+  });
+  assert.equal(dis.status, 200);
+  assert.equal(dis.json.action, 'skills_toggle');
+  assert.equal(dis.json.skill.disabled, true);
+
+  const del = await app.call('POST', '/api/skills/delete', {
+    workspacePath: fx.repoA,
+    id: dis.json.skill.id,
+  });
+  assert.equal(del.status, 200);
+  assert.equal(del.json.action, 'skills_delete');
+  assert.equal(del.json.deleted, true);
+  assert.equal(del.json.unlinkedOnly, false);
+
+  // Static HTML + VM checks for Phase 2 UI
+  const html = readLf(HTML_PATH);
+  const appJs = readLf(APP_JS_PATH);
+  const i18n = extractI18nObject(appJs);
+  assert.ok(html.includes('id="btn-sk-import-toggle"'));
+  assert.ok(html.includes('id="sk-import-form"'));
+  assert.ok(html.includes('id="sk-status-filters"'));
+  assert.ok(appJs.includes("serverCapabilities.has('skills_manage')"));
+
+  const fnFiltered = extractBalancedFn(appJs, 'getFilteredSkillsList');
+  const fnSelected = extractBalancedFn(appJs, 'getDispatchSelectedSkillIds');
+  const fnImportUi = extractBalancedFn(appJs, 'syncSkillImportFormUi');
+  const fnDelLabels = extractBalancedFn(appJs, 'renderSkillDeleteModalLabels');
+  const fnRenderPane = extractBalancedFn(appJs, 'renderSkillsPane');
+  const fnEngineBadge = extractBalancedFn(appJs, 'renderSkillEngineBadgeHtml');
+  const fnFormatBytes = extractBalancedFn(appJs, 'formatSkillBytes');
+
+  const mkEl = (id) => ({
+    id,
+    hidden: false,
+    disabled: false,
+    value: '',
+    textContent: '',
+    innerHTML: '',
+    title: '',
+    placeholder: '',
+    options: [{ value: 'project', textContent: '' }, { value: 'global', textContent: '' }],
+    setAttribute() {},
+    querySelectorAll() { return []; },
+  });
+  const modeEl = mkEl('sk-import-mode');
+  modeEl.options = [{ value: 'copy', textContent: '', disabled: false }, { value: 'link', textContent: '', disabled: false }];
+  const contentEl = mkEl('sk-content');
+  const els = new Map([
+    ['skills-pane', mkEl('skills-pane')],
+    ['btn-sk-refresh', mkEl('btn-sk-refresh')],
+    ['sk-readonly-notice', mkEl('sk-readonly-notice')],
+    ['sk-search-input', mkEl('sk-search-input')],
+    ['btn-sk-search-clear', mkEl('btn-sk-search-clear')],
+    ['sk-scope-filters', mkEl('sk-scope-filters')],
+    ['sk-status-filters', mkEl('sk-status-filters')],
+    ['sk-summary-total', mkEl('sk-summary-total')],
+    ['sk-summary-scopes', mkEl('sk-summary-scopes')],
+    ['sk-summary-disabled', mkEl('sk-summary-disabled')],
+    ['sk-err', mkEl('sk-err')],
+    ['sk-err-text', mkEl('sk-err-text')],
+    ['btn-sk-retry', mkEl('btn-sk-retry')],
+    ['sk-content', contentEl],
+    ['btn-sk-import-toggle', mkEl('btn-sk-import-toggle')],
+    ['sk-import-form', mkEl('sk-import-form')],
+    ['sk-import-source', mkEl('sk-import-source')],
+    ['sk-import-dirname', mkEl('sk-import-dirname')],
+    ['sk-import-scope', mkEl('sk-import-scope')],
+    ['sk-import-mode', modeEl],
+    ['sk-import-mode-hint', mkEl('sk-import-mode-hint')],
+    ['sk-import-err', mkEl('sk-import-err')],
+    ['btn-sk-import-submit', mkEl('btn-sk-import-submit')],
+    ['btn-sk-import-cancel', mkEl('btn-sk-import-cancel')],
+  ]);
+  const modalTitle = mkEl('title');
+  const modalThread = mkEl('thread');
+  const modalWtInfo = mkEl('wt');
+  const modalWarn = mkEl('warn');
+  const modalCancel = mkEl('cancel');
+  const modalClose = mkEl('close');
+
+  const vmCtx = vm.createContext({
+    document: { getElementById: (id) => els.get(id) || null },
+    L: () => i18n['zh-CN'],
+    esc: (s) => String(s ?? ''),
+    uiLocale: 'zh-CN',
+    supportsSkillsPanel: () => true,
+    supportsSkillsManage: () => true,
+    syncModalConfirmButton: () => {},
+    skillsPanelLoaded: true,
+    skillsPanelLoading: false,
+    skillsPanelSummary: null,
+    skillsPanelError: '',
+    skillsPanelRenderKey: '',
+    skillsPanelExpandedIds: new Set(),
+    skillsPanelPreviewLoading: new Set(),
+    skillsPanelPreviewCache: new Map(),
+    skillsPanelPreviewErrors: new Map(),
+    skillsPanelBusyTokens: new Map(),
+    skillsPanelList: [
+      { id: 'a1', name: 'act', scope: 'project', scopeGroup: 'project', disabled: false, canManage: true, canDelete: true, engines: { antigravity: 'native', codex: 'native', claude: 'bridge' } },
+      { id: 'd1', name: 'off', scope: 'global', scopeGroup: 'global', disabled: true, canManage: true, canDelete: true, engines: { antigravity: 'native', codex: 'native', claude: 'bridge' } },
+      { id: 'r1', name: 'ro-plug', scope: 'plugin', scopeGroup: 'builtin_plugin', disabled: false, canManage: false, canDelete: false, engines: { antigravity: 'native', codex: 'bridge', claude: 'bridge' } },
+    ],
+    skillsPanelScopeFilter: 'all',
+    skillsPanelStatusFilter: 'all',
+    skillsPanelSearchQuery: '',
+    dispatchSelectedSkillIds: new Set(['a1', 'd1']),
+    skillsPanelImportOpen: true,
+    skillsPanelImportBusy: false,
+    skillsPanelImportError: '',
+    skillsPanelImportScope: 'project',
+    skillsPanelImportMode: 'link',
+    elModalTitle: modalTitle,
+    elModalThread: modalThread,
+    elModalWtInfo: modalWtInfo,
+    elModalWarn: modalWarn,
+    elModalCancel: modalCancel,
+    elModalClose: modalClose,
+    activeModalCtx: {
+      mode: 'skill_delete',
+      skillId: 'l1',
+      skillName: 'ego-browser',
+      skillScope: 'global',
+      skillDisplayPath: '~/.agents/skills/ego-browser/SKILL.md',
+      skillIsLink: true,
+    },
+  });
+  vm.runInContext(
+    `${fnFormatBytes}\n${fnEngineBadge}\n${fnFiltered}\n${fnSelected}\n${fnImportUi}\n${fnDelLabels}\n${fnRenderPane}\n`,
+    vmCtx,
+  );
+
+  assert.equal(vmCtx.getFilteredSkillsList(vmCtx.skillsPanelList, 'all', '', 'disabled').length, 1);
+  assert.equal(vmCtx.getFilteredSkillsList(vmCtx.skillsPanelList, 'all', '', 'enabled').length, 2);
+  assert.deepEqual(Array.from(vmCtx.getDispatchSelectedSkillIds()), ['a1'], 'disabled skill must not be attached to dispatch');
+
+  vmCtx.syncSkillImportFormUi();
+  assert.equal(vmCtx.skillsPanelImportMode, 'copy', 'project scope must lock mode to copy');
+  assert.equal(modeEl.disabled, true);
+  assert.equal(modeEl.options[1].disabled, true);
+
+  vmCtx.skillsPanelImportScope = 'global';
+  vmCtx.skillsPanelImportMode = 'link';
+  vmCtx.syncSkillImportFormUi();
+  assert.equal(modeEl.disabled, false);
+  assert.equal(modeEl.options[1].disabled, false);
+
+  vmCtx.renderSkillDeleteModalLabels();
+  assert.match(modalWarn.textContent, /仅解除.*软链\/Junction 入口.*不会删除外部源目录/);
+
+  // Verify renderSkillsPane shows manage buttons on project/global and readonly badge ONLY on plugin
+  vmCtx.renderSkillsPane({ force: true });
+  assert.ok(contentEl.innerHTML.includes('data-sk-toggle-id="a1"'));
+  assert.ok(contentEl.innerHTML.includes('data-sk-delete-id="a1"'));
+  assert.ok(contentEl.innerHTML.includes('data-sk-toggle-id="d1"'));
+  assert.ok(contentEl.innerHTML.includes('is-disabled'));
+  assert.equal(contentEl.innerHTML.includes('data-sk-toggle-id="r1"'), false, 'readonly plugin must NOT render toggle button');
+  assert.equal(contentEl.innerHTML.includes('data-sk-delete-id="r1"'), false, 'readonly plugin must NOT render delete button');
+  assert.ok(contentEl.innerHTML.includes(i18n['zh-CN'].skReadonlyBadge));
 });

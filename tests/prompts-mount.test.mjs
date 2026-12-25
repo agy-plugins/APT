@@ -936,10 +936,10 @@ test('Sidecar API: /api/prompts CRUD, tri-state overrides, unmountAll, POST-only
   assert.ok(factory);
 
   // Verify revision & capability
-  assert.equal(mainMod.SERVER_API_REVISION, 51);
+  assert.equal(mainMod.SERVER_API_REVISION, 52);
   assert.ok(mainMod.SERVER_CAPABILITIES.includes('prompt_mounts'));
   assert.ok(mainMod.SERVER_CAPABILITIES.includes('prompt_mounts_model_filter'));
-  assert.equal(mainMod.SERVER_CAPABILITIES.length, 62);
+  assert.equal(mainMod.SERVER_CAPABILITIES.length, 63);
 
   // Strictly POST-only: no GET or _get aliases
   for (const writePath of ['/api/prompts/save', '/api/prompts/toggle', '/api/prompts/delete']) {
@@ -991,7 +991,7 @@ test('Sidecar API: /api/prompts CRUD, tri-state overrides, unmountAll, POST-only
   assert.equal(saveGlobal.status, 200);
   assert.equal(saveGlobal.json.ok, true);
   assert.equal(saveGlobal.json.action, 'prompts_save');
-  assert.equal(saveGlobal.json.serverInfo.apiRevision, 51);
+  assert.equal(saveGlobal.json.serverInfo.apiRevision, 52);
   assert.equal(saveGlobal.json.summary.coordinatorCount, 1);
 
   // Project B inherits global-core

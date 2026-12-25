@@ -580,8 +580,47 @@
             <div class="pt-sk-summary-stats">
               <span id="sk-summary-total" class="pt-sk-summary-count tabular"></span>
               <span id="sk-summary-scopes" class="pt-sk-summary-chip tabular"></span>
+              <span id="sk-summary-disabled" class="pt-sk-summary-chip is-warn tabular" hidden></span>
             </div>
-            <button type="button" id="btn-sk-refresh" class="btn-secondary btn-xs"></button>
+            <div class="pt-sk-summary-actions">
+              <button type="button" id="btn-sk-import-toggle" class="btn-solid btn-xs" hidden></button>
+              <button type="button" id="btn-sk-refresh" class="btn-secondary btn-xs"></button>
+            </div>
+          </div>
+          <div id="sk-import-form" class="pt-sk-import-form" hidden>
+            <div class="pt-sk-import-hdr">
+              <span id="lbl-sk-import-title" class="pt-sk-import-title"></span>
+            </div>
+            <div class="pt-sk-import-field">
+              <label id="lbl-sk-import-source" for="sk-import-source"></label>
+              <input id="sk-import-source" type="text" maxlength="1024" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="pt-sk-import-grid">
+              <div class="pt-sk-import-field">
+                <label id="lbl-sk-import-scope" for="sk-import-scope"></label>
+                <select id="sk-import-scope">
+                  <option value="project">Project</option>
+                  <option value="global">Global</option>
+                </select>
+              </div>
+              <div class="pt-sk-import-field">
+                <label id="lbl-sk-import-mode" for="sk-import-mode"></label>
+                <select id="sk-import-mode">
+                  <option value="copy">Copy</option>
+                  <option value="link">Link / Junction</option>
+                </select>
+              </div>
+            </div>
+            <div id="sk-import-mode-hint" class="pt-sk-import-hint"></div>
+            <div class="pt-sk-import-field">
+              <label id="lbl-sk-import-dirname" for="sk-import-dirname"></label>
+              <input id="sk-import-dirname" type="text" maxlength="96" autocomplete="off" spellcheck="false">
+            </div>
+            <div id="sk-import-err" class="err" hidden></div>
+            <div class="pt-sk-import-foot">
+              <button type="button" id="btn-sk-import-submit" class="btn-solid btn-xs"></button>
+              <button type="button" id="btn-sk-import-cancel" class="btn-secondary btn-xs"></button>
+            </div>
           </div>
           <div id="sk-readonly-notice" class="pt-sk-readonly-notice"></div>
           <div class="pt-sk-toolbar">
@@ -595,6 +634,11 @@
               <button type="button" class="pt-sk-filter-chip" data-sk-scope="project" aria-pressed="false"></button>
               <button type="button" class="pt-sk-filter-chip" data-sk-scope="global" aria-pressed="false"></button>
               <button type="button" class="pt-sk-filter-chip" data-sk-scope="builtin_plugin" aria-pressed="false"></button>
+            </div>
+            <div id="sk-status-filters" class="pt-sk-scope-filters pt-sk-status-filters" role="group">
+              <button type="button" class="pt-sk-filter-chip active" data-sk-status="all" aria-pressed="true"></button>
+              <button type="button" class="pt-sk-filter-chip" data-sk-status="enabled" aria-pressed="false"></button>
+              <button type="button" class="pt-sk-filter-chip" data-sk-status="disabled" aria-pressed="false"></button>
             </div>
           </div>
           <div id="sk-err" class="pt-pm-err" hidden>

@@ -27555,6 +27555,105 @@ button.pt-gantt-src-tag.is-clickable:hover {
   line-height: 1.3;
   white-space: nowrap;
 }
+.pt-sk-summary-chip.is-warn {
+  border-color: color-mix(in srgb, var(--pt-warn) 38%, var(--pt-line));
+  background: var(--pt-warn-soft);
+  color: var(--pt-warn);
+}
+.pt-sk-summary-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.pt-sk-import-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--pt-line);
+  border-radius: var(--pt-r-lg);
+  background: var(--pt-surface-1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  min-width: 0;
+}
+.pt-sk-import-form[hidden] {
+  display: none;
+}
+.pt-sk-import-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pt-sk-import-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pt-fg);
+}
+.pt-sk-import-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.pt-sk-import-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.pt-sk-import-field label {
+  font-size: 11px;
+  color: var(--pt-sub);
+}
+.pt-sk-import-field input[type="text"],
+.pt-sk-import-field select {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--pt-line);
+  border-radius: var(--pt-r-sm);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+.pt-sk-import-field input[type="text"] {
+  font-family: var(--pt-mono);
+}
+.pt-sk-import-field input[type="text"]:focus-visible,
+.pt-sk-import-field select:focus-visible {
+  outline: 2px solid var(--pt-accent);
+  outline-offset: 1px;
+}
+.pt-sk-import-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--pt-dim);
+}
+.pt-sk-import-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.pt-sk-status-filters {
+  padding-top: 2px;
+}
+.pt-sk-card.is-disabled {
+  opacity: 0.84;
+  border-style: dashed;
+}
+.pt-sk-card-toggle:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.pt-sk-card-toggle.is-danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--pt-danger) 48%, var(--pt-line));
+  background: var(--pt-danger-soft);
+  color: var(--pt-danger);
+}
 .pt-sk-readonly-notice {
   font-size: 11px;
   line-height: 1.45;
@@ -27811,10 +27910,19 @@ button.pt-gantt-src-tag.is-clickable:hover {
   background: var(--pt-warn-soft);
 }
 :root[data-theme="light"] .pt-sk-summary-bar,
+:root[data-theme="light"] .pt-sk-import-form,
 :root[data-theme="light"] .pt-sk-card,
 :root[data-theme="light"] .pt-sk-empty {
   background: #ffffff;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+:root[data-theme="light"] .pt-sk-import-field input[type="text"],
+:root[data-theme="light"] .pt-sk-import-field select {
+  background: #f8fafc;
+  color: #0f172a;
+}
+:root[data-theme="light"] .pt-sk-summary-chip.is-warn {
+  color: #854d0e;
 }
 :root[data-theme="light"] .pt-sk-filter-chip.active {
   border-color: color-mix(in srgb, #1d4ed8 46%, var(--pt-line));
@@ -27830,9 +27938,11 @@ button.pt-gantt-src-tag.is-clickable:hover {
 }
 :root[data-status-tint="off"] .pt-sk-eng-badge.is-native,
 :root[data-status-tint="off"] .pt-sk-eng-badge.is-wt-only,
+:root[data-status-tint="off"] .pt-sk-summary-chip.is-warn,
 :root[data-status-tint="off"] .dispatch-skills-ro-hint,
 :root[data-theme="light"][data-status-tint="off"] .pt-sk-eng-badge.is-native,
 :root[data-theme="light"][data-status-tint="off"] .pt-sk-eng-badge.is-wt-only,
+:root[data-theme="light"][data-status-tint="off"] .pt-sk-summary-chip.is-warn,
 :root[data-theme="light"][data-status-tint="off"] .dispatch-skills-ro-hint {
   background: var(--pt-surface-2);
   border-color: var(--pt-line-strong);
@@ -27840,8 +27950,12 @@ button.pt-gantt-src-tag.is-clickable:hover {
 }
 @media (max-width: 420px) {
   .pt-sk-summary-bar,
+  .pt-sk-import-form,
   .pt-sk-card {
     padding: 9px 10px;
+  }
+  .pt-sk-import-grid {
+    grid-template-columns: 1fr;
   }
   .pt-sk-path {
     max-width: 240px;
