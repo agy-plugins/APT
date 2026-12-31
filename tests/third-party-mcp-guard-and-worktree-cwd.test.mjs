@@ -105,9 +105,8 @@ test('Static contracts: hooks.json matcher, rules/AGENTS.md MCP cwd guardrail, L
   assert.match(sec2, /run_checks/);
   assert.match(sec2, /never omit `cwd`/i);
 
+  // Strict LF on .gitattributes eol=lf (.mjs) files & zero U+00B7 across all touched surfaces
   for (const rel of [
-    'hooks.json',
-    'rules/AGENTS.md',
     'scripts/hook-handler.mjs',
     'lib/store.mjs',
     'tests/third-party-mcp-guard-and-worktree-cwd.test.mjs',
@@ -115,6 +114,10 @@ test('Static contracts: hooks.json matcher, rules/AGENTS.md MCP cwd guardrail, L
     const raw = readFileSync(join(WORKTREE_ROOT, rel));
     assert.equal(raw.includes(Buffer.from('\r')), false, `${rel} must use strict LF line endings`);
     assert.equal(raw.toString('utf8').includes('\u00B7'), false, `${rel} must contain zero U+00B7`);
+  }
+  for (const rel of ['hooks.json', 'rules/AGENTS.md']) {
+    const raw = readFileSync(join(WORKTREE_ROOT, rel), 'utf8');
+    assert.equal(raw.includes('\u00B7'), false, `${rel} must contain zero U+00B7`);
   }
 });
 
