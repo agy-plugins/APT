@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v3.2.0--rc.1-38BDF8?style=flat-square" alt="Version v3.2.0-rc.1" />
+    <img src="https://img.shields.io/badge/version-v3.2.0--rc.2-38BDF8?style=flat-square" alt="Version v3.2.0-rc.2" />
     <img src="https://img.shields.io/badge/dependencies-零依賴%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依賴" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -100,12 +100,13 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### 核心協議、能力矩陣與安全邊界
 
 - **協議與持久化**：基於 `v20` 生命週期鉤子（`PreInvocation` / `PreToolUse` / `Stop`，`DIRECTIVE_VERSION = 28`）與原生 `node:sqlite` WAL（`apt.db`），實行跨專案 Fail-Closed `thr-NNN` / `tsk-NNN` 隔離、14 項 `uiPrefs` 跨重啟 SSR 首幀持久化（`ui_prefs_persistence`）、雙層記憶智慧拆分與一鍵 AI 整理（`memory_tidy`）及 `v1.x -> v2.0.0` 跨程序原子遷移與雙裝衝突守衛（`lib/migration.mjs`、`lib/install-guard.mjs`）。
-- **工作台與 API 契約（`API rev 50` / `61` 項能力）**：`sidecars/threads/main.mjs` 暴露 `61` 項 `SERVER_CAPABILITIES`，核心涵蓋總控任務與標籤（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、任務檔案與 Diff 審閱（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、聚合待辦工作台（`task_todos_workbench`）、工作執行緒互動與封存喚回（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、語言、記憶整理、提示詞掛載、更新器與模型兜底（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`、`memory_tidy`、`update_dismiss_and_fallback`、`detached_bundle_update`、`controlled_sidecar_restart`、`prompt_mounts`、`prompt_mounts_model_filter`）及外部引擎與 SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`、`remote_access_gateway`、`remote_access_tailscale_serve`、`remote_access_streaming_and_attachments`、`remote_access_client_diagnostics`）。
+- **工作台與 API 契約（`API rev 52` / `63` 項能力）**：`sidecars/threads/main.mjs` 暴露 `63` 項 `SERVER_CAPABILITIES`，核心涵蓋總控任務與標籤（`#39`、`coordinator_tasks`、`coordinator_task_labels`、`coordinator_task_archive_threads`）、任務檔案與 Diff 審閱（`coordinator_task_dossier`、`task_dossier_background_refresh`、`task_dossier_todo_edit`、`task_dossier_todo_advance`、`task_dossier_todo_reorder`、`task_dossier_review_approval`）、聚合待辦工作台（`task_todos_workbench`）、工作執行緒互動與封存喚回（`#40`、`#86`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments`、`thread_worktree_merge_request`、`thread_unarchive`）、語言、記憶整理、提示詞掛載、技能管理、更新器與模型兜底（`ui_language_setting`、`model_fallback_settings`、`hot_reload_mcp`、`memory_tidy`、`update_dismiss_and_fallback`、`detached_bundle_update`、`controlled_sidecar_restart`、`prompt_mounts`、`prompt_mounts_model_filter`、`skills_panel`、`skills_manage`）及外部引擎與 SSH（`claude_engine`、`claude_ssh_transport`、`claude_ssh_remote_mirror`、`claude_ssh_mirror_filters`、`claude_ssh_mirror_content_scan_toggle`、`claude_ssh_remote_mirror_write`、`external_sessions_hub`、`remote_access_gateway`、`remote_access_tailscale_serve`、`remote_access_streaming_and_attachments`、`remote_access_client_diagnostics`）。
 - **多引擎、OpenSSH 三模式與外部工作階段**：支援 **Antigravity**（`update_steps` 與自動喚回）、**Codex CLI** 與 **Claude Code**，統一「外部工作階段」中心（`#73`，`external_sessions_hub` / `claude-external-sessions.mjs`）唯讀探索並軟封存本機 `~/.codex/sessions` 與 `~/.claude/projects`。Claude OpenSSH（`claude-ssh.mjs`）提供 `stdin_review` 無磁碟打包（`claude-ssh-packer.mjs`，後續追問自動重打包 `reviewContext` 並嚴格依主機 `per-host` 序列執行）、`remote_mirror` 增量隔離鏡像（`claude-ssh-mirror.mjs`，支援層 A `mirrorExcludePatterns` + `.aptmirrorignore` 過濾、層 B `secretScanExemptPaths` 豁免、`mirrorContentSecretScanMode` 掃描開關與受控寫回流）及 `remote_workspace` 路徑對映。
-- **漂移監控與熱重載**：`lib/version-drift.mjs` 監控 `64` 個核心模組檔案，支援跨程序 MCP 執行快照比對、熱重啟待重載提醒及應用內 MCP 一鍵熱重載（`hot_reload_mcp`）。
+- **漂移監控與熱重載**：`lib/version-drift.mjs` 監控 `65` 個核心模組檔案，支援跨程序 MCP 執行快照比對、熱重啟待重載提醒及應用內 MCP 一鍵熱重載（`hot_reload_mcp`）。
 
 ### 3.x 與早期版本演進
 
+- **v3.2.0-rc.2**（`dev` 先行版）：新增技能管理模組 Phase 1 與 Phase 2（`tsk-102` / `tsk-104`、`skills_panel`、`skills_manage`），複用「知識庫」分頁新增第 3 子分頁「技能」，提供多目錄與 Windows Junction 安全掃描、三引擎原生可見性標註、Worktree `.agents/.claude/.codex/skills` 同步、派發抽屜輕量橋接、外部目錄匯入（專案安全複製 / 全域複製或 Junction，雙路徑防自環）、`.disabled` 目錄級原子無損停用/啟用、軟連結/Junction 僅解綁入口安全刪除、`builtin`/`plugin` `403` 唯讀保護、`/` 選單快取連動及遠端雙角色 `403` 封鎖（`REMOTE_BLOCKED_ROUTES`）；新增第三方本機聚合 MCP（如 `agy-fast`）相容雙重護欄，在總控與唯讀檔案重新整理執行緒經 `PreToolUse` 攔截寫入/執行類第三方 MCP 工具（零 DB 開銷放行 `apt_coordinator` 與唯讀工具），並在 Worktree 提示詞與 `rules/AGENTS.md` 強制支援 `cwd` 的本機 MCP 工具明確傳入隔離 Worktree 絕對路徑；同步 `API rev 52`（`63` 項能力 / `65` 個漂移監控檔案）。
 - **v3.2.0-rc.1**（`dev` 先行版）：新增外部提示詞掛載、模型萬用字元比對與依模型 / 角色單次生效峰值 Token 估算（`tsk-100`、`prompt_mounts`、`prompt_mounts_model_filter`）、知識庫薄索引與專題一鍵 AI 整理（`tsk-099`、`memory_tidy`、`DIRECTIVE_VERSION = 28`）、更新器代理適配與 403/429 回退 / 忽略策略 / 離線 `.bundle.gz` 獨立更新 Worker 及受控 Sidecar 重啟（`tsk-096`）、`manage_task_todos` MCP 工具（增至 10 工具）與檔案結構化 Delta 合併（`#97`）、伴侶軌道跨區域連動（`tsk-094`）、甘特左欄拖曳調寬與 14 項 `uiPrefs`（`tsk-095`）、Windows `atomic-fs` 寫入重試加固、iOS APTRemote 窄螢幕修正，以及 `API rev 50`（`61` 項能力 / `64` 個漂移監控檔案）。
 - **v3.1.0**：新增內建可選遠端存取模組（`#95`：零預設開銷按需懶載入 `lib/remote/*`、Tailscale Serve 安全自動託管、12 MB 附件、Fail-Closed 206 即時串流、非同步分層 gzip、`sinceStamp` 99.86% 省流、端側去識別診斷日誌上報與原生 iOS 26 Liquid Glass 用戶端）、聚合「待辦」工作台（`#94`：清單 / 甘特雙檢視與外置 `.md` 清單雙向無損同步）、多專案並發防假未綁定與 13 鍵 `uiPrefs` 跨重啟 SSR 持久化（`#93`）、View D 衝突行級 Diff、分模式與全域兜底模型回退（`#92`）、並發與記憶體效能最佳化（`#90`/`#91`）、`API rev 45`（`55` 項能力 / `55` 項漂移監控檔案）及 10 語種 README 與 20 張工作流 SVG 重構。
 - **v3.0.0**：統一全盤視覺風格與卡片樣式，提供響應式 C+D 主從工作台（窄螢幕泳道 / 寬螢幕雙欄）及任務檔案版面配置對齊。
@@ -169,15 +170,16 @@ apt/
 │   ├── transcript.mjs                      # 工作階段日誌解析、LRU 快取與時長遙測
 │   ├── prompts.mjs                         # 外部提示詞掛載、模型比對與單次峰值 Token 預算
 │   ├── release-bundle.mjs                  # 離線 .bundle.gz 打包與校驗
+│   ├── skills.mjs                          # 多目錄技能掃描、匯入、.disabled 無損啟停與安全刪除
 │   ├── task-todos.mjs                      # 統一 Markdown 待辦行級 CRUD 與穩定鍵尋址
 │   ├── updater.mjs                         # 雙渠道版本檢查、熱重載與快進更新器
 │   ├── update-worker.mjs                   # 獨立程序離線更新 Worker
-│   ├── version-drift.mjs                   # 64 檔案啟動指紋與跨程序漂移偵測器
+│   ├── version-drift.mjs                   # 65 檔案啟動指紋與跨程序漂移偵測器
 │   └── watchdog.mjs                        # 依專案獨立非阻塞背景看門狗巡檢
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 設定
 │   ├── package.json
-│   ├── main.mjs                            # 本機 API 服務（rev 50、61 項能力）
+│   ├── main.mjs                            # 本機 API 服務（rev 52、63 項能力）
 │   ├── index.html                          # APT 看板、任務檔案、待辦工作台與設定頁
 │   ├── theme.css                           # 獨立 --pt-* 樣式表（深淺色主題）
 │   ├── app.js                              # 即時輪詢、14 項 uiPrefs、三引擎與互動狀態
