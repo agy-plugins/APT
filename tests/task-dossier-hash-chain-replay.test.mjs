@@ -1226,7 +1226,7 @@ test('Scenario 6 (#79): PreToolUse hard-blocks task_dossier_refresh side threads
   // Release DB handle in parent before child hook runs
   closeStoreDb(env.stateDir);
 
-  // 1. task_dossier_refresh thread MUST be denied for edit_file, write_file, invoke_subagent, and run_workflow (P2-4)
+  // 1. task_dossier_refresh thread MUST be denied for edit_file, write_file, invoke_subagent, run_workflow, and write/exec third-party MCP tools (P2-4)
   for (const tc of [
     { name: 'edit_file', args: { Path: join(repoDir, '.agents', 'tasks', `${tRes.task.localId}.md`) } },
     { name: 'write_file', args: { file_path: join(repoDir, 'README.md') } },
@@ -1236,6 +1236,10 @@ test('Scenario 6 (#79): PreToolUse hard-blocks task_dossier_refresh side threads
     { name: 'invoke_subagent', args: { TypeName: 'browser', Role: 'b', Prompt: 'x' } },
     { name: 'invoke_subagent', args: { TypeName: 'image-generator', Role: 'img', Prompt: 'x' } },
     { name: 'run_workflow', args: { Description: 'indirect write' } },
+    { name: 'mcp_agy-fast_fast_apply_edits', args: { cwd: repoDir, edits: [] } },
+    { name: 'mcp_agy-fast_fast_run_checks', args: { cwd: repoDir, commands: [] } },
+    { name: 'call_mcp_tool', args: { ServerName: 'agy-fast_fast', ToolName: 'apply_edits', Arguments: { cwd: repoDir, edits: [] } } },
+    { name: 'call_mcp_tool', args: { ServerName: 'agy-fast_fast', ToolName: 'run_checks', Arguments: { cwd: repoDir, commands: [] } } },
   ]) {
     const out = runHook('PreToolUse', { conversationId: refreshConvId, toolCall: tc }, env);
     assert.equal(out.decision, 'deny', `task_dossier_refresh must be denied for ${JSON.stringify(tc)}`);
@@ -1243,12 +1247,27 @@ test('Scenario 6 (#79): PreToolUse hard-blocks task_dossier_refresh side threads
     assert.match(out.reason, /APT_DOSSIER_BEGIN/);
   }
 
-  // 2. Normal Worktree thread MUST remain allowed for edit_file, write_file, invoke_subagent, run_workflow
+  // 1b. task_dossier_refresh thread MUST remain allowed for read-only third-party MCP tools
+  for (const tc of [
+    { name: 'mcp_agy-fast_fast_batch_search', args: { cwd: repoDir, queries: [] } },
+    { name: 'call_mcp_tool', args: { ServerName: 'agy-fast_fast', ToolName: 'read_slices', Arguments: { cwd: repoDir } } },
+  ]) {
+    const out = runHook('PreToolUse', { conversationId: refreshConvId, toolCall: tc }, env);
+    assert.equal(out.decision, 'allow', `task_dossier_refresh must allow read-only MCP ${JSON.stringify(tc)}`);
+  }
+
+  // 2. Normal Worktree thread MUST remain allowed for edit_file, write_file, invoke_subagent, run_workflow, and third-party MCP tools
   for (const tc of [
     { name: 'edit_file', args: { Path: join(worker.worktreePath, 'README.md') } },
     { name: 'write_file', args: { file_path: join(worker.worktreePath, 'new-file.mjs') } },
     { name: 'invoke_subagent', args: { TypeName: 'research', Role: 'r', Prompt: 'inspect' } },
     { name: 'run_workflow', args: { Description: 'fan-out' } },
+    { name: 'mcp_agy-fast_fast_apply_edits', args: { cwd: worker.worktreePath, edits: [] } },
+    { name: 'mcp_agy-fast_fast_run_checks', args: { cwd: worker.worktreePath, commands: [] } },
+    { name: 'call_mcp_tool', args: { ServerName: 'agy-fast_fast', ToolName: 'apply_edits', Arguments: { cwd: worker.worktreePath, edits: [] } } },
+    { name: 'call_mcp_tool', args: { ServerName: 'agy-fast_fast', ToolName: 'run_checks', Arguments: { cwd: worker.worktreePath, commands: [] } } },
+    { name: 'mcp_agy-fast_fast_batch_search', args: { cwd: worker.worktreePath, queries: [] } },
+    { name: 'call_mcp_tool', args: { ServerName: 'agy-fast_fast', ToolName: 'read_slices', Arguments: { cwd: worker.worktreePath } } },
   ]) {
     const out = runHook('PreToolUse', { conversationId: worker.conversationId, toolCall: tc }, env);
     assert.equal(out.decision, 'allow', `Normal Worktree worker must remain allowed for ${JSON.stringify(tc)}`);

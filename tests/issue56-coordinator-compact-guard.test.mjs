@@ -683,7 +683,7 @@ test('Issue #56 static contracts: rules/AGENTS.md boundary, hooks.json matcher, 
   const hooksJson = JSON.parse(readFileSync(join(WORKTREE_ROOT, 'hooks.json'), 'utf8'));
   assert.equal(
     hooksJson['apt-lifecycle'].PreToolUse[0].matcher,
-    'invoke_subagent|run_workflow|edit_file|write_file',
+    'invoke_subagent|run_workflow|edit_file|write_file|call_mcp_tool|mcp_agy-fast_fast_apply_edits|mcp_agy-fast_fast_run_checks',
   );
 
   const rulesMd = readFileSync(join(WORKTREE_ROOT, 'rules', 'AGENTS.md'), 'utf8');

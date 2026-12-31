@@ -60,7 +60,10 @@ test('DIRECTIVE_VERSION=22 Plan B static alignment: hooks.json omits run_command
   // 1. Plan B hard constraint: hooks.json PreToolUse matcher MUST NOT include run_command
   const preToolEntries = hooksJson?.['apt-lifecycle']?.PreToolUse || [];
   assert.equal(preToolEntries.length, 1);
-  assert.equal(preToolEntries[0].matcher, 'invoke_subagent|run_workflow|edit_file|write_file');
+  assert.equal(
+    preToolEntries[0].matcher,
+    'invoke_subagent|run_workflow|edit_file|write_file|call_mcp_tool|mcp_agy-fast_fast_apply_edits|mcp_agy-fast_fast_run_checks',
+  );
   assert.equal(preToolEntries.some((entry) => String(entry?.matcher || '').includes('run_command')), false);
 
   // 2. DIRECTIVE_VERSION bumped to 27

@@ -448,6 +448,100 @@ function evaluateCoordinatorRepoEditGuard(coord, toolName, args, input) {
   };
 }
 
+const ALLOWED_MCP_SERVER_NAMES = new Set(['apt_coordinator']);
+
+const RESTRICTED_THIRD_PARTY_MCP_TOOLS = Object.freeze([
+  Object.freeze({
+    id: 'agy-fast-apply-edits',
+    category: 'write',
+    directNames: Object.freeze(['mcp_agy-fast_fast_apply_edits']),
+    serverNames: Object.freeze(['agy-fast_fast']),
+    toolNames: Object.freeze(['apply_edits']),
+  }),
+  Object.freeze({
+    id: 'agy-fast-run-checks',
+    category: 'exec',
+    directNames: Object.freeze(['mcp_agy-fast_fast_run_checks']),
+    serverNames: Object.freeze(['agy-fast_fast']),
+    toolNames: Object.freeze(['run_checks']),
+  }),
+]);
+
+function extractMcpCallField(args, keys) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return '';
+  for (const k of keys) {
+    const val = unwrapQuotedString(args[k]);
+    if (val) return val;
+  }
+  return '';
+}
+
+function matchRestrictedThirdPartyMcpTool(toolName, toolArgs) {
+  const rawTool = String(toolName || '').trim();
+  const normTool = rawTool.toLowerCase();
+  if (!normTool) return null;
+
+  if (normTool === 'call_mcp_tool') {
+    const serverName = extractMcpCallField(toolArgs, ['ServerName', 'serverName', 'server_name']);
+    const mcpToolName = extractMcpCallField(toolArgs, ['ToolName', 'toolName', 'tool_name']);
+    const normServer = serverName.toLowerCase();
+    const normMcpTool = mcpToolName.toLowerCase();
+    if (!normServer || !normMcpTool || ALLOWED_MCP_SERVER_NAMES.has(normServer)) {
+      return null;
+    }
+    for (const rule of RESTRICTED_THIRD_PARTY_MCP_TOOLS) {
+      if (rule.serverNames.includes(normServer) && rule.toolNames.includes(normMcpTool)) {
+        return {
+          rule,
+          via: 'call_mcp_tool',
+          serverName,
+          mcpToolName,
+          displayName: `call_mcp_tool(${serverName} -> ${mcpToolName})`,
+        };
+      }
+    }
+    return null;
+  }
+
+  for (const rule of RESTRICTED_THIRD_PARTY_MCP_TOOLS) {
+    if (rule.directNames.includes(normTool)) {
+      return {
+        rule,
+        via: 'direct',
+        serverName: rule.serverNames[0] || '',
+        mcpToolName: rule.toolNames[0] || rawTool,
+        displayName: rawTool,
+      };
+    }
+  }
+  return null;
+}
+
+function evaluateCoordinatorRestrictedMcpGuard(coord, restrictedMcp) {
+  const repo = coord.repoRoot || coord.workspacePath || '';
+  const cid = coord.conversationId || '';
+  const scopeSuffix = repo ? ` for ${repo}` : '';
+  if (restrictedMcp.rule.category === 'write') {
+    const dispatchHint = coord.repoRoot
+      ? `createWorktree: true, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)}`
+      : `createWorktree: false, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)}`;
+    return {
+      decision: 'deny',
+      reason:
+        `This conversation is bound as the Project Coordinator${scopeSuffix}; direct write/edit execution via third-party MCP tool ${restrictedMcp.displayName} is blocked to preserve Coordinator boundaries. ` +
+        `Instead, call call_mcp_tool with ServerName="apt_coordinator", ToolName="dispatch_thread" (${dispatchHint}) to delegate code/doc edits to a tracked thr-NNN Worker Thread ` +
+        '(or use native edit_file/write_file solely for whitelisted .agents/ or out-of-repo files).',
+    };
+  }
+  const dispatchHint = `createWorktree: false, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)}`;
+  return {
+    decision: 'deny',
+    reason:
+      `This conversation is bound as the Project Coordinator${scopeSuffix}; direct test/build/check execution via third-party MCP tool ${restrictedMcp.displayName} is blocked to preserve Coordinator boundaries. ` +
+      `Instead, call call_mcp_tool with ServerName="apt_coordinator", ToolName="dispatch_thread" (${dispatchHint}) to delegate tests, checks, or builds to a tracked thr-NNN Worker Thread.`,
+  };
+}
+
 function readExactBytes(fd, buf, length, position) {
   let total = 0;
   while (total < length) {
@@ -939,28 +1033,44 @@ async function main() {
   }
 
   try {
-    let db = openStoreDbIfExists();
-
     if (event === 'PreToolUse') {
       const toolName = String(input?.toolCall?.name || input?.toolName || '').trim();
-      const toolArgs = input?.toolCall?.args || input?.toolInput || {};
+      let toolArgs = input?.toolCall?.args ?? input?.toolInput ?? {};
+      if (typeof toolArgs === 'string') {
+        try {
+          toolArgs = JSON.parse(toolArgs);
+        } catch {
+          toolArgs = {};
+        }
+      }
+      if (!toolArgs || typeof toolArgs !== 'object' || Array.isArray(toolArgs)) {
+        toolArgs = {};
+      }
+      const restrictedMcp = matchRestrictedThirdPartyMcpTool(toolName, toolArgs);
+      const isGuardedBuiltinTool =
+        toolName === 'edit_file' ||
+        toolName === 'write_file' ||
+        toolName === 'invoke_subagent' ||
+        toolName === 'run_workflow';
+      if (!isGuardedBuiltinTool && !restrictedMcp) {
+        process.stdout.write('{"decision":"allow"}\n');
+        return;
+      }
+
+      const db = openStoreDbIfExists();
       const coord = db ? queryCoordinatorByConversationId(db, convId)?.coordinator || null : null;
       if (!coord) {
-        if (
-          db &&
-          (toolName === 'edit_file' ||
-            toolName === 'write_file' ||
-            toolName === 'invoke_subagent' ||
-            toolName === 'run_workflow')
-        ) {
+        if (db) {
           const thread = queryThreadByConversationId(db, convId, { includeTaskPrompt: false });
           if (thread && isTaskDossierRefreshThread(thread)) {
             const targetPath = extractToolTargetPath(toolArgs);
             const taskRef = String(thread.dossierRefreshTaskLocalId || '').trim();
             const isDelegation = toolName === 'invoke_subagent' || toolName === 'run_workflow';
-            const actionDesc = isDelegation
-              ? `spawning subagents or workflows via ${toolName} is blocked to prevent indirect file edits`
-              : `direct ${toolName} file edits${targetPath ? ` (${targetPath})` : ''} are blocked to prevent disk conflicts`;
+            const actionDesc = restrictedMcp
+              ? `write/exec third-party MCP tool ${restrictedMcp.displayName} is blocked to preserve read-only boundaries`
+              : isDelegation
+                ? `spawning subagents or workflows via ${toolName} is blocked to prevent indirect file edits`
+                : `direct ${toolName} file edits${targetPath ? ` (${targetPath})` : ''} are blocked to prevent disk conflicts`;
             process.stdout.write(
               `${JSON.stringify({
                 decision: 'deny',
@@ -974,6 +1084,13 @@ async function main() {
           }
         }
         process.stdout.write('{"decision":"allow"}\n');
+        return;
+      }
+
+      if (restrictedMcp) {
+        process.stdout.write(
+          `${JSON.stringify(evaluateCoordinatorRestrictedMcpGuard(coord, restrictedMcp))}\n`,
+        );
         return;
       }
 
@@ -1012,6 +1129,8 @@ async function main() {
       process.stdout.write('{"decision":"allow"}\n');
       return;
     }
+
+    let db = openStoreDbIfExists();
 
     if (event === 'Stop') {
       const thread = db ? queryThreadByConversationId(db, convId, { includeTaskPrompt: false }) : null;

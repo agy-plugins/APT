@@ -357,9 +357,11 @@ test('Issue #12 (dec-034): Two brand-new projects + non-Git project each start a
   const ctxB1 = readFileSync(join(b1.worktreePath, '.agents', 'rules', 'worker-thread-context.md'), 'utf8');
   assert.match(ctxA1, /Active Worker Thread Context \(thr-001\)/);
   assert.match(ctxA1, /\*\*Thread ID\*\*: `thr-001`/);
+  assert.ok(ctxA1.includes(a1.worktreePath) && /`cwd`/.test(ctxA1) && /agy-fast/.test(ctxA1));
   assert.doesNotMatch(ctxA1, /\bpt-[a-f0-9]{8}-/);
   assert.match(ctxB1, /Active Worker Thread Context \(thr-001\)/);
   assert.match(ctxB1, /\*\*Thread ID\*\*: `thr-001`/);
+  assert.ok(ctxB1.includes(b1.worktreePath) && /`cwd`/.test(ctxB1) && /agy-fast/.test(ctxB1));
   assert.doesNotMatch(ctxB1, /\bpt-[a-f0-9]{8}-/);
 
   // 2. Verify globally unique internal keys in registry.json (ZERO overwrite between Project A & B thr-001)

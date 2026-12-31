@@ -150,6 +150,7 @@ test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and pres
   assert.match(zhWorktreePrompt, /## 任务指令\n请更新提示模板并补充单元测试。/);
   assert.match(zhWorktreePrompt, /## 完成与汇报规范/);
   assert.match(zhWorktreePrompt, /与上方任务指令相同的语言/);
+  assert.match(zhWorktreePrompt, /本地 MCP `cwd` 护栏[\s\S]*agy-fast[\s\S]*batch_search[\s\S]*quick_outline[\s\S]*read_slices[\s\S]*apply_edits[\s\S]*run_checks[\s\S]*C:\\worktrees\\repo\\thr-020/);
   assert.match(
     zhWorktreePrompt,
     /可用工具列表包含 `update_steps` 且任务含 3 个及以上独立步骤.*首轮即与首个读\/查工具并行调用 `update_steps`（3-6 步）.*阶段切换及收尾时更新状态/,
@@ -173,6 +174,7 @@ test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and pres
   assert.match(zhReadOnlyPrompt, /^# 子线程任务分配: \[thr-021\] 排查定时任务阻塞/);
   assert.match(zhReadOnlyPrompt, /## 工作区上下文（只读 \/ 共享检出）/);
   assert.doesNotMatch(zhReadOnlyPrompt, /## 隔离工作区与 Git 分支/);
+  assert.doesNotMatch(zhReadOnlyPrompt, /本地 MCP `cwd` 护栏/);
   assert.match(
     zhReadOnlyPrompt,
     /首轮即与首个读\/查工具并行调用 `update_steps`（3-6 步）/,
@@ -195,6 +197,7 @@ test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and pres
   assert.match(enWorktreePrompt, /## Task Instructions\nFix token refresh locking and add unit tests\./);
   assert.match(enWorktreePrompt, /## Completion & Handback Protocol/);
   assert.match(enWorktreePrompt, /same language as the Task Instructions above/);
+  assert.match(enWorktreePrompt, /Local MCP `cwd` Guard[\s\S]*agy-fast[\s\S]*batch_search[\s\S]*quick_outline[\s\S]*read_slices[\s\S]*apply_edits[\s\S]*run_checks[\s\S]*C:\\worktrees\\repo\\thr-022/);
   assert.match(
     enWorktreePrompt,
     /If `update_steps` is available in your tool list and the task involves 3 or more distinct steps, invoke it in parallel with your first read\/search tool call on the initial turn \(3-6 steps\), and update step statuses on stage transitions and completion/,
@@ -217,6 +220,7 @@ test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and pres
   });
   assert.match(enReadOnlyPrompt, /^# Worker Thread Assignment: \[thr-023\] Inspect scheduler stall/);
   assert.match(enReadOnlyPrompt, /## Workspace Context \(Read-Only \/ Shared Checkout\)/);
+  assert.doesNotMatch(enReadOnlyPrompt, /Local MCP `cwd` Guard/);
   assert.match(
     enReadOnlyPrompt,
     /invoke it in parallel with your first read\/search tool call on the initial turn \(3-6 steps\)/,
